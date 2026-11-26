@@ -16,6 +16,8 @@ track-progress {
   color: var(--color-hairline);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 track-progress[loading] .range__track {

@@ -25,6 +25,10 @@ now-playing {
   outline-offset: 0;
 }
 
+.now-playing__cover[hidden] {
+  display: none;
+}
+
 .now-playing__meta {
   display: flex;
   flex-direction: column;
@@ -38,6 +42,30 @@ now-playing {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.now-playing__artist-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.now-playing__avatar {
+  width: var(--space-4);
+  height: var(--space-4);
+  flex: none;
+  border-radius: 50%;
+  background: var(--color-mica);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  outline: var(--border-width) solid var(--color-outline);
+  outline-offset: 0;
+}
+
+.now-playing__avatar[hidden] {
+  display: none;
 }
 
 .now-playing__artist {

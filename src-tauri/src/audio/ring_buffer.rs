@@ -7,15 +7,25 @@
 
 use std::collections::VecDeque;
 use std::num::{NonZeroU16, NonZeroU32};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use rodio::source::SeekError;
 use rodio::Source;
 
+use super::peaks::PeakAnalyzer;
+
 /// Batch size popped from the ring under one mutex lock (~5.8 ms at 44.1 kHz stereo).
 const OUTPUT_BATCH: usize = 512;
+const MAX_TAPE_CHANNELS: usize = 8;
+const TAPE_STOP_SECS: f32 = 0.21;
+const TAPE_START_SECS: f32 = 0.09;
+
+pub const TAPE_NORMAL: u8 = 0;
+pub const TAPE_STOPPING: u8 = 1;
+pub const TAPE_PAUSED: u8 = 2;
+pub const TAPE_STARTING: u8 = 3;
 
 struct RingState {
     buf: VecDeque<f32>,
@@ -35,6 +45,8 @@ pub struct PcmRing {
     underruns: AtomicU64,
     buffering: AtomicBool,
     generation: AtomicU64,
+    peaks: AtomicU32,
+    tape_mode: AtomicU8,
 }
 
 impl PcmRing {
@@ -61,6 +73,8 @@ impl PcmRing {
             underruns: AtomicU64::new(0),
             buffering: AtomicBool::new(false),
             generation: AtomicU64::new(0),
+            peaks: AtomicU32::new(0),
+            tape_mode: AtomicU8::new(TAPE_NORMAL),
         })
     }
 
@@ -102,6 +116,8 @@ impl PcmRing {
         self.generation.fetch_add(1, Ordering::Release);
         self.played_samples.store(new_sample_pos, Ordering::Release);
         self.buffering.store(false, Ordering::Release);
+        self.peaks.store(0, Ordering::Release);
+        self.tape_mode.store(TAPE_NORMAL, Ordering::Release);
         self.space_cv.notify_all();
     }
 
@@ -144,6 +160,31 @@ impl PcmRing {
         self.state.lock().expect("pcm ring lock").buf.len()
     }
 
+    #[inline]
+    pub fn peaks(&self) -> u32 {
+        self.peaks.load(Ordering::Relaxed)
+    }
+
+    #[inline]
+    pub fn set_peaks(&self, packed: u32) {
+        self.peaks.store(packed, Ordering::Relaxed);
+    }
+
+    #[inline]
+    pub fn tape_mode(&self) -> u8 {
+        self.tape_mode.load(Ordering::Acquire)
+    }
+
+    #[inline]
+    pub fn request_tape_stop(&self) {
+        self.tape_mode.store(TAPE_STOPPING, Ordering::Release);
+    }
+
+    #[inline]
+    pub fn request_tape_start(&self) {
+        self.tape_mode.store(TAPE_STARTING, Ordering::Release);
+    }
+
     fn pop_batch(&self, out: &mut Vec<f32>, max: usize) -> (usize, bool) {
         let mut guard = self.state.lock().expect("pcm ring lock");
         let n = guard.buf.len().min(max);
@@ -167,18 +208,201 @@ pub struct RingOutputSource {
     cursor: usize,
     local_gen: u64,
     in_underrun: bool,
+    analyzer: PeakAnalyzer,
+    tape_active: bool,
+    tape_rate: f32,
+    tape_progress: f32,
+    frac_pos: f32,
+    out_ch: usize,
+    prev_frame: [f32; MAX_TAPE_CHANNELS],
+    cur_frame: [f32; MAX_TAPE_CHANNELS],
+    out_frame: [f32; MAX_TAPE_CHANNELS],
+    tape_primed: bool,
 }
 
 impl RingOutputSource {
     pub fn new(ring: Arc<PcmRing>) -> Self {
         let local_gen = ring.generation.load(Ordering::Acquire);
+        let sample_rate = ring.sample_rate.get();
         Self {
             ring,
             local: Vec::with_capacity(OUTPUT_BATCH),
             cursor: 0,
             local_gen,
             in_underrun: false,
+            analyzer: PeakAnalyzer::new(sample_rate),
+            tape_active: false,
+            tape_rate: 1.0,
+            tape_progress: 0.0,
+            frac_pos: 0.0,
+            out_ch: 0,
+            prev_frame: [0.0; MAX_TAPE_CHANNELS],
+            cur_frame: [0.0; MAX_TAPE_CHANNELS],
+            out_frame: [0.0; MAX_TAPE_CHANNELS],
+            tape_primed: false,
         }
+    }
+
+    #[inline]
+    fn pop_raw_sample(&mut self) -> Option<f32> {
+        if self.cursor < self.local.len() {
+            let sample = self.local[self.cursor];
+            self.cursor += 1;
+            self.ring.played_samples.fetch_add(1, Ordering::Relaxed);
+            return Some(sample);
+        }
+
+        let (popped, ended) = self.ring.pop_batch(&mut self.local, OUTPUT_BATCH);
+        if popped > 0 {
+            self.analyzer.process_interleaved(
+                &self.local[..popped],
+                self.ring.channels.get() as usize,
+                self.ring.sample_rate.get(),
+            );
+            self.ring.set_peaks(self.analyzer.packed());
+            self.cursor = 1;
+            self.in_underrun = false;
+            self.ring.buffering.store(false, Ordering::Relaxed);
+            self.ring.played_samples.fetch_add(1, Ordering::Relaxed);
+            return Some(self.local[0]);
+        }
+
+        if ended {
+            self.ring.set_peaks(0);
+            return None;
+        }
+
+        if !self.in_underrun {
+            self.in_underrun = true;
+            self.ring.set_peaks(0);
+            self.ring.underruns.fetch_add(1, Ordering::Relaxed);
+            self.ring.buffering.store(true, Ordering::Relaxed);
+            tracing::warn!(
+                underruns = self.ring.underruns(),
+                "pcm ring underrun — yielding silence"
+            );
+        }
+        Some(0.0)
+    }
+
+    fn pull_input_frame(&mut self, ch: usize) -> bool {
+        let count = ch.min(MAX_TAPE_CHANNELS);
+        for c in 0..ch {
+            let Some(sample) = self.pop_raw_sample() else {
+                return false;
+            };
+            if c < count {
+                self.cur_frame[c] = sample;
+            }
+        }
+        true
+    }
+
+    fn step_tape_frame(&mut self, mode: u8) -> Option<f32> {
+        let ch = (self.ring.channels.get() as usize).max(1);
+        let count = ch.min(MAX_TAPE_CHANNELS);
+
+        if self.out_ch > 0 {
+            let sample = self.out_frame[self.out_ch.min(MAX_TAPE_CHANNELS - 1)];
+            self.out_ch += 1;
+            if self.out_ch >= ch {
+                self.out_ch = 0;
+                if mode == TAPE_NORMAL {
+                    self.tape_active = false;
+                    self.tape_primed = false;
+                }
+            }
+            return Some(sample);
+        }
+
+        if mode == TAPE_PAUSED {
+            self.ring.set_peaks(0);
+            return Some(0.0);
+        }
+
+        let sr = self.ring.sample_rate.get().max(8000) as f32;
+
+        if !self.tape_primed {
+            if !self.pull_input_frame(ch) {
+                return None;
+            }
+            self.prev_frame[..count].copy_from_slice(&self.cur_frame[..count]);
+            if !self.pull_input_frame(ch) {
+                self.cur_frame[..count].copy_from_slice(&self.prev_frame[..count]);
+            }
+            self.frac_pos = 0.0;
+            self.tape_primed = true;
+            if mode == TAPE_STARTING {
+                self.tape_rate = self.tape_rate.clamp(0.25, 0.99);
+            } else {
+                self.tape_rate = 1.0;
+                self.tape_progress = 0.0;
+            }
+        }
+
+        let mut gain = 1.0f32;
+        if mode == TAPE_STOPPING {
+            let step = 1.0 / (sr * TAPE_STOP_SECS);
+            self.tape_progress = (self.tape_progress + step).min(1.0);
+            let rem = 1.0 - self.tape_progress;
+            self.tape_rate = rem * rem;
+            if self.tape_progress > 0.72 {
+                let fade_t = (self.tape_progress - 0.72) / 0.28;
+                gain = (1.0 - fade_t * fade_t).max(0.0);
+            }
+            if self.tape_progress >= 1.0 {
+                let _ = self.ring.tape_mode.compare_exchange(
+                    TAPE_STOPPING,
+                    TAPE_PAUSED,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                );
+                self.tape_rate = 0.0;
+                self.ring.set_peaks(0);
+                return Some(0.0);
+            }
+        } else if mode == TAPE_STARTING {
+            if self.tape_rate < 0.2 {
+                self.tape_rate = 0.2;
+            }
+            let step = 1.0 / (sr * TAPE_START_SECS);
+            self.tape_rate = (self.tape_rate + step * 0.8).min(1.0);
+            self.tape_progress = (1.0 - self.tape_rate.sqrt()).clamp(0.0, 1.0);
+            if self.tape_rate >= 1.0 {
+                let _ = self.ring.tape_mode.compare_exchange(
+                    TAPE_STARTING,
+                    TAPE_NORMAL,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                );
+                self.tape_progress = 0.0;
+                if ch <= 1 {
+                    self.tape_active = false;
+                    self.tape_primed = false;
+                }
+            }
+        }
+
+        self.frac_pos += self.tape_rate;
+        while self.frac_pos >= 1.0 {
+            self.frac_pos -= 1.0;
+            self.prev_frame[..count].copy_from_slice(&self.cur_frame[..count]);
+            if !self.pull_input_frame(ch) {
+                return None;
+            }
+        }
+
+        let frac = self.frac_pos;
+        for c in 0..count {
+            let a = self.prev_frame[c];
+            let b = self.cur_frame[c];
+            self.out_frame[c] = (a + (b - a) * frac) * gain;
+        }
+
+        if ch > 1 {
+            self.out_ch = 1;
+        }
+        Some(self.out_frame[0])
     }
 }
 
@@ -192,37 +416,29 @@ impl Iterator for RingOutputSource {
             self.local.clear();
             self.cursor = 0;
             self.local_gen = cur_gen;
-        }
-        if self.cursor < self.local.len() {
-            let sample = self.local[self.cursor];
-            self.cursor += 1;
-            self.ring.played_samples.fetch_add(1, Ordering::Relaxed);
-            return Some(sample);
-        }
-
-        let (popped, ended) = self.ring.pop_batch(&mut self.local, OUTPUT_BATCH);
-        if popped > 0 {
-            self.cursor = 1;
-            self.in_underrun = false;
-            self.ring.buffering.store(false, Ordering::Relaxed);
-            self.ring.played_samples.fetch_add(1, Ordering::Relaxed);
-            return Some(self.local[0]);
+            self.analyzer.reset();
+            self.tape_active = false;
+            self.tape_primed = false;
+            self.tape_rate = 1.0;
+            self.tape_progress = 0.0;
+            self.frac_pos = 0.0;
+            self.out_ch = 0;
         }
 
-        if ended {
-            return None;
+        let mode = self.ring.tape_mode.load(Ordering::Relaxed);
+        if mode != TAPE_NORMAL || self.tape_active {
+            if mode != TAPE_NORMAL && !self.tape_active {
+                self.tape_active = true;
+                self.tape_primed = false;
+                self.out_ch = 0;
+                if mode == TAPE_STARTING {
+                    self.tape_rate = 0.25;
+                }
+            }
+            return self.step_tape_frame(mode);
         }
 
-        if !self.in_underrun {
-            self.in_underrun = true;
-            self.ring.underruns.fetch_add(1, Ordering::Relaxed);
-            self.ring.buffering.store(true, Ordering::Relaxed);
-            tracing::warn!(
-                underruns = self.ring.underruns(),
-                "pcm ring underrun — yielding silence"
-            );
-        }
-        Some(0.0)
+        self.pop_raw_sample()
     }
 }
 
@@ -283,5 +499,44 @@ mod tests {
         ring.set_eof();
         // Drain local batch from src first? `src` already drained local before underrun.
         assert_eq!(src.next(), None);
+    }
+
+    #[test]
+    fn tape_stop_decelerates_to_pause_and_resumes() {
+        let ch = NonZeroU16::new(2).unwrap();
+        let sr = NonZeroU32::new(44100).unwrap();
+        let total_frames = 44100;
+        let ring = PcmRing::new(total_frames * 2 + 1024, ch, sr, None);
+        let mut pcm = Vec::with_capacity(total_frames * 2);
+        for i in 0..total_frames {
+            let s = ((i as f32) * 0.05).sin() * 0.8;
+            pcm.push(s);
+            pcm.push(s);
+        }
+        assert!(ring.push(&pcm));
+
+        let mut src = RingOutputSource::new(ring.clone());
+        // Warm normal playback
+        for _ in 0..200 {
+            assert!(src.next().is_some());
+        }
+        assert_eq!(ring.tape_mode(), TAPE_NORMAL);
+
+        ring.request_tape_stop();
+        // Run slightly longer than TAPE_STOP_SECS (0.42s = 18,522 frames = 37,044 samples)
+        for _ in 0..42_000 {
+            assert!(src.next().is_some());
+        }
+        assert_eq!(ring.tape_mode(), TAPE_PAUSED);
+        // After reaching paused state, output is silence
+        assert_eq!(src.next(), Some(0.0));
+        assert_eq!(src.next(), Some(0.0));
+
+        // Resuming ramps smoothly back to normal playback
+        ring.request_tape_start();
+        for _ in 0..16_000 {
+            assert!(src.next().is_some());
+        }
+        assert_eq!(ring.tape_mode(), TAPE_NORMAL);
     }
 }

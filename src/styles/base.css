@@ -13,9 +13,7 @@ body {
 }
 
 body {
-  background:
-    radial-gradient(circle at bottom right, var(--color-interaction-translucent), transparent 60%),
-    var(--color-canvas);
+  background: var(--color-canvas);
   color: var(--color-primary);
   font-family: var(--font-family);
   font-size: var(--font-size-body);
@@ -30,11 +28,55 @@ body {
 body::before {
   content: "";
   position: fixed;
-  inset: 0;
+  inset: calc(var(--noise-size) * -1);
+  z-index: 10;
   pointer-events: none;
   opacity: var(--noise-opacity);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   background-size: var(--noise-size);
+  will-change: transform;
+  animation: noise-shift 560ms steps(1) infinite;
+  animation-play-state: paused;
+}
+
+body[data-playing="true"]::before {
+  animation-play-state: running;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body[data-playing="true"]::before {
+    animation: none;
+  }
+}
+
+@keyframes noise-shift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  15% {
+    transform: translate3d(calc(var(--noise-size) * -0.37), calc(var(--noise-size) * -0.19), 0);
+  }
+  30% {
+    transform: translate3d(calc(var(--noise-size) * 0.29), calc(var(--noise-size) * -0.43), 0);
+  }
+  45% {
+    transform: translate3d(calc(var(--noise-size) * -0.47), calc(var(--noise-size) * 0.23), 0);
+  }
+  60% {
+    transform: translate3d(calc(var(--noise-size) * 0.31), calc(var(--noise-size) * 0.37), 0);
+  }
+  75% {
+    transform: translate3d(calc(var(--noise-size) * -0.23), calc(var(--noise-size) * -0.41), 0);
+  }
+  90% {
+    transform: translate3d(calc(var(--noise-size) * 0.41), calc(var(--noise-size) * -0.13), 0);
+  }
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-interaction) 50%, transparent);
+  color: var(--color-primary);
 }
 
 :focus-visible {

@@ -9,7 +9,9 @@ import "@fontsource/inter/cyrillic-700.css";
 import "./styles/base.css";
 import "./views/layout.css";
 import "./components/album-cover";
+import type { AlbumCover } from "./components/album-cover";
 import "./components/album-metadata";
+import type { AlbumMetadata } from "./components/album-metadata";
 import "./components/discovery";
 import "./components/playback-dock";
 import "./components/transport-controls";
@@ -17,13 +19,55 @@ import "./components/track-progress";
 import "./components/volume-control";
 import "./components/now-playing";
 import "./components/genre-button";
+import "./components/gradient-canvas";
+import type { GradientCanvas } from "./components/gradient-canvas";
 import "./views/search-view";
 import type { SearchView } from "./views/search-view";
 import waveformUrl from "./assets/waveform.svg?url";
-import { onPlayerState, player, type PlaybackStatus, type Track } from "./core/ipc";
+import { applyAccentColor, getAverageColor } from "./core/averagecolor";
+import { onPlayerPeaks, onPlayerState, player, type PlaybackStatus, type Track } from "./core/ipc";
+
+const SESSION_KEY = "music-streamer:session";
+
+interface SavedSession {
+  track: Track | null;
+  queue: Track[];
+  queueIndex: number;
+  shuffle: boolean;
+  repeat: boolean;
+  activeTab: "search" | "discovery";
+  volume: number;
+  muted: boolean;
+}
+
+function loadSavedSession(): SavedSession | null {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedSession>;
+    if (!parsed || typeof parsed !== "object") return null;
+    return {
+      track: parsed.track && typeof parsed.track.id === "string" ? parsed.track : null,
+      queue: Array.isArray(parsed.queue) ? parsed.queue : [],
+      queueIndex: typeof parsed.queueIndex === "number" ? parsed.queueIndex : -1,
+      shuffle: Boolean(parsed.shuffle),
+      repeat: Boolean(parsed.repeat),
+      activeTab: parsed.activeTab === "discovery" ? "discovery" : "search",
+      volume:
+        typeof parsed.volume === "number" && Number.isFinite(parsed.volume)
+          ? Math.max(0, Math.min(1, parsed.volume))
+          : 0.7,
+      muted: Boolean(parsed.muted),
+    };
+  } catch {
+    return null;
+  }
+}
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (app) {
+  const saved = loadSavedSession();
+  const gradientCanvas = document.createElement("gradient-canvas") as GradientCanvas;
   const layout = document.createElement("div");
   layout.className = "layout";
 
@@ -31,9 +75,9 @@ if (app) {
   main.className = "main";
   const searchView = document.createElement("search-view") as SearchView;
 
-  const cover = document.createElement("album-cover");
+  const cover = document.createElement("album-cover") as AlbumCover;
   cover.setAttribute("alt", "");
-  const meta = document.createElement("album-metadata");
+  const meta = document.createElement("album-metadata") as AlbumMetadata;
   meta.setAttribute("title", "Track name");
   meta.setAttribute("author", "Kael");
   meta.setAttribute("year", "2026");
@@ -48,6 +92,37 @@ if (app) {
   discovery.append(row, meta);
   main.append(searchView, discovery);
 
+  let activeTab: "search" | "discovery" = saved?.activeTab ?? "search";
+  let currentTrack: Track | null = saved?.track ?? null;
+  let queue: Track[] = saved?.queue ?? [];
+  let queueIndex = saved?.queueIndex ?? -1;
+  let history: number[] = [];
+  let shuffle = saved?.shuffle ?? false;
+  let repeat = saved?.repeat ?? false;
+  let currentVolume = saved?.volume ?? 0.7;
+  let currentMuted = saved?.muted ?? false;
+  let lastPositionMs = 0;
+  let lastStatus: PlaybackStatus = "idle";
+  let prefetchedForIndex = -1;
+
+  const saveSession = (): void => {
+    try {
+      const payload: SavedSession = {
+        track: currentTrack,
+        queue,
+        queueIndex,
+        shuffle,
+        repeat,
+        activeTab,
+        volume: currentVolume,
+        muted: currentMuted,
+      };
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota/availability failures
+    }
+  };
+
   const sidebar = document.createElement("nav");
   sidebar.className = "sidebar";
   const tabs: Array<{ id: "search" | "discovery"; label: string }> = [
@@ -55,12 +130,14 @@ if (app) {
     { id: "discovery", label: "Discovery" },
   ];
   const tabButtons = new Map<string, HTMLButtonElement>();
-  const setTab = (activeId: "search" | "discovery"): void => {
-    searchView.hidden = activeId !== "search";
-    discovery.hidden = activeId !== "discovery";
+  const setTab = (nextId: "search" | "discovery"): void => {
+    activeTab = nextId;
+    searchView.hidden = nextId !== "search";
+    discovery.hidden = nextId !== "discovery";
     for (const [id, btn] of tabButtons) {
-      btn.classList.toggle("sidebar__item--active", id === activeId);
+      btn.classList.toggle("sidebar__item--active", id === nextId);
     }
+    saveSession();
   };
   for (const tab of tabs) {
     const button = document.createElement("button");
@@ -71,21 +148,41 @@ if (app) {
     tabButtons.set(tab.id, button);
     sidebar.appendChild(button);
   }
-  setTab("search");
+  setTab(activeTab);
 
   const dock = document.createElement("playback-dock");
   const nowPlaying = document.createElement("now-playing");
   const transport = document.createElement("transport-controls");
   const progress = document.createElement("track-progress");
   const volume = document.createElement("volume-control");
-  volume.setAttribute("volume", "0.7");
+  volume.setAttribute("volume", String(currentVolume));
+  volume.toggleAttribute("muted", currentMuted);
   dock.append(nowPlaying, transport, progress, volume);
 
   layout.append(sidebar, main);
-  app.replaceChildren(layout, dock);
+  app.replaceChildren(gradientCanvas, layout, dock);
+  transport.querySelector(".transport-shuffle")?.toggleAttribute("toggled", shuffle);
+  transport.querySelector(".transport-repeat")?.toggleAttribute("toggled", repeat);
 
   let coverRequestId = 0;
   let coverObjectUrl: string | null = null;
+  let avatarObjectUrl: string | null = null;
+
+  const resetTheme = (): void => {
+    applyAccentColor(null);
+    gradientCanvas.setPalette(null);
+  };
+
+  const fetchImageObjectUrl = async (primaryUrl: string, fallbackUrl?: string): Promise<string> => {
+    const bytes = await player.fetchImage(primaryUrl).catch((err) => {
+      if (fallbackUrl && fallbackUrl !== primaryUrl) {
+        return player.fetchImage(fallbackUrl);
+      }
+      throw err;
+    });
+    const type = sniffImageMime(new Uint8Array(bytes));
+    return URL.createObjectURL(type ? new Blob([bytes], { type }) : new Blob([bytes]));
+  };
 
   const setNowPlaying = (track: Track): void => {
     nowPlaying.setAttribute("title", track.title);
@@ -99,37 +196,71 @@ if (app) {
       URL.revokeObjectURL(coverObjectUrl);
       coverObjectUrl = null;
     }
+    if (avatarObjectUrl) {
+      URL.revokeObjectURL(avatarObjectUrl);
+      avatarObjectUrl = null;
+    }
     nowPlaying.removeAttribute("cover");
+    nowPlaying.removeAttribute("avatar");
+    meta.removeAttribute("avatar");
     cover.removeAttribute("src");
     cover.setAttribute("alt", track.title);
 
+    const avatarUrl = track.avatar_url ?? "";
+    if (avatarUrl) {
+      const smallAvatarUrl = avatarUrl.includes("-large.")
+        ? avatarUrl.replace("-large.", "-t50x50.")
+        : avatarUrl;
+      void fetchImageObjectUrl(smallAvatarUrl, avatarUrl)
+        .then((objectUrl) => {
+          if (requestId !== coverRequestId) {
+            URL.revokeObjectURL(objectUrl);
+            return;
+          }
+          avatarObjectUrl = objectUrl;
+          nowPlaying.setAttribute("avatar", objectUrl);
+          meta.setAttribute("avatar", objectUrl);
+        })
+        .catch(() => {});
+    }
+
     const coverUrl = track.thumbnail_url ?? "";
-    if (!coverUrl) return;
+    if (!coverUrl) {
+      resetTheme();
+      return;
+    }
 
     const hiResUrl = coverUrl.includes("-large.")
       ? coverUrl.replace("-large.", "-t500x500.")
       : coverUrl;
 
-    const loadCover = (url: string): Promise<ArrayBuffer> =>
-      player.fetchImage(url).catch((err) => {
-        if (url !== coverUrl) {
-          return player.fetchImage(coverUrl);
+    void fetchImageObjectUrl(hiResUrl, coverUrl)
+      .then(async (objectUrl) => {
+        if (requestId !== coverRequestId) {
+          URL.revokeObjectURL(objectUrl);
+          return;
         }
-        throw err;
-      });
+        coverObjectUrl = objectUrl;
+        nowPlaying.setAttribute("cover", objectUrl);
+        cover.setAttribute("src", objectUrl);
 
-    void loadCover(hiResUrl)
-      .then((bytes) => {
-        if (requestId !== coverRequestId) return;
-        const type = sniffImageMime(new Uint8Array(bytes));
-        coverObjectUrl = URL.createObjectURL(
-          type ? new Blob([bytes], { type }) : new Blob([bytes]),
-        );
-        nowPlaying.setAttribute("cover", coverObjectUrl);
-        cover.setAttribute("src", coverObjectUrl);
+        try {
+          const palette = await getAverageColor(objectUrl);
+          if (requestId !== coverRequestId) return;
+          applyAccentColor(palette);
+          gradientCanvas.setPalette(palette);
+        } catch (error) {
+          if (requestId === coverRequestId) {
+            console.warn("cover color extraction failed", error);
+            resetTheme();
+          }
+        }
       })
       .catch((error) => {
-        console.warn("cover load failed", error);
+        if (requestId === coverRequestId) {
+          console.warn("cover load failed", error);
+          resetTheme();
+        }
       });
   };
 
@@ -145,15 +276,6 @@ if (app) {
     return "";
   };
 
-  let queue: Track[] = [];
-  let queueIndex = -1;
-  let history: number[] = [];
-  let shuffle = false;
-  let repeat = false;
-  let lastPositionMs = 0;
-  let lastStatus: PlaybackStatus = "idle";
-  let prefetchedForIndex = -1;
-
   const prefetchNext = (): void => {
     if (queue.length <= 1 || queueIndex < 0) return;
     if (prefetchedForIndex === queueIndex) return;
@@ -168,7 +290,9 @@ if (app) {
   };
 
   const playTrackItem = (track: Track): void => {
+    currentTrack = track;
     setNowPlaying(track);
+    saveSession();
     searchView.setActiveTrackId(track.id);
     prefetchedForIndex = -1;
     lastPositionMs = 0;
@@ -271,12 +395,20 @@ if (app) {
     playNext(true);
   });
 
+  if (currentTrack) {
+    setNowPlaying(currentTrack);
+    progress.setAttribute("duration", String(Math.round(currentTrack.duration_ms / 1000)));
+    searchView.setActiveTrackId(currentTrack.id);
+  }
+
   transport.addEventListener("transport-shuffle", (event) => {
     shuffle = (event as CustomEvent<{ active: boolean }>).detail.active;
+    saveSession();
   });
 
   transport.addEventListener("transport-repeat", (event) => {
     repeat = (event as CustomEvent<{ active: boolean }>).detail.active;
+    saveSession();
   });
 
   progress.addEventListener("track-seek", (event) => {
@@ -287,17 +419,41 @@ if (app) {
 
   volume.addEventListener("volume-change", (event) => {
     const detail = (event as CustomEvent<{ volume: number }>).detail;
+    currentVolume = detail.volume;
+    currentMuted = detail.volume <= 0;
+    saveSession();
     void player.setVolume(detail.volume);
   });
 
-  onPlayerState((state) => {
+  volume.addEventListener("volume-toggle", (event) => {
+    const detail = (event as CustomEvent<{ muted: boolean; volume: number }>).detail;
+    currentMuted = detail.muted;
+    if (!detail.muted && detail.volume > 0) {
+      currentVolume = detail.volume;
+    }
+    saveSession();
+    void player.setVolume(detail.muted ? 0 : currentVolume);
+  });
+
+  void player.setVolume(currentMuted ? 0 : currentVolume).catch(() => {});
+
+  const unlistenPeaks = onPlayerPeaks((peaks) => {
+    cover.setPeaks(peaks);
+    meta.setPeaks(peaks);
+    gradientCanvas.setPeaks(peaks);
+  });
+
+  const unlistenState = onPlayerState((state) => {
     lastPositionMs = state.position_ms;
     progress.toggleAttribute("loading", state.status === "loading");
     progress.setAttribute("position", String(Math.round(state.position_ms / 1000)));
     progress.setAttribute("duration", String(Math.round(state.duration_ms / 1000)));
     const playing = state.status === "playing";
+    document.body.dataset.playing = playing ? "true" : "false";
     transport.toggleAttribute("playing", playing);
     cover.setAttribute("playing", playing ? "true" : "false");
+    meta.setPlaying(playing);
+    gradientCanvas.setPlaying(playing);
     if (playing && lastStatus !== "playing") {
       prefetchNext();
     }
@@ -310,5 +466,18 @@ if (app) {
       }
     }
     lastStatus = state.status;
+  });
+
+  import.meta.hot?.dispose(() => {
+    unlistenPeaks();
+    unlistenState();
+    if (coverObjectUrl) {
+      URL.revokeObjectURL(coverObjectUrl);
+      coverObjectUrl = null;
+    }
+    if (avatarObjectUrl) {
+      URL.revokeObjectURL(avatarObjectUrl);
+      avatarObjectUrl = null;
+    }
   });
 }

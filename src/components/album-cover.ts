@@ -1,37 +1,298 @@
-import vinylUrl from "../assets/vynil.svg?url";
+import vinylSvg from "../assets/vynil.svg?raw";
+import {
+  extractPaletteFromImageData,
+  rgbToRgba,
+  type Rgb,
+} from "../core/averagecolor";
 import { Component } from "../core/component";
+import type { AudioPeaks } from "../core/ipc";
+import {
+  AdaptivePeakEnvelope,
+  computeBreathGlow,
+  type BandEnvelopeConfig,
+} from "../core/peaks-envelope";
 import "./album-cover.css";
+
+const LAYER_SIZE = 256;
+const BAND_COUNT = 4;
+const COVER_ENVELOPE: readonly [
+  BandEnvelopeConfig,
+  BandEnvelopeConfig,
+  BandEnvelopeConfig,
+  BandEnvelopeConfig,
+] = [
+  { attackTau: 0.014, fastDecayTau: 0.075, slowDecayTau: 0.36, minInterval: 0.1, maxInterval: 0.55 },
+  { attackTau: 0.014, fastDecayTau: 0.075, slowDecayTau: 0.34, minInterval: 0.1, maxInterval: 0.55 },
+  { attackTau: 0.012, fastDecayTau: 0.065, slowDecayTau: 0.3, minInterval: 0.09, maxInterval: 0.5 },
+  { attackTau: 0.012, fastDecayTau: 0.06, slowDecayTau: 0.28, minInterval: 0.09, maxInterval: 0.5 },
+];
 
 const template = document.createElement("template");
 template.innerHTML = `
   <div class="album-cover">
-    <img class="album-cover__vinyl" alt="" aria-hidden="true" />
-    <div class="album-cover__art"></div>
+    <div class="album-cover__vinyl" aria-hidden="true">
+      <div class="album-cover__vinyl-rotor"></div>
+    </div>
+    <div class="album-cover__stage">
+      <div class="album-cover__glow" aria-hidden="true"></div>
+      <div class="album-cover__art">
+        <canvas class="album-cover__peaks" aria-hidden="true"></canvas>
+      </div>
+    </div>
   </div>
 `;
+
+function clampByte(value: number): number {
+  return Math.max(0, Math.min(255, Math.round(value)));
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  if (edge1 <= edge0) return x >= edge1 ? 1 : 0;
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+function loadCoverImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    if (!src.startsWith("blob:") && !src.startsWith("data:")) {
+      img.crossOrigin = "anonymous";
+    }
+    img.decoding = "async";
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("Failed to load album cover image"));
+    img.src = src;
+  });
+}
+
+interface BakedCover {
+  layers: HTMLCanvasElement[];
+  ambientColors: Rgb[];
+}
+
+function buildBandLayers(img: HTMLImageElement): BakedCover {
+  const work = document.createElement("canvas");
+  work.width = LAYER_SIZE;
+  work.height = LAYER_SIZE;
+  const workCtx = work.getContext("2d", { willReadFrequently: true });
+  if (!workCtx) return { layers: [], ambientColors: [] };
+
+  const nw = img.naturalWidth || LAYER_SIZE;
+  const nh = img.naturalHeight || LAYER_SIZE;
+  const side = Math.min(nw, nh);
+  const sx = (nw - side) * 0.5;
+  const sy = (nh - side) * 0.5;
+  workCtx.drawImage(img, sx, sy, side, side, 0, 0, LAYER_SIZE, LAYER_SIZE);
+
+  const srcData = workCtx.getImageData(0, 0, LAYER_SIZE, LAYER_SIZE).data;
+  const pixelCount = LAYER_SIZE * LAYER_SIZE;
+
+  const histogram = new Uint32Array(256);
+  const lumMap = new Uint8Array(pixelCount);
+  let rSum = 0;
+  let gSum = 0;
+  let bSum = 0;
+  let minL = 255;
+  let maxL = 0;
+
+  for (let p = 0; p < pixelCount; p++) {
+    const i = p * 4;
+    const r = srcData[i] ?? 0;
+    const g = srcData[i + 1] ?? 0;
+    const b = srcData[i + 2] ?? 0;
+    rSum += r;
+    gSum += g;
+    bSum += b;
+
+    const lum = clampByte(0.2126 * r + 0.7152 * g + 0.0722 * b);
+    lumMap[p] = lum;
+    histogram[lum] = (histogram[lum] ?? 0) + 1;
+    if (lum < minL) minL = lum;
+    if (lum > maxL) maxL = lum;
+  }
+
+  const findQuantile = (fraction: number): number => {
+    const target = pixelCount * fraction;
+    let acc = 0;
+    for (let l = 0; l < 256; l++) {
+      acc += histogram[l] ?? 0;
+      if (acc >= target) return l;
+    }
+    return maxL;
+  };
+
+  const span = Math.max(12, maxL - minL);
+  const q25 = findQuantile(0.25);
+  const q50 = findQuantile(0.5);
+  const q75 = findQuantile(0.75);
+
+  // Hybrid 25% threshold steps: balances perceptual quartiles with linear 25% steps
+  const t1 = Math.round(q25 * 0.6 + (minL + span * 0.25) * 0.4);
+  const t2 = Math.max(t1 + 4, Math.round(q50 * 0.6 + (minL + span * 0.5) * 0.4));
+  const t3 = Math.max(t2 + 4, Math.round(q75 * 0.6 + (minL + span * 0.75) * 0.4));
+
+  const avgR = rSum / pixelCount;
+  const avgG = gSum / pixelCount;
+  const avgB = bSum / pixelCount;
+
+  const layers: HTMLCanvasElement[] = [];
+  const layerBuffers: Uint8ClampedArray[] = [];
+  const layerCtxs: CanvasRenderingContext2D[] = [];
+
+  for (let b = 0; b < BAND_COUNT; b++) {
+    const canvas = document.createElement("canvas");
+    canvas.width = LAYER_SIZE;
+    canvas.height = LAYER_SIZE;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return { layers: [], ambientColors: [] };
+    layers.push(canvas);
+    layerCtxs.push(ctx);
+    layerBuffers.push(new Uint8ClampedArray(pixelCount * 4));
+  }
+
+  const w1 = Math.max(8, Math.round((t2 - t1) * 0.45));
+  const w2 = Math.max(8, Math.round((t3 - t2) * 0.45));
+  const w3 = Math.max(8, Math.round((maxL - t3) * 0.45));
+
+  const b0 = layerBuffers[0]!;
+  const b1 = layerBuffers[1]!;
+  const b2 = layerBuffers[2]!;
+  const b3 = layerBuffers[3]!;
+
+  for (let p = 0; p < pixelCount; p++) {
+    const i = p * 4;
+    const r = srcData[i] ?? 0;
+    const g = srcData[i + 1] ?? 0;
+    const b = srcData[i + 2] ?? 0;
+    const a = srcData[i + 3] ?? 255;
+    if (a < 16) continue;
+
+    const lum = lumMap[p] ?? 0;
+
+    // Soft smoothstep transitions across 25% threshold boundaries
+    const s1 = smoothstep(t1 - w1, t1 + w1, lum);
+    const s2 = smoothstep(t2 - w2, t2 + w2, lum);
+    const s3 = smoothstep(t3 - w3, t3 + w3, lum);
+
+    const k0 = 1 - s1;
+    const k1 = s1 * (1 - s2);
+    const k2 = s2 * (1 - s3);
+    const k3 = s3;
+
+    if (k0 > 0.004) {
+      b0[i] = clampByte(r * 2.8 + avgR * 0.35 + 24);
+      b0[i + 1] = clampByte(g * 2.8 + avgG * 0.35 + 24);
+      b0[i + 2] = clampByte(b * 2.8 + avgB * 0.35 + 24);
+      b0[i + 3] = clampByte(a * k0);
+    }
+    if (k1 > 0.004) {
+      b1[i] = clampByte(r * 1.7 + 26);
+      b1[i + 1] = clampByte(g * 1.7 + 26);
+      b1[i + 2] = clampByte(b * 1.7 + 26);
+      b1[i + 3] = clampByte(a * k1);
+    }
+    if (k2 > 0.004) {
+      b2[i] = clampByte(r * 1.55 + 28);
+      b2[i + 1] = clampByte(g * 1.55 + 28);
+      b2[i + 2] = clampByte(b * 1.55 + 28);
+      b2[i + 3] = clampByte(a * k2);
+    }
+    if (k3 > 0.004) {
+      b3[i] = clampByte(r * 1.35 + 42);
+      b3[i + 1] = clampByte(g * 1.35 + 42);
+      b3[i + 2] = clampByte(b * 1.35 + 42);
+      b3[i + 3] = clampByte(a * k3);
+    }
+  }
+
+  const scratch = document.createElement("canvas");
+  scratch.width = LAYER_SIZE;
+  scratch.height = LAYER_SIZE;
+  const scratchCtx = scratch.getContext("2d");
+
+  for (let b = 0; b < BAND_COUNT; b++) {
+    const ctx = layerCtxs[b];
+    const buf = layerBuffers[b];
+    if (!ctx || !buf) continue;
+    const imgData = new ImageData(new Uint8ClampedArray(buf), LAYER_SIZE, LAYER_SIZE);
+    if (scratchCtx) {
+      scratchCtx.putImageData(imgData, 0, 0);
+      ctx.save();
+      ctx.globalAlpha = 0.65;
+      ctx.drawImage(scratch, 0, 0);
+      ctx.filter = "blur(3px)";
+      ctx.globalAlpha = 0.75;
+      ctx.drawImage(scratch, 0, 0);
+      ctx.restore();
+    } else {
+      ctx.putImageData(imgData, 0, 0);
+    }
+  }
+
+  const palette = extractPaletteFromImageData(srcData, LAYER_SIZE, LAYER_SIZE);
+  const ambientColors: Rgb[] = [
+    palette.dominant,
+    palette.accent,
+    palette.colors[1] ?? palette.secondary,
+  ];
+
+  return { layers, ambientColors };
+}
 
 export class AlbumCover extends Component {
   static observedAttributes = ["src", "alt", "playing"];
 
   private art: HTMLDivElement | null = null;
-  private vinyl: HTMLImageElement | null = null;
+  private glowEl: HTMLDivElement | null = null;
+  private vinylRotor: HTMLDivElement | null = null;
+  private peaksCanvas: HTMLCanvasElement | null = null;
+  private peaksCtx: CanvasRenderingContext2D | null = null;
   private spin: Animation | null = null;
+  private spinRate = 0;
+
+  private bandLayers: HTMLCanvasElement[] = [];
+  private ambientColors: Rgb[] = [];
+  private builtSrc: string | null = null;
+  private layerBuildId = 0;
+  private envelope = new AdaptivePeakEnvelope();
+  private peaksRaf = 0;
+  private lastFrameTime = 0;
+  private breathPhase = 0;
+  private lightPhase = 0;
+  private playing = false;
+  private hasCover = false;
 
   protected override render(): void {
-    const fragment = template.content.cloneNode(true) as DocumentFragment;
-    this.appendChild(fragment);
-    this.art = this.querySelector<HTMLDivElement>(".album-cover__art");
-    this.vinyl = this.querySelector<HTMLImageElement>(".album-cover__vinyl");
-    if (this.vinyl) {
-      this.vinyl.src = vinylUrl;
-      this.spin = this.vinyl.animate(
-        [{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }],
-        { duration: 4000, iterations: Infinity, easing: "linear" },
-      );
-      this.spin.pause();
+    if (!this.art) {
+      const fragment = template.content.cloneNode(true) as DocumentFragment;
+      this.appendChild(fragment);
+      this.art = this.querySelector<HTMLDivElement>(".album-cover__art");
+      this.glowEl = this.querySelector<HTMLDivElement>(".album-cover__glow");
+      this.vinylRotor = this.querySelector<HTMLDivElement>(".album-cover__vinyl-rotor");
+      this.peaksCanvas = this.querySelector<HTMLCanvasElement>(".album-cover__peaks");
+      if (this.peaksCanvas) {
+        this.peaksCanvas.width = LAYER_SIZE;
+        this.peaksCanvas.height = LAYER_SIZE;
+        this.peaksCtx = this.peaksCanvas.getContext("2d");
+      }
+      if (this.vinylRotor) {
+        this.vinylRotor.innerHTML = vinylSvg;
+        this.spin = this.vinylRotor.animate(
+          [{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }],
+          { duration: 4000, iterations: Infinity, easing: "linear" },
+        );
+        this.spin.pause();
+      }
     }
     this.applySource();
     this.applyPlaying();
+  }
+
+  disconnectedCallback(): void {
+    if (this.peaksRaf) {
+      cancelAnimationFrame(this.peaksRaf);
+      this.peaksRaf = 0;
+    }
   }
 
   protected attributeChangedCallback(): void {
@@ -39,25 +300,227 @@ export class AlbumCover extends Component {
     this.applyPlaying();
   }
 
+  setPeaks(peaks: AudioPeaks): void {
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reducedMotion) {
+      this.envelope.clearTargets();
+      return;
+    }
+
+    if ((this.envelope.setTargets(peaks) || this.playing) && !this.peaksRaf) {
+      this.lastFrameTime = performance.now();
+      this.peaksRaf = requestAnimationFrame(this.tickPeaks);
+    }
+  }
+
+  private tickPeaks = (now: number): void => {
+    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrameTime) / 1000));
+    this.lastFrameTime = now;
+
+    const low = this.envelope.display[0] ?? 0;
+    if (this.playing) {
+      this.breathPhase += dt * 1.8;
+      this.lightPhase += dt * (0.55 + low * 1.35);
+    }
+
+    const active = this.envelope.step(dt, COVER_ENVELOPE);
+    const spinning = this.stepSpinRate(dt);
+    this.drawPeaks();
+    this.updateGlow();
+
+    if (active || spinning || (this.playing && this.hasCover)) {
+      this.peaksRaf = requestAnimationFrame(this.tickPeaks);
+    } else {
+      this.peaksRaf = 0;
+    }
+  };
+
+  private stepSpinRate(dt: number): boolean {
+    if (!this.spin) return false;
+    const tLow = this.envelope.target[0] ?? 0;
+    const tMid = this.envelope.target[1] ?? 0;
+    const tHigh = ((this.envelope.target[2] ?? 0) + (this.envelope.target[3] ?? 0)) * 0.5;
+    const liveEnergy = Math.min(1, tLow * 0.6 + tMid * 0.25 + tHigh * 0.15);
+
+    const threshold = 0.24;
+    const activePeak = this.playing && liveEnergy > threshold;
+    const targetRate = activePeak ? 0.8 + ((liveEnergy - threshold) / (1 - threshold)) * 2.4 : 0;
+
+    // Fast step kick on peak, snappy brake to 0 between peaks
+    const tau = targetRate > this.spinRate ? 0.024 : 0.085;
+    const coeff = 1 - Math.exp(-dt / tau);
+    this.spinRate += (targetRate - this.spinRate) * coeff;
+
+    if (this.spinRate <= 0.05 && targetRate === 0) {
+      this.spinRate = 0;
+      this.spin.updatePlaybackRate(0);
+      this.spin.pause();
+      return false;
+    }
+
+    if (this.spin.playState !== "running") {
+      this.spin.play();
+    }
+    this.spin.updatePlaybackRate(this.spinRate);
+    return true;
+  }
+
+  private updateGlow(): void {
+    if (!this.glowEl) return;
+    if (!this.hasCover) {
+      this.glowEl.style.opacity = "0";
+      this.glowEl.style.transform = "scale(1)";
+      return;
+    }
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reducedMotion) {
+      this.glowEl.style.opacity = "0.55";
+      this.glowEl.style.transform = "scale(1.02)";
+      return;
+    }
+    const glow = computeBreathGlow(this.envelope, this.breathPhase, this.playing);
+    this.glowEl.style.opacity = (0.42 + glow * 0.56).toFixed(3);
+    this.glowEl.style.transform = `scale(${(1 + glow * 0.065).toFixed(4)})`;
+  }
+
+  private drawPeaks(): void {
+    if (!this.peaksCanvas || !this.peaksCtx) return;
+    const ctx = this.peaksCtx;
+    const { width, height } = this.peaksCanvas;
+    ctx.clearRect(0, 0, width, height);
+
+    if (this.bandLayers.length === 0 && this.ambientColors.length === 0) return;
+
+    ctx.save();
+    ctx.globalCompositeOperation = "screen";
+    for (let i = 0; i < BAND_COUNT; i++) {
+      const level = this.envelope.display[i] ?? 0;
+      const layer = this.bandLayers[i];
+      if (!layer || level <= 0.008) continue;
+      ctx.globalAlpha = Math.min(0.92, Math.pow(level, 0.82) * 0.9);
+      ctx.drawImage(layer, 0, 0, width, height);
+    }
+
+    if (this.ambientColors.length > 0 && (this.playing || this.envelope.hasEnergy())) {
+      const low = this.envelope.display[0] ?? 0;
+      const mid = this.envelope.display[1] ?? 0;
+      const highMid = this.envelope.display[2] ?? 0;
+      const high = this.envelope.display[3] ?? 0;
+      const highFlash = Math.min(1, high * 0.8 + highMid * 0.35);
+
+      const orbs: Array<{
+        color: Rgb;
+        cx: number;
+        cy: number;
+        radius: number;
+        alpha: number;
+      }> = [
+        {
+          color: this.ambientColors[0]!,
+          cx: width * (0.5 + Math.cos(this.lightPhase * 0.8) * 0.26),
+          cy: height * (0.5 + Math.sin(this.lightPhase * 0.65) * 0.26),
+          radius: width * (0.56 + low * 0.18),
+          alpha: (this.playing ? 0.1 : 0.04) + low * 0.26 + mid * 0.08,
+        },
+        {
+          color: this.ambientColors[1] ?? this.ambientColors[0]!,
+          cx: width * (0.5 + Math.sin(this.lightPhase * 1.1 + 1.8) * 0.28),
+          cy: height * (0.5 + Math.cos(this.lightPhase * 0.9 + 1.1) * 0.28),
+          radius: width * (0.48 + highFlash * 0.18),
+          alpha: (this.playing ? 0.08 : 0.03) + highFlash * 0.28,
+        },
+        {
+          color: this.ambientColors[2] ?? this.ambientColors[0]!,
+          cx: width * (0.5 + Math.cos(this.lightPhase * 0.7 + 3.4) * 0.24),
+          cy: height * (0.5 + Math.sin(this.lightPhase * 1.05 + 2.5) * 0.24),
+          radius: width * (0.44 + mid * 0.14),
+          alpha: (this.playing ? 0.06 : 0.02) + (mid * 0.6 + highFlash * 0.4) * 0.2,
+        },
+      ];
+
+      ctx.globalAlpha = 1;
+      for (const orb of orbs) {
+        if (orb.alpha <= 0.004) continue;
+        const grad = ctx.createRadialGradient(orb.cx, orb.cy, 0, orb.cx, orb.cy, orb.radius);
+        grad.addColorStop(0, rgbToRgba(orb.color, Math.min(0.45, orb.alpha)));
+        grad.addColorStop(0.55, rgbToRgba(orb.color, Math.min(0.22, orb.alpha * 0.45)));
+        grad.addColorStop(1, rgbToRgba(orb.color, 0));
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, width, height);
+      }
+    }
+
+    ctx.restore();
+  }
+
   private applyPlaying(): void {
     const playing = this.getAttribute("playing") === "true";
-    if (!this.spin) return;
-    if (playing) {
-      this.spin.playbackRate = 1;
-      this.spin.play();
-    } else {
-      this.spin.updatePlaybackRate(0);
+    this.playing = playing;
+    if (!playing) {
+      this.envelope.clearTargets();
     }
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reducedMotion) {
+      this.spinRate = 0;
+      this.spin?.pause();
+    } else if ((playing || this.spinRate > 0) && !this.peaksRaf) {
+      this.lastFrameTime = performance.now();
+      this.peaksRaf = requestAnimationFrame(this.tickPeaks);
+    }
+    this.updateGlow();
   }
 
   private applySource(): void {
     if (!this.art) return;
     const src = this.getAttribute("src");
     if (src) {
-      this.art.style.backgroundImage = `url("${src}")`;
+      this.hasCover = true;
+      const bgUrl = `url("${src}")`;
+      this.art.style.backgroundImage = bgUrl;
+      if (this.glowEl) {
+        this.glowEl.style.backgroundImage = bgUrl;
+      }
       this.art.setAttribute("role", "img");
       this.art.setAttribute("aria-label", this.getAttribute("alt") ?? "");
+      this.updateGlow();
+      if (src !== this.builtSrc) {
+        this.builtSrc = src;
+        const buildId = ++this.layerBuildId;
+        this.bandLayers = [];
+        this.ambientColors = [];
+        this.drawPeaks();
+        void loadCoverImage(src)
+          .then((img) => {
+            if (buildId !== this.layerBuildId) return;
+            const baked = buildBandLayers(img);
+            this.bandLayers = baked.layers;
+            this.ambientColors = baked.ambientColors;
+          })
+          .catch(() => {
+            if (buildId === this.layerBuildId) {
+              this.bandLayers = [];
+              this.ambientColors = [];
+            }
+          });
+      }
     } else {
+      this.hasCover = false;
+      this.builtSrc = null;
+      this.layerBuildId++;
+      this.bandLayers = [];
+      this.ambientColors = [];
+      this.envelope.reset();
+      this.drawPeaks();
+      this.updateGlow();
+      if (this.glowEl) {
+        this.glowEl.style.backgroundImage = "";
+      }
       this.art.style.backgroundImage = "";
       this.art.removeAttribute("role");
       this.art.removeAttribute("aria-label");

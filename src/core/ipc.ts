@@ -4,6 +4,7 @@ export interface Track {
   artist: string;
   duration_ms: number;
   thumbnail_url?: string;
+  avatar_url?: string;
 }
 
 export type PlaybackStatus =
@@ -21,8 +22,11 @@ export interface PlayerState {
   volume: number;
 }
 
+export type AudioPeaks = [number, number, number, number];
+
 export interface IpcEventMap {
   "player:state": PlayerState;
+  "player:peaks": AudioPeaks;
 }
 
 export async function invoke<T>(
@@ -92,4 +96,10 @@ export function onPlayerState(
   handler: (state: PlayerState) => void,
 ): () => void {
   return listen("player:state", handler);
+}
+
+export function onPlayerPeaks(
+  handler: (peaks: AudioPeaks) => void,
+): () => void {
+  return listen("player:peaks", handler);
 }

@@ -4,31 +4,93 @@ album-metadata {
   margin-top: var(--space-16);
 }
 
-.album-metadata__row {
-  display: flex;
-  width: 100%;
-  align-items: flex-end;
-  gap: var(--space-4);
+.album-metadata {
+  position: relative;
 }
 
-.album-metadata__title {
-  flex: 1;
+.album-metadata__row {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.album-metadata__line {
+  position: relative;
+  display: grid;
+  max-width: 100%;
+}
+
+.album-metadata__title,
+.album-metadata__title-glow {
+  grid-area: 1 / 1;
   min-width: 0;
   font-size: var(--font-size-display);
-  color: var(--color-primary);
-  text-align: right;
+  text-align: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.album-metadata__author-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.album-metadata__avatar {
+  width: var(--space-6);
+  height: var(--space-6);
+  flex: none;
+  border-radius: 50%;
+  background: var(--color-mica);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  outline: var(--border-width) solid var(--color-outline);
+  outline-offset: 0;
+}
+
+.album-metadata__avatar[hidden] {
+  display: none;
 }
 
 .album-metadata__info {
-  flex: 1;
   min-width: 0;
   font-size: var(--font-size-lg);
   color: var(--color-secondary);
-  text-align: left;
+  text-align: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.album-metadata__title {
+  position: relative;
+  z-index: 1;
+  color: var(--color-primary);
+}
+
+.album-metadata__info {
+  position: relative;
+  z-index: 1;
+  color: var(--color-secondary);
+}
+
+.album-metadata__glow-text {
+  z-index: 0;
+  pointer-events: none;
+  user-select: none;
+  padding: var(--space-2) var(--space-3);
+  margin: calc(var(--space-2) * -1) calc(var(--space-3) * -1);
+  color: var(--color-interaction);
+  -webkit-text-stroke: var(--focus-width) var(--color-interaction);
+  filter: blur(var(--space-2));
+  opacity: 0.18;
+  will-change: opacity;
 }

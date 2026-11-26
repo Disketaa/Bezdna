@@ -418,13 +418,15 @@ fn parse_track(value: &Value) -> Option<Track> {
         .or_else(|| text(&value["user"], "username"))
         .unwrap_or_default();
     let duration_ms = value["duration"].as_u64().unwrap_or(0);
-    let artwork = text(value, "artwork_url").or_else(|| text(&value["user"], "avatar_url"));
+    let avatar = text(&value["user"], "avatar_url");
+    let artwork = text(value, "artwork_url").or_else(|| avatar.clone());
     Some(Track {
         id: format!("{ID_PREFIX}{id}"),
         title,
         artist,
         duration_ms,
         thumbnail_url: artwork,
+        avatar_url: avatar,
     })
 }
 

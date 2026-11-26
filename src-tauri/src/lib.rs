@@ -38,15 +38,19 @@ pub fn run() {
     tauri::Builder::default()
         .setup(move |app| {
             let handle = app.handle().clone();
+            let peaks_handle = app.handle().clone();
             let state_fn: audio::StateFn = Arc::new(move |state| {
                 let _ = handle.emit("player:state", state);
+            });
+            let peaks_fn: audio::PeaksFn = Arc::new(move |peaks| {
+                let _ = peaks_handle.emit("player:peaks", peaks);
             });
             let proxy = config.proxy();
             let pool = HttpPool::new(proxy.as_deref()).unwrap_or_else(|err| {
                 tracing::error!(error = %err, "failed to init pooled http client with proxy");
                 HttpPool::new(None).expect("http pool without proxy")
             });
-            let engine = audio::AudioEngine::new(state_fn, pool.clone());
+            let engine = audio::AudioEngine::new(state_fn, peaks_fn, pool.clone());
             tracing::info!("primary source: soundcloud");
             let source: Box<dyn MusicSource> = Box::new(SoundCloudSource::from_pool(&pool));
             let prefetch = PrefetchSlot::new();

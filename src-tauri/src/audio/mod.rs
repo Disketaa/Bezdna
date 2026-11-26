@@ -9,6 +9,7 @@
 
 pub mod hls_reader;
 pub mod http_reader;
+pub mod peaks;
 pub mod ring_buffer;
 pub mod symphonia_source;
 
@@ -26,10 +27,11 @@ use crate::error::AppError;
 use crate::http_pool::HttpPool;
 use hls_reader::HlsSession;
 use http_reader::HttpRangeReader;
-use ring_buffer::{PcmRing, RingOutputSource};
+use ring_buffer::{PcmRing, RingOutputSource, TAPE_PAUSED, TAPE_STOPPING};
 use symphonia_source::SymphoniaSource;
 
 const TICK: Duration = Duration::from_millis(250);
+const PEAK_TICK: Duration = Duration::from_millis(22);
 const PCM_RING_SECS: usize = 4;
 const STARTUP_PCM_MS: usize = 400;
 
@@ -53,6 +55,7 @@ pub struct PlayerState {
 }
 
 pub type StateFn = Arc<dyn Fn(PlayerState) + Send + Sync>;
+pub type PeaksFn = Arc<dyn Fn([u8; 4]) + Send + Sync>;
 
 pub enum EngineCommand {
     Play {
@@ -137,13 +140,13 @@ pub struct AudioEngine {
 }
 
 impl AudioEngine {
-    pub fn new(state_fn: StateFn, pool: HttpPool) -> Self {
+    pub fn new(state_fn: StateFn, peaks_fn: PeaksFn, pool: HttpPool) -> Self {
         let (tx, rx) = std::sync::mpsc::channel();
         let startup_active = Arc::new(AtomicBool::new(false));
         let startup_flag = startup_active.clone();
         if let Err(err) = thread::Builder::new()
             .name("audio-engine".to_string())
-            .spawn(move || run_engine(rx, state_fn, pool, startup_flag))
+            .spawn(move || run_engine(rx, state_fn, peaks_fn, pool, startup_flag))
         {
             tracing::error!(error = %err, "failed to spawn audio engine thread");
         }
@@ -158,14 +161,26 @@ impl AudioEngine {
 fn run_engine(
     rx: Receiver<EngineCommand>,
     state_fn: StateFn,
+    peaks_fn: PeaksFn,
     pool: HttpPool,
     startup_active: Arc<AtomicBool>,
 ) {
     let mut engine = EngineState::new(pool, startup_active);
     loop {
-        match rx.recv_timeout(TICK) {
-            Ok(command) => engine.handle(command, &state_fn),
-            Err(RecvTimeoutError::Timeout) => engine.tick(&state_fn),
+        let wait = if engine.is_active_loop() {
+            PEAK_TICK
+        } else {
+            TICK
+        };
+        match rx.recv_timeout(wait) {
+            Ok(command) => {
+                engine.handle(command, &state_fn);
+                engine.emit_peaks(&peaks_fn);
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                engine.tick(&state_fn);
+                engine.emit_peaks(&peaks_fn);
+            }
             Err(RecvTimeoutError::Disconnected) => break,
         }
     }
@@ -218,6 +233,7 @@ struct EngineState {
     volume: f32,
     status: PlaybackStatus,
     last_emit: Instant,
+    last_peaks_packed: u32,
     pool: HttpPool,
     startup_active: Arc<AtomicBool>,
 }
@@ -234,8 +250,51 @@ impl EngineState {
             volume: 1.0,
             status: PlaybackStatus::Idle,
             last_emit: Instant::now(),
+            last_peaks_packed: 0,
             pool,
             startup_active,
+        }
+    }
+
+    fn is_active_loop(&self) -> bool {
+        self.status == PlaybackStatus::Playing
+            || (self.status == PlaybackStatus::Paused
+                && self
+                    .session
+                    .as_ref()
+                    .is_some_and(|s| s.ring.tape_mode() == TAPE_STOPPING))
+    }
+
+    fn emit_peaks(&mut self, peaks_fn: &PeaksFn) {
+        let active = (self.status == PlaybackStatus::Playing
+            || (self.status == PlaybackStatus::Paused
+                && self
+                    .session
+                    .as_ref()
+                    .is_some_and(|s| s.ring.tape_mode() == TAPE_STOPPING)))
+            && self.volume > 0.001;
+        let raw_packed = if active {
+            self.session.as_ref().map(|s| s.ring.peaks()).unwrap_or(0)
+        } else {
+            0
+        };
+        let packed = if raw_packed == 0 {
+            0
+        } else if self.volume >= 0.999 {
+            raw_packed
+        } else {
+            let scale = self.volume.clamp(0.0, 1.0).powf(0.75);
+            let bands = peaks::unpack_peaks(raw_packed);
+            peaks::pack_peaks([
+                ((bands[0] as f32) * scale).round() as u8,
+                ((bands[1] as f32) * scale).round() as u8,
+                ((bands[2] as f32) * scale).round() as u8,
+                ((bands[3] as f32) * scale).round() as u8,
+            ])
+        };
+        if packed != self.last_peaks_packed {
+            self.last_peaks_packed = packed;
+            peaks_fn(peaks::unpack_peaks(packed));
         }
     }
 
@@ -350,16 +409,21 @@ impl EngineState {
                 self.start_playback(prefetched, state_fn);
             }
             EngineCommand::Pause => {
-                if let Some(player) = &self.player {
-                    player.pause();
-                    if self.status == PlaybackStatus::Playing {
-                        self.status = PlaybackStatus::Paused;
-                        self.emit(state_fn);
+                if self.player.is_some() && self.status == PlaybackStatus::Playing {
+                    if let Some(session) = &self.session {
+                        session.ring.request_tape_stop();
+                    } else if let Some(player) = &self.player {
+                        player.pause();
                     }
+                    self.status = PlaybackStatus::Paused;
+                    self.emit(state_fn);
                 }
             }
             EngineCommand::Resume => {
                 if let Some(player) = &self.player {
+                    if let Some(session) = &self.session {
+                        session.ring.request_tape_start();
+                    }
                     player.play();
                     if self.status == PlaybackStatus::Paused {
                         self.status = PlaybackStatus::Playing;
@@ -405,11 +469,26 @@ impl EngineState {
             player.append(RingOutputSource::new(session.ring.clone()));
             player.play();
             self.status = PlaybackStatus::Playing;
+        } else if self.status == PlaybackStatus::Paused {
+            player.pause();
         }
         self.emit(state_fn);
     }
 
     fn tick(&mut self, state_fn: &StateFn) {
+        if self.status == PlaybackStatus::Paused
+            && self
+                .session
+                .as_ref()
+                .is_some_and(|s| s.ring.tape_mode() == TAPE_PAUSED)
+        {
+            if let Some(player) = &self.player {
+                if !player.is_paused() {
+                    player.pause();
+                }
+            }
+        }
+
         if self.status == PlaybackStatus::Playing && self.player.as_ref().is_some_and(Player::empty)
         {
             self.status = PlaybackStatus::Ended;
