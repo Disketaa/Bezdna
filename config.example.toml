@@ -1,0 +1,24 @@
+# MusicStreamer configuration (copy to config.toml in the app config dir).
+# Location (Windows): %APPDATA%\MusicStreamer\MusicStreamer\config.toml
+# Secrets (Last.fm API key) are read from the LASTFM_API_KEY env var first,
+# then from `lastfm.api_key` below. Never commit a real key.
+
+[general]
+log_level = "info"
+
+[sources]
+# Path to the yt-dlp sidecar binary. If omitted, "yt-dlp" is resolved from PATH.
+# yt_dlp_path = "C:/tools/yt-dlp.exe"
+search_limit = 10
+
+[lastfm]
+# api_key = "your-key-here"
+cache_ttl_secs = 604800
+
+[radio]
+w_track = 0.35
+w_artist = 0.25
+w_personal = 0.15
+w_explore = 0.10
+exclude_recent = 50
+seed = 5138128

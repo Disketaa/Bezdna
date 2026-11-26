@@ -1,0 +1,9 @@
+/target
+/node_modules
+/dist
+/src-tauri/target
+/src-tauri/gen
+*.log
+/config.toml
+/src-tauri/config.toml
+.DS_Store
