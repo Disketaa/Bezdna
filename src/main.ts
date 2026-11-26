@@ -6,6 +6,8 @@ import "@fontsource/inter/cyrillic-400.css";
 import "@fontsource/inter/cyrillic-500.css";
 import "@fontsource/inter/cyrillic-600.css";
 import "@fontsource/inter/cyrillic-700.css";
+import globeUrl from "./assets/globe.svg?url";
+import signalUrl from "./assets/signal.svg?url";
 import "./styles/base.css";
 import "./styles/reveal-outline.css";
 import "./views/layout.css";
@@ -13,8 +15,8 @@ import "./components/album-cover";
 import type { AlbumCover } from "./components/album-cover";
 import "./components/album-metadata";
 import type { AlbumMetadata } from "./components/album-metadata";
-import "./components/discovery";
-import type { Discovery } from "./components/discovery";
+import "./components/stream";
+import type { Stream } from "./components/stream";
 import "./components/playback-dock";
 import "./components/transport-controls";
 import "./components/track-progress";
@@ -55,7 +57,7 @@ import {
 } from "./core/ipc";
 
 const SESSION_KEY = "music-streamer:session";
-type TabId = "search" | "explore" | "discovery" | "settings";
+type TabId = "explore" | "stream" | "settings";
 
 interface SavedSession {
   track: Track | null;
@@ -77,10 +79,10 @@ function loadSavedSession(): SavedSession | null {
     if (!parsed || typeof parsed !== "object") return null;
     const tab: TabId =
       parsed.activeTab === "explore" ||
-      parsed.activeTab === "discovery" ||
+      parsed.activeTab === "stream" ||
       parsed.activeTab === "settings"
         ? parsed.activeTab
-        : "search";
+        : "stream";
     return {
       track: parsed.track && typeof parsed.track.id === "string" ? parsed.track : null,
       queue: Array.isArray(parsed.queue) ? parsed.queue : [],
@@ -118,18 +120,14 @@ if (app) {
   const cover = document.createElement("album-cover") as AlbumCover;
   cover.setAttribute("alt", "");
   const meta = document.createElement("album-metadata") as AlbumMetadata;
-  meta.setAttribute("title", "Track name");
-  meta.setAttribute("author", "Kael");
-  meta.setAttribute("year", "2026");
-  meta.setAttribute("tracks", "12");
-  const discovery = document.createElement("discovery-block") as Discovery;
+  const stream = document.createElement("stream-block") as Stream;
   const row = document.createElement("div");
-  row.className = "discovery__row";
+  row.className = "stream__row";
   row.append(cover);
-  discovery.append(row, meta);
-  main.append(searchView, exploreView, discovery, settingsView);
+  stream.append(row, meta);
+  main.append(exploreView, stream, settingsView);
 
-  let activeTab: TabId = saved?.activeTab ?? "search";
+  let activeTab: TabId = saved?.activeTab ?? "stream";
   let currentTrack: Track | null = saved?.track ?? null;
   let queue: Track[] = saved?.queue ?? [];
   let queueIndex = saved?.queueIndex ?? -1;
@@ -171,29 +169,27 @@ if (app) {
     }
   };
 
-  const syncDiscoveryQueue = (): void => {
+  const syncStreamQueue = (): void => {
     const previousIndex =
       history.length > 0
         ? (history[history.length - 1] ?? -1)
         : queueIndex > 0
           ? queueIndex - 1
           : -1;
-    discovery.setQueue(queue, queueIndex, previousIndex);
+    stream.setQueue(queue, queueIndex, previousIndex);
   };
 
   const sidebar = document.createElement("nav");
   sidebar.className = "sidebar";
-  const primaryTabs: Array<{ id: TabId; label: string }> = [
-    { id: "search", label: "Search" },
-    { id: "explore", label: "Explore" },
-    { id: "discovery", label: "Discovery" },
+  const primaryTabs: Array<{ id: TabId; label: string; icon?: string }> = [
+    { id: "stream", label: "Stream", icon: signalUrl },
+    { id: "explore", label: "Explore", icon: globeUrl },
   ];
   const tabButtons = new Map<TabId, HTMLButtonElement>();
   const setTab = (nextId: TabId): void => {
     activeTab = nextId;
-    searchView.hidden = nextId !== "search";
     exploreView.hidden = nextId !== "explore";
-    discovery.hidden = nextId !== "discovery";
+    stream.hidden = nextId !== "stream";
     settingsView.hidden = nextId !== "settings";
     for (const [id, btn] of tabButtons) {
       btn.classList.toggle("sidebar__item--active", id === nextId);
@@ -208,7 +204,15 @@ if (app) {
     const button = document.createElement("button");
     button.className = "sidebar__item reveal-outline";
     button.type = "button";
-    button.textContent = tab.label;
+    if (tab.icon) {
+      const iconEl = document.createElement("span");
+      iconEl.className = "sidebar__icon";
+      iconEl.setAttribute("aria-hidden", "true");
+      iconEl.style.maskImage = `url("${tab.icon}")`;
+      iconEl.style.webkitMaskImage = `url("${tab.icon}")`;
+      button.appendChild(iconEl);
+    }
+    button.append(document.createTextNode(tab.label));
     button.addEventListener("click", () => setTab(tab.id));
     tabButtons.set(tab.id, button);
     sidebar.appendChild(button);
@@ -238,7 +242,7 @@ if (app) {
   dock.append(nowPlaying, transport, progress, volume);
 
   layout.append(sidebar, main);
-  app.replaceChildren(gradientCanvas, layout, dock);
+  app.replaceChildren(gradientCanvas, layout, searchView, dock);
   transport.querySelector(".transport-shuffle")?.toggleAttribute("toggled", shuffle);
   transport.querySelector(".transport-repeat")?.toggleAttribute("toggled", repeat);
 
@@ -248,6 +252,35 @@ if (app) {
   const resetTheme = (): void => {
     applyAccentColor(null);
     gradientCanvas.setPalette(null);
+  };
+
+  const clearNowPlaying = (): void => {
+    ++coverRequestId;
+    meta.setAttribute("title", "No track playing");
+    meta.setAttribute("author", "Search a track or start radio");
+    meta.removeAttribute("year");
+    meta.removeAttribute("tracks");
+    meta.setPlaying(false);
+    cover.removeAttribute("src");
+    cover.removeAttribute("cover-loading");
+    cover.setAttribute("alt", "");
+    cover.setAttribute("genre", "");
+    cover.setAttribute("playing", "false");
+    nowPlaying.removeAttribute("title");
+    nowPlaying.removeAttribute("artist");
+    nowPlaying.removeAttribute("cover");
+    nowPlaying.removeAttribute("cover-loading");
+    nowPlaying.removeAttribute("avatar");
+    nowPlaying.setLiked(false);
+    progress.setAttribute("position", "0");
+    progress.setAttribute("duration", "0");
+    progress.toggleAttribute("loading", false);
+    transport.toggleAttribute("playing", false);
+    transport.toggleAttribute("error", false);
+    transport.removeAttribute("error-message");
+    searchView.setActiveTrackId(null);
+    exploreView.setCurrentTrackFeedbackVisible(false);
+    resetTheme();
   };
 
   const likedOverride = new Map<string, boolean>();
@@ -351,10 +384,15 @@ if (app) {
 
     const coverUrl = track.thumbnail_url ?? "";
     if (!coverUrl) {
+      nowPlaying.removeAttribute("cover-loading");
+      cover.removeAttribute("cover-loading");
       cover.removeAttribute("src");
       resetTheme();
       return;
     }
+
+    nowPlaying.toggleAttribute("cover-loading", true);
+    cover.toggleAttribute("cover-loading", true);
 
     void fetchCoverBytes(track)
       .then(async (bytes) => {
@@ -362,6 +400,8 @@ if (app) {
         const objectUrl = createObjectUrlFromBytes(bytes);
         const previousCoverUrl = coverObjectUrl;
         coverObjectUrl = objectUrl;
+        nowPlaying.removeAttribute("cover-loading");
+        cover.removeAttribute("cover-loading");
         nowPlaying.setAttribute("cover", objectUrl);
         cover.setAttribute("src", objectUrl);
         if (previousCoverUrl && previousCoverUrl !== objectUrl) {
@@ -388,6 +428,8 @@ if (app) {
       .catch((error) => {
         if (requestId === coverRequestId) {
           console.warn("cover load failed", error);
+          nowPlaying.removeAttribute("cover-loading");
+          cover.removeAttribute("cover-loading");
           resetTheme();
         }
       });
@@ -484,7 +526,7 @@ if (app) {
       if (history.length > 100) history.shift();
     }
     queueIndex = index;
-    syncDiscoveryQueue();
+    syncStreamQueue();
     if (isRadioQueue) {
       void player
         .radioPlayIndex(index)
@@ -570,10 +612,10 @@ if (app) {
       if (idx >= 0) {
         queueIndex = idx;
       }
-      syncDiscoveryQueue();
+      syncStreamQueue();
       prefetchNext();
     } else {
-      syncDiscoveryQueue();
+      syncStreamQueue();
     }
   };
 
@@ -617,7 +659,7 @@ if (app) {
           radioSnapshot = res.snapshot;
           exploreView.setSnapshot(res.snapshot);
           queue = res.snapshot.items.map((i) => i.track);
-          syncDiscoveryQueue();
+          syncStreamQueue();
         }
         if (eventType === "dislike" && currentTrack?.id === targetTrack.id && queue.length > 0) {
           const nextIdx = Math.min(queueIndex, queue.length - 1);
@@ -650,11 +692,11 @@ if (app) {
       queueIndex = 0;
       history = [];
     }
-    syncDiscoveryQueue();
+    syncStreamQueue();
     playTrackItem(detail.track);
   });
 
-  discovery.addEventListener("queue-select", (event) => {
+  stream.addEventListener("queue-select", (event) => {
     const detail = (event as CustomEvent<{ index: number; track: Track }>).detail;
     if (detail.track.playable === false) return;
     if (detail.index === queueIndex) {
@@ -678,7 +720,7 @@ if (app) {
     playAtIndex(detail.index);
   });
 
-  discovery.addEventListener("queue-reorder", (event) => {
+  stream.addEventListener("queue-reorder", (event) => {
     const { fromIndex, toIndex, fromSlot, toSlot } = (
       event as CustomEvent<{
         fromIndex: number;
@@ -750,7 +792,68 @@ if (app) {
     prefetchedForIndex = -1;
     prefetchNext();
     saveSession();
-    syncDiscoveryQueue();
+    syncStreamQueue();
+  });
+
+  stream.addEventListener("queue-remove", (event) => {
+    const { index } = (event as CustomEvent<{ index: number; track?: Track }>).detail;
+    if (index < 0 || index >= queue.length) return;
+
+    const removedWasCurrent = index === queueIndex;
+    if (removedWasCurrent && currentTrack) {
+      submitCurrentListen(true, currentTrackFailed);
+    }
+
+    queue.splice(index, 1);
+    history = history
+      .filter((h) => h !== index)
+      .map((h) => (h > index ? h - 1 : h));
+
+    if (isRadioQueue && radioSnapshot) {
+      const items = [...radioSnapshot.items];
+      items.splice(index, 1);
+      const nextSnapshotIndex =
+        queue.length === 0
+          ? null
+          : index < queueIndex
+            ? queueIndex - 1
+            : Math.min(queueIndex, queue.length - 1);
+      radioSnapshot = {
+        ...radioSnapshot,
+        items,
+        current_index: nextSnapshotIndex,
+      };
+      exploreView.setSnapshot(radioSnapshot);
+    }
+
+    if (queue.length === 0) {
+      queueIndex = -1;
+      history = [];
+      currentTrack = null;
+      isPlaying = false;
+      prefetchedForIndex = -1;
+      void player.stop().catch(() => {});
+      clearNowPlaying();
+      saveSession();
+      syncStreamQueue();
+      return;
+    }
+
+    if (removedWasCurrent) {
+      const nextIdx = Math.min(index, queue.length - 1);
+      prefetchedForIndex = -1;
+      playAtIndex(nextIdx, false);
+      return;
+    }
+
+    if (index < queueIndex) {
+      queueIndex -= 1;
+    }
+
+    prefetchedForIndex = -1;
+    prefetchNext();
+    saveSession();
+    syncStreamQueue();
   });
 
   exploreView.addEventListener("radio-start", (event) => {
@@ -894,6 +997,17 @@ if (app) {
     (transport as TransportControls).press(which);
 
   const onKeyDown = (event: KeyboardEvent): void => {
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      (event.code === "KeyK" || event.key.toLowerCase() === "k" || event.keyCode === 75) &&
+      !event.repeat
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      searchView.focusSearch();
+      return;
+    }
     if (event.key === "F11" && !event.repeat) {
       event.preventDefault();
       void player.toggleFullscreen().catch(() => {
@@ -985,14 +1099,16 @@ if (app) {
       transport.querySelector<HTMLElement>(".transport-repeat")?.click();
     }
   };
-  window.addEventListener("keydown", onKeyDown);
+  window.addEventListener("keydown", onKeyDown, true);
 
   if (currentTrack) {
     setNowPlaying(currentTrack);
     progress.setAttribute("duration", String(Math.round(currentTrack.duration_ms / 1000)));
     searchView.setActiveTrackId(currentTrack.id);
+  } else {
+    clearNowPlaying();
   }
-  syncDiscoveryQueue();
+  syncStreamQueue();
 
   transport.addEventListener("transport-shuffle", (event) => {
     shuffle = (event as CustomEvent<{ active: boolean }>).detail.active;
@@ -1047,7 +1163,7 @@ if (app) {
   const unlistenPeaks = onPlayerPeaks((peaks) => {
     cover.setPeaks(peaks);
     meta.setPeaks(peaks);
-    discovery.setPeaks(peaks);
+    stream.setPeaks(peaks);
     transport.setPeaks(peaks);
     gradientCanvas.setPeaks(peaks);
   });
@@ -1088,7 +1204,7 @@ if (app) {
       transport.toggleAttribute("playing", playing);
       cover.setAttribute("playing", playing ? "true" : "false");
       meta.setPlaying(playing);
-      discovery.setPlaying(playing);
+      stream.setPlaying(playing);
       gradientCanvas.setPlaying(playing);
     }
     if (playing && lastStatus !== "playing") {
@@ -1108,7 +1224,7 @@ if (app) {
 
   import.meta.hot?.dispose(() => {
     if (skipTimer) window.clearTimeout(skipTimer);
-    window.removeEventListener("keydown", onKeyDown);
+    window.removeEventListener("keydown", onKeyDown, true);
     unlistenReveal();
     unlistenRadio();
     unlistenPeaks();

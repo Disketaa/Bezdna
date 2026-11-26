@@ -243,7 +243,7 @@ function buildBandLayers(img: HTMLImageElement): BakedCover {
 }
 
 export class AlbumCover extends Component {
-  static observedAttributes = ["src", "alt", "playing", "genre"];
+  static observedAttributes = ["src", "alt", "playing", "genre", "cover-loading"];
 
   private frontArt: HTMLDivElement | null = null;
   private backArt: HTMLDivElement | null = null;
@@ -344,7 +344,7 @@ export class AlbumCover extends Component {
   }
 
   protected attributeChangedCallback(name: string): void {
-    if (name === "src" || name === "alt") {
+    if (name === "src" || name === "alt" || name === "cover-loading") {
       this.applySource();
     } else if (name === "playing") {
       this.applyPlaying();
@@ -532,6 +532,7 @@ export class AlbumCover extends Component {
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (src) {
       this.hasCover = true;
+      this.frontArt.classList.remove("cover-loading");
       const bgUrl = `url("${src}")`;
       if (this.glowEl) {
         this.glowEl.style.backgroundImage = bgUrl;
@@ -585,6 +586,7 @@ export class AlbumCover extends Component {
       }
     } else {
       this.hasCover = false;
+      this.frontArt.classList.toggle("cover-loading", this.hasAttribute("cover-loading"));
       this.builtSrc = null;
       this.layerBuildId++;
       this.bandLayers = [];

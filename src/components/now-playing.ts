@@ -1,7 +1,7 @@
 import heartUrl from "../assets/heart.svg?url";
 import heartFilledUrl from "../assets/heart_filled.svg?url";
 import { Component } from "../core/component";
-import { formatTrackTitle } from "../core/track-format";
+import { renderTrackTitle } from "../core/track-format";
 import "./author-avatar";
 import type { AuthorAvatar } from "./author-avatar";
 import "./icon-button";
@@ -23,7 +23,7 @@ template.innerHTML = `
 `;
 
 export class NowPlaying extends Component {
-  static observedAttributes = ["title", "artist", "cover", "avatar"];
+  static observedAttributes = ["title", "artist", "cover", "cover-loading", "avatar"];
 
   private coverEl: HTMLDivElement | null = null;
   private titleEl: HTMLSpanElement | null = null;
@@ -64,12 +64,14 @@ export class NowPlaying extends Component {
 
   private apply(): void {
     const artist = this.getAttribute("artist") ?? "";
-    const title = formatTrackTitle(this.getAttribute("title") ?? "", artist);
-    if (this.titleEl) this.titleEl.textContent = title;
+    renderTrackTitle(this.titleEl, this.getAttribute("title") ?? "", artist);
     if (this.artistEl) this.artistEl.textContent = artist;
     if (this.coverEl) {
       const src = this.getAttribute("cover");
-      this.coverEl.hidden = !src;
+      const loading = this.hasAttribute("cover-loading") && !src;
+      const hasTrack = Boolean(src || this.getAttribute("title") || artist);
+      this.coverEl.hidden = !hasTrack;
+      this.coverEl.classList.toggle("cover-loading", loading);
       this.coverEl.style.backgroundImage = src ? `url("${src}")` : "";
     }
     this.avatarEl?.setSrc(this.getAttribute("avatar"));

@@ -14,6 +14,10 @@ volume-control {
   flex: none;
 }
 
+.volume .range:active {
+  cursor: pointer;
+}
+
 .volume .range__fill {
   transition:
     width var(--motion-base) var(--ease-standard),

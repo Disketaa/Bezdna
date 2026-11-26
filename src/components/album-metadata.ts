@@ -1,7 +1,7 @@
 import { Component } from "../core/component";
 import type { AudioPeaks } from "../core/ipc";
 import { DEFAULT_GLOW_ENVELOPE, GlowEnvelopeLoop } from "../core/peaks-envelope";
-import { formatTrackTitle } from "../core/track-format";
+import { formatTrackTitle, renderTrackTitle } from "../core/track-format";
 import "./album-metadata.css";
 
 const template = document.createElement("template");
@@ -64,10 +64,11 @@ export class AlbumMetadata extends Component {
   }
 
   private applyText(): void {
+    const rawTitle = this.getAttribute("title") ?? "";
     const author = this.getAttribute("author") ?? "";
-    const title = formatTrackTitle(this.getAttribute("title") ?? "", author);
+    const title = formatTrackTitle(rawTitle, author);
     const info = this.composeInfo();
-    if (this.titleEl) this.titleEl.textContent = title;
+    renderTrackTitle(this.titleEl, rawTitle, author);
     if (this.titleGlowEl) this.titleGlowEl.textContent = title;
     if (this.infoEl) this.infoEl.textContent = info;
   }

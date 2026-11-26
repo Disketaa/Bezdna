@@ -1,6 +1,9 @@
 import { Component } from "../core/component";
+import { getCachedAvatarUrl, getCachedCoverUrl } from "../core/cover";
 import type { StreamFailureKind, Track } from "../core/ipc";
-import { formatTrackTitle } from "../core/track-format";
+import { renderTrackTitle } from "../core/track-format";
+import "./author-avatar";
+import type { AuthorAvatar } from "./author-avatar";
 import "./track-row.css";
 
 const BADGE_LABELS: Record<StreamFailureKind, string> = {
@@ -15,10 +18,14 @@ const BADGE_LABELS: Record<StreamFailureKind, string> = {
 
 const template = document.createElement("template");
 template.innerHTML = `
-  <button class="track-row__button reveal-outline" type="button">
+  <button class="track-row__button" type="button">
+    <span class="track-row__cover" aria-hidden="true"></span>
     <span class="track-row__title"></span>
     <span class="track-row__badge" hidden></span>
-    <span class="track-row__artist"></span>
+    <span class="track-row__author">
+      <span class="track-row__artist"></span>
+      <author-avatar class="track-row__avatar" hidden></author-avatar>
+    </span>
   </button>
 `;
 
@@ -28,29 +35,43 @@ export class TrackRow extends Component {
   track: Track | null = null;
 
   private buttonEl: HTMLButtonElement | null = null;
+  private coverEl: HTMLSpanElement | null = null;
   private titleEl: HTMLSpanElement | null = null;
   private badgeEl: HTMLSpanElement | null = null;
   private artistEl: HTMLSpanElement | null = null;
+  private avatarEl: AuthorAvatar | null = null;
+  private rendered = false;
+  private coverRequestId = 0;
+  private avatarRequestId = 0;
+  private loadedCoverKey: string | null = null;
+  private loadedAvatarKey: string | null = null;
 
   protected override render(): void {
-    const fragment = template.content.cloneNode(true) as DocumentFragment;
-    this.appendChild(fragment);
-    this.buttonEl = this.querySelector<HTMLButtonElement>(".track-row__button");
-    this.titleEl = this.querySelector<HTMLSpanElement>(".track-row__title");
-    this.badgeEl = this.querySelector<HTMLSpanElement>(".track-row__badge");
-    this.artistEl = this.querySelector<HTMLSpanElement>(".track-row__artist");
-    this.buttonEl?.addEventListener("click", () => {
-      if (this.track && this.track.playable !== false) {
-        this.dispatchEvent(
-          new CustomEvent("track-select", {
-            detail: { track: this.track },
-            bubbles: true,
-            composed: true,
-          }),
-        );
-      }
-    });
+    if (!this.rendered) {
+      this.rendered = true;
+      const fragment = template.content.cloneNode(true) as DocumentFragment;
+      this.appendChild(fragment);
+      this.buttonEl = this.querySelector<HTMLButtonElement>(".track-row__button");
+      this.coverEl = this.querySelector<HTMLSpanElement>(".track-row__cover");
+      this.titleEl = this.querySelector<HTMLSpanElement>(".track-row__title");
+      this.badgeEl = this.querySelector<HTMLSpanElement>(".track-row__badge");
+      this.artistEl = this.querySelector<HTMLSpanElement>(".track-row__artist");
+      this.avatarEl = this.querySelector<AuthorAvatar>(".track-row__avatar");
+      this.buttonEl?.addEventListener("click", () => {
+        if (this.track && this.track.playable !== false) {
+          this.dispatchEvent(
+            new CustomEvent("track-select", {
+              detail: { track: this.track },
+              bubbles: true,
+              composed: true,
+            }),
+          );
+        }
+      });
+    }
     this.apply();
+    this.applyCover();
+    this.applyAvatar();
   }
 
   protected attributeChangedCallback(): void {
@@ -60,14 +81,68 @@ export class TrackRow extends Component {
   setTrack(track: Track): void {
     this.track = track;
     this.apply();
+    this.applyCover();
+    this.applyAvatar();
+  }
+
+  private applyCover(): void {
+    if (!this.coverEl) return;
+    const track = this.track;
+    this.coverEl.hidden = !track;
+    if (!track?.thumbnail_url) {
+      this.loadedCoverKey = null;
+      ++this.coverRequestId;
+      this.coverEl.classList.remove("cover-loading");
+      this.coverEl.style.backgroundImage = "";
+      return;
+    }
+
+    const key = `${track.id}:${track.thumbnail_url}`;
+    if (this.loadedCoverKey === key) return;
+    this.loadedCoverKey = key;
+
+    const requestId = ++this.coverRequestId;
+    this.coverEl.style.backgroundImage = "";
+    this.coverEl.classList.add("cover-loading");
+    void getCachedCoverUrl(track).then((url) => {
+      if (requestId !== this.coverRequestId || this.track?.id !== track.id || !this.coverEl) {
+        return;
+      }
+      this.coverEl.classList.remove("cover-loading");
+      this.coverEl.style.backgroundImage = url ? `url("${url}")` : "";
+    });
+  }
+
+  private applyAvatar(): void {
+    if (!this.avatarEl) return;
+    const track = this.track;
+    if (!track?.avatar_url) {
+      this.loadedAvatarKey = null;
+      ++this.avatarRequestId;
+      this.avatarEl.setSrc(null);
+      return;
+    }
+
+    const key = `${track.id}:${track.avatar_url}`;
+    if (this.loadedAvatarKey === key) return;
+    this.loadedAvatarKey = key;
+
+    const requestId = ++this.avatarRequestId;
+    this.avatarEl.setSrc(null);
+    void getCachedAvatarUrl(track).then((url) => {
+      if (requestId !== this.avatarRequestId || this.track?.id !== track.id) return;
+      this.avatarEl?.setSrc(url);
+    });
   }
 
   private apply(): void {
     const unavailable = this.track?.playable === false;
     if (this.titleEl) {
-      this.titleEl.textContent = this.track
-        ? formatTrackTitle(this.track.title, this.track.artist)
-        : "";
+      if (this.track) {
+        renderTrackTitle(this.titleEl, this.track.title, this.track.artist);
+      } else {
+        this.titleEl.textContent = "";
+      }
     }
     if (this.artistEl) this.artistEl.textContent = this.track?.artist ?? "";
     if (this.badgeEl) {

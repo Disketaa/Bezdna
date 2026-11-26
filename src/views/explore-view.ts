@@ -1,6 +1,6 @@
 import { Component } from "../core/component";
 import { attachRange } from "../core/range";
-import { formatTrackTitle } from "../core/track-format";
+import { renderTrackTitle } from "../core/track-format";
 import {
   player,
   type FeedbackType,
@@ -247,7 +247,7 @@ export class ExploreView extends Component {
 
     const title = document.createElement("span");
     title.className = "explore-row__title";
-    title.textContent = formatTrackTitle(item.track.title, item.track.artist);
+    renderTrackTitle(title, item.track.title, item.track.artist);
 
     const artist = document.createElement("span");
     artist.className = "explore-row__artist";

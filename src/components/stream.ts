@@ -2,10 +2,11 @@ import { Component } from "../core/component";
 import type { AudioPeaks, Track } from "../core/ipc";
 import "./music-card";
 import type { MusicCard } from "./music-card";
-import "./discovery.css";
+import "./stream.css";
 
 const VISIBLE_QUEUE_CARDS = 6;
 const DRAG_THRESHOLD_PX = 6;
+const REMOVE_THRESHOLD_PX = 48;
 const SLIDE_DURATION_MS = 320;
 const EXIT_DURATION_MS = 240;
 const ENTER_STAGGER_MS = 35;
@@ -16,6 +17,7 @@ interface DragSession {
   card: MusicCard;
   fromSlot: number;
   targetSlot: number;
+  removing: boolean;
   startX: number;
   startY: number;
   active: boolean;
@@ -24,7 +26,7 @@ interface DragSession {
   slotPitch: number;
 }
 
-export class Discovery extends Component {
+export class Stream extends Component {
   private queueEl: HTMLDivElement | null = null;
   private tracks: Track[] = [];
   private activeIndex = -1;
@@ -42,10 +44,10 @@ export class Discovery extends Component {
 
   protected override render(): void {
     if (!this.queueEl) {
-      this.queueEl = this.querySelector<HTMLDivElement>(".discovery__queue");
+      this.queueEl = this.querySelector<HTMLDivElement>(".stream__queue");
       if (!this.queueEl) {
         this.queueEl = document.createElement("div");
-        this.queueEl.className = "discovery__queue";
+        this.queueEl.className = "stream__queue";
         this.queueEl.hidden = true;
         this.appendChild(this.queueEl);
       }
@@ -120,7 +122,7 @@ export class Discovery extends Component {
     const card = (event.target as HTMLElement).closest<MusicCard>("music-card");
     if (!card || !this.queueEl.contains(card)) return;
     const cards = Array.from(this.queueEl.querySelectorAll<MusicCard>(":scope > music-card"));
-    if (cards.length <= 1) return;
+    if (cards.length === 0) return;
     const fromSlot = cards.indexOf(card);
     if (fromSlot < 0) return;
 
@@ -129,6 +131,7 @@ export class Discovery extends Component {
       card,
       fromSlot,
       targetSlot: fromSlot,
+      removing: false,
       startX: event.clientX,
       startY: event.clientY,
       active: false,
@@ -153,7 +156,7 @@ export class Discovery extends Component {
         drag.rects.length >= 2
           ? drag.rects[1]!.left - drag.rects[0]!.left
           : drag.rects[0]?.width ?? 0;
-      this.queueEl.classList.add("discovery__queue--dragging");
+      this.queueEl.classList.add("stream__queue--dragging");
       drag.card.classList.add("music-card--dragging");
       for (const anim of drag.card.getAnimations()) {
         anim.cancel();
@@ -161,32 +164,44 @@ export class Discovery extends Component {
       this.queueEl.setPointerCapture(event.pointerId);
     }
 
-    const liftY = Math.max(-24, Math.min(24, dy * 0.3));
-    drag.card.style.transform = `translate3d(${dx}px, ${liftY}px, 0) scale(1.03)`;
+    const liftY = dy < 0 ? Math.max(-72, dy * 0.7) : Math.min(14, dy * 0.25);
+    const nextRemoving = dy <= -REMOVE_THRESHOLD_PX;
+    const scale = nextRemoving ? 0.96 : 1.03;
+    drag.card.style.transform = `translate3d(${dx}px, ${liftY}px, 0) scale(${scale})`;
+    drag.card.style.opacity = nextRemoving ? "0.68" : "";
+    drag.card.classList.toggle("music-card--removing", nextRemoving);
+    this.queueEl.classList.toggle("stream__queue--removing", nextRemoving);
 
     const originRect = drag.rects[drag.fromSlot];
     if (!originRect) return;
     const dragCenter = originRect.left + originRect.width * 0.5 + dx;
 
     let nextTarget = drag.fromSlot;
-    let bestDist = Infinity;
-    for (let i = 0; i < drag.rects.length; i += 1) {
-      const r = drag.rects[i]!;
-      const center = r.left + r.width * 0.5;
-      const dist = Math.abs(dragCenter - center);
-      if (dist < bestDist) {
-        bestDist = dist;
-        nextTarget = i;
+    if (!nextRemoving) {
+      let bestDist = Infinity;
+      for (let i = 0; i < drag.rects.length; i += 1) {
+        const r = drag.rects[i]!;
+        const center = r.left + r.width * 0.5;
+        const dist = Math.abs(dragCenter - center);
+        if (dist < bestDist) {
+          bestDist = dist;
+          nextTarget = i;
+        }
       }
     }
 
-    if (nextTarget !== drag.targetSlot) {
+    if (nextTarget !== drag.targetSlot || nextRemoving !== drag.removing) {
       drag.targetSlot = nextTarget;
+      drag.removing = nextRemoving;
       for (let i = 0; i < drag.cards.length; i += 1) {
         const sibling = drag.cards[i]!;
         if (sibling === drag.card) continue;
         let shift = 0;
-        if (drag.targetSlot > drag.fromSlot && i > drag.fromSlot && i <= drag.targetSlot) {
+        if (drag.removing) {
+          if (i > drag.fromSlot) {
+            shift = -drag.slotPitch;
+          }
+        } else if (drag.targetSlot > drag.fromSlot && i > drag.fromSlot && i <= drag.targetSlot) {
           shift = -drag.slotPitch;
         } else if (drag.targetSlot < drag.fromSlot && i >= drag.targetSlot && i < drag.fromSlot) {
           shift = drag.slotPitch;
@@ -229,16 +244,70 @@ export class Discovery extends Component {
     const fromIndex = Number(drag.card.dataset.queueIndex);
     const targetCard = drag.cards[drag.targetSlot];
     const toIndex = targetCard ? Number(targetCard.dataset.queueIndex) : fromIndex;
+    const didRemove = !cancelled && drag.removing && Number.isInteger(fromIndex);
     const didReorder =
       !cancelled &&
+      !didRemove &&
       drag.targetSlot !== drag.fromSlot &&
       Number.isInteger(fromIndex) &&
       Number.isInteger(toIndex);
 
-    this.queueEl?.classList.remove("discovery__queue--dragging");
-    drag.card.classList.remove("music-card--dragging");
+    this.queueEl?.classList.remove("stream__queue--dragging", "stream__queue--removing");
+    drag.card.classList.remove("music-card--dragging", "music-card--removing");
+    drag.card.style.opacity = "";
     for (const card of drag.cards) {
       card.style.transform = "";
+    }
+
+    if (didRemove) {
+      const key = drag.card.dataset.cardKey;
+      const cardRect = key ? visualRects.get(key) : undefined;
+      if (key) {
+        visualRects.delete(key);
+      }
+
+      const ghost =
+        cardRect && !this.prefersReducedMotion()
+          ? this.createGhost(drag.card, cardRect)
+          : null;
+      if (ghost) {
+        ghost.classList.add("music-card--removing");
+      }
+
+      const removedTrack = this.tracks[fromIndex];
+      this.pendingVisualRects = visualRects;
+      this.pendingFromDrag = true;
+      this.pendingSync = false;
+      this.dispatchEvent(
+        new CustomEvent("queue-remove", {
+          detail: { index: fromIndex, track: removedTrack },
+          bubbles: true,
+          composed: true,
+        }),
+      );
+      if (this.pendingVisualRects) {
+        this.animateFromVisualRects(drag.cards, visualRects);
+        this.pendingVisualRects = null;
+        this.pendingFromDrag = false;
+      }
+
+      if (ghost && cardRect) {
+        const host = !this.queueEl || this.queueEl.hidden ? this : this.queueEl;
+        const hostRect = host.getBoundingClientRect();
+        ghost.style.left = `${cardRect.left - hostRect.left}px`;
+        ghost.style.top = `${cardRect.top - hostRect.top}px`;
+        host.appendChild(ghost);
+        const anim = ghost.animate(
+          [
+            { transform: "translate3d(0, 0, 0) scale(0.96)", opacity: 0.68 },
+            { transform: "translate3d(0, -40px, 0) scale(0.84)", opacity: 0 },
+          ],
+          { duration: EXIT_DURATION_MS, easing: SLIDE_EASING, fill: "forwards" },
+        );
+        anim.onfinish = () => ghost.remove();
+        anim.oncancel = () => ghost.remove();
+      }
+      return;
     }
 
     if (didReorder) {
@@ -291,6 +360,29 @@ export class Discovery extends Component {
         );
       }
     }
+  }
+
+  private createGhost(card: MusicCard, rect: DOMRect, parentRect?: DOMRect): HTMLDivElement {
+    const ghost = document.createElement("div");
+    ghost.className = "stream__queue-ghost";
+    ghost.setAttribute("aria-hidden", "true");
+    const accent = card.style.getPropertyValue("--card-accent");
+    if (accent) {
+      ghost.style.setProperty("--card-accent", accent);
+    }
+    if (parentRect) {
+      ghost.style.left = `${rect.left - parentRect.left}px`;
+      ghost.style.top = `${rect.top - parentRect.top}px`;
+    }
+    ghost.style.width = `${rect.width}px`;
+    ghost.style.height = `${rect.height}px`;
+    const btn = card.querySelector(".music-card");
+    if (btn) {
+      const clonedBtn = btn.cloneNode(true) as HTMLElement;
+      clonedBtn.style.setProperty("--reveal-opacity", "0");
+      ghost.appendChild(clonedBtn);
+    }
+    return ghost;
   }
 
   private prefersReducedMotion(): boolean {
@@ -388,7 +480,6 @@ export class Discovery extends Component {
     const nextActiveKey = nextActiveSlot?.key ?? null;
     const prevActiveKey = this.lastActiveKey;
 
-    // Compute dominant horizontal shift direction from overlapping cards
     let shiftDx = 0;
     const oldKeysOrder = this.lastSlots.map((s) => s.key);
     if (oldRects.size >= 2) {
@@ -410,20 +501,13 @@ export class Discovery extends Component {
       }
     }
 
-    // Spawn smooth outgoing ghost clones for cards exiting the window
     const outgoingClones: Array<{ el: HTMLElement; rect: DOMRect }> = [];
     if (canMeasureOld && !fromDrag && queueRect && shiftDx !== 0) {
       for (const [key, oldCard] of this.mountedCards) {
         if (nextKeySet.has(key)) continue;
         const rect = oldRects.get(key);
         if (!rect || rect.width <= 0) continue;
-        const ghost = oldCard.cloneNode(true) as HTMLElement;
-        ghost.classList.add("discovery__queue-ghost");
-        ghost.setAttribute("aria-hidden", "true");
-        ghost.style.left = `${rect.left - queueRect.left}px`;
-        ghost.style.top = `${rect.top - queueRect.top}px`;
-        ghost.style.width = `${rect.width}px`;
-        ghost.style.height = `${rect.height}px`;
+        const ghost = this.createGhost(oldCard, rect, queueRect);
         outgoingClones.push({ el: ghost, rect });
       }
     }
@@ -526,6 +610,6 @@ export class Discovery extends Component {
   }
 }
 
-if (!customElements.get("discovery-block")) {
-  customElements.define("discovery-block", Discovery);
+if (!customElements.get("stream-block")) {
+  customElements.define("stream-block", Stream);
 }

@@ -16,7 +16,7 @@ now-playing {
   width: var(--now-playing-cover);
   height: var(--now-playing-cover);
   flex: none;
-  background: var(--color-mica);
+  background-color: color-mix(in srgb, var(--color-interaction) 14%, var(--color-mica));
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;

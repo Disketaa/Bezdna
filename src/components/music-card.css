@@ -125,6 +125,10 @@ music-card[active] {
   transition: color var(--motion-base) var(--ease-standard);
 }
 
+.music-card__title .track-title-accent {
+  color: var(--card-accent, var(--color-interaction));
+}
+
 .music-card__author-row {
   position: relative;
   z-index: 1;

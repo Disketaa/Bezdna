@@ -3,7 +3,7 @@ import { Component } from "../core/component";
 import { getCachedAccentHex, getCachedAvatarUrl, getCachedCoverUrl } from "../core/cover";
 import type { AudioPeaks, Track } from "../core/ipc";
 import { applyAmbientGlow, DEFAULT_GLOW_ENVELOPE, GlowEnvelopeLoop } from "../core/peaks-envelope";
-import { formatTrackTitle } from "../core/track-format";
+import { renderTrackTitle } from "../core/track-format";
 import "../styles/ambient-glow.css";
 import "./author-avatar";
 import type { AuthorAvatar } from "./author-avatar";
@@ -48,8 +48,10 @@ export class MusicCard extends Component {
   protected override render(): void {
     if (!this.rendered) {
       this.rendered = true;
-      const fragment = template.content.cloneNode(true) as DocumentFragment;
-      this.appendChild(fragment);
+      if (!this.querySelector(".music-card")) {
+        const fragment = template.content.cloneNode(true) as DocumentFragment;
+        this.appendChild(fragment);
+      }
       this.glowEl = this.querySelector<HTMLSpanElement>(".music-card__glow");
       this.buttonEl = this.querySelector<HTMLButtonElement>(".music-card");
       this.bgEl = this.querySelector<HTMLSpanElement>(".music-card__bg");
@@ -105,11 +107,10 @@ export class MusicCard extends Component {
   private apply(): void {
     const rawTitle = this.track?.title ?? this.getAttribute("title") ?? "";
     const author = this.track?.artist ?? this.getAttribute("author") ?? "";
-    const title = formatTrackTitle(rawTitle, author);
     const active = this.hasAttribute("active");
     const unavailable = this.track?.playable === false;
 
-    if (this.titleEl) this.titleEl.textContent = title;
+    renderTrackTitle(this.titleEl, rawTitle, author);
     if (this.authorEl) this.authorEl.textContent = author;
 
     if (this.buttonEl) {
@@ -158,6 +159,7 @@ export class MusicCard extends Component {
     if (!track?.thumbnail_url) {
       this.loadedCoverKey = null;
       ++this.coverRequestId;
+      this.bgEl.classList.remove("cover-loading");
       this.setBackgroundImage(null);
       this.setCardAccent(null);
       return;
@@ -170,8 +172,10 @@ export class MusicCard extends Component {
     const requestId = ++this.coverRequestId;
     this.setBackgroundImage(null);
     this.setCardAccent(null);
+    this.bgEl.classList.add("cover-loading");
     void getCachedCoverUrl(track).then((url) => {
       if (requestId !== this.coverRequestId || this.track?.id !== track.id) return;
+      this.bgEl?.classList.remove("cover-loading");
       this.setBackgroundImage(url);
       if (!url) return;
       void getCachedAccentHex(track).then((hex) => {
