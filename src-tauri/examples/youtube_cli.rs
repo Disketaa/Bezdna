@@ -12,7 +12,7 @@ use music_streamer_lib::sources::MusicSource;
 async fn main() {
     let args: Vec<String> = std::env::args().collect();
     let config = Config::load();
-    let source = YoutubeSource::new(config.yt_dlp_path());
+    let source = YoutubeSource::new(config.yt_dlp_path(), config.proxy());
 
     match args.get(1).map(String::as_str) {
         Some("search") => {

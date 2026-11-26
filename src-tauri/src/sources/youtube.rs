@@ -15,24 +15,26 @@ const ID_PREFIX: &str = "yt:";
 
 pub struct YoutubeSource {
     yt_dlp_path: PathBuf,
+    proxy: Option<String>,
 }
 
 impl YoutubeSource {
-    pub fn new(yt_dlp_path: PathBuf) -> Self {
-        Self { yt_dlp_path }
+    pub fn new(yt_dlp_path: PathBuf, proxy: Option<String>) -> Self {
+        Self { yt_dlp_path, proxy }
     }
 
     async fn run_yt_dlp(&self, args: &[&str]) -> Result<String, AppError> {
-        let output = tokio::process::Command::new(&self.yt_dlp_path)
-            .args(args)
-            .output()
-            .await
-            .map_err(|err| {
-                AppError::Source(format!(
-                    "failed to spawn yt-dlp ({}): {err}",
-                    self.yt_dlp_path.display()
-                ))
-            })?;
+        let mut command = tokio::process::Command::new(&self.yt_dlp_path);
+        command.args(args);
+        if let Some(proxy) = &self.proxy {
+            command.arg("--proxy").arg(proxy);
+        }
+        let output = command.output().await.map_err(|err| {
+            AppError::Source(format!(
+                "failed to spawn yt-dlp ({}): {err}",
+                self.yt_dlp_path.display()
+            ))
+        })?;
 
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);

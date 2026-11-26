@@ -4,13 +4,15 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "dev": "node scripts/check-tokens.mjs && vite",
+    "build": "tsc --noEmit && node scripts/check-tokens.mjs && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "lint:css": "node scripts/check-tokens.mjs",
     "tauri": "tauri"
   },
   "devDependencies": {
+    "@fontsource/inter": "^5.3.0",
     "@tauri-apps/cli": "^2",
     "typescript": "^5",
     "vite": "^6"

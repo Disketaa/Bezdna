@@ -1,5 +1,5 @@
 # MusicStreamer configuration (copy to config.toml in the app config dir).
-# Location (Windows): %APPDATA%\MusicStreamer\MusicStreamer\config.toml
+# Location (Windows): %APPDATA%\MusicStreamer\MusicStreamer\config\config.toml
 # Secrets (Last.fm API key) are read from the LASTFM_API_KEY env var first,
 # then from `lastfm.api_key` below. Never commit a real key.
 
@@ -10,6 +10,9 @@ log_level = "info"
 # Path to the yt-dlp sidecar binary. If omitted, "yt-dlp" is resolved from PATH.
 # yt_dlp_path = "C:/tools/yt-dlp.exe"
 search_limit = 10
+# Optional proxy for yt-dlp and stream downloads (needed where YouTube is blocked).
+# proxy = "http://user:pass@host:port"
+# proxy = "socks5://host:port"
 
 [lastfm]
 # api_key = "your-key-here"

@@ -13,6 +13,8 @@ pub enum AppError {
     Toml(#[from] toml::de::Error),
     #[error("source error: {0}")]
     Source(String),
+    #[error("audio error: {0}")]
+    Audio(String),
     #[error("{0}")]
     Other(String),
 }

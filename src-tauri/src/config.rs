@@ -27,6 +27,9 @@ pub struct GeneralConfig {
 pub struct SourcesConfig {
     pub yt_dlp_path: Option<String>,
     pub search_limit: usize,
+    /// Optional proxy for yt-dlp and stream downloads, e.g.
+    /// `http://user:pass@host:port` or `socks5://host:port`.
+    pub proxy: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -60,6 +63,7 @@ impl Default for SourcesConfig {
         Self {
             yt_dlp_path: None,
             search_limit: 10,
+            proxy: None,
         }
     }
 }
@@ -127,6 +131,13 @@ impl Config {
             .as_ref()
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("yt-dlp"))
+    }
+
+    pub fn proxy(&self) -> Option<String> {
+        std::env::var("YTDLP_PROXY")
+            .ok()
+            .or_else(|| self.sources.proxy.clone())
+            .filter(|proxy| !proxy.trim().is_empty())
     }
 
     pub fn validate(&self) -> Result<(), AppError> {
