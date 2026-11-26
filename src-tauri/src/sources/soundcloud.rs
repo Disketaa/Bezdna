@@ -205,7 +205,6 @@ impl SoundCloudSource {
                 if let Some(url) = self.resolve_cdn(endpoint, auth).await {
                     return Ok(StreamInfo {
                         url,
-                        expires_at: 0,
                         mime: mime.to_string(),
                     });
                 }
@@ -228,7 +227,6 @@ impl SoundCloudSource {
                 if let Some(url) = self.resolve_cdn(endpoint, auth).await {
                     return Ok(StreamInfo {
                         url,
-                        expires_at: 0,
                         mime: "audio/mpegurl".to_string(),
                     });
                 }

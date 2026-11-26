@@ -7,17 +7,10 @@
 log_level = "info"
 
 [sources]
-# Primary source: "soundcloud" (default, anonymous, no account) or "youtube".
-primary = "soundcloud"
-# Path to the yt-dlp sidecar binary (YouTube only). If omitted, "yt-dlp" is resolved from PATH.
-# yt_dlp_path = "C:/tools/yt-dlp.exe"
 search_limit = 10
 # Optional proxy for source resolution and stream downloads.
 # proxy = "http://user:pass@host:port"
 # proxy = "socks5://host:port"
-# Cookies for YouTube bot-check (YouTube only, pick one):
-# cookies_from_browser = "firefox"
-# cookies_file = "C:/path/cookies.txt"
 
 [lastfm]
 # api_key = "your-key-here"

@@ -1,14 +1,13 @@
 //! Audio engine: a dedicated thread driven by a command channel.
 //!
-//! Playback reads the resolved URL over HTTP Range requests (see
-//! [`http_reader`]) and decodes with rodio's Symphonia-based `Decoder`.
+//! Playback reads the resolved URL over HTTP Range requests (`http_reader`)
+//! or HLS playlists (`hls_reader`) and decodes with `SymphoniaSource`.
 //! State is pushed to the UI through a callback at up to 4 Hz.
 
 pub mod hls_reader;
 pub mod http_reader;
 pub mod symphonia_source;
 
-use std::sync::atomic::AtomicU64;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::thread;
@@ -329,19 +328,10 @@ fn open_reader(
     is_hls: bool,
     proxy: Option<String>,
 ) -> Result<Box<dyn symphonia::core::io::MediaSource>, AppError> {
-    let bytes_read = Arc::new(AtomicU64::new(0));
     if is_hls || is_hls_url(url) {
-        Ok(Box::new(HlsReader::new(
-            url.to_string(),
-            bytes_read,
-            proxy,
-        )?))
+        Ok(Box::new(HlsReader::new(url.to_string(), proxy)?))
     } else {
-        Ok(Box::new(HttpRangeReader::new(
-            url.to_string(),
-            bytes_read,
-            proxy,
-        )?))
+        Ok(Box::new(HttpRangeReader::new(url.to_string(), proxy)?))
     }
 }
 

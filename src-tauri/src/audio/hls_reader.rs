@@ -7,8 +7,6 @@
 //! and concatenated in playlist order; seeking recomputes the target segment.
 
 use std::io::{self, Read, Seek, SeekFrom};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
 
 use reqwest::blocking::Client;
 use reqwest::StatusCode;
@@ -92,15 +90,10 @@ pub struct HlsReader {
     /// Buffer for the current segment: (segment_index, bytes).
     buf: Vec<u8>,
     buf_seg: Option<usize>,
-    bytes_read: Arc<AtomicU64>,
 }
 
 impl HlsReader {
-    pub fn new(
-        url: String,
-        bytes_read: Arc<AtomicU64>,
-        proxy: Option<String>,
-    ) -> Result<Self, AppError> {
+    pub fn new(url: String, proxy: Option<String>) -> Result<Self, AppError> {
         let mut builder = Client::builder();
         if let Some(proxy) = &proxy {
             let proxy = reqwest::Proxy::all(proxy)
@@ -148,7 +141,6 @@ impl HlsReader {
             pos: 0,
             buf: Vec::new(),
             buf_seg: None,
-            bytes_read,
         })
     }
 
@@ -244,7 +236,6 @@ impl Read for HlsReader {
         let count = available.min(out.len());
         out[..count].copy_from_slice(&self.buf[offset..offset + count]);
         self.pos += count as u64;
-        self.bytes_read.fetch_add(count as u64, Ordering::Relaxed);
         Ok(count)
     }
 }

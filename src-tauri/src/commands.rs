@@ -6,11 +6,6 @@ use crate::sources::Track;
 use crate::AppState;
 
 #[tauri::command]
-pub fn ping() -> Result<String, AppError> {
-    Ok("pong".to_string())
-}
-
-#[tauri::command]
 pub async fn search(
     state: State<'_, AppState>,
     query: String,
@@ -80,21 +75,7 @@ pub async fn fetch_image(
 }
 
 fn is_allowed_image_host(host: &str) -> bool {
-    host == "i.ytimg.com"
-        || host.ends_with(".ytimg.com")
-        || host.ends_with(".sndcdn.com")
-        || host.ends_with(".ggpht.com")
-        || host.ends_with(".googleusercontent.com")
-}
-
-#[tauri::command]
-pub fn player_play(state: State<AppState>, url: String, duration_ms: u64) {
-    let is_hls = crate::audio::is_hls_url(&url);
-    state.engine.send(EngineCommand::Play {
-        url,
-        duration_ms,
-        is_hls,
-    });
+    host.ends_with(".sndcdn.com")
 }
 
 #[tauri::command]
@@ -129,8 +110,6 @@ mod tests {
     #[test]
     fn allowed_image_hosts_match_cdn_domains() {
         assert!(is_allowed_image_host("i1.sndcdn.com"));
-        assert!(is_allowed_image_host("i.ytimg.com"));
-        assert!(is_allowed_image_host("yt3.ggpht.com"));
         assert!(!is_allowed_image_host("localhost"));
         assert!(!is_allowed_image_host("evil-sndcdn.com"));
     }

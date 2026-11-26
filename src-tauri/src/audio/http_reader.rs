@@ -6,8 +6,6 @@
 //! as the first chunk is buffered.
 
 use std::io::{self, Read, Seek, SeekFrom};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
 
 use reqwest::blocking::Client;
 use reqwest::header::RANGE;
@@ -24,24 +22,10 @@ pub struct HttpRangeReader {
     pos: u64,
     buf: Vec<u8>,
     buf_start: u64,
-    bytes_read: Arc<AtomicU64>,
 }
 
 impl HttpRangeReader {
-    pub fn new(
-        url: String,
-        bytes_read: Arc<AtomicU64>,
-        proxy: Option<String>,
-    ) -> Result<Self, AppError> {
-        Self::new_at(url, 0, bytes_read, proxy)
-    }
-
-    pub fn new_at(
-        url: String,
-        start: u64,
-        bytes_read: Arc<AtomicU64>,
-        proxy: Option<String>,
-    ) -> Result<Self, AppError> {
+    pub fn new(url: String, proxy: Option<String>) -> Result<Self, AppError> {
         let mut builder = Client::builder();
         if let Some(proxy) = &proxy {
             let proxy = reqwest::Proxy::all(proxy)
@@ -56,10 +40,9 @@ impl HttpRangeReader {
             client,
             url,
             total,
-            pos: start,
+            pos: 0,
             buf: Vec::new(),
             buf_start: 0,
-            bytes_read,
         })
     }
 
@@ -118,7 +101,6 @@ impl Read for HttpRangeReader {
         let count = available.min(out.len());
         out[..count].copy_from_slice(&self.buf[offset..offset + count]);
         self.pos += count as u64;
-        self.bytes_read.fetch_add(count as u64, Ordering::Relaxed);
         Ok(count)
     }
 }

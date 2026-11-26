@@ -1,8 +1,4 @@
-//! Symphonia-based decoder source with Opus support (via libopus adapter).
-//!
-//! rodio's built-in Decoder (Symphonia 0.5) cannot decode Opus, which YouTube
-//! serves as webm/opus. This source registers the libopus adapter and exposes
-//! decoded interleaved f32 samples as a rodio `Source`.
+//! Symphonia-based decoder source implementing rodio's `Source` and `try_seek`.
 
 use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::Arc;
@@ -11,14 +7,14 @@ use std::time::Duration;
 use rodio::source::SeekError;
 use rodio::Source;
 use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{CodecRegistry, Decoder, DecoderOptions};
+use symphonia::core::codecs::DecoderOptions;
+use symphonia::core::codecs::Decoder;
 use symphonia::core::errors::{Error as SymphoniaError, SeekErrorKind};
 use symphonia::core::formats::{FormatOptions, SeekMode, SeekTo};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
-use symphonia::default::{get_probe, register_enabled_codecs};
-use symphonia_adapter_libopus::OpusDecoder;
+use symphonia::default::{get_codecs, get_probe};
 
 use crate::error::AppError;
 
@@ -42,10 +38,6 @@ impl SymphoniaSource {
         reader: Box<dyn symphonia::core::io::MediaSource>,
         mime_hint: Option<&str>,
     ) -> Result<Self, AppError> {
-        let mut registry = CodecRegistry::new();
-        register_enabled_codecs(&mut registry);
-        registry.register_all::<OpusDecoder>();
-
         let mss = MediaSourceStream::new(reader, Default::default());
         let mut hint = Hint::new();
         if let Some(mime) = mime_hint.and_then(|m| m.split(';').next()).map(str::trim) {
@@ -73,7 +65,7 @@ impl SymphoniaSource {
             .zip(track.codec_params.n_frames)
             .map(|(tb, frames)| Duration::from(tb.calc_time(frames)))
             .filter(|d| !d.is_zero());
-        let decoder = registry
+        let decoder = get_codecs()
             .make(&track.codec_params, &DecoderOptions::default())
             .map_err(|err| AppError::Audio(format!("decoder: {err}")))?;
 

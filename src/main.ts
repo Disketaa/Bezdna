@@ -103,11 +103,7 @@ if (app) {
     cover.removeAttribute("src");
     cover.setAttribute("alt", track.title);
 
-    const coverUrl =
-      track.thumbnail_url ??
-      (track.id.startsWith("yt:")
-        ? `https://i.ytimg.com/vi/${track.id.slice(3)}/hqdefault.jpg`
-        : "");
+    const coverUrl = track.thumbnail_url ?? "";
     if (!coverUrl) return;
 
     const hiResUrl = coverUrl.includes("-large.")
