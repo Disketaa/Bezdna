@@ -1,5 +1,6 @@
 import { Component } from "../core/component";
 import type { StreamFailureKind, Track } from "../core/ipc";
+import { formatTrackTitle } from "../core/track-format";
 import "./track-row.css";
 
 const BADGE_LABELS: Record<StreamFailureKind, string> = {
@@ -14,7 +15,7 @@ const BADGE_LABELS: Record<StreamFailureKind, string> = {
 
 const template = document.createElement("template");
 template.innerHTML = `
-  <button class="track-row__button" type="button">
+  <button class="track-row__button reveal-outline" type="button">
     <span class="track-row__title"></span>
     <span class="track-row__badge" hidden></span>
     <span class="track-row__artist"></span>
@@ -63,7 +64,11 @@ export class TrackRow extends Component {
 
   private apply(): void {
     const unavailable = this.track?.playable === false;
-    if (this.titleEl) this.titleEl.textContent = this.track?.title ?? "";
+    if (this.titleEl) {
+      this.titleEl.textContent = this.track
+        ? formatTrackTitle(this.track.title, this.track.artist)
+        : "";
+    }
     if (this.artistEl) this.artistEl.textContent = this.track?.artist ?? "";
     if (this.badgeEl) {
       if (unavailable) {

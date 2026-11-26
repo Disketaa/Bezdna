@@ -32,6 +32,7 @@ track-progress {
 }
 
 .track-progress__time {
+  min-width: var(--space-9);
   font-size: var(--font-size-caption);
   color: var(--color-secondary);
   white-space: nowrap;

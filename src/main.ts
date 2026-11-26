@@ -7,12 +7,14 @@ import "@fontsource/inter/cyrillic-500.css";
 import "@fontsource/inter/cyrillic-600.css";
 import "@fontsource/inter/cyrillic-700.css";
 import "./styles/base.css";
+import "./styles/reveal-outline.css";
 import "./views/layout.css";
 import "./components/album-cover";
 import type { AlbumCover } from "./components/album-cover";
 import "./components/album-metadata";
 import type { AlbumMetadata } from "./components/album-metadata";
 import "./components/discovery";
+import type { Discovery } from "./components/discovery";
 import "./components/playback-dock";
 import "./components/transport-controls";
 import "./components/track-progress";
@@ -32,6 +34,13 @@ import type { ExploreView } from "./views/explore-view";
 import "./views/settings-view";
 import type { SettingsView } from "./views/settings-view";
 import { applyAccentColor, getAverageColor } from "./core/averagecolor";
+import { initRevealOutline } from "./core/reveal";
+import {
+  createObjectUrlFromBytes,
+  fetchCoverBytes,
+  getCachedAvatarUrl,
+  rememberTrackAccentHex,
+} from "./core/cover";
 import {
   onPlayerPeaks,
   onPlayerState,
@@ -52,6 +61,7 @@ interface SavedSession {
   track: Track | null;
   queue: Track[];
   queueIndex: number;
+  history: number[];
   shuffle: boolean;
   repeat: boolean;
   activeTab: TabId;
@@ -75,6 +85,9 @@ function loadSavedSession(): SavedSession | null {
       track: parsed.track && typeof parsed.track.id === "string" ? parsed.track : null,
       queue: Array.isArray(parsed.queue) ? parsed.queue : [],
       queueIndex: typeof parsed.queueIndex === "number" ? parsed.queueIndex : -1,
+      history: Array.isArray(parsed.history)
+        ? parsed.history.filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0)
+        : [],
       shuffle: Boolean(parsed.shuffle),
       repeat: Boolean(parsed.repeat),
       activeTab: tab,
@@ -109,7 +122,7 @@ if (app) {
   meta.setAttribute("author", "Kael");
   meta.setAttribute("year", "2026");
   meta.setAttribute("tracks", "12");
-  const discovery = document.createElement("discovery-block");
+  const discovery = document.createElement("discovery-block") as Discovery;
   const row = document.createElement("div");
   row.className = "discovery__row";
   row.append(cover);
@@ -120,7 +133,7 @@ if (app) {
   let currentTrack: Track | null = saved?.track ?? null;
   let queue: Track[] = saved?.queue ?? [];
   let queueIndex = saved?.queueIndex ?? -1;
-  let history: number[] = [];
+  let history: number[] = saved?.history ?? [];
   let shuffle = saved?.shuffle ?? false;
   let repeat = saved?.repeat ?? false;
   let currentVolume = saved?.volume ?? 0.7;
@@ -145,6 +158,7 @@ if (app) {
         track: currentTrack,
         queue,
         queueIndex,
+        history: history.slice(-100),
         shuffle,
         repeat,
         activeTab,
@@ -155,6 +169,16 @@ if (app) {
     } catch {
       // Ignore storage quota/availability failures
     }
+  };
+
+  const syncDiscoveryQueue = (): void => {
+    const previousIndex =
+      history.length > 0
+        ? (history[history.length - 1] ?? -1)
+        : queueIndex > 0
+          ? queueIndex - 1
+          : -1;
+    discovery.setQueue(queue, queueIndex, previousIndex);
   };
 
   const sidebar = document.createElement("nav");
@@ -182,7 +206,7 @@ if (app) {
 
   for (const tab of primaryTabs) {
     const button = document.createElement("button");
-    button.className = "sidebar__item";
+    button.className = "sidebar__item reveal-outline";
     button.type = "button";
     button.textContent = tab.label;
     button.addEventListener("click", () => setTab(tab.id));
@@ -195,7 +219,7 @@ if (app) {
   sidebar.appendChild(spacer);
 
   const settingsBtn = document.createElement("button");
-  settingsBtn.className = "sidebar__item";
+  settingsBtn.className = "sidebar__item reveal-outline";
   settingsBtn.type = "button";
   settingsBtn.textContent = "Settings";
   settingsBtn.addEventListener("click", () => setTab("settings"));
@@ -206,7 +230,7 @@ if (app) {
 
   const dock = document.createElement("playback-dock");
   const nowPlaying = document.createElement("now-playing") as NowPlaying;
-  const transport = document.createElement("transport-controls");
+  const transport = document.createElement("transport-controls") as TransportControls;
   const progress = document.createElement("track-progress");
   const volume = document.createElement("volume-control");
   volume.setAttribute("volume", String(currentVolume));
@@ -220,64 +244,13 @@ if (app) {
 
   let coverRequestId = 0;
   let coverObjectUrl: string | null = null;
-  let avatarObjectUrl: string | null = null;
 
   const resetTheme = (): void => {
     applyAccentColor(null);
     gradientCanvas.setPalette(null);
   };
 
-  const sniffImageMime = (head: Uint8Array): string => {
-    if (head[0] === 0xff && head[1] === 0xd8) return "image/jpeg";
-    if (head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) {
-      return "image/png";
-    }
-    if (head[0] === 0x52 && head[1] === 0x49 && head[2] === 0x46 && head[3] === 0x46) {
-      return "image/webp";
-    }
-    if (head[0] === 0x47 && head[1] === 0x49 && head[2] === 0x46) return "image/gif";
-    return "";
-  };
-
-  const fetchImageObjectUrl = async (primaryUrl: string, fallbackUrl?: string): Promise<string> => {
-    const bytes = await player.fetchImage(primaryUrl).catch((err) => {
-      if (fallbackUrl && fallbackUrl !== primaryUrl) {
-        return player.fetchImage(fallbackUrl);
-      }
-      throw err;
-    });
-    const type = sniffImageMime(new Uint8Array(bytes));
-    return URL.createObjectURL(type ? new Blob([bytes], { type }) : new Blob([bytes]));
-  };
-
-  const coverBytesCache = new Map<string, ArrayBuffer>();
   const likedOverride = new Map<string, boolean>();
-
-  const coverUrlForTrack = (track: Track): string => {
-    const coverUrl = track.thumbnail_url ?? "";
-    if (!coverUrl) return "";
-    return coverUrl.includes("-large.") ? coverUrl.replace("-large.", "-t500x500.") : coverUrl;
-  };
-
-  const fetchCoverBytes = async (track: Track): Promise<ArrayBuffer> => {
-    const cached = coverBytesCache.get(track.id);
-    if (cached) return cached;
-    const primary = coverUrlForTrack(track);
-    const fallback = track.thumbnail_url ?? "";
-    if (!primary) throw new Error("no cover");
-    const bytes = await player.fetchImage(primary).catch((err) => {
-      if (fallback && fallback !== primary) {
-        return player.fetchImage(fallback);
-      }
-      throw err;
-    });
-    if (coverBytesCache.size > 32) {
-      const oldest = coverBytesCache.keys().next().value;
-      if (oldest) coverBytesCache.delete(oldest);
-    }
-    coverBytesCache.set(track.id, bytes);
-    return bytes;
-  };
 
   const currentRadioItem = (): RadioTrackItem | null => {
     if (!isRadioQueue || !radioSnapshot || queueIndex < 0) return null;
@@ -365,31 +338,15 @@ if (app) {
         }
       })
       .catch(() => {});
-    if (avatarObjectUrl) {
-      URL.revokeObjectURL(avatarObjectUrl);
-      avatarObjectUrl = null;
-    }
     nowPlaying.removeAttribute("cover");
     nowPlaying.removeAttribute("avatar");
-    meta.removeAttribute("avatar");
     cover.setAttribute("alt", track.title);
 
-    const avatarUrl = track.avatar_url ?? "";
-    if (avatarUrl) {
-      const smallAvatarUrl = avatarUrl.includes("-large.")
-        ? avatarUrl.replace("-large.", "-t50x50.")
-        : avatarUrl;
-      void fetchImageObjectUrl(smallAvatarUrl, avatarUrl)
-        .then((objectUrl) => {
-          if (requestId !== coverRequestId) {
-            URL.revokeObjectURL(objectUrl);
-            return;
-          }
-          avatarObjectUrl = objectUrl;
-          nowPlaying.setAttribute("avatar", objectUrl);
-          meta.setAttribute("avatar", objectUrl);
-        })
-        .catch(() => {});
+    if (track.avatar_url) {
+      void getCachedAvatarUrl(track).then((objectUrl) => {
+        if (requestId !== coverRequestId || !objectUrl) return;
+        nowPlaying.setAttribute("avatar", objectUrl);
+      });
     }
 
     const coverUrl = track.thumbnail_url ?? "";
@@ -402,8 +359,7 @@ if (app) {
     void fetchCoverBytes(track)
       .then(async (bytes) => {
         if (requestId !== coverRequestId) return;
-        const type = sniffImageMime(new Uint8Array(bytes));
-        const objectUrl = URL.createObjectURL(type ? new Blob([bytes], { type }) : new Blob([bytes]));
+        const objectUrl = createObjectUrlFromBytes(bytes);
         const previousCoverUrl = coverObjectUrl;
         coverObjectUrl = objectUrl;
         nowPlaying.setAttribute("cover", objectUrl);
@@ -419,6 +375,7 @@ if (app) {
         try {
           const palette = await getAverageColor(objectUrl);
           if (requestId !== coverRequestId) return;
+          rememberTrackAccentHex(track.id, palette.accentHex);
           applyAccentColor(palette);
           gradientCanvas.setPalette(palette);
         } catch (error) {
@@ -527,6 +484,7 @@ if (app) {
       if (history.length > 100) history.shift();
     }
     queueIndex = index;
+    syncDiscoveryQueue();
     if (isRadioQueue) {
       void player
         .radioPlayIndex(index)
@@ -612,7 +570,10 @@ if (app) {
       if (idx >= 0) {
         queueIndex = idx;
       }
+      syncDiscoveryQueue();
       prefetchNext();
+    } else {
+      syncDiscoveryQueue();
     }
   };
 
@@ -656,6 +617,7 @@ if (app) {
           radioSnapshot = res.snapshot;
           exploreView.setSnapshot(res.snapshot);
           queue = res.snapshot.items.map((i) => i.track);
+          syncDiscoveryQueue();
         }
         if (eventType === "dislike" && currentTrack?.id === targetTrack.id && queue.length > 0) {
           const nextIdx = Math.min(queueIndex, queue.length - 1);
@@ -688,7 +650,107 @@ if (app) {
       queueIndex = 0;
       history = [];
     }
+    syncDiscoveryQueue();
     playTrackItem(detail.track);
+  });
+
+  discovery.addEventListener("queue-select", (event) => {
+    const detail = (event as CustomEvent<{ index: number; track: Track }>).detail;
+    if (detail.track.playable === false) return;
+    if (detail.index === queueIndex) {
+      if (!isPlaying && currentTrack) {
+        void player.resume();
+      }
+      return;
+    }
+    if (currentTrack) {
+      submitCurrentListen(true, currentTrackFailed);
+    }
+    if (history.length > 0 && history[history.length - 1] === detail.index) {
+      history.pop();
+      playAtIndex(detail.index, false);
+      return;
+    }
+    if (history.length === 0 && queueIndex > 0 && detail.index === queueIndex - 1) {
+      playAtIndex(detail.index, false);
+      return;
+    }
+    playAtIndex(detail.index);
+  });
+
+  discovery.addEventListener("queue-reorder", (event) => {
+    const { fromIndex, toIndex, fromSlot, toSlot } = (
+      event as CustomEvent<{
+        fromIndex: number;
+        toIndex: number;
+        fromSlot: number;
+        toSlot: number;
+      }>
+    ).detail;
+    if (
+      fromIndex < 0 ||
+      fromIndex >= queue.length ||
+      toIndex < 0 ||
+      toIndex >= queue.length ||
+      fromIndex === toIndex
+    ) {
+      return;
+    }
+
+    const remapIndex = (idx: number): number => {
+      if (idx === fromIndex) return toIndex;
+      if (fromIndex < toIndex && idx > fromIndex && idx <= toIndex) return idx - 1;
+      if (toIndex < fromIndex && idx >= toIndex && idx < fromIndex) return idx + 1;
+      return idx;
+    };
+
+    const previousSlotWasPrev =
+      history.length > 0
+        ? (history[history.length - 1] ?? -1) !== queueIndex &&
+          history[history.length - 1] !== undefined &&
+          history[history.length - 1]! >= 0 &&
+          history[history.length - 1]! < queue.length
+        : queueIndex > 0;
+
+    const [movedTrack] = queue.splice(fromIndex, 1);
+    if (!movedTrack) return;
+    queue.splice(toIndex, 0, movedTrack);
+
+    queueIndex = remapIndex(queueIndex);
+    history = history.map(remapIndex);
+
+    if (previousSlotWasPrev) {
+      if (fromSlot === 0 && toSlot > 0) {
+        if (history.length > 0 && history[history.length - 1] === toIndex) {
+          history.pop();
+        }
+      } else if (toSlot === 0 && fromSlot > 0) {
+        if (history.length > 0) {
+          history[history.length - 1] = toIndex;
+        } else {
+          history.push(toIndex);
+        }
+      }
+    }
+
+    if (isRadioQueue && radioSnapshot) {
+      const items = [...radioSnapshot.items];
+      const [movedItem] = items.splice(fromIndex, 1);
+      if (movedItem) {
+        items.splice(toIndex, 0, movedItem);
+      }
+      radioSnapshot = {
+        ...radioSnapshot,
+        items,
+        current_index: queueIndex,
+      };
+      exploreView.setSnapshot(radioSnapshot);
+    }
+
+    prefetchedForIndex = -1;
+    prefetchNext();
+    saveSession();
+    syncDiscoveryQueue();
   });
 
   exploreView.addEventListener("radio-start", (event) => {
@@ -930,6 +992,7 @@ if (app) {
     progress.setAttribute("duration", String(Math.round(currentTrack.duration_ms / 1000)));
     searchView.setActiveTrackId(currentTrack.id);
   }
+  syncDiscoveryQueue();
 
   transport.addEventListener("transport-shuffle", (event) => {
     shuffle = (event as CustomEvent<{ active: boolean }>).detail.active;
@@ -976,6 +1039,7 @@ if (app) {
     .then((snap) => exploreView.setSnapshot(snap))
     .catch(() => {});
 
+  const unlistenReveal = initRevealOutline();
   const unlistenRadio = onRadioUpdated((snap) => {
     applyRadioSnapshot(snap, false);
   });
@@ -983,6 +1047,8 @@ if (app) {
   const unlistenPeaks = onPlayerPeaks((peaks) => {
     cover.setPeaks(peaks);
     meta.setPeaks(peaks);
+    discovery.setPeaks(peaks);
+    transport.setPeaks(peaks);
     gradientCanvas.setPeaks(peaks);
   });
 
@@ -1022,6 +1088,7 @@ if (app) {
       transport.toggleAttribute("playing", playing);
       cover.setAttribute("playing", playing ? "true" : "false");
       meta.setPlaying(playing);
+      discovery.setPlaying(playing);
       gradientCanvas.setPlaying(playing);
     }
     if (playing && lastStatus !== "playing") {
@@ -1042,16 +1109,13 @@ if (app) {
   import.meta.hot?.dispose(() => {
     if (skipTimer) window.clearTimeout(skipTimer);
     window.removeEventListener("keydown", onKeyDown);
+    unlistenReveal();
     unlistenRadio();
     unlistenPeaks();
     unlistenState();
     if (coverObjectUrl) {
       URL.revokeObjectURL(coverObjectUrl);
       coverObjectUrl = null;
-    }
-    if (avatarObjectUrl) {
-      URL.revokeObjectURL(avatarObjectUrl);
-      avatarObjectUrl = null;
     }
   });
 }

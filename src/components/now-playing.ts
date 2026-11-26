@@ -1,18 +1,21 @@
 import heartUrl from "../assets/heart.svg?url";
 import heartFilledUrl from "../assets/heart_filled.svg?url";
 import { Component } from "../core/component";
+import { formatTrackTitle } from "../core/track-format";
+import "./author-avatar";
+import type { AuthorAvatar } from "./author-avatar";
 import "./icon-button";
 import "./now-playing.css";
 
 const template = document.createElement("template");
 template.innerHTML = `
   <div class="now-playing">
-    <div class="now-playing__cover"></div>
+    <div class="now-playing__cover reveal-outline"></div>
     <div class="now-playing__meta">
       <span class="now-playing__title"></span>
       <div class="now-playing__artist-row">
         <span class="now-playing__artist"></span>
-        <span class="now-playing__avatar" aria-hidden="true" hidden></span>
+        <author-avatar class="now-playing__avatar" hidden></author-avatar>
       </div>
     </div>
     <icon-button class="now-playing__like" ghost label="Like"></icon-button>
@@ -24,7 +27,7 @@ export class NowPlaying extends Component {
 
   private coverEl: HTMLDivElement | null = null;
   private titleEl: HTMLSpanElement | null = null;
-  private avatarEl: HTMLSpanElement | null = null;
+  private avatarEl: AuthorAvatar | null = null;
   private artistEl: HTMLSpanElement | null = null;
   private likeEl: HTMLElement | null = null;
 
@@ -33,7 +36,7 @@ export class NowPlaying extends Component {
     this.appendChild(fragment);
     this.coverEl = this.querySelector<HTMLDivElement>(".now-playing__cover");
     this.titleEl = this.querySelector<HTMLSpanElement>(".now-playing__title");
-    this.avatarEl = this.querySelector<HTMLSpanElement>(".now-playing__avatar");
+    this.avatarEl = this.querySelector<AuthorAvatar>(".now-playing__avatar");
     this.artistEl = this.querySelector<HTMLSpanElement>(".now-playing__artist");
     this.likeEl = this.querySelector<HTMLElement>(".now-playing__like");
     this.likeEl?.setAttribute("icon", heartUrl);
@@ -60,18 +63,16 @@ export class NowPlaying extends Component {
   }
 
   private apply(): void {
-    if (this.titleEl) this.titleEl.textContent = this.getAttribute("title") ?? "";
-    if (this.artistEl) this.artistEl.textContent = this.getAttribute("artist") ?? "";
+    const artist = this.getAttribute("artist") ?? "";
+    const title = formatTrackTitle(this.getAttribute("title") ?? "", artist);
+    if (this.titleEl) this.titleEl.textContent = title;
+    if (this.artistEl) this.artistEl.textContent = artist;
     if (this.coverEl) {
       const src = this.getAttribute("cover");
       this.coverEl.hidden = !src;
       this.coverEl.style.backgroundImage = src ? `url("${src}")` : "";
     }
-    if (this.avatarEl) {
-      const avatar = this.getAttribute("avatar");
-      this.avatarEl.hidden = !avatar;
-      this.avatarEl.style.backgroundImage = avatar ? `url("${avatar}")` : "";
-    }
+    this.avatarEl?.setSrc(this.getAttribute("avatar"));
   }
 }
 

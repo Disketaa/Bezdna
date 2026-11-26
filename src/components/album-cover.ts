@@ -8,9 +8,12 @@ import { Component } from "../core/component";
 import type { AudioPeaks } from "../core/ipc";
 import {
   AdaptivePeakEnvelope,
+  applyAmbientGlow,
   computeBreathGlow,
+  prefersReducedMotion,
   type BandEnvelopeConfig,
 } from "../core/peaks-envelope";
+import "../styles/ambient-glow.css";
 import "./album-cover.css";
 
 const LAYER_SIZE = 256;
@@ -33,8 +36,8 @@ template.innerHTML = `
     <div class="album-cover__vinyl" aria-hidden="true">
       <div class="album-cover__vinyl-rotor"></div>
     </div>
-    <div class="album-cover__stage">
-      <div class="album-cover__glow" aria-hidden="true"></div>
+    <div class="album-cover__stage reveal-outline">
+      <div class="album-cover__glow ambient-glow" aria-hidden="true"></div>
       <div class="album-cover__art album-cover__art--back" aria-hidden="true"></div>
       <div class="album-cover__art album-cover__art--front"></div>
       <canvas class="album-cover__peaks" aria-hidden="true"></canvas>
@@ -425,23 +428,11 @@ export class AlbumCover extends Component {
   }
 
   private updateGlow(): void {
-    if (!this.glowEl) return;
-    if (!this.hasCover) {
-      this.glowEl.style.opacity = "0";
-      this.glowEl.style.transform = "scale(1)";
-      return;
-    }
-    const reducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reducedMotion) {
-      this.glowEl.style.opacity = "0.55";
-      this.glowEl.style.transform = "scale(1.02)";
-      return;
-    }
-    const glow = computeBreathGlow(this.envelope, this.breathPhase, this.playing);
-    this.glowEl.style.opacity = (0.42 + glow * 0.56).toFixed(3);
-    this.glowEl.style.transform = `scale(${(1 + glow * 0.065).toFixed(4)})`;
+    const reduced = prefersReducedMotion();
+    const glow = reduced
+      ? 0
+      : computeBreathGlow(this.envelope, this.breathPhase, this.playing);
+    applyAmbientGlow(this.glowEl, glow, this.hasCover, reduced);
   }
 
   private drawPeaks(): void {

@@ -1,5 +1,6 @@
 import { Component } from "../core/component";
 import { attachRange } from "../core/range";
+import { formatTrackTitle } from "../core/track-format";
 import {
   player,
   type FeedbackType,
@@ -34,19 +35,19 @@ template.innerHTML = `
           </div>
         </div>
         <div class="explore-view__actions">
-          <button type="button" class="explore-view__start">Start Radio</button>
-          <button type="button" class="explore-view__deep" title="Higher novelty and underground discovery">Deep Discovery</button>
+          <button type="button" class="explore-view__start reveal-outline">Start Radio</button>
+          <button type="button" class="explore-view__deep reveal-outline" title="Higher novelty and underground discovery">Deep Discovery</button>
         </div>
       </div>
     </div>
 
     <div class="explore-view__feedback" hidden>
-      <button type="button" class="explore-view__fb-btn" data-fb="like">Like</button>
-      <button type="button" class="explore-view__fb-btn" data-fb="dislike">Dislike</button>
-      <button type="button" class="explore-view__fb-btn" data-fb="more_like_this">More like this</button>
-      <button type="button" class="explore-view__fb-btn" data-fb="less_like_this">Less like this</button>
-      <button type="button" class="explore-view__fb-btn" data-seed="track">Track Radio</button>
-      <button type="button" class="explore-view__fb-btn" data-seed="artist">Artist Radio</button>
+      <button type="button" class="explore-view__fb-btn reveal-outline" data-fb="like">Like</button>
+      <button type="button" class="explore-view__fb-btn reveal-outline" data-fb="dislike">Dislike</button>
+      <button type="button" class="explore-view__fb-btn reveal-outline" data-fb="more_like_this">More like this</button>
+      <button type="button" class="explore-view__fb-btn reveal-outline" data-fb="less_like_this">Less like this</button>
+      <button type="button" class="explore-view__fb-btn reveal-outline" data-seed="track">Track Radio</button>
+      <button type="button" class="explore-view__fb-btn reveal-outline" data-seed="artist">Artist Radio</button>
     </div>
 
     <div class="explore-view__queue"></div>
@@ -238,7 +239,7 @@ export class ExploreView extends Component {
   private buildRow(item: RadioTrackItem, index: number, active: boolean): HTMLButtonElement {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "explore-row";
+    btn.className = "explore-row reveal-outline";
     btn.classList.toggle("explore-row--active", active);
 
     const main = document.createElement("div");
@@ -246,7 +247,7 @@ export class ExploreView extends Component {
 
     const title = document.createElement("span");
     title.className = "explore-row__title";
-    title.textContent = item.track.title;
+    title.textContent = formatTrackTitle(item.track.title, item.track.artist);
 
     const artist = document.createElement("span");
     artist.className = "explore-row__artist";

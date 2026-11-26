@@ -5,7 +5,10 @@ import prevUrl from "../assets/skip_previous.svg?url";
 import shuffleUrl from "../assets/shuffle.svg?url";
 import repeatUrl from "../assets/repeat.svg?url";
 import { Component } from "../core/component";
+import type { AudioPeaks } from "../core/ipc";
+import { applyAmbientGlow, DEFAULT_GLOW_ENVELOPE, GlowEnvelopeLoop } from "../core/peaks-envelope";
 import { animatePress } from "../core/press";
+import "../styles/ambient-glow.css";
 import "./icon-button";
 import "./transport-controls.css";
 
@@ -14,7 +17,10 @@ template.innerHTML = `
   <div class="transport-row">
     <icon-button class="transport-shuffle" ghost label="Shuffle"></icon-button>
     <icon-button class="transport-prev" ghost label="Previous"></icon-button>
-    <icon-button class="transport-toggle"></icon-button>
+    <div class="transport-toggle-wrap">
+      <span class="transport-toggle__glow ambient-glow" aria-hidden="true"></span>
+      <icon-button class="transport-toggle"></icon-button>
+    </div>
     <icon-button class="transport-next" ghost label="Next"></icon-button>
     <icon-button class="transport-repeat" ghost label="Repeat"></icon-button>
   </div>
@@ -24,16 +30,22 @@ export class TransportControls extends Component {
   static observedAttributes = ["playing"];
 
   private toggle: HTMLElement | null = null;
+  private glowEl: HTMLSpanElement | null = null;
   private prev: HTMLElement | null = null;
   private next: HTMLElement | null = null;
   private shuffle: HTMLElement | null = null;
   private repeat: HTMLElement | null = null;
   private playing = false;
+  private glowLoop = new GlowEnvelopeLoop(
+    (glow, reduced) => applyAmbientGlow(this.glowEl, glow, this.playing, reduced),
+    DEFAULT_GLOW_ENVELOPE,
+  );
 
   protected override render(): void {
     const fragment = template.content.cloneNode(true) as DocumentFragment;
     this.appendChild(fragment);
     this.toggle = this.querySelector<HTMLElement>(".transport-toggle");
+    this.glowEl = this.querySelector<HTMLSpanElement>(".transport-toggle__glow");
     this.prev = this.querySelector<HTMLElement>(".transport-prev");
     this.next = this.querySelector<HTMLElement>(".transport-next");
     this.shuffle = this.querySelector<HTMLElement>(".transport-shuffle");
@@ -51,9 +63,18 @@ export class TransportControls extends Component {
     this.sync();
   }
 
+  disconnectedCallback(): void {
+    this.glowLoop.stop();
+  }
+
   protected attributeChangedCallback(): void {
     this.playing = this.isPlayingAttribute();
     this.sync();
+  }
+
+  setPeaks(peaks: AudioPeaks): void {
+    if (!this.playing) return;
+    this.glowLoop.setPeaks(peaks);
   }
 
   private isPlayingAttribute(): boolean {
@@ -84,6 +105,7 @@ export class TransportControls extends Component {
     this.toggle.setAttribute("icon", this.playing ? pauseUrl : playUrl);
     this.toggle.setAttribute("label", this.playing ? "Pause" : "Play");
     this.toggle.toggleAttribute("toggled", this.playing);
+    this.glowLoop.setPlaying(this.playing);
   }
 
   press(which: "toggle" | "prev" | "next"): void {

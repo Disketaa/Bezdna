@@ -1,0 +1,29 @@
+.reveal-outline {
+  position: relative;
+}
+
+.reveal-outline::before {
+  content: "";
+  position: absolute;
+  inset: var(--reveal-inset, 0);
+  z-index: var(--reveal-z, 3);
+  border-radius: var(--reveal-border-radius, inherit);
+  padding: var(--reveal-border, var(--border-width));
+  background: radial-gradient(
+    var(--reveal-radius) circle at var(--reveal-x, 50%) var(--reveal-y, 50%),
+    var(--reveal-color, color-mix(in srgb, var(--color-primary) 75%, var(--color-interaction))) 0%,
+    color-mix(in srgb, var(--reveal-color, var(--color-interaction)) 28%, transparent) 45%,
+    transparent 74%
+  );
+  -webkit-mask:
+    linear-gradient(var(--color-primary) 0 0) content-box,
+    linear-gradient(var(--color-primary) 0 0) border-box;
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(var(--color-primary) 0 0) content-box,
+    linear-gradient(var(--color-primary) 0 0) border-box;
+  mask-composite: exclude;
+  opacity: var(--reveal-opacity, 0);
+  pointer-events: none;
+  transition: opacity var(--motion-base) var(--ease-standard);
+}

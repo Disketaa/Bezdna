@@ -277,14 +277,11 @@ function extractEdgeColors(
   return edges;
 }
 
-export function extractPaletteFromImageData(
-  data: Uint8ClampedArray,
-  width?: number,
-  height?: number,
-): CoverPalette {
-  const inferredSide = Math.max(1, Math.round(Math.sqrt(data.length / 4)));
-  const imgWidth = width ?? inferredSide;
-  const imgHeight = height ?? inferredSide;
+function sampleBucketStats(data: Uint8ClampedArray): {
+  average: Rgb;
+  dominant: Rgb;
+  ranked: ColorBucket[];
+} | null {
   const buckets: Array<ColorBucket | undefined> = new Array(BUCKET_COUNT);
   let totalR = 0;
   let totalG = 0;
@@ -332,18 +329,7 @@ export function extractPaletteFromImageData(
     bucket.score += pixelScore;
   }
 
-  if (totalAlphaWeight === 0) {
-    const fallback = { ...DEFAULT_INTERACTION };
-    return {
-      average: fallback,
-      dominant: fallback,
-      secondary: CANVAS_DARK,
-      accent: fallback,
-      accentHex: rgbToHex(fallback),
-      colors: [fallback],
-      edges: Array.from({ length: 6 }, () => ({ ...fallback })),
-    };
-  }
+  if (totalAlphaWeight === 0) return null;
 
   const average: Rgb = {
     r: clampByte(totalR / totalAlphaWeight),
@@ -363,6 +349,42 @@ export function extractPaletteFromImageData(
         b: clampByte(primaryBucket.bSum / primaryBucket.count),
       }
     : average;
+
+  return { average, dominant, ranked };
+}
+
+export function extractAccentFromImageData(data: Uint8ClampedArray): string {
+  const stats = sampleBucketStats(data);
+  if (!stats) return rgbToHex(DEFAULT_INTERACTION);
+  const dominantHsl = rgbToHsl(stats.dominant);
+  const accentSource = dominantHsl.s >= 0.12 ? stats.dominant : stats.average;
+  return rgbToHex(deriveAccentColor(accentSource));
+}
+
+export function extractPaletteFromImageData(
+  data: Uint8ClampedArray,
+  width?: number,
+  height?: number,
+): CoverPalette {
+  const inferredSide = Math.max(1, Math.round(Math.sqrt(data.length / 4)));
+  const imgWidth = width ?? inferredSide;
+  const imgHeight = height ?? inferredSide;
+  const stats = sampleBucketStats(data);
+
+  if (!stats) {
+    const fallback = { ...DEFAULT_INTERACTION };
+    return {
+      average: fallback,
+      dominant: fallback,
+      secondary: CANVAS_DARK,
+      accent: fallback,
+      accentHex: rgbToHex(fallback),
+      colors: [fallback],
+      edges: Array.from({ length: 6 }, () => ({ ...fallback })),
+    };
+  }
+
+  const { average, dominant, ranked } = stats;
 
   const totalVisiblePixels = ranked.reduce((sum, b) => sum + b.count, 0);
   const minClusterCount = Math.max(4, Math.floor(totalVisiblePixels * 0.008));
@@ -437,23 +459,43 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+let scratchCtx: CanvasRenderingContext2D | null = null;
+
+function getScratchContext(): CanvasRenderingContext2D {
+  if (!scratchCtx) {
+    const canvas = document.createElement("canvas");
+    canvas.width = SAMPLE_SIZE;
+    canvas.height = SAMPLE_SIZE;
+    scratchCtx = canvas.getContext("2d", { willReadFrequently: true });
+  }
+  if (!scratchCtx) {
+    throw new Error("2D canvas context unavailable");
+  }
+  return scratchCtx;
+}
+
+async function sampleImageData(
+  source: string | HTMLImageElement | ImageBitmap,
+): Promise<Uint8ClampedArray> {
+  const drawable = typeof source === "string" ? await loadImage(source) : source;
+  const ctx = getScratchContext();
+  ctx.clearRect(0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
+  ctx.drawImage(drawable, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
+  return ctx.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE).data;
+}
+
+export async function getCoverAccentHex(
+  source: string | HTMLImageElement | ImageBitmap,
+): Promise<string> {
+  const data = await sampleImageData(source);
+  return extractAccentFromImageData(data);
+}
+
 export async function getAverageColor(
   source: string | HTMLImageElement | ImageBitmap,
 ): Promise<CoverPalette> {
-  const drawable = typeof source === "string" ? await loadImage(source) : source;
-
-  const canvas = document.createElement("canvas");
-  canvas.width = SAMPLE_SIZE;
-  canvas.height = SAMPLE_SIZE;
-
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (!ctx) {
-    throw new Error("2D canvas context unavailable");
-  }
-
-  ctx.drawImage(drawable, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
-  const imageData = ctx.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
-  return extractPaletteFromImageData(imageData.data, SAMPLE_SIZE, SAMPLE_SIZE);
+  const data = await sampleImageData(source);
+  return extractPaletteFromImageData(data, SAMPLE_SIZE, SAMPLE_SIZE);
 }
 
 export function applyAccentColor(

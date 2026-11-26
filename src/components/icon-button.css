@@ -10,7 +10,7 @@ icon-button {
   border: none;
   padding: 0;
   border-radius: 50%;
-  background: var(--color-acrylic);
+  background: var(--color-interaction-translucent);
   cursor: pointer;
   transform: scale(1);
   transition:
@@ -20,7 +20,7 @@ icon-button {
 }
 
 .icon-button:hover {
-  filter: brightness(var(--hover-brightness));
+  background: color-mix(in srgb, var(--color-interaction) 20%, transparent);
 }
 
 icon-button.is-hover .icon-button {
@@ -71,6 +71,11 @@ icon-button[icon-active][toggled] .icon-button__icon--active {
 
 icon-button[toggled] .icon-button {
   background: var(--color-interaction);
+}
+
+icon-button[toggled] .icon-button:hover {
+  background: var(--color-interaction);
+  filter: brightness(var(--hover-brightness));
 }
 
 icon-button[toggled] .icon-button__icon {

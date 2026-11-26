@@ -60,8 +60,12 @@
 
   --border-width: 1px;
   --focus-width: 2px;
+  --reveal-radius: 128px;
 
+  --album-min-size: 120px;
+  --album-max-size: 352px;
   --album-size: 352px;
+  --discovery-chrome-height: 240px;
   --content-width: 640px;
   --content-wide: 760px;
   --radial-size: 288px;

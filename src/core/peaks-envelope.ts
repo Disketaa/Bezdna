@@ -8,6 +8,27 @@ export interface BandEnvelopeConfig {
   maxInterval: number;
 }
 
+export type BandEnvelopeConfigs = readonly [
+  BandEnvelopeConfig,
+  BandEnvelopeConfig,
+  BandEnvelopeConfig,
+  BandEnvelopeConfig,
+];
+
+export const DEFAULT_GLOW_ENVELOPE: BandEnvelopeConfigs = [
+  { attackTau: 0.022, fastDecayTau: 0.09, slowDecayTau: 0.4, minInterval: 0.1, maxInterval: 0.55 },
+  { attackTau: 0.022, fastDecayTau: 0.09, slowDecayTau: 0.38, minInterval: 0.1, maxInterval: 0.55 },
+  { attackTau: 0.016, fastDecayTau: 0.08, slowDecayTau: 0.34, minInterval: 0.09, maxInterval: 0.5 },
+  { attackTau: 0.016, fastDecayTau: 0.075, slowDecayTau: 0.32, minInterval: 0.09, maxInterval: 0.5 },
+];
+
+export function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
 export class AdaptivePeakEnvelope {
   readonly target: [number, number, number, number] = [0, 0, 0, 0];
   readonly display: [number, number, number, number] = [0, 0, 0, 0];
@@ -51,7 +72,7 @@ export class AdaptivePeakEnvelope {
     return false;
   }
 
-  step(dt: number, configs: readonly [BandEnvelopeConfig, BandEnvelopeConfig, BandEnvelopeConfig, BandEnvelopeConfig]): boolean {
+  step(dt: number, configs: BandEnvelopeConfigs): boolean {
     let active = false;
 
     for (let i = 0; i < 4; i++) {
@@ -107,4 +128,102 @@ export function computeBreathGlow(
   const peakEnergy = Math.min(1, bass * 0.62 + mid * 0.28 + high * 0.22);
   const breath = playing ? 0.5 + 0.5 * Math.sin(phase) : 0;
   return Math.min(1, peakEnergy * 0.85 + breath * 0.22);
+}
+
+export function applyAmbientGlow(
+  el: HTMLElement | null,
+  glow: number,
+  visible: boolean,
+  reducedMotion = prefersReducedMotion(),
+): void {
+  if (!el) return;
+  if (!visible) {
+    el.style.opacity = "0";
+    el.style.transform = "scale(1)";
+    return;
+  }
+  if (reducedMotion) {
+    el.style.opacity = "0.55";
+    el.style.transform = "scale(1.02)";
+    return;
+  }
+  el.style.opacity = (0.42 + glow * 0.56).toFixed(3);
+  el.style.transform = `scale(${(1 + glow * 0.065).toFixed(4)})`;
+}
+
+export class GlowEnvelopeLoop {
+  private readonly envelope = new AdaptivePeakEnvelope();
+  private rafId = 0;
+  private lastTick = 0;
+  private breathPhase: number;
+  private playing = false;
+
+  constructor(
+    private readonly onGlow: (glow: number, reducedMotion: boolean) => void,
+    private readonly configs: BandEnvelopeConfigs = DEFAULT_GLOW_ENVELOPE,
+    initialPhase = 0,
+  ) {
+    this.breathPhase = initialPhase;
+  }
+
+  setPlaying(playing: boolean): void {
+    this.playing = playing;
+    if (!playing) {
+      this.envelope.clearTargets();
+    } else if (!prefersReducedMotion() && !this.rafId) {
+      this.lastTick = performance.now();
+      this.rafId = requestAnimationFrame(this.tick);
+    }
+    this.emit();
+  }
+
+  setPeaks(peaks: AudioPeaks): void {
+    if (prefersReducedMotion()) {
+      this.envelope.clearTargets();
+      return;
+    }
+    if ((this.envelope.setTargets(peaks) || this.playing) && !this.rafId) {
+      this.lastTick = performance.now();
+      this.rafId = requestAnimationFrame(this.tick);
+    }
+  }
+
+  emit(): void {
+    const reduced = prefersReducedMotion();
+    const glow = reduced
+      ? 0
+      : computeBreathGlow(this.envelope, this.breathPhase, this.playing);
+    this.onGlow(glow, reduced);
+  }
+
+  reset(): void {
+    this.stop();
+    this.envelope.reset();
+    this.emit();
+  }
+
+  stop(): void {
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    }
+  }
+
+  private tick = (now: number): void => {
+    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTick) / 1000));
+    this.lastTick = now;
+
+    if (this.playing) {
+      this.breathPhase += dt * 1.8;
+    }
+
+    const active = this.envelope.step(dt, this.configs);
+    this.emit();
+
+    if (active || this.playing) {
+      this.rafId = requestAnimationFrame(this.tick);
+    } else {
+      this.rafId = 0;
+    }
+  };
 }
