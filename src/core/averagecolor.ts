@@ -182,6 +182,28 @@ function deriveAccentColor(source: Rgb): Rgb {
   return best;
 }
 
+function enrichAmbientColor(rgb: Rgb, fallbackDominant: Rgb): Rgb {
+  const hsl = rgbToHsl(rgb);
+  if (hsl.s <= 0.06) {
+    const domHsl = rgbToHsl(fallbackDominant);
+    if (domHsl.s > 0.12) {
+      // Neutral border on a colorful cover: tint softly toward cover hue instead of flat gray
+      return hslToRgb({
+        h: domHsl.h,
+        s: Math.min(0.65, domHsl.s * 0.75),
+        l: Math.max(0.24, Math.min(0.45, hsl.l * 0.7 + 0.12)),
+      });
+    }
+    return rgb;
+  }
+
+  return hslToRgb({
+    h: hsl.h,
+    s: Math.min(0.95, Math.max(hsl.s * 1.4, hsl.s + 0.16)),
+    l: Math.max(0.26, Math.min(0.6, hsl.l * 1.05)),
+  });
+}
+
 function extractEdgeColors(
   data: Uint8ClampedArray,
   width: number,
@@ -218,9 +240,13 @@ function extractEdgeColors(
       const max = Math.max(r, g, b);
       const min = Math.min(r, g, b);
       const delta = max - min;
+      const lightness = (max + min) / 510;
       const saturation = delta === 0 ? 0 : delta / (255 - Math.abs(max + min - 255));
       const rimWeight = (edgeDist - 0.26) / 0.24;
-      const weight = (a / 255) * (0.4 + rimWeight * 0.9) * (1 + saturation * 2.2);
+      const midtoneBoost = lightness > 0.08 && lightness < 0.9 ? 1 : 0.35;
+      // Strongly favor vivid chromatic edge pixels so opposing neutral pixels don't wash edges gray
+      const weight =
+        (a / 255) * (0.4 + rimWeight * 0.9) * midtoneBoost * (0.25 + saturation * saturation * 6 + saturation * 2);
 
       // Angle in [-PI, PI], shifted by +30 deg so sector 0 centers on +X (Right edge)
       const angle = Math.atan2(dy, dx);
@@ -238,15 +264,15 @@ function extractEdgeColors(
   const edges: Rgb[] = [];
   for (let s = 0; s < sectorCount; s++) {
     const wt = weights[s] ?? 0;
-    if (wt > 0) {
-      edges.push({
-        r: clampByte((rSums[s] ?? 0) / wt),
-        g: clampByte((gSums[s] ?? 0) / wt),
-        b: clampByte((bSums[s] ?? 0) / wt),
-      });
-    } else {
-      edges.push({ ...fallback });
-    }
+    const raw: Rgb =
+      wt > 0
+        ? {
+            r: clampByte((rSums[s] ?? 0) / wt),
+            g: clampByte((gSums[s] ?? 0) / wt),
+            b: clampByte((bSums[s] ?? 0) / wt),
+          }
+        : { ...fallback };
+    edges.push(enrichAmbientColor(raw, fallback));
   }
   return edges;
 }

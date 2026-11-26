@@ -468,7 +468,22 @@ if (app) {
     lastStatus = state.status;
   });
 
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === "F11" && !event.repeat) {
+      event.preventDefault();
+      void player.toggleFullscreen().catch(() => {
+        if (document.fullscreenElement) {
+          void document.exitFullscreen().catch(() => {});
+        } else {
+          void document.documentElement.requestFullscreen().catch(() => {});
+        }
+      });
+    }
+  };
+  window.addEventListener("keydown", onKeyDown);
+
   import.meta.hot?.dispose(() => {
+    window.removeEventListener("keydown", onKeyDown);
     unlistenPeaks();
     unlistenState();
     if (coverObjectUrl) {

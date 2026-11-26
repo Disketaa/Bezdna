@@ -344,16 +344,23 @@ export class AlbumCover extends Component {
     const tHigh = ((this.envelope.target[2] ?? 0) + (this.envelope.target[3] ?? 0)) * 0.5;
     const liveEnergy = Math.min(1, tLow * 0.6 + tMid * 0.25 + tHigh * 0.15);
 
-    const threshold = 0.24;
-    const activePeak = this.playing && liveEnergy > threshold;
-    const targetRate = activePeak ? 0.8 + ((liveEnergy - threshold) / (1 - threshold)) * 2.4 : 0;
+    const dLow = this.envelope.display[0] ?? 0;
+    const dMid = this.envelope.display[1] ?? 0;
+    const dHigh = ((this.envelope.display[2] ?? 0) + (this.envelope.display[3] ?? 0)) * 0.5;
+    const smoothEnergy = Math.min(1, dLow * 0.6 + dMid * 0.25 + dHigh * 0.15);
 
-    // Fast step kick on peak, snappy brake to 0 between peaks
-    const tau = targetRate > this.spinRate ? 0.024 : 0.085;
+    const hasMusic = this.playing && (liveEnergy > 0.015 || smoothEnergy > 0.02);
+    const threshold = 0.22;
+    const stepBoost =
+      liveEnergy > threshold ? ((liveEnergy - threshold) / (1 - threshold)) * 1.15 : 0;
+    const targetRate = hasMusic ? 0.3 + stepBoost : 0;
+
+    // Gentle continuous base spin with subtle step acceleration on peaks; stops on silence/pause
+    const tau = targetRate > this.spinRate ? 0.045 : hasMusic ? 0.14 : 0.18;
     const coeff = 1 - Math.exp(-dt / tau);
     this.spinRate += (targetRate - this.spinRate) * coeff;
 
-    if (this.spinRate <= 0.05 && targetRate === 0) {
+    if (this.spinRate <= 0.015 && targetRate === 0) {
       this.spinRate = 0;
       this.spin.updatePlaybackRate(0);
       this.spin.pause();

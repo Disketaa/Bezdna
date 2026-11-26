@@ -196,6 +196,17 @@ pub fn player_stop(state: State<AppState>) {
     state.engine.send(EngineCommand::Stop);
 }
 
+#[tauri::command]
+pub fn toggle_fullscreen(window: tauri::WebviewWindow) -> Result<bool, AppError> {
+    let next = !window
+        .is_fullscreen()
+        .map_err(|err| AppError::Audio(format!("fullscreen state: {err}")))?;
+    window
+        .set_fullscreen(next)
+        .map_err(|err| AppError::Audio(format!("set fullscreen: {err}")))?;
+    Ok(next)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

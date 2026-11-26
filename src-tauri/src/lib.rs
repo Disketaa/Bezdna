@@ -71,7 +71,8 @@ pub fn run() {
             commands::player_resume,
             commands::player_seek,
             commands::player_set_volume,
-            commands::player_stop
+            commands::player_stop,
+            commands::toggle_fullscreen
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -16,7 +16,7 @@
   position: relative;
   width: 100%;
   height: var(--progress-height);
-  background: var(--color-hairline);
+  background: color-mix(in srgb, var(--color-primary) 24%, transparent);
   border-radius: var(--radius-full);
 }
 

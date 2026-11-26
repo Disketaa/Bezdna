@@ -88,8 +88,10 @@ function orbsFromPalette(palette: CoverPalette | null): OrbStop[] {
   for (let i = 0; i < 6; i++) {
     const edgeColor = edges[i] ?? palette.colors[i % palette.colors.length] ?? palette.dominant;
     const lum = colorBrightness(edgeColor);
-    // Keep genuine dark edges deep while letting brighter/vivid edges radiate naturally
-    const alpha = 0.16 + Math.min(1, lum * 1.4) * 0.16;
+    const alpha =
+      lum > 0.65
+        ? Math.max(0.09, 0.24 - (lum - 0.65) * 0.36)
+        : 0.14 + Math.min(1, lum * 1.4) * 0.14;
     stops.push({
       color: { ...edgeColor },
       alpha,
@@ -97,9 +99,10 @@ function orbsFromPalette(palette: CoverPalette | null): OrbStop[] {
   }
 
   // Soft center ambient bridge behind the cover so edge beams connect seamlessly
+  const domLum = colorBrightness(palette.dominant);
   stops.push({
-    color: { ...palette.average },
-    alpha: 0.16,
+    color: { ...palette.dominant },
+    alpha: domLum > 0.65 ? 0.07 : 0.15,
   });
 
   return stops;
@@ -291,6 +294,9 @@ export class GradientCanvas extends Component {
     ctx.globalCompositeOperation = "source-over";
     ctx.fillStyle = rgbToRgba(this.currentBase, 1);
     ctx.fillRect(0, 0, width, height);
+
+    // Screen-blend ambient light beams so overlapping edge colors stay vivid instead of graying out
+    ctx.globalCompositeOperation = "screen";
 
     const maxDim = Math.max(width, height);
     const low = this.envelope.display[0] ?? 0;

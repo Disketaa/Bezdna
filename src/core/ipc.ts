@@ -90,6 +90,7 @@ export const player = {
   setVolume: (volume: number) =>
     invoke<void>("player_set_volume", { volume }),
   stop: () => invoke<void>("player_stop"),
+  toggleFullscreen: () => invoke<boolean>("toggle_fullscreen"),
 };
 
 export function onPlayerState(

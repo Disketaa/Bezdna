@@ -13,7 +13,7 @@ track-progress {
 
 .track-progress__time {
   font-size: var(--font-size-caption);
-  color: var(--color-hairline);
+  color: var(--color-secondary);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   user-select: none;
