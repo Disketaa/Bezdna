@@ -11,6 +11,8 @@ pub enum AppError {
     Json(#[from] serde_json::Error),
     #[error("toml error: {0}")]
     Toml(#[from] toml::de::Error),
+    #[error("source error: {0}")]
+    Source(String),
     #[error("{0}")]
     Other(String),
 }

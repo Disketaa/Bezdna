@@ -1,13 +1,13 @@
 mod audio;
 mod commands;
-mod config;
+pub mod config;
 mod db;
 mod discovery;
-mod error;
+pub mod error;
 mod logging;
 mod queue;
 mod radio;
-mod sources;
+pub mod sources;
 
 use logging::LoggingGuard;
 
