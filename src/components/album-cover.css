@@ -1,0 +1,33 @@
+album-cover {
+  display: block;
+  width: fit-content;
+  margin-inline: auto;
+}
+
+.album-cover {
+  display: flex;
+  align-items: center;
+}
+
+.album-cover__vinyl {
+  width: var(--album-size);
+  height: var(--album-size);
+  margin-right: var(--vinyl-offset);
+  z-index: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.album-cover__art {
+  flex: none;
+  width: var(--album-size);
+  height: var(--album-size);
+  z-index: 1;
+  background: var(--color-mica);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  border-radius: var(--radius-md);
+  outline: var(--border-width) solid var(--color-outline);
+  outline-offset: 0;
+}

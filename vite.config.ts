@@ -19,4 +19,10 @@ export default defineConfig({
     minify: "esbuild",
     sourcemap: false,
   },
+  css: {
+    transformer: "lightningcss",
+    lightningcss: {
+      minify: true,
+    },
+  },
 });

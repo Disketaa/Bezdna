@@ -5,6 +5,8 @@
 
   --font-size-display: 32px;
   --font-size-heading: 20px;
+  --font-size-lg: 24px;
+  --font-size-md: 16px;
   --font-size-body: 14px;
   --font-size-caption: 12px;
 
@@ -20,13 +22,29 @@
   --space-10: 40px;
   --space-11: 44px;
   --space-12: 48px;
+  --space-16: 64px;
 
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
   --radius-xl: 24px;
+  --radius-full: 999px;
+  --progress-height: 4px;
+  --progress-height-hover: 8px;
+  --volume-width: 96px;
+  --now-playing-cover: 48px;
+  --now-playing-width: 256px;
 
   --border-width: 1px;
+  --focus-width: 2px;
+
+  --album-size: 352px;
+  --content-width: 640px;
+  --vinyl-offset: -176px;
+  --dock-height: 94px;
+  --transport-size: 56px;
+  --ghost-size: 40px;
+  --icon-size: 32px;
 
   --color-canvas: #12131f;
   --color-mica: #202232;
@@ -35,8 +53,19 @@
   --color-interaction: #cebafa;
   --color-primary: #f4f1fc;
   --color-secondary: #b0b0c5;
+  --color-outline: rgba(176, 176, 197, 0.4);
+  --color-focus: rgba(206, 186, 250, 0.5);
+  --color-interaction-translucent: rgba(206, 186, 250, 0.12);
+  --noise-opacity: 0.035;
+  --noise-size: 180px;
+  --color-surface-translucent: rgba(32, 34, 50, 0.8);
 
   --motion-fast: 120ms;
   --motion-base: 200ms;
+  --press-duration: 240ms;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --press-scale: 0.96;
+  --hover-brightness: 1.1;
 }

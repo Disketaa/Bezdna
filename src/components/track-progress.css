@@ -1,0 +1,19 @@
+track-progress {
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+
+.track-progress {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.track-progress__time {
+  font-size: var(--font-size-caption);
+  color: var(--color-hairline);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}

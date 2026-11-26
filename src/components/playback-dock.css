@@ -1,0 +1,13 @@
+playback-dock {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding-inline: var(--space-6);
+  height: var(--dock-height);
+  background: var(--color-surface-translucent);
+  outline: var(--border-width) solid var(--color-outline);
+  outline-offset: 0;
+}

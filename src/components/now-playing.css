@@ -1,0 +1,54 @@
+now-playing {
+  display: block;
+  flex: none;
+  width: 20%;
+  min-width: 0;
+}
+
+.now-playing {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.now-playing__cover {
+  width: var(--now-playing-cover);
+  height: var(--now-playing-cover);
+  flex: none;
+  background: var(--color-mica);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  border-radius: var(--radius-md);
+  outline: var(--border-width) solid var(--color-outline);
+  outline-offset: 0;
+}
+
+.now-playing__meta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.now-playing__title {
+  font-size: var(--font-size-body);
+  color: var(--color-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.now-playing__artist {
+  font-size: var(--font-size-caption);
+  color: var(--color-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.now-playing__like {
+  margin-left: auto;
+  flex: none;
+}

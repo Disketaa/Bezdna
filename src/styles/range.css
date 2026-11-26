@@ -1,0 +1,42 @@
+.range {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: var(--dock-height);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.range:active {
+  cursor: grabbing;
+}
+
+.range__track {
+  position: relative;
+  width: 100%;
+  height: var(--progress-height);
+  background: var(--color-hairline);
+  border-radius: var(--radius-full);
+}
+
+.range__fill {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: calc(var(--progress, 0) * 100%);
+  height: var(--progress-height);
+  background: var(--color-interaction);
+  border-radius: var(--radius-full);
+  transform: translateY(-50%);
+  will-change: width;
+  transition: height var(--motion-base) var(--ease-standard);
+}
+
+.range--dragging .range__fill {
+  transition: none;
+}
+
+.range:hover .range__fill {
+  height: var(--progress-height-hover);
+}

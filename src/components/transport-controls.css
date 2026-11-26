@@ -1,0 +1,9 @@
+transport-controls {
+  display: inline-flex;
+}
+
+.transport-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
