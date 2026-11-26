@@ -128,6 +128,7 @@ if (app) {
   let currentMuted = saved?.muted ?? false;
   let lastPositionMs = 0;
   let lastStatus: PlaybackStatus = "idle";
+  let isPlaying = false;
   let prefetchedForIndex = -1;
 
   // Radio & actual listening-time tracking
@@ -250,6 +251,34 @@ if (app) {
     return URL.createObjectURL(type ? new Blob([bytes], { type }) : new Blob([bytes]));
   };
 
+  const coverBytesCache = new Map<string, ArrayBuffer>();
+
+  const coverUrlForTrack = (track: Track): string => {
+    const coverUrl = track.thumbnail_url ?? "";
+    if (!coverUrl) return "";
+    return coverUrl.includes("-large.") ? coverUrl.replace("-large.", "-t500x500.") : coverUrl;
+  };
+
+  const fetchCoverBytes = async (track: Track): Promise<ArrayBuffer> => {
+    const cached = coverBytesCache.get(track.id);
+    if (cached) return cached;
+    const primary = coverUrlForTrack(track);
+    const fallback = track.thumbnail_url ?? "";
+    if (!primary) throw new Error("no cover");
+    const bytes = await player.fetchImage(primary).catch((err) => {
+      if (fallback && fallback !== primary) {
+        return player.fetchImage(fallback);
+      }
+      throw err;
+    });
+    if (coverBytesCache.size > 32) {
+      const oldest = coverBytesCache.keys().next().value;
+      if (oldest) coverBytesCache.delete(oldest);
+    }
+    coverBytesCache.set(track.id, bytes);
+    return bytes;
+  };
+
   const currentRadioItem = (): RadioTrackItem | null => {
     if (!isRadioQueue || !radioSnapshot || queueIndex < 0) return null;
     return radioSnapshot.items[queueIndex] ?? null;
@@ -309,10 +338,6 @@ if (app) {
       .catch(() => {});
 
     const requestId = ++coverRequestId;
-    if (coverObjectUrl) {
-      URL.revokeObjectURL(coverObjectUrl);
-      coverObjectUrl = null;
-    }
     if (avatarObjectUrl) {
       URL.revokeObjectURL(avatarObjectUrl);
       avatarObjectUrl = null;
@@ -320,7 +345,6 @@ if (app) {
     nowPlaying.removeAttribute("cover");
     nowPlaying.removeAttribute("avatar");
     meta.removeAttribute("avatar");
-    cover.removeAttribute("src");
     cover.setAttribute("alt", track.title);
 
     const avatarUrl = track.avatar_url ?? "";
@@ -343,23 +367,27 @@ if (app) {
 
     const coverUrl = track.thumbnail_url ?? "";
     if (!coverUrl) {
+      cover.removeAttribute("src");
       resetTheme();
       return;
     }
 
-    const hiResUrl = coverUrl.includes("-large.")
-      ? coverUrl.replace("-large.", "-t500x500.")
-      : coverUrl;
-
-    void fetchImageObjectUrl(hiResUrl, coverUrl)
-      .then(async (objectUrl) => {
-        if (requestId !== coverRequestId) {
-          URL.revokeObjectURL(objectUrl);
-          return;
-        }
+    void fetchCoverBytes(track)
+      .then(async (bytes) => {
+        if (requestId !== coverRequestId) return;
+        const type = sniffImageMime(new Uint8Array(bytes));
+        const objectUrl = URL.createObjectURL(type ? new Blob([bytes], { type }) : new Blob([bytes]));
+        const previousCoverUrl = coverObjectUrl;
         coverObjectUrl = objectUrl;
         nowPlaying.setAttribute("cover", objectUrl);
         cover.setAttribute("src", objectUrl);
+        if (previousCoverUrl && previousCoverUrl !== objectUrl) {
+          window.setTimeout(() => {
+            if (coverObjectUrl !== previousCoverUrl) {
+              URL.revokeObjectURL(previousCoverUrl);
+            }
+          }, 800);
+        }
 
         try {
           const palette = await getAverageColor(objectUrl);
@@ -401,6 +429,7 @@ if (app) {
       return;
     }
     prefetchedForIndex = queueIndex;
+    void fetchCoverBytes(candidate).catch(() => {});
     void player.prefetchTrack(candidate.id).catch((error) => {
       if (isRadioQueue) {
         console.warn("prefetch failed, skipping unavailable radio track", candidate.id, error);
@@ -576,7 +605,7 @@ if (app) {
       });
   };
 
-  const sendTrackFeedback = (eventType: FeedbackType): void => {
+  const sendTrackFeedback = (eventType: FeedbackType, syncLiked = true): void => {
     if (!currentTrack) return;
     const rItem = currentRadioItem();
     const targetTrack = currentTrack;
@@ -593,7 +622,9 @@ if (app) {
         popularityTier: rItem?.popularity_tier ?? null,
       })
       .then((res) => {
-        nowPlaying.setLiked(res.explicit_state === "liked");
+        if (syncLiked) {
+          nowPlaying.setLiked(res.explicit_state === "liked");
+        }
         if (isRadioQueue) {
           radioSnapshot = res.snapshot;
           exploreView.setSnapshot(res.snapshot);
@@ -682,7 +713,8 @@ if (app) {
     if (liked) {
       sendTrackFeedback("like");
     } else {
-      sendTrackFeedback("less_like_this");
+      sendTrackFeedback("less_like_this", false);
+      nowPlaying.setLiked(false);
     }
   });
 
@@ -708,6 +740,58 @@ if (app) {
 
   transport.addEventListener("transport-next", () => {
     playNext(true, true);
+  });
+
+  const isInteractiveTarget = (target: EventTarget | null): boolean => {
+    if (!(target instanceof HTMLElement)) return false;
+    const tag = target.tagName;
+    return (
+      tag === "INPUT" ||
+      tag === "TEXTAREA" ||
+      tag === "SELECT" ||
+      tag === "BUTTON" ||
+      tag === "A" ||
+      target.isContentEditable ||
+      !!target.closest("button, a, input, textarea, select, [contenteditable]")
+    );
+  };
+
+  const togglePlayback = (): void => {
+    if (!currentTrack) return;
+    if (isPlaying) {
+      void player.pause();
+    } else {
+      void player.resume();
+    }
+  };
+
+  window.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented) return;
+    const code = event.code;
+    const key = event.key;
+    const keyCode = event.keyCode;
+    if (code === "MediaPlayPause" || key === "MediaPlayPause" || keyCode === 179) {
+      event.preventDefault();
+      togglePlayback();
+      return;
+    }
+    if (code === "MediaTrackNext" || key === "MediaTrackNext" || keyCode === 176) {
+      event.preventDefault();
+      playNext(true, true);
+      return;
+    }
+    if (code === "MediaTrackPrevious" || key === "MediaTrackPrevious" || keyCode === 177) {
+      event.preventDefault();
+      playPrev();
+      return;
+    }
+    if (code === "Space" || key === " " || keyCode === 32) {
+      if (isInteractiveTarget(event.target) || isInteractiveTarget(document.activeElement)) {
+        return;
+      }
+      event.preventDefault();
+      togglePlayback();
+    }
   });
 
   if (currentTrack) {
@@ -778,6 +862,7 @@ if (app) {
     progress.setAttribute("duration", String(Math.round(state.duration_ms / 1000)));
 
     const playing = state.status === "playing";
+    isPlaying = playing;
     const isError = typeof state.status === "object" && state.status !== null && "error" in state.status;
     if (isError) {
       const errMsg =

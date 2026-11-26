@@ -23,6 +23,11 @@ export class TrackProgress extends Component {
   private current: HTMLSpanElement | null = null;
   private total: HTMLSpanElement | null = null;
   private range: HTMLElement | null = null;
+  private duration = 0;
+  private target = 0;
+  private shown = 0;
+  private raf = 0;
+  private last = 0;
 
   protected override render(): void {
     const fragment = template.content.cloneNode(true) as DocumentFragment;
@@ -55,31 +60,61 @@ export class TrackProgress extends Component {
     this.apply();
   }
 
-  protected attributeChangedCallback(name: string): void {
-    if (name === "position" && this.range?.classList.contains("range--dragging")) {
+  protected attributeChangedCallback(): void {
+    if (this.range?.classList.contains("range--dragging")) {
       return;
     }
     this.apply();
   }
 
   private preview(ratio: number): void {
+    if (this.raf) {
+      cancelAnimationFrame(this.raf);
+      this.raf = 0;
+    }
+    this.last = 0;
     const duration = this.number("duration");
     const position = ratio * duration;
+    this.duration = duration;
+    this.shown = position;
+    this.target = position;
     if (this.current) this.current.textContent = formatTime(position);
-    if (this.fill) {
-      this.fill.style.setProperty("--progress", String(Math.min(Math.max(ratio, 0), 1)));
-    }
+    this.paint();
   }
 
   private apply(): void {
     const position = this.number("position");
     const duration = this.number("duration");
+    this.duration = duration;
+    this.target = position;
     if (this.current) this.current.textContent = formatTime(position);
     if (this.total) this.total.textContent = formatTime(duration);
-    if (this.fill) {
-      const ratio = duration > 0 ? Math.min(position / duration, 1) : 0;
-      this.fill.style.setProperty("--progress", String(ratio));
+    if (!this.raf) this.raf = requestAnimationFrame(this.tick);
+  }
+
+  private tick = (now: number): void => {
+    if (!this.last) this.last = now;
+    const dt = Math.min((now - this.last) / 1000, 0.1);
+    this.last = now;
+    const diff = this.target - this.shown;
+    if (Math.abs(diff) < 0.02 || Math.abs(diff) > 2) {
+      this.shown = this.target;
+    } else {
+      this.shown += Math.sign(diff) * Math.min(Math.abs(diff), dt);
     }
+    this.paint();
+    if (this.shown !== this.target) {
+      this.raf = requestAnimationFrame(this.tick);
+    } else {
+      this.raf = 0;
+      this.last = 0;
+    }
+  };
+
+  private paint(): void {
+    if (!this.fill) return;
+    const ratio = this.duration > 0 ? Math.min(Math.max(this.shown / this.duration, 0), 1) : 0;
+    this.fill.style.setProperty("--progress", String(ratio));
   }
 
   private number(name: string): number {

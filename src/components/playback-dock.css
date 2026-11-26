@@ -14,3 +14,33 @@ playback-dock {
   outline: var(--border-width) solid var(--color-outline);
   outline-offset: 0;
 }
+
+playback-dock > now-playing {
+  order: 0;
+  margin-inline-end: auto;
+}
+
+playback-dock > volume-control {
+  order: 4;
+  margin-inline-start: auto;
+}
+
+playback-dock > track-progress {
+  display: contents;
+}
+
+playback-dock .track-progress {
+  display: contents;
+}
+
+.track-progress__time--current {
+  order: 1;
+}
+
+transport-controls {
+  order: 2;
+}
+
+.track-progress__time--total {
+  order: 3;
+}

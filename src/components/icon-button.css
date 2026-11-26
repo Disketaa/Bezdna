@@ -73,7 +73,7 @@ icon-button[ghost] .icon-button {
 }
 
 icon-button[ghost] .icon-button:hover {
-  background: var(--color-mica);
+  background: var(--color-interaction-translucent);
 }
 
 icon-button[ghost] .icon-button:active {
@@ -91,7 +91,7 @@ icon-button[ghost] .icon-button__icon {
 }
 
 icon-button[ghost] .icon-button:hover .icon-button__icon {
-  background: var(--color-primary);
+  filter: brightness(var(--hover-brightness));
 }
 
 icon-button[ghost] .icon-button:active .icon-button__icon {

@@ -89,7 +89,8 @@ album-cover[playing="true"] .album-cover__vinyl {
 }
 
 .album-cover__art {
-  position: relative;
+  position: absolute;
+  inset: 0;
   overflow: hidden;
   width: 100%;
   height: 100%;
@@ -101,6 +102,18 @@ album-cover[playing="true"] .album-cover__vinyl {
   border-radius: var(--radius-md);
   outline: var(--border-width) solid var(--color-outline);
   outline-offset: 0;
+  transition: opacity 620ms var(--ease-standard);
+  will-change: opacity;
+}
+
+.album-cover__art--back {
+  z-index: 1;
+  opacity: 0;
+}
+
+.album-cover__art--front {
+  z-index: 2;
+  opacity: 1;
 }
 
 .album-cover__peaks {
@@ -108,6 +121,14 @@ album-cover[playing="true"] .album-cover__vinyl {
   inset: 0;
   width: 100%;
   height: 100%;
+  z-index: 3;
+  border-radius: var(--radius-md);
   pointer-events: none;
   mix-blend-mode: color-dodge;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .album-cover__art {
+    transition: none;
+  }
 }

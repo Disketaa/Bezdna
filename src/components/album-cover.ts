@@ -35,9 +35,9 @@ template.innerHTML = `
     </div>
     <div class="album-cover__stage">
       <div class="album-cover__glow" aria-hidden="true"></div>
-      <div class="album-cover__art">
-        <canvas class="album-cover__peaks" aria-hidden="true"></canvas>
-      </div>
+      <div class="album-cover__art album-cover__art--back" aria-hidden="true"></div>
+      <div class="album-cover__art album-cover__art--front"></div>
+      <canvas class="album-cover__peaks" aria-hidden="true"></canvas>
     </div>
   </div>
 `;
@@ -242,7 +242,8 @@ function buildBandLayers(img: HTMLImageElement): BakedCover {
 export class AlbumCover extends Component {
   static observedAttributes = ["src", "alt", "playing"];
 
-  private art: HTMLDivElement | null = null;
+  private frontArt: HTMLDivElement | null = null;
+  private backArt: HTMLDivElement | null = null;
   private glowEl: HTMLDivElement | null = null;
   private vinylRotor: HTMLDivElement | null = null;
   private peaksCanvas: HTMLCanvasElement | null = null;
@@ -263,10 +264,11 @@ export class AlbumCover extends Component {
   private hasCover = false;
 
   protected override render(): void {
-    if (!this.art) {
+    if (!this.frontArt) {
       const fragment = template.content.cloneNode(true) as DocumentFragment;
       this.appendChild(fragment);
-      this.art = this.querySelector<HTMLDivElement>(".album-cover__art");
+      this.frontArt = this.querySelector<HTMLDivElement>(".album-cover__art--front");
+      this.backArt = this.querySelector<HTMLDivElement>(".album-cover__art--back");
       this.glowEl = this.querySelector<HTMLDivElement>(".album-cover__glow");
       this.vinylRotor = this.querySelector<HTMLDivElement>(".album-cover__vinyl-rotor");
       this.peaksCanvas = this.querySelector<HTMLCanvasElement>(".album-cover__peaks");
@@ -484,24 +486,50 @@ export class AlbumCover extends Component {
   }
 
   private applySource(): void {
-    if (!this.art) return;
+    if (!this.frontArt || !this.backArt) return;
     const src = this.getAttribute("src");
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (src) {
       this.hasCover = true;
       const bgUrl = `url("${src}")`;
-      this.art.style.backgroundImage = bgUrl;
       if (this.glowEl) {
         this.glowEl.style.backgroundImage = bgUrl;
       }
-      this.art.setAttribute("role", "img");
-      this.art.setAttribute("aria-label", this.getAttribute("alt") ?? "");
+      this.frontArt.setAttribute("role", "img");
+      this.frontArt.setAttribute("aria-label", this.getAttribute("alt") ?? "");
       this.updateGlow();
       if (src !== this.builtSrc) {
+        const prev = this.frontArt.style.backgroundImage;
         this.builtSrc = src;
         const buildId = ++this.layerBuildId;
         this.bandLayers = [];
         this.ambientColors = [];
         this.drawPeaks();
+        if (prev && !reducedMotion) {
+          // Crossfade: outgoing cover on the back layer fades out as the new one fades in
+          this.backArt.style.transition = "none";
+          this.frontArt.style.transition = "none";
+          this.backArt.style.backgroundImage = prev;
+          this.backArt.style.opacity = "1";
+          this.frontArt.style.backgroundImage = bgUrl;
+          this.frontArt.style.opacity = "0";
+          void this.frontArt.offsetWidth;
+          this.frontArt.style.transition = "";
+          this.backArt.style.transition = "";
+          requestAnimationFrame(() => {
+            if (this.frontArt) this.frontArt.style.opacity = "1";
+            if (this.backArt) this.backArt.style.opacity = "0";
+          });
+        } else {
+          this.frontArt.style.transition = "none";
+          this.frontArt.style.backgroundImage = bgUrl;
+          this.frontArt.style.opacity = "1";
+          this.backArt.style.opacity = "0";
+          void this.frontArt.offsetWidth;
+          this.frontArt.style.transition = "";
+        }
         void loadCoverImage(src)
           .then((img) => {
             if (buildId !== this.layerBuildId) return;
@@ -528,9 +556,12 @@ export class AlbumCover extends Component {
       if (this.glowEl) {
         this.glowEl.style.backgroundImage = "";
       }
-      this.art.style.backgroundImage = "";
-      this.art.removeAttribute("role");
-      this.art.removeAttribute("aria-label");
+      this.frontArt.style.backgroundImage = "";
+      this.backArt.style.backgroundImage = "";
+      this.frontArt.style.opacity = "1";
+      this.backArt.style.opacity = "0";
+      this.frontArt.removeAttribute("role");
+      this.frontArt.removeAttribute("aria-label");
     }
   }
 }
