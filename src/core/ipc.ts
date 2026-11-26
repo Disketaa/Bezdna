@@ -78,6 +78,8 @@ export const player = {
   fetchImage: (url: string) => invoke<ArrayBuffer>("fetch_image", { url }),
   playTrack: (trackId: string, durationMs: number) =>
     invoke<void>("play_track", { trackId, durationMs }),
+  prefetchTrack: (trackId: string) =>
+    invoke<void>("prefetch_track", { trackId }),
   pause: () => invoke<void>("player_pause"),
   resume: () => invoke<void>("player_resume"),
   seek: (positionMs: number) => invoke<void>("player_seek", { positionMs }),

@@ -9,6 +9,7 @@
 //! Previews (`policy=SNIP`), blocked and encrypted/adaptive-only tracks are
 //! filtered out so only full-length, natively decodable audio is returned.
 
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -16,35 +17,56 @@ use serde_json::Value;
 
 use super::{MusicSource, StreamInfo, Track};
 use crate::error::AppError;
+use crate::http_pool::HttpPool;
 
 const ID_PREFIX: &str = "sc:";
 const API: &str = "https://api-v2.soundcloud.com";
 const HOME: &str = "https://soundcloud.com";
-const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const CLIENT_ID_TTL: Duration = Duration::from_secs(1800);
+const META_TTL: Duration = Duration::from_secs(1800);
+const STREAM_TTL: Duration = Duration::from_secs(600);
+const MAX_META_CACHE: usize = 256;
+const MAX_STREAM_CACHE: usize = 64;
+
+#[derive(Clone)]
+struct CachedMeta {
+    stored_at: Instant,
+    raw: Value,
+}
+
+#[derive(Clone)]
+struct CachedStream {
+    stored_at: Instant,
+    expires_at_epoch: u64,
+    info: StreamInfo,
+}
 
 pub struct SoundCloudSource {
     http: reqwest::Client,
     client_id: Mutex<Option<(Instant, String)>>,
+    meta_cache: Mutex<HashMap<String, CachedMeta>>,
+    stream_cache: Mutex<HashMap<String, CachedStream>>,
 }
 
 impl SoundCloudSource {
-    pub fn new(proxy: Option<String>) -> Result<Self, AppError> {
-        let mut builder = reqwest::Client::builder()
-            .user_agent(UA)
-            .timeout(Duration::from_secs(30));
-        if let Some(proxy) = &proxy {
-            let proxy = reqwest::Proxy::all(proxy)
-                .map_err(|err| AppError::Source(format!("invalid proxy: {err}")))?;
-            builder = builder.proxy(proxy);
-        }
-        let http = builder
-            .build()
-            .map_err(|err| AppError::Source(format!("http client: {err}")))?;
-        Ok(Self {
-            http,
+    pub fn from_pool(pool: &HttpPool) -> Self {
+        Self {
+            http: pool.client().clone(),
             client_id: Mutex::new(None),
-        })
+            meta_cache: Mutex::new(HashMap::new()),
+            stream_cache: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn new(proxy: Option<String>) -> Result<Self, AppError> {
+        let pool = HttpPool::new(proxy.as_deref())?;
+        Ok(Self::from_pool(&pool))
+    }
+
+    pub fn invalidate_stream(&self, track_id: &str) {
+        if let Ok(mut guard) = self.stream_cache.lock() {
+            guard.remove(track_id);
+        }
     }
 
     async fn client_id(&self) -> Result<String, AppError> {
@@ -142,9 +164,27 @@ impl MusicSource for SoundCloudSource {
         );
         let value = self.api_get(&path).await?;
         let mut tracks = Vec::new();
+        let now = Instant::now();
+        let mut meta_updates = Vec::new();
         for item in value["collection"].as_array().into_iter().flatten() {
             if let Some(track) = parse_track(item) {
+                if item["media"]["transcodings"].as_array().is_some() {
+                    meta_updates.push((track.id.clone(), item.clone()));
+                }
                 tracks.push(track);
+            }
+        }
+        if !meta_updates.is_empty() {
+            if let Ok(mut cache) = self.meta_cache.lock() {
+                if cache.len() + meta_updates.len() > MAX_META_CACHE {
+                    cache.retain(|_, v| v.stored_at.elapsed() < META_TTL);
+                    if cache.len() + meta_updates.len() > MAX_META_CACHE {
+                        cache.clear();
+                    }
+                }
+                for (id, raw) in meta_updates {
+                    cache.insert(id, CachedMeta { stored_at: now, raw });
+                }
             }
         }
         Ok(tracks)
@@ -160,12 +200,100 @@ impl MusicSource for SoundCloudSource {
             return Err(AppError::Source("invalid soundcloud track id".into()));
         }
 
-        let value = self.api_get(&format!("tracks/{id}")).await?;
-        self.resolve_stream(&value).await
+        if let Some(cached) = self.get_cached_stream(track_id) {
+            tracing::info!(track_id, cache = "stream_hit", "soundcloud resolve timings");
+            return Ok(cached);
+        }
+
+        let t0 = Instant::now();
+        let (value, meta_hit) = if let Some(raw) = self.get_cached_meta(track_id) {
+            (raw, true)
+        } else {
+            let fetched = self.api_get(&format!("tracks/{id}")).await?;
+            self.put_cached_meta(track_id, fetched.clone());
+            (fetched, false)
+        };
+        let meta_ms = t0.elapsed().as_millis();
+        let t1 = Instant::now();
+        let info = self.resolve_stream(&value).await?;
+        let cdn_ms = t1.elapsed().as_millis();
+        self.put_cached_stream(track_id, info.clone());
+        tracing::info!(
+            track_id,
+            meta_ms,
+            meta_hit,
+            cdn_ms,
+            mime = %info.mime,
+            "soundcloud resolve timings"
+        );
+        Ok(info)
+    }
+
+    fn invalidate_stream(&self, track_id: &str) {
+        SoundCloudSource::invalidate_stream(self, track_id);
     }
 }
 
 impl SoundCloudSource {
+    fn get_cached_meta(&self, track_id: &str) -> Option<Value> {
+        let guard = self.meta_cache.lock().ok()?;
+        let entry = guard.get(track_id)?;
+        (entry.stored_at.elapsed() < META_TTL).then(|| entry.raw.clone())
+    }
+
+    fn put_cached_meta(&self, track_id: &str, raw: Value) {
+        if let Ok(mut guard) = self.meta_cache.lock() {
+            if guard.len() >= MAX_META_CACHE {
+                guard.retain(|_, v| v.stored_at.elapsed() < META_TTL);
+                if guard.len() >= MAX_META_CACHE {
+                    guard.clear();
+                }
+            }
+            guard.insert(
+                track_id.to_string(),
+                CachedMeta {
+                    stored_at: Instant::now(),
+                    raw,
+                },
+            );
+        }
+    }
+
+    fn get_cached_stream(&self, track_id: &str) -> Option<StreamInfo> {
+        let now_epoch = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let mut guard = self.stream_cache.lock().ok()?;
+        let entry = guard.get(track_id)?;
+        let fresh_ttl = entry.stored_at.elapsed() < STREAM_TTL;
+        let fresh_url = entry.expires_at_epoch == 0 || now_epoch + 60 < entry.expires_at_epoch;
+        if fresh_ttl && fresh_url {
+            return Some(entry.info.clone());
+        }
+        guard.remove(track_id);
+        None
+    }
+
+    fn put_cached_stream(&self, track_id: &str, info: StreamInfo) {
+        let expires_at_epoch = parse_url_expiry(&info.url);
+        if let Ok(mut guard) = self.stream_cache.lock() {
+            if guard.len() >= MAX_STREAM_CACHE {
+                guard.retain(|_, v| v.stored_at.elapsed() < STREAM_TTL);
+                if guard.len() >= MAX_STREAM_CACHE {
+                    guard.clear();
+                }
+            }
+            guard.insert(
+                track_id.to_string(),
+                CachedStream {
+                    stored_at: Instant::now(),
+                    expires_at_epoch,
+                    info,
+                },
+            );
+        }
+    }
     async fn resolve_stream(&self, value: &Value) -> Result<StreamInfo, AppError> {
         if value["sharing"] == "private" {
             return Err(AppError::Source("soundcloud track is private".into()));
@@ -237,6 +365,20 @@ impl SoundCloudSource {
             "soundcloud track has no full native stream (encrypted/adaptive-only)".into(),
         ))
     }
+}
+
+fn parse_url_expiry(raw: &str) -> u64 {
+    let Ok(parsed) = url::Url::parse(raw) else {
+        return 0;
+    };
+    for (k, v) in parsed.query_pairs() {
+        if matches!(k.as_ref(), "Expires" | "expires" | "exp" | "expire") {
+            if let Ok(ts) = v.parse::<u64>() {
+                return ts;
+            }
+        }
+    }
+    0
 }
 
 fn is_progressive_mime(mime: &str) -> bool {

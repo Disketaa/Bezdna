@@ -1,16 +1,21 @@
-//! Audio engine: a dedicated thread driven by a command channel.
+//! Audio engine: network-decoupled streaming, decoding, and output pipeline.
 //!
-//! Playback reads the resolved URL over HTTP Range requests (`http_reader`)
-//! or HLS playlists (`hls_reader`) and decodes with `SymphoniaSource`.
-//! State is pushed to the UI through a callback at up to 4 Hz.
+//! Architecture:
+//! 1. Network: [`HlsSession`] / [`HttpRangeReader`] over shared [`HttpPool`].
+//! 2. Demux + Decode: dedicated `audio-decoder` thread running [`SymphoniaSource`]
+//!    and pushing interleaved `f32` PCM into a bounded [`PcmRing`].
+//! 3. Audio Output: [`RingOutputSource`] feeding Rodio's mixer without ever
+//!    performing blocking network I/O on the audio callback thread.
 
 pub mod hls_reader;
 pub mod http_reader;
+pub mod ring_buffer;
 pub mod symphonia_source;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
-use std::sync::Arc;
-use std::thread;
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use rodio::stream::{DeviceSinkBuilder, MixerDeviceSink};
@@ -18,11 +23,15 @@ use rodio::{Player, Source};
 use serde::Serialize;
 
 use crate::error::AppError;
-use hls_reader::HlsReader;
+use crate::http_pool::HttpPool;
+use hls_reader::HlsSession;
 use http_reader::HttpRangeReader;
+use ring_buffer::{PcmRing, RingOutputSource};
 use symphonia_source::SymphoniaSource;
 
 const TICK: Duration = Duration::from_millis(250);
+const PCM_RING_SECS: usize = 4;
+const STARTUP_PCM_MS: usize = 400;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -45,12 +54,12 @@ pub struct PlayerState {
 
 pub type StateFn = Arc<dyn Fn(PlayerState) + Send + Sync>;
 
-#[derive(Debug)]
 pub enum EngineCommand {
     Play {
         url: String,
         duration_ms: u64,
         is_hls: bool,
+        prefetched: Option<Arc<HlsSession>>,
     },
     Pause,
     Resume,
@@ -63,20 +72,82 @@ pub enum EngineCommand {
     Stop,
 }
 
+#[derive(Clone)]
+pub struct PrefetchEntry {
+    pub track_id: String,
+    pub url: String,
+    pub is_hls: bool,
+    pub hls: Option<Arc<HlsSession>>,
+}
+
+#[derive(Default)]
+pub struct PrefetchSlot {
+    inner: Mutex<Option<PrefetchEntry>>,
+}
+
+impl PrefetchSlot {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self::default())
+    }
+
+    pub fn current_track_id(&self) -> Option<String> {
+        self.inner
+            .lock()
+            .expect("prefetch slot")
+            .as_ref()
+            .map(|e| e.track_id.clone())
+    }
+
+    pub fn set(&self, entry: PrefetchEntry) {
+        let mut guard = self.inner.lock().expect("prefetch slot");
+        if let Some(old) = guard.take() {
+            if let Some(hls) = old.hls {
+                hls.cancel();
+            }
+        }
+        *guard = Some(entry);
+    }
+
+    pub fn take_if_matches(&self, track_id: &str) -> Option<PrefetchEntry> {
+        let mut guard = self.inner.lock().expect("prefetch slot");
+        if guard.as_ref().is_some_and(|e| e.track_id == track_id) {
+            return guard.take();
+        }
+        if let Some(old) = guard.take() {
+            if let Some(hls) = old.hls {
+                hls.cancel();
+            }
+        }
+        None
+    }
+
+    pub fn clear(&self) {
+        let mut guard = self.inner.lock().expect("prefetch slot");
+        if let Some(old) = guard.take() {
+            if let Some(hls) = old.hls {
+                hls.cancel();
+            }
+        }
+    }
+}
+
 pub struct AudioEngine {
     tx: Sender<EngineCommand>,
+    pub startup_active: Arc<AtomicBool>,
 }
 
 impl AudioEngine {
-    pub fn new(state_fn: StateFn, proxy: Option<String>) -> Self {
+    pub fn new(state_fn: StateFn, pool: HttpPool) -> Self {
         let (tx, rx) = std::sync::mpsc::channel();
+        let startup_active = Arc::new(AtomicBool::new(false));
+        let startup_flag = startup_active.clone();
         if let Err(err) = thread::Builder::new()
             .name("audio-engine".to_string())
-            .spawn(move || run_engine(rx, state_fn, proxy))
+            .spawn(move || run_engine(rx, state_fn, pool, startup_flag))
         {
             tracing::error!(error = %err, "failed to spawn audio engine thread");
         }
-        Self { tx }
+        Self { tx, startup_active }
     }
 
     pub fn send(&self, command: EngineCommand) {
@@ -84,8 +155,13 @@ impl AudioEngine {
     }
 }
 
-fn run_engine(rx: Receiver<EngineCommand>, state_fn: StateFn, proxy: Option<String>) {
-    let mut engine = EngineState::new(proxy);
+fn run_engine(
+    rx: Receiver<EngineCommand>,
+    state_fn: StateFn,
+    pool: HttpPool,
+    startup_active: Arc<AtomicBool>,
+) {
+    let mut engine = EngineState::new(pool, startup_active);
     loop {
         match rx.recv_timeout(TICK) {
             Ok(command) => engine.handle(command, &state_fn),
@@ -95,30 +171,71 @@ fn run_engine(rx: Receiver<EngineCommand>, state_fn: StateFn, proxy: Option<Stri
     }
 }
 
+enum DecoderCmd {
+    Seek(u64),
+    Stop,
+}
+
+pub struct DecoderSession {
+    pub ring: Arc<PcmRing>,
+    cmd_tx: Sender<DecoderCmd>,
+    cancel: Arc<AtomicBool>,
+    hls: Option<Arc<HlsSession>>,
+    join: Option<JoinHandle<()>>,
+}
+
+impl DecoderSession {
+    pub fn stop(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+        let _ = self.cmd_tx.send(DecoderCmd::Stop);
+        self.ring.close();
+        if let Some(hls) = &self.hls {
+            hls.cancel();
+        }
+        if let Some(handle) = self.join.take() {
+            let _ = handle.join();
+        }
+    }
+
+    pub fn stop_for_test(&mut self) {
+        self.stop();
+    }
+}
+
+impl Drop for DecoderSession {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
 struct EngineState {
     stream: Option<MixerDeviceSink>,
     player: Option<Player>,
+    session: Option<DecoderSession>,
     url: String,
     is_hls: bool,
     duration_ms: u64,
     volume: f32,
     status: PlaybackStatus,
     last_emit: Instant,
-    proxy: Option<String>,
+    pool: HttpPool,
+    startup_active: Arc<AtomicBool>,
 }
 
 impl EngineState {
-    fn new(proxy: Option<String>) -> Self {
+    fn new(pool: HttpPool, startup_active: Arc<AtomicBool>) -> Self {
         Self {
             stream: None,
             player: None,
+            session: None,
             url: String::new(),
             is_hls: false,
             duration_ms: 0,
             volume: 1.0,
             status: PlaybackStatus::Idle,
             last_emit: Instant::now(),
-            proxy,
+            pool,
+            startup_active,
         }
     }
 
@@ -139,9 +256,9 @@ impl EngineState {
             PlaybackStatus::Ended => self.duration_ms,
             PlaybackStatus::Playing | PlaybackStatus::Paused | PlaybackStatus::Error(_) => {
                 let pos = self
-                    .player
+                    .session
                     .as_ref()
-                    .map(|p| p.get_pos().as_millis() as u64)
+                    .map(|s| s.ring.played_ms())
                     .unwrap_or(0);
                 if self.duration_ms > 0 {
                     pos.min(self.duration_ms)
@@ -161,16 +278,13 @@ impl EngineState {
         Ok(())
     }
 
-    fn build_decoder(&self) -> Result<SymphoniaSource, AppError> {
-        let reader = open_reader(&self.url, self.is_hls, self.proxy.clone())?;
-        SymphoniaSource::try_new(reader)
-    }
-
-    fn start_playback(&mut self, state_fn: &StateFn) {
+    fn start_playback(&mut self, prefetched: Option<Arc<HlsSession>>, state_fn: &StateFn) {
+        self.startup_active.store(true, Ordering::Release);
         self.status = PlaybackStatus::Loading;
         self.emit(state_fn);
 
         if let Err(err) = self.ensure_stream() {
+            self.startup_active.store(false, Ordering::Release);
             self.status = PlaybackStatus::Error(err.to_string());
             self.emit(state_fn);
             return;
@@ -179,26 +293,45 @@ impl EngineState {
         let player = match self.stream.as_ref() {
             Some(stream) => Player::connect_new(stream.mixer()),
             None => {
+                self.startup_active.store(false, Ordering::Release);
                 self.status = PlaybackStatus::Error("audio stream unavailable".to_string());
                 self.emit(state_fn);
                 return;
             }
         };
 
-        match self.build_decoder() {
-            Ok(decoder) => {
-                if self.duration_ms == 0 {
-                    if let Some(dur) = decoder.total_duration() {
-                        self.duration_ms = dur.as_millis() as u64;
-                    }
+        let t_total = Instant::now();
+        let use_hls = self.is_hls || is_hls_url(&self.url);
+
+        let setup_res = start_decoder_session(
+            self.pool.clone(),
+            self.url.clone(),
+            use_hls,
+            prefetched,
+            self.duration_ms,
+        );
+
+        match setup_res {
+            Ok((session, resolved_dur_ms)) => {
+                if self.duration_ms == 0 && resolved_dur_ms > 0 {
+                    self.duration_ms = resolved_dur_ms;
                 }
                 player.set_volume(self.volume);
-                player.append(decoder);
+                player.append(RingOutputSource::new(session.ring.clone()));
                 self.player = Some(player);
+                self.session = Some(session);
                 self.status = PlaybackStatus::Playing;
+                tracing::info!(
+                    startup_ms = t_total.elapsed().as_millis(),
+                    is_hls = use_hls,
+                    "audible playback started"
+                );
             }
-            Err(err) => self.status = PlaybackStatus::Error(err.to_string()),
+            Err(err) => {
+                self.status = PlaybackStatus::Error(err.to_string());
+            }
         }
+        self.startup_active.store(false, Ordering::Release);
         self.emit(state_fn);
     }
 
@@ -208,12 +341,13 @@ impl EngineState {
                 url,
                 duration_ms,
                 is_hls,
+                prefetched,
             } => {
                 self.stop_internal();
                 self.url = url;
                 self.duration_ms = duration_ms;
                 self.is_hls = is_hls;
-                self.start_playback(state_fn);
+                self.start_playback(prefetched, state_fn);
             }
             EngineCommand::Pause => {
                 if let Some(player) = &self.player {
@@ -255,28 +389,22 @@ impl EngineState {
         let Some(player) = &self.player else {
             return;
         };
+        let Some(session) = &self.session else {
+            return;
+        };
         let target_ms = if self.duration_ms > 0 {
             position_ms.min(self.duration_ms)
         } else {
             position_ms
         };
-        let target = Duration::from_millis(target_ms);
+        session.ring.set_played_ms(target_ms);
+        let _ = session.cmd_tx.send(DecoderCmd::Seek(target_ms));
 
         if self.status == PlaybackStatus::Ended || player.empty() {
-            match self.build_decoder() {
-                Ok(mut decoder) => {
-                    if let Err(err) = decoder.try_seek(target) {
-                        tracing::warn!(error = %err, position_ms = target_ms, "seek failed");
-                    }
-                    player.set_volume(self.volume);
-                    player.append(decoder);
-                    player.play();
-                    self.status = PlaybackStatus::Playing;
-                }
-                Err(err) => self.status = PlaybackStatus::Error(err.to_string()),
-            }
-        } else if let Err(err) = player.try_seek(target) {
-            tracing::warn!(error = %err, position_ms = target_ms, "seek failed");
+            player.set_volume(self.volume);
+            player.append(RingOutputSource::new(session.ring.clone()));
+            player.play();
+            self.status = PlaybackStatus::Playing;
         }
         self.emit(state_fn);
     }
@@ -299,6 +427,12 @@ impl EngineState {
     }
 
     fn stop_internal(&mut self) {
+        if let Some(mut session) = self.session.take() {
+            if let Some(underruns) = Some(session.ring.underruns()).filter(|&n| n > 0) {
+                tracing::info!(underruns, "track session ended with underruns");
+            }
+            session.stop();
+        }
         if let Some(player) = &self.player {
             player.clear();
         }
@@ -306,9 +440,180 @@ impl EngineState {
     }
 }
 
+pub fn start_decoder_session(
+    pool: HttpPool,
+    url: String,
+    use_hls: bool,
+    prefetched: Option<Arc<HlsSession>>,
+    hint_duration_ms: u64,
+) -> Result<(DecoderSession, u64), AppError> {
+    let t_reader = Instant::now();
+    let (hls_opt, initial_reader): (Option<Arc<HlsSession>>, Box<dyn symphonia::core::io::MediaSource>) =
+        if use_hls {
+            let hls = match prefetched {
+                Some(existing) => {
+                    existing.promote_to_active();
+                    existing
+                }
+                None => HlsSession::open(pool.clone(), url.clone(), false)?,
+            };
+            hls.wait_for_startup()?;
+            let reader = Box::new(hls.reader_from_segment(0));
+            (Some(hls), reader)
+        } else {
+            let reader = Box::new(HttpRangeReader::new(url.clone(), pool.clone())?);
+            (None, reader)
+        };
+    let reader_ms = t_reader.elapsed().as_millis();
+
+    let t_dec = Instant::now();
+    let mut decoder = SymphoniaSource::try_new(initial_reader)?;
+    let decoder_ms = t_dec.elapsed().as_millis();
+
+    let sr = decoder.sample_rate();
+    let ch = decoder.channels();
+    let total_dur = decoder.total_duration().or_else(|| {
+        hls_opt
+            .as_ref()
+            .map(|h| Duration::from_millis(h.playlist().total_duration_ms))
+            .filter(|d| !d.is_zero())
+    });
+    let resolved_dur_ms = total_dur
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(hint_duration_ms);
+
+    let ring_capacity = sr.get() as usize * ch.get() as usize * PCM_RING_SECS;
+    let ring = PcmRing::new(ring_capacity, ch, sr, total_dur);
+
+    // Push the first already-decoded packet immediately into the ring.
+    if let Some(first_pkt) = decoder.next_packet_samples() {
+        ring.push(first_pkt);
+    }
+
+    let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let startup_samples = (sr.get() as usize * ch.get() as usize * STARTUP_PCM_MS) / 1000;
+
+    let dec_ring = ring.clone();
+    let dec_cancel = cancel.clone();
+    let dec_hls = hls_opt.clone();
+    let join = thread::Builder::new()
+        .name("audio-decoder".to_string())
+        .spawn(move || {
+            run_decoder_loop(decoder, dec_ring, cmd_rx, dec_cancel, dec_hls, sr.get(), ch.get());
+        })
+        .map_err(|err| AppError::Audio(format!("spawn decoder thread: {err}")))?;
+
+    ring.wait_for_startup(startup_samples);
+    tracing::info!(
+        reader_ms,
+        decoder_ms,
+        buffered_samples = ring.buffered_samples(),
+        "decoder + ring startup ready"
+    );
+
+    Ok((
+        DecoderSession {
+            ring,
+            cmd_tx,
+            cancel,
+            hls: hls_opt,
+            join: Some(join),
+        },
+        resolved_dur_ms,
+    ))
+}
+
+fn run_decoder_loop(
+    mut decoder: SymphoniaSource,
+    ring: Arc<PcmRing>,
+    cmd_rx: Receiver<DecoderCmd>,
+    cancel: Arc<AtomicBool>,
+    hls: Option<Arc<HlsSession>>,
+    sample_rate: u32,
+    channels: u16,
+) {
+    let mut eof = false;
+    while !cancel.load(Ordering::Acquire) {
+        let cmd = if eof {
+            match cmd_rx.recv() {
+                Ok(cmd) => Some(cmd),
+                Err(_) => break,
+            }
+        } else {
+            cmd_rx.try_recv().ok()
+        };
+
+        if let Some(cmd) = cmd {
+            match cmd {
+                DecoderCmd::Stop => break,
+                DecoderCmd::Seek(mut target_ms) => {
+                    // Drain queued rapid seeks, keeping only the latest target.
+                    while let Ok(next) = cmd_rx.try_recv() {
+                        match next {
+                            DecoderCmd::Stop => return,
+                            DecoderCmd::Seek(ms) => target_ms = ms,
+                        }
+                    }
+
+                    let sample_pos =
+                        (target_ms as u128 * sample_rate as u128 * channels as u128 / 1000) as u64;
+                    ring.flush(sample_pos);
+                    eof = false;
+
+                    if let Some(hls_session) = &hls {
+                        let (seg_idx, intra_ms) = hls_session.seek_to_ms(target_ms);
+                        let reader = Box::new(hls_session.reader_from_segment(seg_idx));
+                        match SymphoniaSource::try_new(reader) {
+                            Ok(mut new_dec) => {
+                                let mut to_skip = (intra_ms as u128
+                                    * sample_rate as u128
+                                    * channels as u128
+                                    / 1000) as usize;
+                                to_skip -= to_skip % (channels as usize).max(1);
+                                while to_skip > 0 && !cancel.load(Ordering::Acquire) {
+                                    let Some(pkt) = new_dec.next_packet_samples() else {
+                                        break;
+                                    };
+                                    if pkt.len() > to_skip {
+                                        if !ring.push(&pkt[to_skip..]) {
+                                            return;
+                                        }
+                                        to_skip = 0;
+                                    } else {
+                                        to_skip -= pkt.len();
+                                    }
+                                }
+                                decoder = new_dec;
+                            }
+                            Err(err) => {
+                                tracing::warn!(error = %err, target_ms, "hls seek failed");
+                                ring.set_eof();
+                                eof = true;
+                            }
+                        }
+                    } else if let Err(err) = decoder.try_seek(Duration::from_millis(target_ms)) {
+                        tracing::warn!(error = %err, target_ms, "progressive seek failed");
+                    }
+                    continue;
+                }
+            }
+        }
+
+        if let Some(samples) = decoder.next_packet_samples() {
+            if !ring.push(samples) {
+                break;
+            }
+        } else {
+            ring.set_eof();
+            eof = true;
+        }
+    }
+}
+
 /// An HLS manifest is served as a playlist (`.m3u8`, `/playlist/`, or an
 /// `-hls-` CDN host). Everything else is treated as a plain range-readable file.
-pub(crate) fn is_hls_url(url: &str) -> bool {
+pub fn is_hls_url(url: &str) -> bool {
     if let Ok(parsed) = url::Url::parse(url) {
         let path = parsed.path();
         if path.ends_with(".m3u8") || path.contains("/playlist/") {
@@ -320,19 +625,6 @@ pub(crate) fn is_hls_url(url: &str) -> bool {
         return false;
     }
     url.ends_with(".m3u8") || url.contains("/playlist/")
-}
-
-/// Open a reader from the start of the stream, choosing HLS or plain HTTP.
-fn open_reader(
-    url: &str,
-    is_hls: bool,
-    proxy: Option<String>,
-) -> Result<Box<dyn symphonia::core::io::MediaSource>, AppError> {
-    if is_hls || is_hls_url(url) {
-        Ok(Box::new(HlsReader::new(url.to_string(), proxy)?))
-    } else {
-        Ok(Box::new(HttpRangeReader::new(url.to_string(), proxy)?))
-    }
 }
 
 #[cfg(test)]

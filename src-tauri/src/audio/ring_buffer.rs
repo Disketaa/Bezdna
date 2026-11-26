@@ -1,0 +1,287 @@
+//! Bounded PCM ring buffer decoupling decoding from Rodio's audio output callback.
+//!
+//! The decoder thread pushes decoded interleaved `f32` samples (blocking on a
+//! condvar only when full). The Rodio output `Source` pops samples in batches
+//! without ever performing network I/O or waiting on slow locks: if the ring
+//! runs dry before EOF, it yields silence and increments an underrun counter.
+
+use std::collections::VecDeque;
+use std::num::{NonZeroU16, NonZeroU32};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+
+use rodio::source::SeekError;
+use rodio::Source;
+
+/// Batch size popped from the ring under one mutex lock (~5.8 ms at 44.1 kHz stereo).
+const OUTPUT_BATCH: usize = 512;
+
+struct RingState {
+    buf: VecDeque<f32>,
+    capacity: usize,
+    eof: bool,
+    closed: bool,
+}
+
+pub struct PcmRing {
+    state: Mutex<RingState>,
+    space_cv: Condvar,
+    data_cv: Condvar,
+    channels: NonZeroU16,
+    sample_rate: NonZeroU32,
+    total_duration: Option<Duration>,
+    played_samples: AtomicU64,
+    underruns: AtomicU64,
+    buffering: AtomicBool,
+    generation: AtomicU64,
+}
+
+impl PcmRing {
+    pub fn new(
+        capacity_samples: usize,
+        channels: NonZeroU16,
+        sample_rate: NonZeroU32,
+        total_duration: Option<Duration>,
+    ) -> Arc<Self> {
+        let cap = capacity_samples.max(OUTPUT_BATCH * 4);
+        Arc::new(Self {
+            state: Mutex::new(RingState {
+                buf: VecDeque::with_capacity(cap),
+                capacity: cap,
+                eof: false,
+                closed: false,
+            }),
+            space_cv: Condvar::new(),
+            data_cv: Condvar::new(),
+            channels,
+            sample_rate,
+            total_duration,
+            played_samples: AtomicU64::new(0),
+            underruns: AtomicU64::new(0),
+            buffering: AtomicBool::new(false),
+            generation: AtomicU64::new(0),
+        })
+    }
+
+    /// Push interleaved samples from the decoder thread, blocking while full unless closed.
+    /// Returns `false` when the ring has been closed/cancelled.
+    pub fn push(&self, samples: &[f32]) -> bool {
+        let mut offset = 0;
+        let mut guard = self.state.lock().expect("pcm ring lock");
+        while offset < samples.len() {
+            if guard.closed {
+                return false;
+            }
+            let avail = guard.capacity.saturating_sub(guard.buf.len());
+            if avail == 0 {
+                guard = self.space_cv.wait(guard).expect("pcm ring lock");
+                continue;
+            }
+            let take = avail.min(samples.len() - offset);
+            guard.buf.extend(&samples[offset..offset + take]);
+            offset += take;
+            self.data_cv.notify_all();
+        }
+        true
+    }
+
+    /// Wait until at least `target_samples` are buffered, EOF is reached, or closed.
+    pub fn wait_for_startup(&self, target_samples: usize) {
+        let mut guard = self.state.lock().expect("pcm ring lock");
+        while !guard.closed && !guard.eof && guard.buf.len() < target_samples {
+            guard = self.data_cv.wait(guard).expect("pcm ring lock");
+        }
+    }
+
+    /// Flush buffered samples (used on seek) and set the new playback sample cursor.
+    pub fn flush(&self, new_sample_pos: u64) {
+        let mut guard = self.state.lock().expect("pcm ring lock");
+        guard.buf.clear();
+        guard.eof = false;
+        self.generation.fetch_add(1, Ordering::Release);
+        self.played_samples.store(new_sample_pos, Ordering::Release);
+        self.buffering.store(false, Ordering::Release);
+        self.space_cv.notify_all();
+    }
+
+    pub fn set_eof(&self) {
+        let mut guard = self.state.lock().expect("pcm ring lock");
+        guard.eof = true;
+        self.data_cv.notify_all();
+    }
+
+    pub fn close(&self) {
+        let mut guard = self.state.lock().expect("pcm ring lock");
+        guard.closed = true;
+        guard.eof = true;
+        self.space_cv.notify_all();
+        self.data_cv.notify_all();
+    }
+
+    pub fn played_ms(&self) -> u64 {
+        let samples = self.played_samples.load(Ordering::Acquire) as u128;
+        let denom = self.sample_rate.get() as u128 * self.channels.get() as u128;
+        if denom == 0 {
+            return 0;
+        }
+        (samples * 1000 / denom) as u64
+    }
+
+    pub fn set_played_ms(&self, ms: u64) {
+        let samples = (ms as u128
+            * self.sample_rate.get() as u128
+            * self.channels.get() as u128
+            / 1000) as u64;
+        self.played_samples.store(samples, Ordering::Release);
+    }
+
+    pub fn underruns(&self) -> u64 {
+        self.underruns.load(Ordering::Relaxed)
+    }
+
+    pub fn buffered_samples(&self) -> usize {
+        self.state.lock().expect("pcm ring lock").buf.len()
+    }
+
+    fn pop_batch(&self, out: &mut Vec<f32>, max: usize) -> (usize, bool) {
+        let mut guard = self.state.lock().expect("pcm ring lock");
+        let n = guard.buf.len().min(max);
+        out.clear();
+        if n > 0 {
+            for _ in 0..n {
+                if let Some(s) = guard.buf.pop_front() {
+                    out.push(s);
+                }
+            }
+            self.space_cv.notify_one();
+        }
+        (n, guard.eof && guard.buf.is_empty())
+    }
+}
+
+/// Non-blocking Rodio `Source` backed by a [`PcmRing`].
+pub struct RingOutputSource {
+    ring: Arc<PcmRing>,
+    local: Vec<f32>,
+    cursor: usize,
+    local_gen: u64,
+    in_underrun: bool,
+}
+
+impl RingOutputSource {
+    pub fn new(ring: Arc<PcmRing>) -> Self {
+        let local_gen = ring.generation.load(Ordering::Acquire);
+        Self {
+            ring,
+            local: Vec::with_capacity(OUTPUT_BATCH),
+            cursor: 0,
+            local_gen,
+            in_underrun: false,
+        }
+    }
+}
+
+impl Iterator for RingOutputSource {
+    type Item = f32;
+
+    #[inline]
+    fn next(&mut self) -> Option<f32> {
+        let cur_gen = self.ring.generation.load(Ordering::Acquire);
+        if cur_gen != self.local_gen {
+            self.local.clear();
+            self.cursor = 0;
+            self.local_gen = cur_gen;
+        }
+        if self.cursor < self.local.len() {
+            let sample = self.local[self.cursor];
+            self.cursor += 1;
+            self.ring.played_samples.fetch_add(1, Ordering::Relaxed);
+            return Some(sample);
+        }
+
+        let (popped, ended) = self.ring.pop_batch(&mut self.local, OUTPUT_BATCH);
+        if popped > 0 {
+            self.cursor = 1;
+            self.in_underrun = false;
+            self.ring.buffering.store(false, Ordering::Relaxed);
+            self.ring.played_samples.fetch_add(1, Ordering::Relaxed);
+            return Some(self.local[0]);
+        }
+
+        if ended {
+            return None;
+        }
+
+        if !self.in_underrun {
+            self.in_underrun = true;
+            self.ring.underruns.fetch_add(1, Ordering::Relaxed);
+            self.ring.buffering.store(true, Ordering::Relaxed);
+            tracing::warn!(
+                underruns = self.ring.underruns(),
+                "pcm ring underrun — yielding silence"
+            );
+        }
+        Some(0.0)
+    }
+}
+
+impl Source for RingOutputSource {
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+
+    fn channels(&self) -> NonZeroU16 {
+        self.ring.channels
+    }
+
+    fn sample_rate(&self) -> NonZeroU32 {
+        self.ring.sample_rate
+    }
+
+    fn total_duration(&self) -> Option<Duration> {
+        self.ring.total_duration
+    }
+
+    fn try_seek(&mut self, _pos: Duration) -> Result<(), SeekError> {
+        Err(SeekError::NotSupported {
+            underlying_source: "RingOutputSource",
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ring_pushes_pops_flushes_and_detects_underrun() {
+        let ch = NonZeroU16::new(2).unwrap();
+        let sr = NonZeroU32::new(48000).unwrap();
+        let ring = PcmRing::new(4096, ch, sr, None);
+        assert!(ring.push(&[0.25, -0.25, 0.5, -0.5]));
+        let mut src = RingOutputSource::new(ring.clone());
+
+        assert_eq!(src.next(), Some(0.25));
+        assert_eq!(src.next(), Some(-0.25));
+        assert_eq!(src.next(), Some(0.5));
+        assert_eq!(src.next(), Some(-0.5));
+        assert_eq!(ring.underruns(), 0);
+
+        // Before EOF, empty ring yields silence and records one underrun burst.
+        assert_eq!(src.next(), Some(0.0));
+        assert_eq!(src.next(), Some(0.0));
+        assert_eq!(ring.underruns(), 1);
+
+        // Flush resets buffer and updates played cursor.
+        assert!(ring.push(&[1.0, 2.0]));
+        ring.flush(96_000);
+        assert_eq!(ring.played_ms(), 1000);
+        assert_eq!(ring.buffered_samples(), 0);
+
+        // EOF ends the iterator once buffer is empty.
+        ring.set_eof();
+        // Drain local batch from src first? `src` already drained local before underrun.
+        assert_eq!(src.next(), None);
+    }
+}

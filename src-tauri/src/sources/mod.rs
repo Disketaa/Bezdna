@@ -34,4 +34,5 @@ pub struct StreamInfo {
 pub trait MusicSource: Send + Sync {
     async fn search(&self, query: &str, limit: usize) -> Result<Vec<Track>, AppError>;
     async fn resolve(&self, track_id: &str) -> Result<StreamInfo, AppError>;
+    fn invalidate_stream(&self, _track_id: &str) {}
 }

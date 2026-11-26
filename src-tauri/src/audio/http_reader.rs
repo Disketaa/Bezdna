@@ -1,22 +1,22 @@
-//! A blocking HTTP reader that fetches a remote resource through Range
-//! requests with a fixed read-ahead buffer.
+//! A blocking HTTP range reader backed by the shared [`HttpPool`].
 //!
-//! It implements [`Read`] + [`Seek`] so it can back rodio's Symphonia-based
-//! `Decoder` (MP4 needs to seek to the `moov` atom). Playback can start as soon
-//! as the first chunk is buffered.
+//! Uses persistent connection pooling + keep-alive with bounded retries so
+//! progressive audio files stream and seek without per-track TLS handshakes.
 
 use std::io::{self, Read, Seek, SeekFrom};
+use std::time::Duration;
 
-use reqwest::blocking::Client;
 use reqwest::header::RANGE;
 use reqwest::StatusCode;
 
 use crate::error::AppError;
+use crate::http_pool::HttpPool;
 
 const CHUNK: u64 = 512 * 1024;
+const MAX_RETRIES: usize = 3;
 
 pub struct HttpRangeReader {
-    client: Client,
+    pool: HttpPool,
     url: String,
     total: u64,
     pos: u64,
@@ -25,19 +25,12 @@ pub struct HttpRangeReader {
 }
 
 impl HttpRangeReader {
-    pub fn new(url: String, proxy: Option<String>) -> Result<Self, AppError> {
-        let mut builder = Client::builder();
-        if let Some(proxy) = &proxy {
-            let proxy = reqwest::Proxy::all(proxy)
-                .map_err(|err| AppError::Audio(format!("invalid proxy: {err}")))?;
-            builder = builder.proxy(proxy);
-        }
-        let client = builder
-            .build()
-            .map_err(|err| AppError::Audio(format!("http client: {err}")))?;
-        let total = probe_total(&client, &url);
+    pub fn new(url: String, pool: HttpPool) -> Result<Self, AppError> {
+        let total = pool
+            .runtime()
+            .block_on(probe_total(pool.client(), &url));
         Ok(Self {
-            client,
+            pool,
             url,
             total,
             pos: 0,
@@ -63,23 +56,15 @@ impl HttpRangeReader {
             start + CHUNK - 1
         };
 
-        let response = self
-            .client
-            .get(&self.url)
-            .header(RANGE, format!("bytes={start}-{end}"))
-            .send()
-            .map_err(to_io)?;
+        let client = self.pool.client().clone();
+        let url = self.url.clone();
+        let (status, chunk) = self
+            .pool
+            .runtime()
+            .block_on(async move { fetch_range(&client, &url, start, end).await })?;
 
-        let status = response.status();
-        if status != StatusCode::PARTIAL_CONTENT && !status.is_success() {
-            return Err(io::Error::other(format!(
-                "range request failed with status {status}"
-            )));
-        }
-
-        let chunk = response.bytes().map_err(to_io)?;
         self.buf_start = if status == StatusCode::OK { 0 } else { start };
-        self.buf = chunk.to_vec();
+        self.buf = chunk;
         Ok(())
     }
 }
@@ -91,12 +76,15 @@ impl Read for HttpRangeReader {
         }
         if self.pos < self.buf_start || self.pos >= self.buf_start + self.buf.len() as u64 {
             self.refill()?;
-            if self.buf.is_empty() {
+            if self.buf.is_empty() || self.pos < self.buf_start {
                 return Ok(0);
             }
         }
 
         let offset = (self.pos - self.buf_start) as usize;
+        if offset >= self.buf.len() {
+            return Ok(0);
+        }
         let available = self.buf.len() - offset;
         let count = available.min(out.len());
         out[..count].copy_from_slice(&self.buf[offset..offset + count]);
@@ -118,9 +106,21 @@ impl Seek for HttpRangeReader {
             SeekFrom::Current(offset) => add_signed(self.pos, offset)?,
         };
         self.pos = target;
-        self.buf.clear();
-        self.buf_start = 0;
+        if target < self.buf_start || target >= self.buf_start + self.buf.len() as u64 {
+            self.buf.clear();
+            self.buf_start = 0;
+        }
         Ok(target)
+    }
+}
+
+impl symphonia::core::io::MediaSource for HttpRangeReader {
+    fn is_seekable(&self) -> bool {
+        self.total > 0
+    }
+
+    fn byte_len(&self) -> Option<u64> {
+        (self.total > 0).then_some(self.total)
     }
 }
 
@@ -129,8 +129,42 @@ fn add_signed(base: u64, delta: i64) -> io::Result<u64> {
     u64::try_from(sum).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "seek before start"))
 }
 
-fn probe_total(client: &Client, url: &str) -> u64 {
-    if let Ok(response) = client.get(url).header(RANGE, "bytes=0-0").send() {
+async fn fetch_range(
+    client: &reqwest::Client,
+    url: &str,
+    start: u64,
+    end: u64,
+) -> io::Result<(StatusCode, Vec<u8>)> {
+    let mut last_err = String::new();
+    for attempt in 0..MAX_RETRIES {
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_millis(150 * (1 << (attempt - 1)))).await;
+        }
+        match client
+            .get(url)
+            .header(RANGE, format!("bytes={start}-{end}"))
+            .send()
+            .await
+        {
+            Ok(resp) => {
+                let status = resp.status();
+                if status == StatusCode::PARTIAL_CONTENT || status.is_success() {
+                    let bytes = resp.bytes().await.map_err(io::Error::other)?;
+                    return Ok((status, bytes.to_vec()));
+                }
+                last_err = format!("range request failed with status {status}");
+                if status.is_client_error() && status != StatusCode::TOO_MANY_REQUESTS {
+                    break;
+                }
+            }
+            Err(err) => last_err = format!("range request failed: {err}"),
+        }
+    }
+    Err(io::Error::other(last_err))
+}
+
+async fn probe_total(client: &reqwest::Client, url: &str) -> u64 {
+    if let Ok(response) = client.get(url).header(RANGE, "bytes=0-0").send().await {
         let status = response.status();
         if status == StatusCode::PARTIAL_CONTENT {
             if let Some(content_range) = response
@@ -153,25 +187,11 @@ fn probe_total(client: &Client, url: &str) -> u64 {
         }
     }
 
-    if let Ok(head) = client.head(url).send() {
+    if let Ok(head) = client.head(url).send().await {
         if head.status().is_success() {
             return head.content_length().unwrap_or(0);
         }
     }
 
     0
-}
-
-fn to_io(err: reqwest::Error) -> io::Error {
-    io::Error::other(err)
-}
-
-impl symphonia::core::io::MediaSource for HttpRangeReader {
-    fn is_seekable(&self) -> bool {
-        self.total > 0
-    }
-
-    fn byte_len(&self) -> Option<u64> {
-        (self.total > 0).then_some(self.total)
-    }
 }

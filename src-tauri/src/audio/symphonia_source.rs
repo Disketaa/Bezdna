@@ -89,6 +89,20 @@ impl SymphoniaSource {
         Ok(source)
     }
 
+    /// Decode the next audio packet into `self.current` and return a slice of interleaved samples.
+    pub fn next_packet_samples(&mut self) -> Option<&[f32]> {
+        if self.cursor < self.current.len() {
+            let start = self.cursor;
+            self.cursor = self.current.len();
+            return Some(&self.current[start..]);
+        }
+        if self.fill() {
+            self.cursor = self.current.len();
+            return Some(&self.current);
+        }
+        None
+    }
+
     fn fill(&mut self) -> bool {
         loop {
             let packet = match self.format.next_packet() {

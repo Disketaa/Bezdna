@@ -1,25 +1,47 @@
-//! A blocking HLS reader that presents an unencrypted SoundCloud VOD playlist
-//! (MP3 or fragmented MP4) as a single continuous, seekable byte stream.
+//! Async concurrent HLS segment fetcher + ordered cache + streaming reader.
 //!
-//! It implements [`Read`] + [`Seek`] + [`MediaSource`] so it can back rodio's
-//! Symphonia-based decoder exactly like [`HttpRangeReader`], letting the audio
-//! engine stay unchanged. Segments are fetched on demand with a small look-ahead
-//! and concatenated in playlist order; seeking recomputes the target segment.
+//! Fetches the VOD playlist over the shared [`HttpPool`], parses `#EXTINF`
+//! durations and `#EXT-X-MAP` init segments, and downloads segments in parallel
+//! (bounded concurrency 2..=4) into a sliding window ahead of the decoder.
+//!
+//! Exposes [`HlsStreamReader`] (`is_seekable() == false`) so Symphonia's fMP4
+//! demuxer starts immediately from `init.mp4` + segment 1 without scanning all
+//! segments across the entire track. Seeking maps timestamps via `#EXTINF`
+//! directly to the target segment index.
 
 use std::io::{self, Read, Seek, SeekFrom};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
-use reqwest::blocking::Client;
 use reqwest::StatusCode;
+use tokio::sync::Notify;
 
 use crate::error::AppError;
+use crate::http_pool::HttpPool;
 
-/// A parsed, unencrypted VOD playlist: an ordered list of segment URLs.
-struct Playlist {
-    segments: Vec<String>,
+const STARTUP_BUFFER_MS: u64 = 2_500;
+const MIN_BUFFER_AHEAD_MS: u64 = 30_000;
+const MID_BUFFER_AHEAD_MS: u64 = 45_000;
+const MAX_BUFFER_AHEAD_MS: u64 = 60_000;
+const MAX_RETRIES: usize = 3;
+
+#[derive(Debug, Clone)]
+pub struct SegmentMeta {
+    pub url: String,
+    pub duration_ms: u64,
+    pub start_ms: u64,
+}
+
+/// A parsed, unencrypted VOD playlist with per-segment durations.
+pub struct Playlist {
+    pub segments: Vec<SegmentMeta>,
+    pub has_init: bool,
+    pub total_duration_ms: u64,
 }
 
 impl Playlist {
-    fn parse(base: &str, raw: &str) -> Result<Self, AppError> {
+    pub fn parse(base: &str, raw: &str) -> Result<Self, AppError> {
         let mut lines = raw.trim_start_matches('\u{feff}').lines().map(str::trim);
         if lines.next() != Some("#EXTM3U") {
             return Err(AppError::Audio("invalid HLS manifest".into()));
@@ -29,6 +51,9 @@ impl Playlist {
         let mut segments = Vec::new();
         let mut ended = false;
         let mut has_init = false;
+        let mut pending_duration_ms: u64 = 0;
+        let mut acc_ms: u64 = 0;
+
         for line in lines {
             if line.is_empty() {
                 continue;
@@ -45,7 +70,6 @@ impl Playlist {
                     return Err(AppError::Audio("encrypted HLS unsupported".into()));
                 }
             } else if let Some(map) = line.strip_prefix("#EXT-X-MAP:") {
-                // fMP4 initialization segment: prepend once, before media.
                 if has_init || !segments.is_empty() || map.contains("BYTERANGE") {
                     return Err(AppError::Audio("unsupported HLS init layout".into()));
                 }
@@ -56,8 +80,16 @@ impl Playlist {
                 let url = base
                     .join(uri)
                     .map_err(|_| AppError::Audio("invalid HLS init url".into()))?;
-                segments.push(url.to_string());
+                segments.push(SegmentMeta {
+                    url: url.to_string(),
+                    duration_ms: 0,
+                    start_ms: 0,
+                });
                 has_init = true;
+            } else if let Some(extinf) = line.strip_prefix("#EXTINF:") {
+                let secs_str = extinf.split(',').next().unwrap_or("").trim();
+                let secs = secs_str.parse::<f64>().unwrap_or(0.0).max(0.0);
+                pending_duration_ms = (secs * 1000.0).round() as u64;
             } else if line.starts_with("#EXT-X-STREAM-INF:")
                 || line.starts_with("#EXT-X-I-FRAME-STREAM-INF:")
                 || line.starts_with("#EXT-X-SESSION-KEY:")
@@ -68,249 +100,494 @@ impl Playlist {
                 let url = base
                     .join(line)
                     .map_err(|_| AppError::Audio("invalid HLS segment url".into()))?;
-                segments.push(url.to_string());
+                let dur = if pending_duration_ms > 0 {
+                    pending_duration_ms
+                } else {
+                    10_000
+                };
+                segments.push(SegmentMeta {
+                    url: url.to_string(),
+                    duration_ms: dur,
+                    start_ms: acc_ms,
+                });
+                acc_ms += dur;
+                pending_duration_ms = 0;
             }
         }
         if !ended || segments.is_empty() {
             return Err(AppError::Audio("incomplete HLS playlist".into()));
         }
-        Ok(Self { segments })
-    }
-}
-
-pub struct HlsReader {
-    client: Client,
-    segments: Vec<String>,
-    /// Byte length of each segment, filled lazily as segments are fetched.
-    sizes: Vec<Option<u64>>,
-    /// Cumulative start offset of each segment (valid once sizes known up to it).
-    starts: Vec<u64>,
-    total: Option<u64>,
-    pos: u64,
-    /// Buffer for the current segment: (segment_index, bytes).
-    buf: Vec<u8>,
-    buf_seg: Option<usize>,
-}
-
-impl HlsReader {
-    pub fn new(url: String, proxy: Option<String>) -> Result<Self, AppError> {
-        let mut builder = Client::builder();
-        if let Some(proxy) = &proxy {
-            let proxy = reqwest::Proxy::all(proxy)
-                .map_err(|err| AppError::Audio(format!("invalid proxy: {err}")))?;
-            builder = builder.proxy(proxy);
-        }
-        let client = builder
-            .build()
-            .map_err(|err| AppError::Audio(format!("http client: {err}")))?;
-
-        let manifest = client
-            .get(&url)
-            .send()
-            .map_err(to_io)?
-            .text()
-            .map_err(to_io)?;
-        let playlist = Playlist::parse(&url, &manifest)?;
-        let count = playlist.segments.len();
-
-        // Probe each segment's length up front (cheap `bytes=0-0` range) so the
-        // total byte length is known before decoding. Symphonia's fMP4 demuxer
-        // needs `byte_len()` to seek between `moof`/`mdat` boxes. Keep unknown
-        // sizes as `None` (never `Some(0)`) so `ensure_pos` never skips segment 0.
-        let mut sizes = Vec::with_capacity(count);
-        let mut starts = Vec::with_capacity(count);
-        let mut acc = 0u64;
-        let mut all_known = true;
-        for seg in &playlist.segments {
-            starts.push(acc);
-            let size = probe_size(&client, seg);
-            if let Some(s) = size {
-                acc += s;
-            } else {
-                all_known = false;
-            }
-            sizes.push(size);
-        }
-
         Ok(Self {
-            client,
-            segments: playlist.segments,
-            sizes,
-            starts,
-            total: all_known.then_some(acc),
-            pos: 0,
-            buf: Vec::new(),
-            buf_seg: None,
+            segments,
+            has_init,
+            total_duration_ms: acc_ms,
         })
     }
 
-    pub fn total(&self) -> u64 {
-        self.total.unwrap_or(0)
-    }
-
-    fn fetch_segment(&mut self, index: usize) -> io::Result<()> {
-        if self.buf_seg == Some(index) {
-            return Ok(());
+    /// Map a playback timestamp in ms to `(segment_index, offset_within_segment_ms)`.
+    pub fn locate_time(&self, target_ms: u64) -> (usize, u64) {
+        let first_media = usize::from(self.has_init);
+        if first_media >= self.segments.len() {
+            return (0, 0);
         }
-        let response = self
-            .client
-            .get(&self.segments[index])
-            .send()
-            .map_err(to_io)?;
-        let status = response.status();
-        if status != StatusCode::OK && !status.is_success() {
-            return Err(io::Error::other(format!(
-                "hls segment {index} failed with status {status}"
-            )));
-        }
-        let bytes = response.bytes().map_err(to_io)?;
-        self.sizes[index] = Some(bytes.len() as u64);
-        self.recompute_offsets();
-        self.buf = bytes.to_vec();
-        self.buf_seg = Some(index);
-        Ok(())
-    }
-
-    /// Recompute cumulative segment start offsets and total from known sizes.
-    fn recompute_offsets(&mut self) {
-        let mut acc = 0u64;
-        let mut all_known = true;
-        for i in 0..self.segments.len() {
-            self.starts[i] = acc;
-            if let Some(size) = self.sizes[i] {
-                acc += size;
-            } else {
-                all_known = false;
-            }
-        }
-        self.total = all_known.then_some(acc);
-    }
-
-    /// Ensure the buffer holds the segment containing `pos`.
-    fn ensure_pos(&mut self) -> io::Result<()> {
-        // Find the segment whose [start, start+size) contains pos.
-        // Sizes are only known for fetched segments; fetch sequentially until
-        // we reach or pass pos.
-        let mut index = 0;
-        loop {
-            if index >= self.segments.len() {
-                return Ok(());
-            }
-            let start = self.starts[index];
-            let size = self.sizes[index];
-            match size {
-                Some(s) if self.pos < start + s => {
-                    return self.fetch_segment(index);
-                }
-                Some(_) => {
-                    index += 1;
-                }
-                None => {
-                    // Unknown size: fetch it to learn the boundary.
-                    self.fetch_segment(index)?;
-                    if self.pos < self.starts[index] + self.sizes[index].unwrap_or(0) {
-                        return Ok(());
-                    }
-                    index += 1;
-                }
-            }
-        }
+        let media = &self.segments[first_media..];
+        let idx = media.partition_point(|s| s.start_ms + s.duration_ms <= target_ms);
+        let clamped = idx.min(media.len() - 1);
+        let seg_idx = first_media + clamped;
+        let offset = target_ms.saturating_sub(self.segments[seg_idx].start_ms);
+        (seg_idx, offset)
     }
 }
 
-impl Read for HlsReader {
+struct SegmentStore {
+    data: Vec<Option<Vec<u8>>>,
+    errors: Vec<Option<String>>,
+    in_flight: Vec<bool>,
+    read_cursor: usize,
+    throughput_bps: f64,
+    buffer_target_ms: u64,
+    concurrency: usize,
+}
+
+pub struct HlsSession {
+    pool: HttpPool,
+    playlist: Playlist,
+    store: Mutex<SegmentStore>,
+    ready_cv: Condvar,
+    wake: Notify,
+    cancel: AtomicBool,
+    active: AtomicBool,
+    generation: AtomicU64,
+    pub manifest_ms: u128,
+}
+
+impl HlsSession {
+    pub fn open(pool: HttpPool, url: String, prefetch_only: bool) -> Result<Arc<Self>, AppError> {
+        let t_manifest = Instant::now();
+        let client = pool.client().clone();
+        let manifest_url = url.clone();
+        let manifest = pool
+            .runtime()
+            .block_on(async move { fetch_text_with_retry(&client, &manifest_url).await })?;
+        let manifest_ms = t_manifest.elapsed().as_millis();
+
+        let playlist = Playlist::parse(&url, &manifest)?;
+        let count = playlist.segments.len();
+
+        let session = Arc::new(Self {
+            pool: pool.clone(),
+            playlist,
+            store: Mutex::new(SegmentStore {
+                data: vec![None; count],
+                errors: vec![None; count],
+                in_flight: vec![false; count],
+                read_cursor: 0,
+                throughput_bps: 0.0,
+                buffer_target_ms: MIN_BUFFER_AHEAD_MS,
+                concurrency: 3,
+            }),
+            ready_cv: Condvar::new(),
+            wake: Notify::new(),
+            cancel: AtomicBool::new(false),
+            active: AtomicBool::new(!prefetch_only),
+            generation: AtomicU64::new(0),
+            manifest_ms,
+        });
+
+        tracing::info!(
+            segments = count,
+            has_init = session.playlist.has_init,
+            duration_ms = session.playlist.total_duration_ms,
+            manifest_ms,
+            prefetch_only,
+            "hls manifest parsed"
+        );
+
+        let runner = session.clone();
+        pool.runtime().spawn(async move {
+            runner.run_scheduler().await;
+        });
+
+        Ok(session)
+    }
+
+    /// Promote a prefetched session to active playback (expands background buffer to 30-60s).
+    pub fn promote_to_active(&self) {
+        self.active.store(true, Ordering::Release);
+        self.wake.notify_one();
+    }
+
+    pub fn cancel(&self) {
+        self.cancel.store(true, Ordering::Release);
+        self.wake.notify_waiters();
+        self.ready_cv.notify_all();
+    }
+
+    pub fn playlist(&self) -> &Playlist {
+        &self.playlist
+    }
+
+    pub fn buffer_target_ms(&self) -> u64 {
+        self.store.lock().expect("hls store").buffer_target_ms
+    }
+
+    /// Wait until startup segments (init + >= 2.5s audio) are buffered in memory.
+    pub fn wait_for_startup(&self) -> Result<(), AppError> {
+        let mut needed = Vec::new();
+        if self.playlist.has_init {
+            needed.push(0);
+        }
+        let first_media = usize::from(self.playlist.has_init);
+        let mut covered_ms = 0u64;
+        for (idx, seg) in self.playlist.segments.iter().enumerate().skip(first_media) {
+            needed.push(idx);
+            covered_ms += seg.duration_ms;
+            if covered_ms >= STARTUP_BUFFER_MS {
+                break;
+            }
+        }
+        for idx in needed {
+            self.wait_for_segment(idx)
+                .map_err(|err| AppError::Audio(format!("hls startup segment {idx}: {err}")))?;
+        }
+        Ok(())
+    }
+
+    /// Reposition prefetch/streaming cursor for a seek, returning `(segment_index, intra_offset_ms)`.
+    pub fn seek_to_ms(&self, target_ms: u64) -> (usize, u64) {
+        let (seg_idx, offset_ms) = self.playlist.locate_time(target_ms);
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        {
+            let mut store = self.store.lock().expect("hls store");
+            store.read_cursor = seg_idx;
+            store.errors[seg_idx] = None;
+        }
+        self.wake.notify_one();
+        (seg_idx, offset_ms)
+    }
+
+    pub fn reader_from_segment(self: &Arc<Self>, start_seg: usize) -> HlsStreamReader {
+        let mut order = Vec::new();
+        let first_media = usize::from(self.playlist.has_init);
+        if self.playlist.has_init {
+            order.push(0);
+        }
+        let media_start = start_seg.max(first_media);
+        for idx in media_start..self.playlist.segments.len() {
+            order.push(idx);
+        }
+        {
+            let mut store = self.store.lock().expect("hls store");
+            store.read_cursor = media_start;
+        }
+        self.wake.notify_one();
+
+        HlsStreamReader {
+            session: self.clone(),
+            order,
+            order_pos: 0,
+            seg_offset: 0,
+            current: Vec::new(),
+            stream_pos: 0,
+        }
+    }
+
+    fn wait_for_segment(&self, index: usize) -> io::Result<Vec<u8>> {
+        let mut guard = self.store.lock().expect("hls store");
+        loop {
+            if self.cancel.load(Ordering::Acquire) {
+                return Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
+                    "hls session cancelled",
+                ));
+            }
+            if let Some(bytes) = &guard.data[index] {
+                return Ok(bytes.clone());
+            }
+            if let Some(err) = &guard.errors[index] {
+                return Err(io::Error::other(err.clone()));
+            }
+            guard = self.ready_cv.wait(guard).expect("hls store");
+        }
+    }
+
+    fn mark_read(&self, seg_idx: usize) {
+        let mut store = self.store.lock().expect("hls store");
+        if seg_idx > store.read_cursor {
+            store.read_cursor = seg_idx;
+            // Evict old media segments far behind the playback cursor to bound RAM.
+            let keep_from = seg_idx.saturating_sub(2);
+            let first_media = usize::from(self.playlist.has_init);
+            for slot in store.data.iter_mut().take(keep_from).skip(first_media) {
+                *slot = None;
+            }
+        }
+        drop(store);
+        self.wake.notify_one();
+    }
+
+    async fn run_scheduler(self: Arc<Self>) {
+        loop {
+            if self.cancel.load(Ordering::Acquire) {
+                break;
+            }
+
+            let next_indices = self.pick_next_segments();
+            if next_indices.is_empty() {
+                let _ = tokio::time::timeout(Duration::from_millis(250), self.wake.notified()).await;
+                continue;
+            }
+
+            for idx in next_indices {
+                let session = self.clone();
+                let gen_at_spawn = self.generation.load(Ordering::Acquire);
+                self.pool.runtime().spawn(async move {
+                    session.download_segment(idx, gen_at_spawn).await;
+                });
+            }
+
+            self.wake.notified().await;
+        }
+    }
+
+    fn pick_next_segments(&self) -> Vec<usize> {
+        let mut store = self.store.lock().expect("hls store");
+        let count = self.playlist.segments.len();
+        let active = self.active.load(Ordering::Acquire);
+        let target_ms = if active {
+            store.buffer_target_ms
+        } else {
+            STARTUP_BUFFER_MS
+        };
+        let max_inflight = if active { store.concurrency } else { 2 };
+
+        let current_inflight = store.in_flight.iter().filter(|&&f| f).count();
+        if current_inflight >= max_inflight {
+            return Vec::new();
+        }
+        let mut slots = max_inflight - current_inflight;
+        let mut picked = Vec::new();
+
+        // Always prioritize init segment (0) if needed.
+        if self.playlist.has_init
+            && store.data[0].is_none()
+            && !store.in_flight[0]
+            && store.errors[0].is_none()
+            && slots > 0
+        {
+            store.in_flight[0] = true;
+            picked.push(0);
+            slots -= 1;
+        }
+
+        let start = store
+            .read_cursor
+            .max(usize::from(self.playlist.has_init));
+        let mut acc_ms = 0u64;
+        for idx in start..count {
+            if slots == 0 {
+                break;
+            }
+            let seg_dur = self.playlist.segments[idx].duration_ms;
+            if store.data[idx].is_none() && !store.in_flight[idx] && store.errors[idx].is_none() {
+                store.in_flight[idx] = true;
+                picked.push(idx);
+                slots -= 1;
+            }
+            acc_ms += seg_dur;
+            if acc_ms >= target_ms {
+                break;
+            }
+        }
+        picked
+    }
+
+    async fn download_segment(&self, index: usize, spawned_gen: u64) {
+        let url = self.playlist.segments[index].url.clone();
+        let seg_dur_ms = self.playlist.segments[index].duration_ms;
+        let t0 = Instant::now();
+        let res = fetch_bytes_with_retry(self.pool.client(), &url, &self.cancel).await;
+        let elapsed = t0.elapsed();
+
+        let mut store = self.store.lock().expect("hls store");
+        store.in_flight[index] = false;
+
+        // If cancelled or superseded by a seek before completion, ignore stale error.
+        if self.cancel.load(Ordering::Acquire) {
+            self.ready_cv.notify_all();
+            return;
+        }
+
+        match res {
+            Ok(bytes) => {
+                let len = bytes.len();
+                let secs = elapsed.as_secs_f64().max(0.005);
+                let sample_bps = len as f64 / secs;
+                store.throughput_bps = if store.throughput_bps <= 0.0 {
+                    sample_bps
+                } else {
+                    store.throughput_bps * 0.7 + sample_bps * 0.3
+                };
+
+                if seg_dur_ms > 0 {
+                    let bitrate_bps = (len as f64) / (seg_dur_ms as f64 / 1000.0);
+                    let ratio = store.throughput_bps / bitrate_bps.max(1.0);
+                    if ratio >= 3.0 {
+                        store.buffer_target_ms = MIN_BUFFER_AHEAD_MS;
+                        store.concurrency = 2;
+                    } else if ratio >= 1.5 {
+                        store.buffer_target_ms = MID_BUFFER_AHEAD_MS;
+                        store.concurrency = 3;
+                    } else {
+                        store.buffer_target_ms = MAX_BUFFER_AHEAD_MS;
+                        store.concurrency = 4;
+                    }
+                }
+
+                // Keep cached segment even after a seek in case user seeks back.
+                let _ = spawned_gen;
+                store.data[index] = Some(bytes);
+                store.errors[index] = None;
+                tracing::debug!(
+                    segment = index,
+                    bytes = len,
+                    ms = elapsed.as_millis(),
+                    target_ms = store.buffer_target_ms,
+                    "hls segment cached"
+                );
+            }
+            Err(err) => {
+                if self.generation.load(Ordering::Acquire) == spawned_gen {
+                    store.errors[index] = Some(err);
+                }
+            }
+        }
+        self.ready_cv.notify_all();
+        self.wake.notify_one();
+    }
+}
+
+impl Drop for HlsSession {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
+/// Non-seekable ordered `MediaSource` backed by an [`HlsSession`].
+pub struct HlsStreamReader {
+    session: Arc<HlsSession>,
+    order: Vec<usize>,
+    order_pos: usize,
+    seg_offset: usize,
+    current: Vec<u8>,
+    stream_pos: u64,
+}
+
+impl Read for HlsStreamReader {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
         if out.is_empty() {
             return Ok(0);
         }
-        self.ensure_pos()?;
-        let Some(seg) = self.buf_seg else {
-            return Ok(0);
-        };
-        let seg_start = self.starts[seg];
-        if self.pos < seg_start || self.pos >= seg_start + self.buf.len() as u64 {
-            return Ok(0);
+        while self.seg_offset >= self.current.len() {
+            if self.order_pos >= self.order.len() {
+                return Ok(0);
+            }
+            let seg_idx = self.order[self.order_pos];
+            self.current = self.session.wait_for_segment(seg_idx)?;
+            self.seg_offset = 0;
+            self.order_pos += 1;
+            self.session.mark_read(seg_idx);
         }
-        let offset = (self.pos - seg_start) as usize;
-        let available = self.buf.len() - offset;
-        let count = available.min(out.len());
-        out[..count].copy_from_slice(&self.buf[offset..offset + count]);
-        self.pos += count as u64;
+        let avail = self.current.len() - self.seg_offset;
+        let count = avail.min(out.len());
+        out[..count].copy_from_slice(&self.current[self.seg_offset..self.seg_offset + count]);
+        self.seg_offset += count;
+        self.stream_pos += count as u64;
         Ok(count)
     }
 }
 
-impl Seek for HlsReader {
+impl Seek for HlsStreamReader {
     fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
-        let target = match position {
-            SeekFrom::Start(offset) => offset,
-            SeekFrom::End(offset) => {
-                let total = self
-                    .total
-                    .ok_or_else(|| io::Error::other("HLS stream length unknown for SeekFrom::End"))?;
-                add_signed(total, offset)?
-            }
-            SeekFrom::Current(offset) => add_signed(self.pos, offset)?,
-        };
-        self.pos = target;
-        self.buf.clear();
-        self.buf_seg = None;
-        Ok(target)
-    }
-}
-
-impl symphonia::core::io::MediaSource for HlsReader {
-    fn is_seekable(&self) -> bool {
-        self.total.is_some()
-    }
-    fn byte_len(&self) -> Option<u64> {
-        self.total
-    }
-}
-
-fn add_signed(base: u64, delta: i64) -> io::Result<u64> {
-    let sum = base as i128 + delta as i128;
-    u64::try_from(sum).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "seek before start"))
-}
-
-fn to_io(err: reqwest::Error) -> io::Error {
-    io::Error::other(err)
-}
-
-/// Cheap `bytes=0-0` range request (with HEAD fallback) to learn a segment's total size.
-fn probe_size(client: &Client, url: &str) -> Option<u64> {
-    if let Ok(response) = client
-        .get(url)
-        .header(reqwest::header::RANGE, "bytes=0-0")
-        .send()
-    {
-        let status = response.status();
-        if status == StatusCode::PARTIAL_CONTENT {
-            if let Some(cr) = response
-                .headers()
-                .get(reqwest::header::CONTENT_RANGE)
-                .and_then(|v| v.to_str().ok())
-            {
-                if let Some((_, total)) = cr.split_once('/') {
-                    if let Ok(total) = total.trim().parse::<u64>() {
-                        if total > 0 {
-                            return Some(total);
-                        }
-                    }
-                }
-            }
-        } else if status == StatusCode::OK {
-            if let Some(len) = response.content_length().filter(|&n| n > 0) {
-                return Some(len);
-            }
+        match position {
+            SeekFrom::Current(0) => Ok(self.stream_pos),
+            SeekFrom::Start(pos) if pos == self.stream_pos => Ok(self.stream_pos),
+            _ => Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "HlsStreamReader is streaming-only; seek via HlsSession",
+            )),
         }
     }
+}
 
-    let head = client.head(url).send().ok()?;
-    if head.status().is_success() {
-        return head.content_length().filter(|&n| n > 0);
+impl symphonia::core::io::MediaSource for HlsStreamReader {
+    fn is_seekable(&self) -> bool {
+        false
     }
-    None
+
+    fn byte_len(&self) -> Option<u64> {
+        None
+    }
+}
+
+async fn fetch_text_with_retry(client: &reqwest::Client, url: &str) -> Result<String, AppError> {
+    let mut last_err = String::new();
+    for attempt in 0..MAX_RETRIES {
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_millis(150 * (1 << (attempt - 1)))).await;
+        }
+        match client.get(url).send().await {
+            Ok(resp) if resp.status().is_success() => {
+                return resp
+                    .text()
+                    .await
+                    .map_err(|e| AppError::Audio(format!("hls manifest body: {e}")));
+            }
+            Ok(resp) => {
+                let status = resp.status();
+                last_err = format!("hls manifest HTTP {status}");
+                if status.is_client_error() && status != StatusCode::TOO_MANY_REQUESTS {
+                    break;
+                }
+            }
+            Err(err) => last_err = format!("hls manifest: {err}"),
+        }
+    }
+    Err(AppError::Audio(last_err))
+}
+
+async fn fetch_bytes_with_retry(
+    client: &reqwest::Client,
+    url: &str,
+    cancel: &AtomicBool,
+) -> Result<Vec<u8>, String> {
+    let mut last_err = String::new();
+    for attempt in 0..MAX_RETRIES {
+        if cancel.load(Ordering::Acquire) {
+            return Err("cancelled".to_string());
+        }
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_millis(150 * (1 << (attempt - 1)))).await;
+        }
+        match client.get(url).send().await {
+            Ok(resp) if resp.status().is_success() => {
+                return resp
+                    .bytes()
+                    .await
+                    .map(|b| b.to_vec())
+                    .map_err(|e| format!("hls segment body: {e}"));
+            }
+            Ok(resp) => {
+                let status = resp.status();
+                last_err = format!("hls segment HTTP {status}");
+                if status.is_client_error() && status != StatusCode::TOO_MANY_REQUESTS {
+                    break;
+                }
+            }
+            Err(err) => last_err = format!("hls segment: {err}"),
+        }
+    }
+    Err(last_err)
 }
 
 #[cfg(test)]
@@ -327,24 +604,31 @@ mod tests {
         .unwrap();
         assert_eq!(p.segments.len(), 2);
         assert_eq!(
-            p.segments[0],
+            p.segments[0].url,
             "https://cf-hls-media.sndcdn.com/one.mp3?token=a"
         );
-        assert_eq!(p.segments[1], "https://cf-hls-media.sndcdn.com/two.mp3");
+        assert_eq!(p.segments[0].duration_ms, 10_000);
+        assert_eq!(p.segments[1].url, "https://cf-hls-media.sndcdn.com/two.mp3");
+        assert_eq!(p.segments[1].start_ms, 10_000);
+        assert_eq!(p.total_duration_ms, 12_500);
     }
 
     #[test]
-    fn prepends_fmp4_init_segment() {
+    fn prepends_fmp4_init_segment_and_locates_seek_times() {
         let m = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:10.0,\nseg1.m4s\n#EXTINF:9.9,\nseg2.m4s\n#EXT-X-ENDLIST\n";
         let p = Playlist::parse(
             "https://playback.media-streaming.soundcloud.cloud/aac_96k/x.m3u8",
             m,
         )
         .unwrap();
+        assert!(p.has_init);
         assert_eq!(p.segments.len(), 3);
-        assert!(p.segments[0].ends_with("init.mp4"));
-        assert!(p.segments[1].ends_with("seg1.m4s"));
-        assert!(p.segments[2].ends_with("seg2.m4s"));
+        assert!(p.segments[0].url.ends_with("init.mp4"));
+        assert!(p.segments[1].url.ends_with("seg1.m4s"));
+        assert!(p.segments[2].url.ends_with("seg2.m4s"));
+        assert_eq!(p.locate_time(0), (1, 0));
+        assert_eq!(p.locate_time(4_500), (1, 4_500));
+        assert_eq!(p.locate_time(12_000), (2, 2_000));
     }
 
     #[test]

@@ -152,10 +152,25 @@ if (app) {
   let repeat = false;
   let lastPositionMs = 0;
   let lastStatus: PlaybackStatus = "idle";
+  let prefetchedForIndex = -1;
+
+  const prefetchNext = (): void => {
+    if (queue.length <= 1 || queueIndex < 0) return;
+    if (prefetchedForIndex === queueIndex) return;
+    const candidate = !shuffle && queueIndex + 1 < queue.length
+      ? queue[queueIndex + 1]
+      : repeat && queueIndex + 1 >= queue.length
+        ? queue[0]
+        : undefined;
+    if (!candidate) return;
+    prefetchedForIndex = queueIndex;
+    void player.prefetchTrack(candidate.id).catch(() => {});
+  };
 
   const playTrackItem = (track: Track): void => {
     setNowPlaying(track);
     searchView.setActiveTrackId(track.id);
+    prefetchedForIndex = -1;
     lastPositionMs = 0;
     progress.setAttribute("position", "0");
     progress.setAttribute("duration", String(Math.round(track.duration_ms / 1000)));
@@ -283,6 +298,9 @@ if (app) {
     const playing = state.status === "playing";
     transport.toggleAttribute("playing", playing);
     cover.setAttribute("playing", playing ? "true" : "false");
+    if (playing && lastStatus !== "playing") {
+      prefetchNext();
+    }
 
     if (state.status === "ended" && lastStatus !== "ended" && queue.length > 0) {
       if (repeat && queue.length === 1) {
