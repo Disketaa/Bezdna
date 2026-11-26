@@ -18,16 +18,33 @@ import "./components/transport-controls";
 import "./components/track-progress";
 import "./components/volume-control";
 import "./components/now-playing";
+import type { NowPlaying } from "./components/now-playing";
 import "./components/genre-button";
 import "./components/gradient-canvas";
 import type { GradientCanvas } from "./components/gradient-canvas";
 import "./views/search-view";
 import type { SearchView } from "./views/search-view";
+import "./views/explore-view";
+import type { ExploreView } from "./views/explore-view";
+import "./views/settings-view";
+import type { SettingsView } from "./views/settings-view";
 import waveformUrl from "./assets/waveform.svg?url";
 import { applyAccentColor, getAverageColor } from "./core/averagecolor";
-import { onPlayerPeaks, onPlayerState, player, type PlaybackStatus, type Track } from "./core/ipc";
+import {
+  onPlayerPeaks,
+  onPlayerState,
+  onRadioUpdated,
+  player,
+  type FeedbackType,
+  type PlaybackStatus,
+  type RadioMode,
+  type RadioQueueSnapshot,
+  type RadioTrackItem,
+  type Track,
+} from "./core/ipc";
 
 const SESSION_KEY = "music-streamer:session";
+type TabId = "search" | "explore" | "discovery" | "settings";
 
 interface SavedSession {
   track: Track | null;
@@ -35,7 +52,7 @@ interface SavedSession {
   queueIndex: number;
   shuffle: boolean;
   repeat: boolean;
-  activeTab: "search" | "discovery";
+  activeTab: TabId;
   volume: number;
   muted: boolean;
 }
@@ -46,13 +63,19 @@ function loadSavedSession(): SavedSession | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SavedSession>;
     if (!parsed || typeof parsed !== "object") return null;
+    const tab: TabId =
+      parsed.activeTab === "explore" ||
+      parsed.activeTab === "discovery" ||
+      parsed.activeTab === "settings"
+        ? parsed.activeTab
+        : "search";
     return {
       track: parsed.track && typeof parsed.track.id === "string" ? parsed.track : null,
       queue: Array.isArray(parsed.queue) ? parsed.queue : [],
       queueIndex: typeof parsed.queueIndex === "number" ? parsed.queueIndex : -1,
       shuffle: Boolean(parsed.shuffle),
       repeat: Boolean(parsed.repeat),
-      activeTab: parsed.activeTab === "discovery" ? "discovery" : "search",
+      activeTab: tab,
       volume:
         typeof parsed.volume === "number" && Number.isFinite(parsed.volume)
           ? Math.max(0, Math.min(1, parsed.volume))
@@ -74,6 +97,8 @@ if (app) {
   const main = document.createElement("div");
   main.className = "main";
   const searchView = document.createElement("search-view") as SearchView;
+  const exploreView = document.createElement("explore-view") as ExploreView;
+  const settingsView = document.createElement("settings-view") as SettingsView;
 
   const cover = document.createElement("album-cover") as AlbumCover;
   cover.setAttribute("alt", "");
@@ -90,9 +115,9 @@ if (app) {
   genre.setAttribute("icon", waveformUrl);
   row.append(cover, genre);
   discovery.append(row, meta);
-  main.append(searchView, discovery);
+  main.append(searchView, exploreView, discovery, settingsView);
 
-  let activeTab: "search" | "discovery" = saved?.activeTab ?? "search";
+  let activeTab: TabId = saved?.activeTab ?? "search";
   let currentTrack: Track | null = saved?.track ?? null;
   let queue: Track[] = saved?.queue ?? [];
   let queueIndex = saved?.queueIndex ?? -1;
@@ -104,6 +129,15 @@ if (app) {
   let lastPositionMs = 0;
   let lastStatus: PlaybackStatus = "idle";
   let prefetchedForIndex = -1;
+
+  // Radio & actual listening-time tracking
+  let isRadioQueue = false;
+  let radioSnapshot: RadioQueueSnapshot | null = null;
+  let actualListenedMs = 0;
+  let playTickWallMs: number | null = null;
+  let currentTrackFailed = false;
+  let consecutiveRadioSkips = 0;
+  const MAX_CONSECUTIVE_RADIO_SKIPS = 5;
 
   const saveSession = (): void => {
     try {
@@ -125,21 +159,28 @@ if (app) {
 
   const sidebar = document.createElement("nav");
   sidebar.className = "sidebar";
-  const tabs: Array<{ id: "search" | "discovery"; label: string }> = [
+  const primaryTabs: Array<{ id: TabId; label: string }> = [
     { id: "search", label: "Search" },
+    { id: "explore", label: "Explore" },
     { id: "discovery", label: "Discovery" },
   ];
-  const tabButtons = new Map<string, HTMLButtonElement>();
-  const setTab = (nextId: "search" | "discovery"): void => {
+  const tabButtons = new Map<TabId, HTMLButtonElement>();
+  const setTab = (nextId: TabId): void => {
     activeTab = nextId;
     searchView.hidden = nextId !== "search";
+    exploreView.hidden = nextId !== "explore";
     discovery.hidden = nextId !== "discovery";
+    settingsView.hidden = nextId !== "settings";
     for (const [id, btn] of tabButtons) {
       btn.classList.toggle("sidebar__item--active", id === nextId);
     }
+    if (nextId === "settings") {
+      void settingsView.refresh();
+    }
     saveSession();
   };
-  for (const tab of tabs) {
+
+  for (const tab of primaryTabs) {
     const button = document.createElement("button");
     button.className = "sidebar__item";
     button.type = "button";
@@ -148,10 +189,23 @@ if (app) {
     tabButtons.set(tab.id, button);
     sidebar.appendChild(button);
   }
+
+  const spacer = document.createElement("div");
+  spacer.className = "sidebar__spacer";
+  sidebar.appendChild(spacer);
+
+  const settingsBtn = document.createElement("button");
+  settingsBtn.className = "sidebar__item";
+  settingsBtn.type = "button";
+  settingsBtn.textContent = "Settings";
+  settingsBtn.addEventListener("click", () => setTab("settings"));
+  tabButtons.set("settings", settingsBtn);
+  sidebar.appendChild(settingsBtn);
+
   setTab(activeTab);
 
   const dock = document.createElement("playback-dock");
-  const nowPlaying = document.createElement("now-playing");
+  const nowPlaying = document.createElement("now-playing") as NowPlaying;
   const transport = document.createElement("transport-controls");
   const progress = document.createElement("track-progress");
   const volume = document.createElement("volume-control");
@@ -173,6 +227,18 @@ if (app) {
     gradientCanvas.setPalette(null);
   };
 
+  const sniffImageMime = (head: Uint8Array): string => {
+    if (head[0] === 0xff && head[1] === 0xd8) return "image/jpeg";
+    if (head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) {
+      return "image/png";
+    }
+    if (head[0] === 0x52 && head[1] === 0x49 && head[2] === 0x46 && head[3] === 0x46) {
+      return "image/webp";
+    }
+    if (head[0] === 0x47 && head[1] === 0x49 && head[2] === 0x46) return "image/gif";
+    return "";
+  };
+
   const fetchImageObjectUrl = async (primaryUrl: string, fallbackUrl?: string): Promise<string> => {
     const bytes = await player.fetchImage(primaryUrl).catch((err) => {
       if (fallbackUrl && fallbackUrl !== primaryUrl) {
@@ -184,6 +250,47 @@ if (app) {
     return URL.createObjectURL(type ? new Blob([bytes], { type }) : new Blob([bytes]));
   };
 
+  const currentRadioItem = (): RadioTrackItem | null => {
+    if (!isRadioQueue || !radioSnapshot || queueIndex < 0) return null;
+    return radioSnapshot.items[queueIndex] ?? null;
+  };
+
+  const flushListeningTime = (): void => {
+    if (playTickWallMs !== null) {
+      actualListenedMs += Math.max(0, performance.now() - playTickWallMs);
+      playTickWallMs = null;
+    }
+  };
+
+  const submitCurrentListen = (wasIntentionalSkip: boolean, isTechnicalFailure: boolean): void => {
+    flushListeningTime();
+    if (!currentTrack || actualListenedMs < 500) {
+      actualListenedMs = 0;
+      return;
+    }
+    const rItem = currentRadioItem();
+    const listened = Math.round(actualListenedMs);
+    actualListenedMs = 0;
+    void player
+      .recordListen({
+        trackId: currentTrack.id,
+        artist: currentTrack.artist,
+        title: currentTrack.title,
+        recordingMbid: rItem?.recording_mbid ?? null,
+        artistMbid: rItem?.artist_mbid ?? null,
+        tags: rItem?.tags ?? [],
+        actualListenedMs: listened,
+        durationMs: currentTrack.duration_ms,
+        wasIntentionalSkip,
+        isTechnicalFailure,
+        radioMode: rItem ? radioSnapshot?.mode.mode : undefined,
+        discoveryTier: rItem?.discovery_tier,
+        popularityTier: rItem?.popularity_tier ?? null,
+        wasDiscovery: rItem?.was_unheard ?? false,
+      })
+      .catch(() => {});
+  };
+
   const setNowPlaying = (track: Track): void => {
     nowPlaying.setAttribute("title", track.title);
     nowPlaying.setAttribute("artist", track.artist);
@@ -191,6 +298,16 @@ if (app) {
     meta.setAttribute("author", track.artist);
     meta.removeAttribute("year");
     meta.removeAttribute("tracks");
+    exploreView.setCurrentTrackFeedbackVisible(true);
+    void player
+      .getTrackExplicitState(track.artist, track.title)
+      .then((st) => {
+        if (currentTrack?.id === track.id) {
+          nowPlaying.setLiked(st === "liked");
+        }
+      })
+      .catch(() => {});
+
     const requestId = ++coverRequestId;
     if (coverObjectUrl) {
       URL.revokeObjectURL(coverObjectUrl);
@@ -264,33 +381,64 @@ if (app) {
       });
   };
 
-  const sniffImageMime = (head: Uint8Array): string => {
-    if (head[0] === 0xff && head[1] === 0xd8) return "image/jpeg";
-    if (head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) {
-      return "image/png";
-    }
-    if (head[0] === 0x52 && head[1] === 0x49 && head[2] === 0x46 && head[3] === 0x46) {
-      return "image/webp";
-    }
-    if (head[0] === 0x47 && head[1] === 0x49 && head[2] === 0x46) return "image/gif";
-    return "";
-  };
-
   const prefetchNext = (): void => {
     if (queue.length <= 1 || queueIndex < 0) return;
     if (prefetchedForIndex === queueIndex) return;
-    const candidate = !shuffle && queueIndex + 1 < queue.length
-      ? queue[queueIndex + 1]
-      : repeat && queueIndex + 1 >= queue.length
-        ? queue[0]
-        : undefined;
+    const candidate =
+      !shuffle && queueIndex + 1 < queue.length
+        ? queue[queueIndex + 1]
+        : repeat && queueIndex + 1 >= queue.length
+          ? queue[0]
+          : undefined;
     if (!candidate) return;
+    if (candidate.playable === false) {
+      if (isRadioQueue) {
+        void player
+          .radioSkipUnavailable(candidate.id)
+          .then((snap) => applyRadioSnapshot(snap, false))
+          .catch(() => {});
+      }
+      return;
+    }
     prefetchedForIndex = queueIndex;
-    void player.prefetchTrack(candidate.id).catch(() => {});
+    void player.prefetchTrack(candidate.id).catch((error) => {
+      if (isRadioQueue) {
+        console.warn("prefetch failed, skipping unavailable radio track", candidate.id, error);
+        void player
+          .radioSkipUnavailable(candidate.id)
+          .then((snap) => applyRadioSnapshot(snap, false))
+          .catch(() => {});
+      }
+    });
+  };
+
+  const skipUnavailableRadioTrack = (failedId: string, reason: string): void => {
+    if (!isRadioQueue) return;
+    const isNetworkError = reason.toLowerCase().includes("network failure");
+    if (isNetworkError && consecutiveRadioSkips >= 2) {
+      return;
+    }
+    if (consecutiveRadioSkips >= MAX_CONSECUTIVE_RADIO_SKIPS) {
+      return;
+    }
+    consecutiveRadioSkips += 1;
+    void player
+      .radioSkipUnavailable(failedId)
+      .then((snap) => {
+        applyRadioSnapshot(snap, false);
+        if (queue.length > 0) {
+          const nextIdx = Math.min(queueIndex, queue.length - 1);
+          if (nextIdx >= 0) playAtIndex(nextIdx, false);
+        }
+      })
+      .catch(() => {});
   };
 
   const playTrackItem = (track: Track): void => {
     currentTrack = track;
+    currentTrackFailed = false;
+    actualListenedMs = 0;
+    playTickWallMs = null;
     setNowPlaying(track);
     saveSession();
     searchView.setActiveTrackId(track.id);
@@ -302,10 +450,16 @@ if (app) {
     transport.toggleAttribute("error", false);
     transport.removeAttribute("error-message");
     void player.playTrack(track.id, track.duration_ms).catch((error) => {
-      console.error("playback failed", error);
+      const reason = String(error);
+      console.error("playback failed", reason);
+      currentTrackFailed = true;
       progress.toggleAttribute("loading", false);
       transport.toggleAttribute("error", true);
-      transport.setAttribute("error-message", String(error));
+      transport.setAttribute("error-message", reason);
+      if (!reason.toLowerCase().includes("network failure")) {
+        searchView.markTrackUnavailable(track.id, reason);
+      }
+      skipUnavailableRadioTrack(track.id, reason);
     });
   };
 
@@ -317,23 +471,44 @@ if (app) {
       if (history.length > 100) history.shift();
     }
     queueIndex = index;
+    if (isRadioQueue) {
+      void player
+        .radioPlayIndex(index)
+        .catch(() => {});
+      if (radioSnapshot) {
+        radioSnapshot = { ...radioSnapshot, current_index: index };
+        exploreView.setSnapshot(radioSnapshot);
+      }
+    }
     playTrackItem(track);
   };
 
   const nextIndex = (wrap: boolean): number => {
     if (queue.length === 0) return -1;
-    if (shuffle && queue.length > 1) {
-      let pick = Math.floor(Math.random() * queue.length);
-      if (pick === queueIndex) {
-        pick = (pick + 1) % queue.length;
+    const playableIndices = queue
+      .map((t, i) => (t.playable !== false ? i : -1))
+      .filter((i) => i >= 0);
+    if (playableIndices.length === 0) return -1;
+    if (shuffle && playableIndices.length > 1) {
+      const others = playableIndices.filter((i) => i !== queueIndex);
+      if (others.length > 0) {
+        return others[Math.floor(Math.random() * others.length)] ?? -1;
       }
-      return pick;
+      return playableIndices[0] ?? -1;
     }
-    if (queueIndex + 1 < queue.length) return queueIndex + 1;
-    return wrap ? 0 : -1;
+    for (let i = queueIndex + 1; i < queue.length; i += 1) {
+      if (queue[i]?.playable !== false) return i;
+    }
+    if (wrap) {
+      return playableIndices[0] ?? -1;
+    }
+    return -1;
   };
 
-  const playNext = (wrap: boolean): void => {
+  const playNext = (wrap: boolean, intentionalSkip = false): void => {
+    if (intentionalSkip && currentTrack) {
+      submitCurrentListen(true, currentTrackFailed);
+    }
     const idx = nextIndex(wrap);
     if (idx >= 0) playAtIndex(idx);
   };
@@ -345,6 +520,9 @@ if (app) {
       progress.setAttribute("position", "0");
       void player.seek(0);
       return;
+    }
+    if (currentTrack) {
+      submitCurrentListen(true, currentTrackFailed);
     }
     const prevFromHistory = history.pop();
     if (prevFromHistory !== undefined && prevFromHistory >= 0 && prevFromHistory < queue.length) {
@@ -362,9 +540,86 @@ if (app) {
     }
   };
 
+  const applyRadioSnapshot = (snap: RadioQueueSnapshot, startPlayingFirst: boolean): void => {
+    radioSnapshot = snap;
+    exploreView.setSnapshot(snap);
+    if (!isRadioQueue && !startPlayingFirst) return;
+    queue = snap.items.map((i) => i.track);
+    if (startPlayingFirst) {
+      isRadioQueue = true;
+      history = [];
+      if (queue.length > 0) {
+        playAtIndex(0, false);
+      }
+    } else if (currentTrack) {
+      const idx = queue.findIndex((t) => t.id === currentTrack?.id);
+      if (idx >= 0) {
+        queueIndex = idx;
+      }
+      prefetchNext();
+    }
+  };
+
+  const startRadioSession = (mode: RadioMode, depth?: number): void => {
+    consecutiveRadioSkips = 0;
+    exploreView.setLoading(true);
+    void player
+      .radioStart(mode, depth)
+      .then((snap) => {
+        if (currentTrack && snap.items.length > 0) {
+          submitCurrentListen(true, currentTrackFailed);
+        }
+        applyRadioSnapshot(snap, snap.items.length > 0);
+      })
+      .catch((err) => {
+        exploreView.setLoading(false, `Radio failed: ${String(err)}`);
+      });
+  };
+
+  const sendTrackFeedback = (eventType: FeedbackType): void => {
+    if (!currentTrack) return;
+    const rItem = currentRadioItem();
+    const targetTrack = currentTrack;
+    void player
+      .submitFeedback({
+        trackId: targetTrack.id,
+        artist: targetTrack.artist,
+        title: targetTrack.title,
+        recordingMbid: rItem?.recording_mbid ?? null,
+        artistMbid: rItem?.artist_mbid ?? null,
+        tags: rItem?.tags ?? [],
+        eventType,
+        discoveryTier: rItem?.discovery_tier,
+        popularityTier: rItem?.popularity_tier ?? null,
+      })
+      .then((res) => {
+        nowPlaying.setLiked(res.explicit_state === "liked");
+        if (isRadioQueue) {
+          radioSnapshot = res.snapshot;
+          exploreView.setSnapshot(res.snapshot);
+          queue = res.snapshot.items.map((i) => i.track);
+        }
+        if (eventType === "dislike" && currentTrack?.id === targetTrack.id && queue.length > 0) {
+          const nextIdx = Math.min(queueIndex, queue.length - 1);
+          if (nextIdx >= 0) {
+            actualListenedMs = 0;
+            playTickWallMs = null;
+            playAtIndex(nextIdx, false);
+          }
+        }
+      })
+      .catch((err) => console.error("feedback error", err));
+  };
+
   searchView.addEventListener("track-select", (event) => {
     const detail = (event as CustomEvent<{ track: Track }>).detail;
-    const list = searchView.getTracks();
+    if (detail.track.playable === false) return;
+    if (currentTrack) {
+      submitCurrentListen(true, currentTrackFailed);
+    }
+    isRadioQueue = false;
+    consecutiveRadioSkips = 0;
+    const list = searchView.getTracks().filter((item) => item.playable !== false);
     const idx = list.findIndex((item) => item.id === detail.track.id);
     if (idx >= 0) {
       queue = [...list];
@@ -376,6 +631,66 @@ if (app) {
       history = [];
     }
     playTrackItem(detail.track);
+  });
+
+  exploreView.addEventListener("radio-start", (event) => {
+    const detail = (event as CustomEvent<{ mode: RadioMode; depth: number }>).detail;
+    startRadioSession(detail.mode, detail.depth);
+  });
+
+  exploreView.addEventListener("radio-select-index", (event) => {
+    const idx = (event as CustomEvent<{ index: number }>).detail.index;
+    if (currentTrack) {
+      submitCurrentListen(true, currentTrackFailed);
+    }
+    isRadioQueue = true;
+    if (radioSnapshot) {
+      queue = radioSnapshot.items.map((i) => i.track);
+    }
+    playAtIndex(idx);
+  });
+
+  exploreView.addEventListener("explore-feedback", (event) => {
+    const eventType = (event as CustomEvent<{ eventType: FeedbackType }>).detail.eventType;
+    sendTrackFeedback(eventType);
+  });
+
+  exploreView.addEventListener("explore-seed-current", (event) => {
+    if (!currentTrack) return;
+    const kind = (event as CustomEvent<{ kind: "track" | "artist" }>).detail.kind;
+    const mode: RadioMode =
+      kind === "track"
+        ? {
+            mode: "track_radio",
+            artist: currentTrack.artist,
+            title: currentTrack.title,
+            track_id: currentTrack.id,
+          }
+        : { mode: "artist_radio", artist: currentTrack.artist };
+    startRadioSession(mode);
+  });
+
+  genre.addEventListener("genre-toggle", () => {
+    const selectedGenre = genre.getAttribute("genre") ?? "Breakcore";
+    exploreView.setSeedGenre(selectedGenre);
+    setTab("explore");
+    startRadioSession({ mode: "genre_radio", genre: selectedGenre });
+  });
+
+  nowPlaying.addEventListener("like-toggle", (event) => {
+    const liked = (event as CustomEvent<{ liked: boolean }>).detail.liked;
+    if (liked) {
+      sendTrackFeedback("like");
+    } else {
+      sendTrackFeedback("less_like_this");
+    }
+  });
+
+  settingsView.addEventListener("settings-updated", () => {
+    void player
+      .radioSnapshot()
+      .then((snap) => exploreView.setSnapshot(snap))
+      .catch(() => {});
   });
 
   transport.addEventListener("transport-toggle", (event) => {
@@ -392,7 +707,7 @@ if (app) {
   });
 
   transport.addEventListener("transport-next", () => {
-    playNext(true);
+    playNext(true, true);
   });
 
   if (currentTrack) {
@@ -413,6 +728,11 @@ if (app) {
 
   progress.addEventListener("track-seek", (event) => {
     const detail = (event as CustomEvent<{ positionMs: number }>).detail;
+    // Seeking resets wall-clock baseline so jumping forward never inflates actual listening time
+    flushListeningTime();
+    if (lastStatus === "playing") {
+      playTickWallMs = performance.now();
+    }
     lastPositionMs = detail.positionMs;
     void player.seek(detail.positionMs);
   });
@@ -436,6 +756,14 @@ if (app) {
   });
 
   void player.setVolume(currentMuted ? 0 : currentVolume).catch(() => {});
+  void player
+    .radioSnapshot()
+    .then((snap) => exploreView.setSnapshot(snap))
+    .catch(() => {});
+
+  const unlistenRadio = onRadioUpdated((snap) => {
+    applyRadioSnapshot(snap, false);
+  });
 
   const unlistenPeaks = onPlayerPeaks((peaks) => {
     cover.setPeaks(peaks);
@@ -448,7 +776,32 @@ if (app) {
     progress.toggleAttribute("loading", state.status === "loading");
     progress.setAttribute("position", String(Math.round(state.position_ms / 1000)));
     progress.setAttribute("duration", String(Math.round(state.duration_ms / 1000)));
+
     const playing = state.status === "playing";
+    const isError = typeof state.status === "object" && state.status !== null && "error" in state.status;
+    if (isError) {
+      const errMsg =
+        typeof state.status === "object" && state.status !== null && "error" in state.status
+          ? String(state.status.error)
+          : "playback error";
+      currentTrackFailed = true;
+      flushListeningTime();
+      transport.toggleAttribute("error", true);
+      transport.setAttribute("error-message", errMsg);
+      if (currentTrack) {
+        skipUnavailableRadioTrack(currentTrack.id, errMsg);
+      }
+    }
+
+    if (playing) {
+      consecutiveRadioSkips = 0;
+      if (playTickWallMs === null) {
+        playTickWallMs = performance.now();
+      }
+    } else {
+      flushListeningTime();
+    }
+
     document.body.dataset.playing = playing ? "true" : "false";
     transport.toggleAttribute("playing", playing);
     cover.setAttribute("playing", playing ? "true" : "false");
@@ -459,10 +812,11 @@ if (app) {
     }
 
     if (state.status === "ended" && lastStatus !== "ended" && queue.length > 0) {
+      submitCurrentListen(false, currentTrackFailed);
       if (repeat && queue.length === 1) {
         playAtIndex(0, false);
       } else {
-        playNext(repeat);
+        playNext(repeat, false);
       }
     }
     lastStatus = state.status;
@@ -484,6 +838,7 @@ if (app) {
 
   import.meta.hot?.dispose(() => {
     window.removeEventListener("keydown", onKeyDown);
+    unlistenRadio();
     unlistenPeaks();
     unlistenState();
     if (coverObjectUrl) {

@@ -33,18 +33,155 @@ pub struct SegmentMeta {
     pub start_ms: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManifestEncryptionInfo {
+    pub encrypted: bool,
+    pub drm_protected: bool,
+    pub methods: Vec<String>,
+    pub key_formats: Vec<String>,
+    pub has_session_key: bool,
+}
+
+impl ManifestEncryptionInfo {
+    pub fn summary(&self) -> String {
+        if self.methods.is_empty() && !self.has_session_key {
+            return "none".to_string();
+        }
+        let mut parts = Vec::new();
+        if !self.methods.is_empty() {
+            parts.push(format!("METHOD={}", self.methods.join(",")));
+        }
+        if !self.key_formats.is_empty() {
+            parts.push(format!("KEYFORMAT={}", self.key_formats.join(",")));
+        }
+        if self.has_session_key {
+            parts.push("EXT-X-SESSION-KEY".to_string());
+        }
+        parts.join(" ")
+    }
+}
+
+fn parse_hls_attribute(attrs: &str, name: &str) -> Option<String> {
+    let mut rest = attrs.trim();
+    while !rest.is_empty() {
+        let eq_pos = rest.find('=')?;
+        let key = rest[..eq_pos].trim();
+        let after_eq = rest[eq_pos + 1..].trim_start();
+        let (val, next) = if let Some(quoted) = after_eq.strip_prefix('"') {
+            let end_quote = quoted.find('"')?;
+            let v = &quoted[..end_quote];
+            let rem = quoted[end_quote + 1..].trim_start();
+            (v, rem.strip_prefix(',').unwrap_or(rem))
+        } else if let Some(comma) = after_eq.find(',') {
+            (after_eq[..comma].trim(), &after_eq[comma + 1..])
+        } else {
+            (after_eq.trim(), "")
+        };
+        if key.eq_ignore_ascii_case(name) {
+            return Some(val.to_string());
+        }
+        rest = next.trim_start();
+    }
+    None
+}
+
+fn is_drm_method_or_keyformat(method: &str, key_format: Option<&str>) -> bool {
+    let m = method.to_ascii_uppercase();
+    if matches!(
+        m.as_str(),
+        "SAMPLE-AES" | "SAMPLE-AES-CTR" | "SAMPLE-AES-CENC" | "SAMPLE-AES-CBC" | "CENC" | "CBCS"
+    ) || m.contains("SAMPLE-AES")
+    {
+        return true;
+    }
+    if let Some(kf) = key_format {
+        let lower = kf.to_ascii_lowercase();
+        if lower.contains("widevine")
+            || lower.contains("edef8ba9-79d6-4ace-a3c8-27dcd51d21ed")
+            || lower.contains("playready")
+            || lower.contains("9a04f079-9840-4286-ab92-e65be0885f95")
+            || lower.contains("streamingkeydelivery")
+            || lower.contains("fairplay")
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// A parsed, unencrypted VOD playlist with per-segment durations.
 pub struct Playlist {
     pub segments: Vec<SegmentMeta>,
     pub has_init: bool,
     pub total_duration_ms: u64,
+    pub encryption: ManifestEncryptionInfo,
 }
 
 impl Playlist {
+    pub fn inspect_encryption(raw: &str) -> ManifestEncryptionInfo {
+        let mut methods: Vec<String> = Vec::new();
+        let mut key_formats: Vec<String> = Vec::new();
+        let mut has_session_key = false;
+        let mut encrypted = false;
+        let mut drm_protected = false;
+
+        for line in raw.trim_start_matches('\u{feff}').lines().map(str::trim) {
+            let attrs = if let Some(a) = line.strip_prefix("#EXT-X-KEY:") {
+                Some(a)
+            } else if let Some(a) = line.strip_prefix("#EXT-X-SESSION-KEY:") {
+                has_session_key = true;
+                Some(a)
+            } else {
+                None
+            };
+            if let Some(attrs) = attrs {
+                let method = parse_hls_attribute(attrs, "METHOD")
+                    .map(|m| m.to_ascii_uppercase())
+                    .unwrap_or_else(|| "UNKNOWN".to_string());
+                let kf = parse_hls_attribute(attrs, "KEYFORMAT");
+                if method != "NONE" {
+                    encrypted = true;
+                }
+                if is_drm_method_or_keyformat(&method, kf.as_deref()) {
+                    drm_protected = true;
+                }
+                if !methods.contains(&method) {
+                    methods.push(method);
+                }
+                if let Some(kf) = kf {
+                    if !key_formats.contains(&kf) {
+                        key_formats.push(kf);
+                    }
+                }
+            }
+        }
+
+        if has_session_key && methods.is_empty() {
+            encrypted = true;
+        }
+
+        ManifestEncryptionInfo {
+            encrypted,
+            drm_protected,
+            methods,
+            key_formats,
+            has_session_key,
+        }
+    }
+
     pub fn parse(base: &str, raw: &str) -> Result<Self, AppError> {
+        let encryption = Self::inspect_encryption(raw);
         let mut lines = raw.trim_start_matches('\u{feff}').lines().map(str::trim);
         if lines.next() != Some("#EXTM3U") {
             return Err(AppError::Audio("invalid HLS manifest".into()));
+        }
+        if encryption.encrypted {
+            let msg = if encryption.drm_protected {
+                format!("DRM-protected HLS manifest ({})", encryption.summary())
+            } else {
+                format!("encrypted HLS unsupported ({})", encryption.summary())
+            };
+            return Err(AppError::Audio(msg));
         }
         let base =
             url::Url::parse(base).map_err(|_| AppError::Audio("invalid HLS base url".into()))?;
@@ -66,19 +203,24 @@ impl Playlist {
                 return Err(AppError::Audio("data after HLS end marker".into()));
             }
             if let Some(key) = line.strip_prefix("#EXT-X-KEY:") {
-                if key != "METHOD=NONE" {
-                    return Err(AppError::Audio("encrypted HLS unsupported".into()));
+                let method = parse_hls_attribute(key, "METHOD")
+                    .map(|m| m.to_ascii_uppercase())
+                    .unwrap_or_default();
+                if method != "NONE" {
+                    return Err(AppError::Audio(format!(
+                        "encrypted HLS unsupported ({})",
+                        encryption.summary()
+                    )));
                 }
             } else if let Some(map) = line.strip_prefix("#EXT-X-MAP:") {
                 if has_init || !segments.is_empty() || map.contains("BYTERANGE") {
                     return Err(AppError::Audio("unsupported HLS init layout".into()));
                 }
-                let uri = map
-                    .strip_prefix("URI=\"")
-                    .and_then(|v| v.strip_suffix('"'))
+                let uri = parse_hls_attribute(map, "URI")
+                    .filter(|u| !u.is_empty())
                     .ok_or_else(|| AppError::Audio("invalid HLS init url".into()))?;
                 let url = base
-                    .join(uri)
+                    .join(&uri)
                     .map_err(|_| AppError::Audio("invalid HLS init url".into()))?;
                 segments.push(SegmentMeta {
                     url: url.to_string(),
@@ -121,6 +263,7 @@ impl Playlist {
             segments,
             has_init,
             total_duration_ms: acc_ms,
+            encryption,
         })
     }
 
@@ -171,7 +314,20 @@ impl HlsSession {
             .block_on(async move { fetch_text_with_retry(&client, &manifest_url).await })?;
         let manifest_ms = t_manifest.elapsed().as_millis();
 
-        let playlist = Playlist::parse(&url, &manifest)?;
+        let playlist = match Playlist::parse(&url, &manifest) {
+            Ok(p) => p,
+            Err(err) => {
+                let enc = Playlist::inspect_encryption(&manifest);
+                tracing::warn!(
+                    encryption = %enc.summary(),
+                    encrypted = enc.encrypted,
+                    drm_protected = enc.drm_protected,
+                    error = %err,
+                    "hls manifest rejected"
+                );
+                return Err(err);
+            }
+        };
         let count = playlist.segments.len();
 
         let session = Arc::new(Self {
@@ -198,6 +354,7 @@ impl HlsSession {
             segments = count,
             has_init = session.playlist.has_init,
             duration_ms = session.playlist.total_duration_ms,
+            encryption = %session.playlist.encryption.summary(),
             manifest_ms,
             prefetch_only,
             "hls manifest parsed"
@@ -334,7 +491,8 @@ impl HlsSession {
 
             let next_indices = self.pick_next_segments();
             if next_indices.is_empty() {
-                let _ = tokio::time::timeout(Duration::from_millis(250), self.wake.notified()).await;
+                let _ =
+                    tokio::time::timeout(Duration::from_millis(250), self.wake.notified()).await;
                 continue;
             }
 
@@ -380,9 +538,7 @@ impl HlsSession {
             slots -= 1;
         }
 
-        let start = store
-            .read_cursor
-            .max(usize::from(self.playlist.has_init));
+        let start = store.read_cursor.max(usize::from(self.playlist.has_init));
         let mut acc_ms = 0u64;
         for idx in start..count {
             if slots == 0 {
@@ -645,5 +801,22 @@ mod tests {
         )
         .is_err());
         assert!(Playlist::parse(base, "#EXTM3U\n#EXTINF:1,\na.mp3\n").is_err());
+    }
+
+    #[test]
+    fn inspects_encryption_and_allows_method_none_with_attributes() {
+        let base = "https://playback.media-streaming.soundcloud.cloud/aac_160k/x.m3u8";
+        let none_playlist = "#EXTM3U\n#EXT-X-KEY:METHOD=NONE,URI=\"\"\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:4.0,\nseg1.m4s\n#EXT-X-ENDLIST\n";
+        let parsed = Playlist::parse(base, none_playlist).unwrap();
+        assert!(!parsed.encryption.encrypted);
+        assert!(!parsed.encryption.drm_protected);
+        assert_eq!(parsed.encryption.summary(), "METHOD=NONE");
+
+        let drm_manifest = "#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"skd://x\",KEYFORMAT=\"com.apple.streamingkeydelivery\"\n#EXTINF:4.0,\nseg1.m4s\n#EXT-X-ENDLIST\n";
+        let enc = Playlist::inspect_encryption(drm_manifest);
+        assert!(enc.encrypted);
+        assert!(enc.drm_protected);
+        assert!(enc.summary().contains("SAMPLE-AES"));
+        assert!(Playlist::parse(base, drm_manifest).is_err());
     }
 }

@@ -53,6 +53,10 @@ export class NowPlaying extends Component {
     this.apply();
   }
 
+  setLiked(liked: boolean): void {
+    this.likeEl?.toggleAttribute("toggled", liked);
+  }
+
   private apply(): void {
     if (this.titleEl) this.titleEl.textContent = this.getAttribute("title") ?? "";
     if (this.artistEl) this.artistEl.textContent = this.getAttribute("artist") ?? "";

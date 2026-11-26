@@ -527,22 +527,24 @@ pub fn start_decoder_session(
     hint_duration_ms: u64,
 ) -> Result<(DecoderSession, u64), AppError> {
     let t_reader = Instant::now();
-    let (hls_opt, initial_reader): (Option<Arc<HlsSession>>, Box<dyn symphonia::core::io::MediaSource>) =
-        if use_hls {
-            let hls = match prefetched {
-                Some(existing) => {
-                    existing.promote_to_active();
-                    existing
-                }
-                None => HlsSession::open(pool.clone(), url.clone(), false)?,
-            };
-            hls.wait_for_startup()?;
-            let reader = Box::new(hls.reader_from_segment(0));
-            (Some(hls), reader)
-        } else {
-            let reader = Box::new(HttpRangeReader::new(url.clone(), pool.clone())?);
-            (None, reader)
+    let (hls_opt, initial_reader): (
+        Option<Arc<HlsSession>>,
+        Box<dyn symphonia::core::io::MediaSource>,
+    ) = if use_hls {
+        let hls = match prefetched {
+            Some(existing) => {
+                existing.promote_to_active();
+                existing
+            }
+            None => HlsSession::open(pool.clone(), url.clone(), false)?,
         };
+        hls.wait_for_startup()?;
+        let reader = Box::new(hls.reader_from_segment(0));
+        (Some(hls), reader)
+    } else {
+        let reader = Box::new(HttpRangeReader::new(url.clone(), pool.clone())?);
+        (None, reader)
+    };
     let reader_ms = t_reader.elapsed().as_millis();
 
     let t_dec = Instant::now();
@@ -579,7 +581,15 @@ pub fn start_decoder_session(
     let join = thread::Builder::new()
         .name("audio-decoder".to_string())
         .spawn(move || {
-            run_decoder_loop(decoder, dec_ring, cmd_rx, dec_cancel, dec_hls, sr.get(), ch.get());
+            run_decoder_loop(
+                decoder,
+                dec_ring,
+                cmd_rx,
+                dec_cancel,
+                dec_hls,
+                sr.get(),
+                ch.get(),
+            );
         })
         .map_err(|err| AppError::Audio(format!("spawn decoder thread: {err}")))?;
 
@@ -645,10 +655,9 @@ fn run_decoder_loop(
                         let reader = Box::new(hls_session.reader_from_segment(seg_idx));
                         match SymphoniaSource::try_new(reader) {
                             Ok(mut new_dec) => {
-                                let mut to_skip = (intra_ms as u128
-                                    * sample_rate as u128
-                                    * channels as u128
-                                    / 1000) as usize;
+                                let mut to_skip =
+                                    (intra_ms as u128 * sample_rate as u128 * channels as u128
+                                        / 1000) as usize;
                                 to_skip -= to_skip % (channels as usize).max(1);
                                 while to_skip > 0 && !cancel.load(Ordering::Acquire) {
                                     let Some(pkt) = new_dec.next_packet_samples() else {
@@ -717,6 +726,8 @@ mod tests {
         ));
         assert!(is_hls_url("https://cf-hls-media.sndcdn.com/media/0/10/seg"));
         assert!(is_hls_url("https://example.com/playlist/track.json?x=1"));
-        assert!(!is_hls_url("https://cf-media.sndcdn.com/track.mp3?Policy=abc"));
+        assert!(!is_hls_url(
+            "https://cf-media.sndcdn.com/track.mp3?Policy=abc"
+        ));
     }
 }

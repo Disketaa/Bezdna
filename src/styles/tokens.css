@@ -63,6 +63,10 @@
 
   --album-size: 352px;
   --content-width: 640px;
+  --content-wide: 760px;
+  --radial-size: 288px;
+  --radial-orbit: 108px;
+  --radial-center-size: 88px;
   --vinyl-offset: -176px;
   --dock-height: 94px;
   --transport-size: 56px;
@@ -77,6 +81,7 @@
   --color-primary: #f4f1fc;
   --color-secondary: color-mix(in srgb, var(--color-interaction) 18%, #a6a6bc);
   --color-outline: rgba(176, 176, 197, 0.4);
+  --color-danger: #f28b82;
   --color-focus: rgba(206, 186, 250, 0.4);
   --color-interaction-translucent: rgba(206, 186, 250, 0.12);
   --noise-opacity: 0.035;

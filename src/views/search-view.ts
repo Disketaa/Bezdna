@@ -37,6 +37,10 @@ export class SearchView extends Component {
     this.list?.setActiveTrackId(trackId);
   }
 
+  markTrackUnavailable(trackId: string, reason: string): void {
+    this.list?.markTrackUnavailable(trackId, reason);
+  }
+
   private async runSearch(query: string): Promise<void> {
     const requestId = ++this.requestId;
     console.log("[search] query", query);

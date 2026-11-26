@@ -45,6 +45,25 @@ export class TrackList extends Component {
       row.toggleAttribute("active", row.track?.id === trackId);
     }
   }
+
+  markTrackUnavailable(trackId: string, reason: string): void {
+    const idx = this.tracks.findIndex((t) => t.id === trackId);
+    const existing = this.tracks[idx];
+    if (!existing) return;
+    const updated: Track = {
+      ...existing,
+      playable: false,
+      unavailable_reason: reason,
+    };
+    this.tracks[idx] = updated;
+    if (!this.rows) return;
+    for (const child of Array.from(this.rows.children)) {
+      const row = child as TrackRow;
+      if (row.track?.id === trackId) {
+        row.setTrack(updated);
+      }
+    }
+  }
 }
 
 if (!customElements.get("track-list")) {

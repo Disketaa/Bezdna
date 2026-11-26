@@ -1,3 +1,6 @@
-//! Radio candidate generation and scoring.
-//!
-//! Implemented in M6.
+//! Radio engine and ranking re-exports.
+
+#[allow(unused_imports)]
+pub use crate::recommendations::{
+    RadioMode, RadioQueueSnapshot, RadioTrackItem, RecommendationEngine,
+};

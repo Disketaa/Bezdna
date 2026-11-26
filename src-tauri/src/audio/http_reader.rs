@@ -26,9 +26,7 @@ pub struct HttpRangeReader {
 
 impl HttpRangeReader {
     pub fn new(url: String, pool: HttpPool) -> Result<Self, AppError> {
-        let total = pool
-            .runtime()
-            .block_on(probe_total(pool.client(), &url));
+        let total = pool.runtime().block_on(probe_total(pool.client(), &url));
         Ok(Self {
             pool,
             url,

@@ -1,3 +1,12 @@
+export type StreamFailureKind =
+  | "unsupported_format"
+  | "preview_only"
+  | "drm_protected"
+  | "private_track"
+  | "region_restricted"
+  | "third_party_playback_disabled"
+  | "network_failure";
+
 export interface Track {
   id: string;
   title: string;
@@ -5,6 +14,10 @@ export interface Track {
   duration_ms: number;
   thumbnail_url?: string;
   avatar_url?: string;
+  permalink_url?: string;
+  playable?: boolean;
+  unavailable_kind?: StreamFailureKind;
+  unavailable_reason?: string;
 }
 
 export type PlaybackStatus =
@@ -24,9 +37,92 @@ export interface PlayerState {
 
 export type AudioPeaks = [number, number, number, number];
 
+export type DiscoveryTier = "close" | "adjacent" | "experimental";
+export type PopularityTier = "mainstream" | "moderate" | "underground";
+
+export type RadioMode =
+  | { mode: "for_you" }
+  | { mode: "genre_radio"; genre: string }
+  | { mode: "track_radio"; artist: string; title: string; track_id?: string | null }
+  | { mode: "artist_radio"; artist: string }
+  | { mode: "deep_discovery"; seed_genre?: string | null };
+
+export type FeedbackType =
+  | "like"
+  | "dislike"
+  | "manual_replay"
+  | "add_to_playlist"
+  | "listen_90"
+  | "listen_50"
+  | "early_skip"
+  | "more_like_this"
+  | "less_like_this";
+
+export interface ScoreBreakdown {
+  seed_similarity: number | null;
+  long_term_affinity: number | null;
+  session_affinity: number | null;
+  novelty: number | null;
+  genre_relevance: number | null;
+  popularity_alignment: number | null;
+  repetition_penalty: number;
+  negative_feedback_penalty: number;
+  final_score: number;
+}
+
+export interface RecommendationExplanation {
+  kind: string;
+  summary: string;
+  evidence: string[];
+  channel: string;
+  tier: DiscoveryTier;
+  scores: ScoreBreakdown;
+}
+
+export interface RadioTrackItem {
+  track: Track;
+  canonical_key: string;
+  recording_mbid?: string | null;
+  artist_mbid?: string | null;
+  tags: string[];
+  discovery_tier: DiscoveryTier;
+  popularity_tier?: PopularityTier | null;
+  explanation: RecommendationExplanation;
+  was_unheard: boolean;
+}
+
+export interface RadioQueueSnapshot {
+  session_id: number;
+  mode: RadioMode;
+  discovery_depth: number;
+  items: RadioTrackItem[];
+  current_index: number | null;
+  has_optional_token: boolean;
+  status_message?: string | null;
+  regenerating: boolean;
+}
+
+export interface FeedbackResponse {
+  explicit_state: string;
+  queue_changed: boolean;
+  snapshot: RadioQueueSnapshot;
+}
+
+export interface RecommendationSettingsSnapshot {
+  has_optional_token: boolean;
+  token_hint?: string | null;
+  discovery_depth: number;
+  cooldown_days: number;
+  liked_tracks: number;
+  disliked_tracks: number;
+  known_artists: number;
+  listening_events: number;
+}
+
 export interface IpcEventMap {
   "player:state": PlayerState;
   "player:peaks": AudioPeaks;
+  "radio:updated": RadioQueueSnapshot;
 }
 
 export async function invoke<T>(
@@ -91,6 +187,55 @@ export const player = {
     invoke<void>("player_set_volume", { volume }),
   stop: () => invoke<void>("player_stop"),
   toggleFullscreen: () => invoke<boolean>("toggle_fullscreen"),
+
+  radioStart: (mode: RadioMode, discoveryDepth?: number) =>
+    invoke<RadioQueueSnapshot>("radio_start", { mode, discoveryDepth }),
+  radioSnapshot: () => invoke<RadioQueueSnapshot>("radio_snapshot"),
+  radioSetDepth: (depth: number) => invoke<number>("radio_set_depth", { depth }),
+  radioPlayIndex: (index: number) =>
+    invoke<RadioTrackItem | null>("radio_play_index", { index }),
+  radioReplenish: () => invoke<RadioQueueSnapshot>("radio_replenish"),
+  radioSkipUnavailable: (trackId: string) =>
+    invoke<RadioQueueSnapshot>("radio_skip_unavailable", { trackId }),
+  radioCancel: () => invoke<void>("radio_cancel"),
+
+  submitFeedback: (params: {
+    trackId?: string;
+    artist: string;
+    title: string;
+    recordingMbid?: string | null;
+    artistMbid?: string | null;
+    tags?: string[];
+    eventType: FeedbackType;
+    discoveryTier?: DiscoveryTier;
+    popularityTier?: PopularityTier | null;
+  }) => invoke<FeedbackResponse>("feedback_submit", params),
+
+  recordListen: (params: {
+    trackId?: string;
+    artist: string;
+    title: string;
+    recordingMbid?: string | null;
+    artistMbid?: string | null;
+    tags?: string[];
+    actualListenedMs: number;
+    durationMs: number;
+    wasIntentionalSkip: boolean;
+    isTechnicalFailure: boolean;
+    radioMode?: string;
+    discoveryTier?: DiscoveryTier;
+    popularityTier?: PopularityTier | null;
+    wasDiscovery: boolean;
+  }) => invoke<void>("feedback_record_listen", params),
+
+  getTrackExplicitState: (artist: string, title: string) =>
+    invoke<string>("track_explicit_state", { artist, title }),
+
+  getRecommendationSettings: () =>
+    invoke<RecommendationSettingsSnapshot>("recommendation_settings_get"),
+
+  setListenBrainzToken: (token: string | null) =>
+    invoke<RecommendationSettingsSnapshot>("recommendation_set_token", { token }),
 };
 
 export function onPlayerState(
@@ -103,4 +248,10 @@ export function onPlayerPeaks(
   handler: (peaks: AudioPeaks) => void,
 ): () => void {
   return listen("player:peaks", handler);
+}
+
+export function onRadioUpdated(
+  handler: (snapshot: RadioQueueSnapshot) => void,
+): () => void {
+  return listen("radio:updated", handler);
 }

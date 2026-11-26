@@ -5,13 +5,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
 
+pub const DEFAULT_LISTENBRAINZ_API_URL: &str = "https://api.listenbrainz.org";
+pub const DEFAULT_LISTENBRAINZ_LABS_URL: &str = "https://labs.api.listenbrainz.org";
+pub const DEFAULT_MUSICBRAINZ_API_URL: &str = "https://musicbrainz.org/ws/2";
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
     pub general: GeneralConfig,
     pub sources: SourcesConfig,
-    #[allow(dead_code)]
-    pub lastfm: LastfmConfig,
+    pub listenbrainz: ListenBrainzConfig,
     pub radio: RadioConfig,
 }
 
@@ -33,10 +36,43 @@ pub struct SourcesConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
-#[allow(dead_code)]
-pub struct LastfmConfig {
-    pub api_key: Option<String>,
+pub struct ListenBrainzConfig {
+    /// Optional ListenBrainz user token (only needed for /1/explore/lb-radio and /1/metadata/lookup).
+    /// Core discovery works without any account or token.
+    pub user_token: Option<String>,
+    pub api_url: String,
+    pub labs_url: String,
+    pub musicbrainz_url: String,
+    pub enable_labs_endpoints: bool,
     pub cache_ttl_secs: u64,
+    pub max_concurrency: usize,
+    pub max_retries: u32,
+    pub base_backoff_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RankingWeightsConfig {
+    pub seed_similarity: f64,
+    pub long_term_affinity: f64,
+    pub session_affinity: f64,
+    pub novelty: f64,
+    pub genre_relevance: f64,
+    pub popularity_alignment: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FeedbackWeightsConfig {
+    pub like: f64,
+    pub manual_replay: f64,
+    pub add_to_playlist: f64,
+    pub listen_90: f64,
+    pub listen_50: f64,
+    pub early_skip: f64,
+    pub dislike: f64,
+    pub more_like_this: f64,
+    pub less_like_this: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -46,10 +82,36 @@ pub struct RadioConfig {
     pub w_artist: f64,
     pub w_personal: f64,
     pub w_explore: f64,
-    #[allow(dead_code)]
     pub exclude_recent: usize,
-    #[allow(dead_code)]
     pub seed: u64,
+    pub ranking: RankingWeightsConfig,
+    pub feedback: FeedbackWeightsConfig,
+    pub cooldown_days: u32,
+    pub ignored_penalty: f64,
+    pub mmr_lambda: f64,
+    pub max_artist_in_window: usize,
+    pub artist_window_size: usize,
+    pub no_consecutive_same_artist: bool,
+    pub long_term_half_life_days: f64,
+    pub session_half_life_mins: f64,
+    pub confidence_k: f64,
+    pub default_discovery_depth: u8,
+    pub api_budget_per_generation: usize,
+    pub prefetch_ahead: usize,
+    pub match_concurrency: usize,
+    pub min_match_confidence: f64,
+    /// Minimum genre relevance (0..1) a candidate must show to the active
+    /// genre before it is allowed into the queue. Prevents unrelated tracks
+    /// from leaking across radio sessions. Only enforced when a genre context
+    /// exists (GenreRadio / DeepDiscovery).
+    pub min_genre_relevance: f64,
+    /// Softmax temperature for stochastic weighted sampling during ranking.
+    /// 0.0 = deterministic (pure MMR argmax); higher = more exploration.
+    pub ranking_temperature: f64,
+    /// Target fraction of new recordings vs the previous generation (0..1).
+    pub regeneration_new_ratio: f64,
+    /// Enable stochastic weighted sampling (weighted without replacement).
+    pub stochastic_sampling: bool,
 }
 
 impl Default for GeneralConfig {
@@ -69,11 +131,47 @@ impl Default for SourcesConfig {
     }
 }
 
-impl Default for LastfmConfig {
+impl Default for ListenBrainzConfig {
     fn default() -> Self {
         Self {
-            api_key: None,
+            user_token: None,
+            api_url: DEFAULT_LISTENBRAINZ_API_URL.to_string(),
+            labs_url: DEFAULT_LISTENBRAINZ_LABS_URL.to_string(),
+            musicbrainz_url: DEFAULT_MUSICBRAINZ_API_URL.to_string(),
+            enable_labs_endpoints: true,
             cache_ttl_secs: 60 * 60 * 24 * 7,
+            max_concurrency: 4,
+            max_retries: 3,
+            base_backoff_ms: 400,
+        }
+    }
+}
+
+impl Default for RankingWeightsConfig {
+    fn default() -> Self {
+        Self {
+            seed_similarity: 0.30,
+            long_term_affinity: 0.20,
+            session_affinity: 0.20,
+            novelty: 0.15,
+            genre_relevance: 0.10,
+            popularity_alignment: 0.05,
+        }
+    }
+}
+
+impl Default for FeedbackWeightsConfig {
+    fn default() -> Self {
+        Self {
+            like: 5.0,
+            manual_replay: 3.0,
+            add_to_playlist: 3.0,
+            listen_90: 1.5,
+            listen_50: 0.5,
+            early_skip: -2.0,
+            dislike: -5.0,
+            more_like_this: 2.5,
+            less_like_this: -2.5,
         }
     }
 }
@@ -87,14 +185,41 @@ impl Default for RadioConfig {
             w_explore: 0.10,
             exclude_recent: 50,
             seed: 0x5EED_1234,
+            ranking: RankingWeightsConfig::default(),
+            feedback: FeedbackWeightsConfig::default(),
+            cooldown_days: 30,
+            ignored_penalty: 0.35,
+            mmr_lambda: 0.65,
+            max_artist_in_window: 2,
+            artist_window_size: 10,
+            no_consecutive_same_artist: true,
+            long_term_half_life_days: 30.0,
+            session_half_life_mins: 45.0,
+            confidence_k: 3.0,
+            default_discovery_depth: 50,
+            api_budget_per_generation: 22,
+            prefetch_ahead: 2,
+            match_concurrency: 3,
+            min_match_confidence: 0.62,
+            min_genre_relevance: 0.35,
+            ranking_temperature: 0.30,
+            regeneration_new_ratio: 0.80,
+            stochastic_sampling: true,
         }
     }
 }
 
 impl Config {
-    pub fn config_path() -> Option<PathBuf> {
+    pub fn project_dirs() -> Option<ProjectDirs> {
         ProjectDirs::from("com", "MusicStreamer", "MusicStreamer")
-            .map(|dirs| dirs.config_dir().join("config.toml"))
+    }
+
+    pub fn config_path() -> Option<PathBuf> {
+        Self::project_dirs().map(|dirs| dirs.config_dir().join("config.toml"))
+    }
+
+    pub fn db_path() -> Option<PathBuf> {
+        Self::project_dirs().map(|dirs| dirs.data_local_dir().join("musicstreamer.db"))
     }
 
     pub fn load() -> Self {
@@ -119,6 +244,21 @@ impl Config {
         }
     }
 
+    pub fn save(&self) -> Result<(), AppError> {
+        let Some(path) = Self::config_path() else {
+            return Err(AppError::Config(
+                "could not resolve configuration directory".to_string(),
+            ));
+        };
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let body = toml::to_string_pretty(self)
+            .map_err(|err| AppError::Config(format!("serialize config: {err}")))?;
+        std::fs::write(&path, body)?;
+        Ok(())
+    }
+
     pub fn proxy(&self) -> Option<String> {
         std::env::var("MUSICSTREAMER_PROXY")
             .ok()
@@ -127,12 +267,58 @@ impl Config {
             .filter(|proxy| !proxy.trim().is_empty())
     }
 
+    pub fn listenbrainz_token(&self) -> Option<String> {
+        std::env::var("MUSICSTREAMER_LISTENBRAINZ_TOKEN")
+            .ok()
+            .or_else(|| std::env::var("LISTENBRAINZ_TOKEN").ok())
+            .or_else(|| self.listenbrainz.user_token.clone())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    }
+
     pub fn validate(&self) -> Result<(), AppError> {
         let sum =
             self.radio.w_track + self.radio.w_artist + self.radio.w_personal + self.radio.w_explore;
         if sum <= 0.0 || !sum.is_finite() {
             return Err(AppError::Config(
                 "radio weights must sum to a positive finite number".to_string(),
+            ));
+        }
+        let r = &self.radio.ranking;
+        let rank_sum = r.seed_similarity
+            + r.long_term_affinity
+            + r.session_affinity
+            + r.novelty
+            + r.genre_relevance
+            + r.popularity_alignment;
+        if rank_sum <= 0.0 || !rank_sum.is_finite() {
+            return Err(AppError::Config(
+                "ranking weights must sum to a positive finite number".to_string(),
+            ));
+        }
+        if !(0.0..=1.0).contains(&self.radio.mmr_lambda) {
+            return Err(AppError::Config(
+                "mmr_lambda must be between 0.0 and 1.0".to_string(),
+            ));
+        }
+        if !(0.0..=1.0).contains(&self.radio.min_match_confidence) {
+            return Err(AppError::Config(
+                "min_match_confidence must be between 0.0 and 1.0".to_string(),
+            ));
+        }
+        if !(0.0..=1.0).contains(&self.radio.min_genre_relevance) {
+            return Err(AppError::Config(
+                "min_genre_relevance must be between 0.0 and 1.0".to_string(),
+            ));
+        }
+        if !(0.0..=1.0).contains(&self.radio.regeneration_new_ratio) {
+            return Err(AppError::Config(
+                "regeneration_new_ratio must be between 0.0 and 1.0".to_string(),
+            ));
+        }
+        if self.radio.ranking_temperature < 0.0 || !self.radio.ranking_temperature.is_finite() {
+            return Err(AppError::Config(
+                "ranking_temperature must be a non-negative finite number".to_string(),
             ));
         }
         Ok(())

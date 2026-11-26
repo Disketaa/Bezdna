@@ -40,10 +40,15 @@
   color: var(--color-primary);
 }
 
+.sidebar__spacer {
+  flex: 1;
+}
+
 .main {
   height: 100%;
   min-width: 0;
   overflow: auto;
+  padding-left: var(--sidebar-width);
   padding-bottom: var(--dock-height);
 }
 

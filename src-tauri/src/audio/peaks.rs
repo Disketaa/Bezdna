@@ -218,15 +218,16 @@ impl PeakAnalyzer {
 
             // Fast decay when peaks arrive close together; slow decay when separated
             let eff_ioi = self.ioi[i].max((self.since_peak[i] * 0.85).min(MAX_IOI_SECS));
-            let density_t = ((eff_ioi - MIN_IOI_SECS) / (MAX_IOI_SECS - MIN_IOI_SECS)).clamp(0.0, 1.0);
+            let density_t =
+                ((eff_ioi - MIN_IOI_SECS) / (MAX_IOI_SECS - MIN_IOI_SECS)).clamp(0.0, 1.0);
             let decay_tau = FAST_DECAY_TAU + density_t * (SLOW_DECAY_TAU - FAST_DECAY_TAU);
             self.peak_env[i] *= (-dt / decay_tau).exp();
 
             if rms <= NOISE_GATE {
                 self.avg[i] *= 1.0 - avg_alpha;
-                self.ref_peak[i] =
-                    (self.ref_peak[i] + (MIN_REF_PEAK - self.ref_peak[i]) * ref_decay)
-                        .max(MIN_REF_PEAK);
+                self.ref_peak[i] = (self.ref_peak[i]
+                    + (MIN_REF_PEAK - self.ref_peak[i]) * ref_decay)
+                    .max(MIN_REF_PEAK);
             } else {
                 if self.avg[i] == 0.0 {
                     self.avg[i] = rms;
@@ -237,9 +238,9 @@ impl PeakAnalyzer {
                 if rms > self.ref_peak[i] {
                     self.ref_peak[i] += (rms - self.ref_peak[i]) * ref_attack;
                 } else {
-                    self.ref_peak[i] =
-                        (self.ref_peak[i] + (rms.max(MIN_REF_PEAK) - self.ref_peak[i]) * ref_decay)
-                            .max(MIN_REF_PEAK);
+                    self.ref_peak[i] = (self.ref_peak[i]
+                        + (rms.max(MIN_REF_PEAK) - self.ref_peak[i]) * ref_decay)
+                        .max(MIN_REF_PEAK);
                 }
 
                 let gate = self.avg[i] * TRANSIENT_RATIOS[i];

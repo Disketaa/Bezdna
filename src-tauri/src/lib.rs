@@ -1,29 +1,33 @@
 pub mod audio;
 mod commands;
 pub mod config;
-mod db;
+pub mod db;
 mod discovery;
 pub mod error;
 pub mod http_pool;
 pub mod logging;
-mod queue;
+pub mod queue;
 mod radio;
+pub mod recommendations;
 pub mod sources;
 
 use std::sync::Arc;
 
 use audio::PrefetchSlot;
+use db::Database;
 use http_pool::HttpPool;
 use logging::LoggingGuard;
+use recommendations::RecommendationEngine;
 use sources::soundcloud::SoundCloudSource;
 use sources::MusicSource;
 use tauri::{Emitter, Manager};
 
 pub struct AppState {
     pub engine: audio::AudioEngine,
-    pub source: Box<dyn MusicSource>,
+    pub source: Arc<dyn MusicSource>,
     pub pool: HttpPool,
     pub prefetch: Arc<PrefetchSlot>,
+    pub recommendations: RecommendationEngine,
 }
 
 pub fn run() {
@@ -34,6 +38,19 @@ pub fn run() {
         tracing::warn!(error = %err, "invalid configuration");
     }
     tracing::info!(path = ?config::Config::config_path(), "configuration loaded");
+
+    let db = config::Config::db_path()
+        .and_then(|path| match Database::open(&path) {
+            Ok(db) => {
+                tracing::info!(path = ?path, "sqlite database initialized");
+                Some(db)
+            }
+            Err(err) => {
+                tracing::error!(error = %err, "failed to open sqlite db; falling back to in-memory");
+                None
+            }
+        })
+        .unwrap_or_else(|| Database::open_in_memory().expect("in-memory sqlite"));
 
     tauri::Builder::default()
         .setup(move |app| {
@@ -52,13 +69,20 @@ pub fn run() {
             });
             let engine = audio::AudioEngine::new(state_fn, peaks_fn, pool.clone());
             tracing::info!("primary source: soundcloud");
-            let source: Box<dyn MusicSource> = Box::new(SoundCloudSource::from_pool(&pool));
+            let source: Arc<dyn MusicSource> = Arc::new(SoundCloudSource::from_pool(&pool));
             let prefetch = PrefetchSlot::new();
+            let recommendations = RecommendationEngine::new(
+                db.clone(),
+                pool.clone(),
+                config.clone(),
+                Arc::clone(&source),
+            );
             app.manage(AppState {
                 engine,
                 source,
                 pool,
                 prefetch,
+                recommendations,
             });
             Ok(())
         })
@@ -72,7 +96,19 @@ pub fn run() {
             commands::player_seek,
             commands::player_set_volume,
             commands::player_stop,
-            commands::toggle_fullscreen
+            commands::toggle_fullscreen,
+            commands::radio_start,
+            commands::radio_snapshot,
+            commands::radio_set_depth,
+            commands::radio_play_index,
+            commands::radio_replenish,
+            commands::radio_skip_unavailable,
+            commands::radio_cancel,
+            commands::feedback_submit,
+            commands::feedback_record_listen,
+            commands::track_explicit_state,
+            commands::recommendation_settings_get,
+            commands::recommendation_set_token
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

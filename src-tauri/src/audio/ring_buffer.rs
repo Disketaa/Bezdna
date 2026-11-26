@@ -145,9 +145,7 @@ impl PcmRing {
     }
 
     pub fn set_played_ms(&self, ms: u64) {
-        let samples = (ms as u128
-            * self.sample_rate.get() as u128
-            * self.channels.get() as u128
+        let samples = (ms as u128 * self.sample_rate.get() as u128 * self.channels.get() as u128
             / 1000) as u64;
         self.played_samples.store(samples, Ordering::Release);
     }

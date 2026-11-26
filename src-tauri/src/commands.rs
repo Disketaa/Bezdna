@@ -1,12 +1,24 @@
 use std::sync::atomic::Ordering;
 
-use tauri::State;
+use serde::Serialize;
+use tauri::{Emitter, State};
 
 use crate::audio::hls_reader::HlsSession;
 use crate::audio::{is_hls_url, EngineCommand, PrefetchEntry};
 use crate::error::AppError;
+use crate::recommendations::{
+    FeedbackType, PopularityTier, RadioMode, RadioQueueSnapshot, RadioTrackItem,
+    RecommendationSettingsSnapshot,
+};
 use crate::sources::Track;
 use crate::AppState;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FeedbackResponse {
+    pub explicit_state: String,
+    pub queue_changed: bool,
+    pub snapshot: RadioQueueSnapshot,
+}
 
 #[tauri::command]
 pub async fn search(
@@ -37,13 +49,13 @@ pub async fn play_track(
     let info = state.source.resolve(&track_id).await?;
     let is_hls = info.mime == "audio/mpegurl" || is_hls_url(&info.url);
 
-    // If HLS opening fails due to an expired cached CDN URL, invalidate and re-resolve once.
     if is_hls {
         let pool = state.pool.clone();
         let url = info.url.clone();
-        let opened = tauri::async_runtime::spawn_blocking(move || HlsSession::open(pool, url, false))
-            .await
-            .map_err(|err| AppError::Audio(format!("hls task: {err}")))?;
+        let opened =
+            tauri::async_runtime::spawn_blocking(move || HlsSession::open(pool, url, false))
+                .await
+                .map_err(|err| AppError::Audio(format!("hls task: {err}")))?;
         match opened {
             Ok(session) => {
                 state.engine.send(EngineCommand::Play {
@@ -87,7 +99,6 @@ pub async fn prefetch_track(state: State<'_, AppState>, track_id: String) -> Res
     if state.prefetch.current_track_id().as_deref() == Some(track_id.as_str()) {
         return Ok(());
     }
-    // Cancel obsolete prefetch immediately before starting new one.
     state.prefetch.clear();
 
     let info = state.source.resolve(&track_id).await?;
@@ -126,8 +137,8 @@ pub async fn fetch_image(
     state: State<'_, AppState>,
     url: String,
 ) -> Result<tauri::ipc::Response, AppError> {
-    let parsed = url::Url::parse(&url)
-        .map_err(|_| AppError::Source("invalid image url".to_string()))?;
+    let parsed =
+        url::Url::parse(&url).map_err(|_| AppError::Source("invalid image url".to_string()))?;
     let host = parsed.host_str().unwrap_or("");
     if parsed.scheme() != "https" || !is_allowed_image_host(host) {
         return Err(AppError::Source("unsupported image host".to_string()));
@@ -205,6 +216,191 @@ pub fn toggle_fullscreen(window: tauri::WebviewWindow) -> Result<bool, AppError>
         .set_fullscreen(next)
         .map_err(|err| AppError::Audio(format!("set fullscreen: {err}")))?;
     Ok(next)
+}
+
+#[tauri::command]
+pub async fn radio_start(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    mode: RadioMode,
+    discovery_depth: Option<u8>,
+) -> Result<RadioQueueSnapshot, AppError> {
+    let snapshot = state
+        .recommendations
+        .start_radio(mode, discovery_depth)
+        .await?;
+    let _ = app.emit("radio:updated", &snapshot);
+    Ok(snapshot)
+}
+
+#[tauri::command]
+pub fn radio_snapshot(state: State<'_, AppState>) -> RadioQueueSnapshot {
+    state.recommendations.snapshot()
+}
+
+#[tauri::command]
+pub fn radio_set_depth(state: State<'_, AppState>, depth: u8) -> Result<u8, AppError> {
+    state.recommendations.set_discovery_depth(depth)
+}
+
+#[tauri::command]
+pub async fn radio_play_index(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    index: usize,
+) -> Result<Option<RadioTrackItem>, AppError> {
+    let item = state.recommendations.select_queue_index(index);
+    let recs = state.recommendations.clone();
+    let app_handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Ok(Some(updated)) = recs.replenish_if_needed().await {
+            let _ = app_handle.emit("radio:updated", &updated);
+        }
+    });
+    Ok(item)
+}
+
+#[tauri::command]
+pub async fn radio_replenish(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<RadioQueueSnapshot, AppError> {
+    if let Some(updated) = state.recommendations.replenish_if_needed().await? {
+        let _ = app.emit("radio:updated", &updated);
+        return Ok(updated);
+    }
+    Ok(state.recommendations.snapshot())
+}
+
+#[tauri::command]
+pub async fn radio_skip_unavailable(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    track_id: String,
+) -> Result<RadioQueueSnapshot, AppError> {
+    state.recommendations.queue().remove_by_track_id(&track_id);
+    if let Some(updated) = state.recommendations.replenish_if_needed().await? {
+        let _ = app.emit("radio:updated", &updated);
+        return Ok(updated);
+    }
+    let snap = state.recommendations.snapshot();
+    let _ = app.emit("radio:updated", &snap);
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn radio_cancel(state: State<'_, AppState>) {
+    state.recommendations.queue().cancel_current();
+}
+
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+pub async fn feedback_submit(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    track_id: Option<String>,
+    artist: String,
+    title: String,
+    recording_mbid: Option<String>,
+    artist_mbid: Option<String>,
+    tags: Option<Vec<String>>,
+    event_type: FeedbackType,
+    discovery_tier: Option<String>,
+    popularity_tier: Option<PopularityTier>,
+) -> Result<FeedbackResponse, AppError> {
+    let (explicit_state, queue_changed) = state
+        .recommendations
+        .submit_feedback(
+            track_id.as_deref(),
+            &artist,
+            &title,
+            recording_mbid,
+            artist_mbid,
+            tags.unwrap_or_default(),
+            event_type,
+            discovery_tier,
+            popularity_tier,
+        )
+        .await?;
+
+    if queue_changed {
+        let recs = state.recommendations.clone();
+        let app_handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Ok(Some(updated)) = recs.replenish_if_needed().await {
+                let _ = app_handle.emit("radio:updated", &updated);
+            }
+        });
+    }
+
+    let snapshot = state.recommendations.snapshot();
+    if queue_changed {
+        let _ = app.emit("radio:updated", &snapshot);
+    }
+    Ok(FeedbackResponse {
+        explicit_state: explicit_state.as_str().to_string(),
+        queue_changed,
+        snapshot,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+pub fn feedback_record_listen(
+    state: State<'_, AppState>,
+    track_id: Option<String>,
+    artist: String,
+    title: String,
+    recording_mbid: Option<String>,
+    artist_mbid: Option<String>,
+    tags: Option<Vec<String>>,
+    actual_listened_ms: u64,
+    duration_ms: u64,
+    was_intentional_skip: bool,
+    is_technical_failure: bool,
+    radio_mode: Option<String>,
+    discovery_tier: Option<String>,
+    popularity_tier: Option<PopularityTier>,
+    was_discovery: bool,
+) -> Result<(), AppError> {
+    state.recommendations.record_listening_session(
+        &artist,
+        &title,
+        track_id.as_deref(),
+        recording_mbid,
+        artist_mbid,
+        tags.unwrap_or_default(),
+        actual_listened_ms,
+        duration_ms,
+        was_intentional_skip,
+        is_technical_failure,
+        radio_mode,
+        discovery_tier,
+        popularity_tier,
+        was_discovery,
+    )
+}
+
+#[tauri::command]
+pub fn track_explicit_state(state: State<'_, AppState>, artist: String, title: String) -> String {
+    state
+        .recommendations
+        .get_track_explicit_state(&artist, &title)
+        .as_str()
+        .to_string()
+}
+
+#[tauri::command]
+pub fn recommendation_settings_get(state: State<'_, AppState>) -> RecommendationSettingsSnapshot {
+    state.recommendations.settings_snapshot()
+}
+
+#[tauri::command]
+pub fn recommendation_set_token(
+    state: State<'_, AppState>,
+    token: Option<String>,
+) -> Result<RecommendationSettingsSnapshot, AppError> {
+    state.recommendations.set_listenbrainz_token(token)
 }
 
 #[cfg(test)]

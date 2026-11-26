@@ -24,7 +24,11 @@ fn optimized_10_tracks_validation() {
     let proxy = config.proxy();
     println!(
         "=== OPTIMIZED VALIDATION (proxy={}) ===",
-        if proxy.is_some() { "configured" } else { "none" }
+        if proxy.is_some() {
+            "configured"
+        } else {
+            "none"
+        }
     );
 
     let pool = HttpPool::new(proxy.as_deref()).expect("http pool");
@@ -86,7 +90,8 @@ fn optimized_10_tracks_validation() {
 
         let hls = info.mime == "audio/mpegurl" || is_hls_url(&info.url);
         let t_dec = Instant::now();
-        let res = start_decoder_session(pool.clone(), info.url.clone(), hls, None, track.duration_ms);
+        let res =
+            start_decoder_session(pool.clone(), info.url.clone(), hls, None, track.duration_ms);
         let Ok((mut session, _dur)) = res else {
             println!(
                 "[SKIP] {} ({}) start failed: {:?}",
@@ -137,7 +142,10 @@ fn optimized_10_tracks_validation() {
         let (_, next_track, _, _) = &pair[1];
         // Warm resolve (cache hit)
         let t_warm = Instant::now();
-        let warm_info = pool.runtime().block_on(source.resolve(&next_track.id)).unwrap();
+        let warm_info = pool
+            .runtime()
+            .block_on(source.resolve(&next_track.id))
+            .unwrap();
         let warm_res_ms = t_warm.elapsed().as_millis();
 
         let hls = warm_info.mime == "audio/mpegurl" || is_hls_url(&warm_info.url);
@@ -150,10 +158,18 @@ fn optimized_10_tracks_validation() {
         };
 
         let t_sw = Instant::now();
-        let info = pool.runtime().block_on(source.resolve(&next_track.id)).unwrap();
-        let (mut sess, _) =
-            start_decoder_session(pool.clone(), info.url, hls, prefetched, next_track.duration_ms)
-                .unwrap();
+        let info = pool
+            .runtime()
+            .block_on(source.resolve(&next_track.id))
+            .unwrap();
+        let (mut sess, _) = start_decoder_session(
+            pool.clone(),
+            info.url,
+            hls,
+            prefetched,
+            next_track.duration_ms,
+        )
+        .unwrap();
         let sw_ms = t_sw.elapsed().as_millis();
         sess.stop_for_test();
 
