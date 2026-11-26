@@ -13,7 +13,7 @@ use crate::error::AppError;
 use crate::http_pool::HttpPool;
 use crate::recommendations::cache::{parse_cache_control_ttl, ResponseCache};
 use crate::recommendations::types::{
-    LbRadioMode, ProviderArtistRadioItem, ProviderArtistSim, ProviderPopularity,
+    LbRadioMode, ProviderArtistRadioItem, ProviderArtistSim, ProviderGenreMeta, ProviderPopularity,
     ProviderRecordingMeta, ProviderRecordingSim, ProviderTagRecording, ProviderTagSim,
     RecommendationProvider,
 };
@@ -149,6 +149,105 @@ impl ListenBrainzClient {
         Duration::from_millis((base * mult).min(12_000))
     }
 
+    async fn lookup_lb_metadata(
+        &self,
+        artist: &str,
+        title: &str,
+        include_tags: bool,
+        cancel: &Arc<AtomicBool>,
+    ) -> Option<(Option<String>, Option<String>, String, String, Vec<String>)> {
+        if !self.has_token() {
+            return None;
+        }
+        let url = format!(
+            "{}/1/metadata/lookup/",
+            self.config.api_url.trim_end_matches('/')
+        );
+        let mut query = vec![
+            ("artist_name", artist),
+            ("recording_name", title),
+            ("metadata", "true"),
+        ];
+        if include_tags {
+            query.push(("inc", "tag"));
+        }
+        let val = self
+            .request_json("metadata/lookup", &url, &query, None, true, false, cancel)
+            .await
+            .ok()?;
+
+        let rec_mbid = val
+            .get("recording_mbid")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let artist_mbid = val
+            .get("artist_mbids")
+            .and_then(|v| v.as_array())
+            .and_then(|a| a.first())
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let resolved_artist = val
+            .get("artist_credit_name")
+            .and_then(|v| v.as_str())
+            .unwrap_or(artist)
+            .to_string();
+        let resolved_title = val
+            .get("recording_name")
+            .and_then(|v| v.as_str())
+            .unwrap_or(title)
+            .to_string();
+
+        let mut tags = Vec::new();
+        if include_tags {
+            if let Some(tag_obj) = val.get("tag") {
+                for group in ["recording", "release_group", "artist"] {
+                    if let Some(arr) = tag_obj.get(group).and_then(|v| v.as_array()) {
+                        for t in arr {
+                            if let Some(name) = t.get("tag").and_then(|v| v.as_str()) {
+                                push_unique(&mut tags, name);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Some((rec_mbid, artist_mbid, resolved_artist, resolved_title, tags))
+    }
+
+    async fn search_mb_recordings(
+        &self,
+        artist: &str,
+        title: &str,
+        limit: &str,
+        cancel: &Arc<AtomicBool>,
+    ) -> Result<MbRecordingSearchResponse, AppError> {
+        let q = format!(
+            "recording:\"{}\" AND artist:\"{}\"",
+            title.replace('"', ""),
+            artist.replace('"', "")
+        );
+        let url = format!(
+            "{}/recording/",
+            self.config.musicbrainz_url.trim_end_matches('/')
+        );
+        let query = [("query", q.as_str()), ("limit", limit), ("fmt", "json")];
+        let val = self
+            .request_json(
+                "mb/recording-search",
+                &url,
+                &query,
+                None,
+                false,
+                true,
+                cancel,
+            )
+            .await?;
+        Ok(serde_json::from_value(val).unwrap_or_default())
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn request_json(
         &self,
@@ -165,6 +264,7 @@ impl ListenBrainzClient {
         }
 
         let mut cache_params: Vec<(&str, &str)> = query.to_vec();
+        cache_params.push(("url", url));
         let body_str = post_body.map(|b| b.to_string());
         if let Some(ref bs) = body_str {
             cache_params.push(("body", bs.as_str()));
@@ -697,76 +797,25 @@ impl RecommendationProvider for ListenBrainzClient {
         cancel: &Arc<AtomicBool>,
     ) -> Result<Option<ProviderRecordingMeta>, AppError> {
         // Prefer ListenBrainz metadata/lookup when optional user token is available
-        if self.has_token() {
-            let url = format!(
-                "{}/1/metadata/lookup/",
-                self.config.api_url.trim_end_matches('/')
-            );
-            let query = [
-                ("artist_name", artist),
-                ("recording_name", title),
-                ("metadata", "true"),
-            ];
-            if let Ok(val) = self
-                .request_json("metadata/lookup", &url, &query, None, true, false, cancel)
-                .await
-            {
-                if let Some(rec_mbid) = val.get("recording_mbid").and_then(|v| v.as_str()) {
-                    let art = val
-                        .get("artist_credit_name")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or(artist)
-                        .to_string();
-                    let tit = val
-                        .get("recording_name")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or(title)
-                        .to_string();
-                    let art_mbid = val
-                        .get("artist_mbids")
-                        .and_then(|v| v.as_array())
-                        .and_then(|a| a.first())
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string);
-                    return Ok(Some(ProviderRecordingMeta {
-                        recording_mbid: Some(rec_mbid.to_string()),
-                        artist_mbid: art_mbid,
-                        artist: art,
-                        title: tit,
-                        duration_ms: None,
-                        release_year: None,
-                        tags: Vec::new(),
-                        total_listen_count: None,
-                        total_user_count: None,
-                        catalog_rank: None,
-                    }));
-                }
-            }
+        if let Some((Some(rec_mbid), art_mbid, art, tit, _)) =
+            self.lookup_lb_metadata(artist, title, false, cancel).await
+        {
+            return Ok(Some(ProviderRecordingMeta {
+                recording_mbid: Some(rec_mbid),
+                artist_mbid: art_mbid,
+                artist: art,
+                title: tit,
+                duration_ms: None,
+                release_year: None,
+                tags: Vec::new(),
+                total_listen_count: None,
+                total_user_count: None,
+                catalog_rank: None,
+            }));
         }
 
         // Fallback to MusicBrainz recording search (works without token)
-        let q = format!(
-            "recording:\"{}\" AND artist:\"{}\"",
-            title.replace('"', ""),
-            artist.replace('"', "")
-        );
-        let url = format!(
-            "{}/recording/",
-            self.config.musicbrainz_url.trim_end_matches('/')
-        );
-        let query = [("query", q.as_str()), ("limit", "5"), ("fmt", "json")];
-        let val = self
-            .request_json(
-                "mb/recording-search",
-                &url,
-                &query,
-                None,
-                false,
-                true,
-                cancel,
-            )
-            .await?;
-        let parsed: MbRecordingSearchResponse = serde_json::from_value(val).unwrap_or_default();
+        let parsed = self.search_mb_recordings(artist, title, "5", cancel).await?;
         Ok(parsed.recordings.into_iter().next().and_then(|r| {
             let ac = r.artist_credit.first();
             let art = ac
@@ -892,6 +941,128 @@ impl RecommendationProvider for ListenBrainzClient {
                 }
             })
             .collect())
+    }
+
+    async fn genre_metadata(
+        &self,
+        artist: &str,
+        title: &str,
+        cancel: &Arc<AtomicBool>,
+    ) -> Result<Option<ProviderGenreMeta>, AppError> {
+        // 1. ListenBrainz metadata lookup (recording-level tags). Requires token.
+        let mut known_mbid: Option<String> = None;
+        if let Some((rec_mbid, _, _, _, tags)) =
+            self.lookup_lb_metadata(artist, title, true, cancel).await
+        {
+            if !tags.is_empty() {
+                return Ok(Some(ProviderGenreMeta {
+                    recording_mbid: rec_mbid,
+                    tags,
+                    source: "listenbrainz",
+                }));
+            }
+            known_mbid = rec_mbid;
+        }
+
+        // 2. MusicBrainz fallback: use known recording MBID if available, else search.
+        let rec_id = match known_mbid {
+            Some(id) => id,
+            None => {
+                let parsed = self.search_mb_recordings(artist, title, "1", cancel).await?;
+                let Some(rec) = parsed.recordings.into_iter().next() else {
+                    return Ok(None);
+                };
+                if rec.id.is_empty() {
+                    return Ok(None);
+                }
+                rec.id
+            }
+        };
+
+        let lookup_url = format!(
+            "{}/recording/{}",
+            self.config.musicbrainz_url.trim_end_matches('/'),
+            urlencoding::encode(&rec_id)
+        );
+        let lookup_query = [("inc", "genres+tags+artist-credits"), ("fmt", "json")];
+        let lookup_val = self
+            .request_json(
+                "mb/recording-lookup",
+                &lookup_url,
+                &lookup_query,
+                None,
+                false,
+                true,
+                cancel,
+            )
+            .await?;
+
+        let mut tags = extract_mb_genres_and_tags(&lookup_val);
+        let artist_mbid = lookup_val
+            .get("artist-credit")
+            .and_then(|v| v.as_array())
+            .and_then(|a| a.first())
+            .and_then(|c| c.get("artist"))
+            .and_then(|a| a.get("id"))
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+
+        // Many MusicBrainz recordings lack recording-level tags while the artist carries genre tags.
+        if tags.is_empty() {
+            if let Some(ref ambid) = artist_mbid {
+                let artist_url = format!(
+                    "{}/artist/{}",
+                    self.config.musicbrainz_url.trim_end_matches('/'),
+                    urlencoding::encode(ambid)
+                );
+                let artist_query = [("inc", "genres+tags"), ("fmt", "json")];
+                if let Ok(artist_val) = self
+                    .request_json(
+                        "mb/artist-lookup",
+                        &artist_url,
+                        &artist_query,
+                        None,
+                        false,
+                        true,
+                        cancel,
+                    )
+                    .await
+                {
+                    tags = extract_mb_genres_and_tags(&artist_val);
+                }
+            }
+        }
+
+        Ok(Some(ProviderGenreMeta {
+            recording_mbid: Some(rec_id),
+            tags,
+            source: "musicbrainz",
+        }))
+    }
+}
+
+fn extract_mb_genres_and_tags(val: &Value) -> Vec<String> {
+    let mut tags = Vec::new();
+    for field in ["genres", "tags"] {
+        if let Some(arr) = val.get(field).and_then(|v| v.as_array()) {
+            for item in arr {
+                if let Some(name) = item.get("name").and_then(|v| v.as_str()) {
+                    push_unique(&mut tags, name);
+                }
+            }
+        }
+    }
+    tags
+}
+
+fn push_unique(list: &mut Vec<String>, value: &str) {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    if !list.iter().any(|x| x.eq_ignore_ascii_case(trimmed)) {
+        list.push(trimmed.to_string());
     }
 }
 
@@ -1206,5 +1377,61 @@ mod tests {
         let msg = err.to_string();
         assert!(msg.contains("401"));
         assert!(!msg.contains("SECRET_LB_TOKEN"));
+    }
+
+    #[test]
+    fn genre_metadata_isolates_cache_by_mbid_and_falls_back_to_artist_genres() {
+        let url = spawn_mock_server(vec![
+            (
+                200,
+                "".to_string(),
+                r#"{"recordings":[{"id":"rec-1","title":"Track 1"}]}"#.to_string(),
+            ),
+            (
+                200,
+                "".to_string(),
+                r#"{"id":"rec-1","genres":[],"tags":[],"artist-credit":[{"artist":{"id":"art-1","name":"Artist 1"}}]}"#.to_string(),
+            ),
+            (
+                200,
+                "".to_string(),
+                r#"{"id":"art-1","genres":[{"name":"pop"}],"tags":[{"name":"russian pop"}]}"#.to_string(),
+            ),
+            (
+                200,
+                "".to_string(),
+                r#"{"recordings":[{"id":"rec-2","title":"Track 2"}]}"#.to_string(),
+            ),
+            (
+                200,
+                "".to_string(),
+                r#"{"id":"rec-2","genres":[{"name":"breakcore"}],"tags":[]}"#.to_string(),
+            ),
+        ]);
+
+        let db = Database::open_in_memory().unwrap();
+        let cache = ResponseCache::new(db, 3600);
+        let pool = HttpPool::new(None).unwrap();
+        let cfg = ListenBrainzConfig {
+            musicbrainz_url: url,
+            ..Default::default()
+        };
+        let client = ListenBrainzClient::new(&pool, cfg, None, cache);
+        let cancel = Arc::new(AtomicBool::new(false));
+
+        let meta1 = pool
+            .runtime()
+            .block_on(client.genre_metadata("Artist 1", "Track 1", &cancel))
+            .unwrap()
+            .unwrap();
+        assert_eq!(meta1.source, "musicbrainz");
+        assert_eq!(meta1.tags, vec!["pop".to_string(), "russian pop".to_string()]);
+
+        let meta2 = pool
+            .runtime()
+            .block_on(client.genre_metadata("Artist 2", "Track 2", &cancel))
+            .unwrap()
+            .unwrap();
+        assert_eq!(meta2.tags, vec!["breakcore".to_string()]);
     }
 }

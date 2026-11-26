@@ -117,7 +117,7 @@ fn optimized_10_tracks_validation() {
         }
         let underruns = session.ring.underruns();
         total_underruns += underruns;
-        session.stop_for_test();
+        session.stop();
 
         cold_times.push(cold_ms);
         tested += 1;
@@ -171,7 +171,7 @@ fn optimized_10_tracks_validation() {
         )
         .unwrap();
         let sw_ms = t_sw.elapsed().as_millis();
-        sess.stop_for_test();
+        sess.stop();
 
         warm_times.push(warm_res_ms);
         switch_times.push(sw_ms);

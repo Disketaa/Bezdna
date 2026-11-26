@@ -123,7 +123,6 @@ if (app) {
   let history: number[] = [];
   let shuffle = saved?.shuffle ?? false;
   let repeat = saved?.repeat ?? false;
-  let currentGenre = "";
   let currentVolume = saved?.volume ?? 0.7;
   let currentMuted = saved?.muted ?? false;
   let lastPositionMs = 0;
@@ -326,7 +325,8 @@ if (app) {
     nowPlaying.setAttribute("artist", track.artist);
     meta.setAttribute("title", track.title);
     meta.setAttribute("author", track.artist);
-    cover.setAttribute("genre", currentRadioItem()?.tags?.[0] ?? currentGenre);
+    const initialGenre = track.genres?.[0] || "Music";
+    cover.setAttribute("genre", initialGenre);
     meta.removeAttribute("year");
     meta.removeAttribute("tracks");
     exploreView.setCurrentTrackFeedbackVisible(true);
@@ -341,6 +341,30 @@ if (app) {
       .catch(() => {});
 
     const requestId = ++coverRequestId;
+    const rItem = currentRadioItem();
+    void player
+      .enrichTrackGenre({
+        artist: track.artist,
+        title: track.title,
+        genres: track.genres ?? [],
+        tags: track.tags ?? rItem?.tags ?? [],
+        recordingMbid: track.recording_mbid ?? rItem?.recording_mbid ?? null,
+      })
+      .then((resolved) => {
+        if (resolved.genres.length > 0) {
+          track.genres = resolved.genres;
+        }
+        if (resolved.tags.length > 0 && (!track.tags || track.tags.length === 0)) {
+          track.tags = resolved.tags;
+        }
+        if (resolved.recording_mbid && !track.recording_mbid) {
+          track.recording_mbid = resolved.recording_mbid;
+        }
+        if (requestId === coverRequestId && currentTrack?.id === track.id) {
+          cover.setAttribute("genre", resolved.genres[0] || "Music");
+        }
+      })
+      .catch(() => {});
     if (avatarObjectUrl) {
       URL.revokeObjectURL(avatarObjectUrl);
       avatarObjectUrl = null;
@@ -594,12 +618,6 @@ if (app) {
 
   const startRadioSession = (mode: RadioMode, depth?: number): void => {
     consecutiveRadioSkips = 0;
-    currentGenre =
-      mode.mode === "genre_radio"
-        ? mode.genre
-        : mode.mode === "deep_discovery"
-          ? (mode.seed_genre ?? "")
-          : "";
     exploreView.setLoading(true);
     void player
       .radioStart(mode, depth)
@@ -813,7 +831,18 @@ if (app) {
   const transportPress = (which: "toggle" | "prev" | "next"): void =>
     (transport as TransportControls).press(which);
 
-  window.addEventListener("keydown", (event) => {
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === "F11" && !event.repeat) {
+      event.preventDefault();
+      void player.toggleFullscreen().catch(() => {
+        if (document.fullscreenElement) {
+          void document.exitFullscreen().catch(() => {});
+        } else {
+          void document.documentElement.requestFullscreen().catch(() => {});
+        }
+      });
+      return;
+    }
     if (event.defaultPrevented) return;
     const code = event.code;
     const key = event.key;
@@ -893,7 +922,8 @@ if (app) {
       animatePress(transport.querySelector<HTMLElement>(".transport-repeat"));
       transport.querySelector<HTMLElement>(".transport-repeat")?.click();
     }
-  });
+  };
+  window.addEventListener("keydown", onKeyDown);
 
   if (currentTrack) {
     setNowPlaying(currentTrack);
@@ -967,12 +997,8 @@ if (app) {
     if (!loading) {
       isPlaying = playing;
     }
-    const isError = typeof state.status === "object" && state.status !== null && "error" in state.status;
-    if (isError) {
-      const errMsg =
-        typeof state.status === "object" && state.status !== null && "error" in state.status
-          ? String(state.status.error)
-          : "playback error";
+    if (typeof state.status === "object" && state.status !== null && "error" in state.status) {
+      const errMsg = String(state.status.error);
       currentTrackFailed = true;
       flushListeningTime();
       transport.toggleAttribute("error", true);
@@ -1013,21 +1039,8 @@ if (app) {
     lastStatus = state.status;
   });
 
-  const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.key === "F11" && !event.repeat) {
-      event.preventDefault();
-      void player.toggleFullscreen().catch(() => {
-        if (document.fullscreenElement) {
-          void document.exitFullscreen().catch(() => {});
-        } else {
-          void document.documentElement.requestFullscreen().catch(() => {});
-        }
-      });
-    }
-  };
-  window.addEventListener("keydown", onKeyDown);
-
   import.meta.hot?.dispose(() => {
+    if (skipTimer) window.clearTimeout(skipTimer);
     window.removeEventListener("keydown", onKeyDown);
     unlistenRadio();
     unlistenPeaks();

@@ -469,6 +469,11 @@ impl MockSoundCloudSource {
             playable: true,
             unavailable_kind: None,
             unavailable_reason: None,
+            genres: Vec::new(),
+            tags: Vec::new(),
+            genre_source: None,
+            genre_confidence: None,
+            recording_mbid: None,
         }
     }
 }
@@ -493,6 +498,11 @@ impl MusicSource for MockSoundCloudSource {
                     playable: true,
                     unavailable_kind: None,
                     unavailable_reason: None,
+                    genres: Vec::new(),
+                    tags: Vec::new(),
+                    genre_source: None,
+                    genre_confidence: None,
+                    recording_mbid: None,
                 });
                 // Also inject an unplayable SNIP upload before the real track if playable
                 results.push(Track {
@@ -506,6 +516,11 @@ impl MusicSource for MockSoundCloudSource {
                     playable: true,
                     unavailable_kind: None,
                     unavailable_reason: None,
+                    genres: Vec::new(),
+                    tags: Vec::new(),
+                    genre_source: None,
+                    genre_confidence: None,
+                    recording_mbid: None,
                 });
                 if r.playable {
                     results.push(Track {
@@ -519,6 +534,11 @@ impl MusicSource for MockSoundCloudSource {
                         playable: true,
                         unavailable_kind: None,
                         unavailable_reason: None,
+                        genres: Vec::new(),
+                        tags: Vec::new(),
+                        genre_source: None,
+                        genre_confidence: None,
+                        recording_mbid: None,
                     });
                 }
                 if results.len() >= limit {
@@ -569,11 +589,7 @@ impl MusicSource for MockSoundCloudSource {
             .collect())
     }
 
-    async fn related_tracks(
-        &self,
-        track_id: &str,
-        limit: usize,
-    ) -> Result<Vec<Track>, AppError> {
+    async fn related_tracks(&self, track_id: &str, limit: usize) -> Result<Vec<Track>, AppError> {
         let idx: usize = track_id
             .rsplit(':')
             .next()
@@ -1003,7 +1019,13 @@ fn validation_five_batches_per_genre() {
                     snap.items.iter().map(|i| i.canonical_key.clone()).collect();
                 total_items += snap.items.len();
                 for item in &snap.items {
-                    if item.debug.as_ref().and_then(|d| d.genre_relevance).unwrap_or(0.0) >= 0.35 {
+                    if item
+                        .debug
+                        .as_ref()
+                        .and_then(|d| d.genre_relevance)
+                        .unwrap_or(0.0)
+                        >= 0.35
+                    {
                         total_genre_relevant += 1;
                     }
                     if item.track.playable {

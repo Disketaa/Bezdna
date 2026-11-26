@@ -61,6 +61,13 @@ export class TrackProgress extends Component {
     this.apply();
   }
 
+  disconnectedCallback(): void {
+    if (this.raf) {
+      cancelAnimationFrame(this.raf);
+      this.raf = 0;
+    }
+  }
+
   protected attributeChangedCallback(): void {
     if (this.range?.classList.contains("range--dragging")) {
       return;

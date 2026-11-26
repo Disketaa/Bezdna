@@ -99,6 +99,26 @@ pub trait RecommendationProvider: Send + Sync {
         mode: LbRadioMode,
         cancel: &Arc<AtomicBool>,
     ) -> Result<Vec<ProviderRecordingMeta>, AppError>;
+
+    /// Resolve recording-level genre/tag metadata for a track identified by
+    /// artist + title. Implementations should prefer recording-level genres over
+    /// release/artist-level estimates. Default: no metadata.
+    async fn genre_metadata(
+        &self,
+        artist: &str,
+        title: &str,
+        cancel: &Arc<AtomicBool>,
+    ) -> Result<Option<ProviderGenreMeta>, AppError> {
+        let _ = (artist, title, cancel);
+        Ok(None)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ProviderGenreMeta {
+    pub recording_mbid: Option<String>,
+    pub tags: Vec<String>,
+    pub source: &'static str,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -211,10 +211,6 @@ impl DecoderSession {
             let _ = handle.join();
         }
     }
-
-    pub fn stop_for_test(&mut self) {
-        self.stop();
-    }
 }
 
 impl Drop for DecoderSession {
@@ -507,7 +503,8 @@ impl EngineState {
 
     fn stop_internal(&mut self) {
         if let Some(mut session) = self.session.take() {
-            if let Some(underruns) = Some(session.ring.underruns()).filter(|&n| n > 0) {
+            let underruns = session.ring.underruns();
+            if underruns > 0 {
                 tracing::info!(underruns, "track session ended with underruns");
             }
             session.stop();

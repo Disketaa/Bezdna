@@ -228,22 +228,6 @@ impl RadioQueue {
         }
     }
 
-    pub fn next_track_id(&self) -> Option<String> {
-        let guard = self.inner.lock().expect("radio queue lock");
-        let idx = guard.current_index?;
-        guard.items.get(idx + 1).map(|i| i.track.id.clone())
-    }
-
-    pub fn find_by_track_id(&self, track_id: &str) -> Option<(usize, RadioTrackItem)> {
-        let guard = self.inner.lock().expect("radio queue lock");
-        guard
-            .items
-            .iter()
-            .enumerate()
-            .find(|(_, item)| item.track.id == track_id)
-            .map(|(idx, item)| (idx, item.clone()))
-    }
-
     pub fn snapshot(&self, has_optional_token: bool) -> RadioQueueSnapshot {
         let guard = self.inner.lock().expect("radio queue lock");
         RadioQueueSnapshot {

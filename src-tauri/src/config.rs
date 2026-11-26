@@ -24,11 +24,9 @@ pub struct GeneralConfig {
     pub log_level: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SourcesConfig {
-    #[allow(dead_code)]
-    pub search_limit: usize,
     /// Optional proxy for source resolution and stream downloads, e.g.
     /// `http://user:pass@host:port` or `socks5://host:port`.
     pub proxy: Option<String>,
@@ -118,15 +116,6 @@ impl Default for GeneralConfig {
     fn default() -> Self {
         Self {
             log_level: "info".to_string(),
-        }
-    }
-}
-
-impl Default for SourcesConfig {
-    fn default() -> Self {
-        Self {
-            search_limit: 10,
-            proxy: None,
         }
     }
 }

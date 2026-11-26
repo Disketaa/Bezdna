@@ -1304,6 +1304,27 @@ fn parse_track(value: &Value) -> Option<Track> {
     let avatar = text(&value["user"], "avatar_url");
     let artwork = text(value, "artwork_url").or_else(|| avatar.clone());
     let permalink_url = text(value, "permalink_url").or_else(|| text(value, "permalink"));
+
+    // Extract uploader-provided genre and tag_list. These are real metadata that
+    // the previous implementation discarded. They are independent of any radio
+    // station genre and are normalized/filtered before use.
+    let raw_genre = text(value, "genre");
+    let raw_tags = text(value, "tag_list").map(|tl| crate::genre::split_tag_list(&tl));
+    let mut genre_inputs: Vec<String> = Vec::new();
+    if let Some(g) = raw_genre.clone() {
+        genre_inputs.push(g);
+    }
+    if let Some(tags) = raw_tags.clone() {
+        genre_inputs.extend(tags.iter().cloned());
+    }
+    let genres = crate::genre::normalize_genres(genre_inputs);
+    let genre_source = if genres.is_empty() {
+        Some(Track::UNKNOWN_GENRE_SOURCE.to_string())
+    } else {
+        Some("soundcloud".to_string())
+    };
+    let genre_confidence = if genres.is_empty() { None } else { Some(0.5) };
+
     let (playable, unavailable_kind, unavailable_reason) = assess_track_availability(value);
     Some(Track {
         id: format!("{ID_PREFIX}{id}"),
@@ -1316,6 +1337,11 @@ fn parse_track(value: &Value) -> Option<Track> {
         playable,
         unavailable_kind,
         unavailable_reason,
+        genres,
+        tags: raw_tags.unwrap_or_default(),
+        genre_source,
+        genre_confidence,
+        recording_mbid: None,
     })
 }
 

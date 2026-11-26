@@ -13,6 +13,7 @@ use crate::recommendations::cache::ResponseCache;
 use crate::recommendations::candidates::{candidate_context, CandidateGenerator};
 use crate::recommendations::catalog::{self, CatalogSeed};
 use crate::recommendations::diversity::DiversityReranker;
+use crate::recommendations::enrich::{GenreEnricher, ResolvedGenre};
 use crate::recommendations::exploration::ExplorationEngine;
 use crate::recommendations::feedback::{FeedbackProcessor, FeedbackRequest};
 use crate::recommendations::history::HistoryStore;
@@ -55,6 +56,7 @@ pub struct RecommendationEngine {
     matcher: TrackMatcher,
     source: Arc<dyn MusicSource>,
     queue: RadioQueue,
+    enricher: GenreEnricher,
 }
 
 impl RecommendationEngine {
@@ -82,6 +84,7 @@ impl RecommendationEngine {
         let feedback = FeedbackProcessor::new(profile.clone(), config.radio.feedback.clone());
         let matcher = TrackMatcher::new(db.clone(), config.radio.min_match_confidence);
         let queue = RadioQueue::new(saved_depth);
+        let enricher = GenreEnricher::new(db.clone());
 
         Self {
             db,
@@ -95,6 +98,7 @@ impl RecommendationEngine {
             matcher,
             source,
             queue,
+            enricher,
         }
     }
 
@@ -111,6 +115,7 @@ impl RecommendationEngine {
         let feedback = FeedbackProcessor::new(profile.clone(), config.radio.feedback.clone());
         let matcher = TrackMatcher::new(db.clone(), config.radio.min_match_confidence);
         let queue = RadioQueue::new(config.radio.default_discovery_depth);
+        let enricher = GenreEnricher::new(db.clone());
         Self {
             db,
             pool,
@@ -123,6 +128,7 @@ impl RecommendationEngine {
             matcher,
             source,
             queue,
+            enricher,
         }
     }
 
@@ -329,9 +335,7 @@ impl RecommendationEngine {
         if resolved.len() < INITIAL_QUEUE_TARGET {
             let need = INITIAL_QUEUE_TARGET - resolved.len();
             let (extra, extra_pending) = self
-                .catalog_fallback_resolve(
-                    &mode, depth, &radio_cfg, &cancel, pending, need,
-                )
+                .catalog_fallback_resolve(&mode, depth, &radio_cfg, &cancel, pending, need)
                 .await;
             resolved.extend(extra);
             pending = extra_pending;
@@ -834,5 +838,31 @@ impl RecommendationEngine {
             .flatten()
             .map(|p| p.explicit_state)
             .unwrap_or(ExplicitTrackState::None)
+    }
+
+    /// Asynchronously resolve genre metadata for a single track. Never blocks
+    /// playback; the frontend calls this for the current and upcoming tracks and
+    /// applies the result when it arrives. Results are cached in SQLite.
+    pub async fn enrich_track(
+        &self,
+        artist: &str,
+        title: &str,
+        existing_genres: Vec<String>,
+        existing_tags: Vec<String>,
+        recording_mbid: Option<String>,
+    ) -> ResolvedGenre {
+        let provider = Arc::clone(&self.provider.read().expect("provider lock"));
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.enricher
+            .resolve(
+                provider.as_ref(),
+                artist,
+                title,
+                &existing_genres,
+                &existing_tags,
+                recording_mbid.as_deref(),
+                &cancel,
+            )
+            .await
     }
 }

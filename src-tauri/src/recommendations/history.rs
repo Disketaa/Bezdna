@@ -43,15 +43,6 @@ impl HistoryStore {
         })
     }
 
-    pub fn record_exposure_batch(
-        &self,
-        items: &[(String, String)],
-        mark_discovered: bool,
-        now: i64,
-    ) -> Result<(), AppError> {
-        self.record_exposure_batch_ctx(items, mark_discovered, now, "", 0)
-    }
-
     /// Records that candidates were displayed to the user. `context` is the
     /// active genre/mode label and `generation_id` the batch counter, so
     /// regeneration can reason about previously displayed (not just played)
@@ -90,32 +81,6 @@ impl HistoryStore {
             }
             tx.commit()?;
             Ok(())
-        })
-    }
-
-    /// Returns canonical keys recommended within the most recent `limit`
-    /// generations for a given context, newest first. Used to exclude the
-    /// previous generation's picks from the next one (cross-generation
-    /// diversity).
-    pub fn recent_generation_keys(
-        &self,
-        context: &str,
-        limit: u32,
-    ) -> Result<Vec<String>, AppError> {
-        self.db.with_conn(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT canonical_key FROM exposure_history
-                 WHERE context = ?1 AND generation_id > 0
-                 ORDER BY generation_id DESC, last_recommended_at DESC
-                 LIMIT ?2",
-            )?;
-            let rows =
-                stmt.query_map([context, &limit.to_string()], |row| row.get::<_, String>(0))?;
-            let mut out = Vec::new();
-            for r in rows {
-                out.push(r?);
-            }
-            Ok(out)
         })
     }
 
@@ -209,14 +174,6 @@ impl HistoryStore {
                 ],
             )?;
             Ok(())
-        })
-    }
-
-    pub fn total_listening_events(&self) -> Result<usize, AppError> {
-        self.db.with_conn(|conn| {
-            let count: i64 =
-                conn.query_row("SELECT COUNT(*) FROM listening_history", [], |r| r.get(0))?;
-            Ok(count.max(0) as usize)
         })
     }
 }

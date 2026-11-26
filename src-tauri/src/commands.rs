@@ -8,7 +8,7 @@ use crate::audio::{is_hls_url, EngineCommand, PrefetchEntry};
 use crate::error::AppError;
 use crate::recommendations::{
     FeedbackType, PopularityTier, RadioMode, RadioQueueSnapshot, RadioTrackItem,
-    RecommendationSettingsSnapshot,
+    RecommendationSettingsSnapshot, ResolvedGenre,
 };
 use crate::sources::Track;
 use crate::AppState;
@@ -388,6 +388,30 @@ pub fn track_explicit_state(state: State<'_, AppState>, artist: String, title: S
         .get_track_explicit_state(&artist, &title)
         .as_str()
         .to_string()
+}
+
+/// Asynchronously resolve genre metadata for a single track (current or
+/// upcoming). Playback never waits on this; the frontend applies the returned
+/// genres when they arrive. Results are cached in SQLite.
+#[tauri::command]
+pub async fn enrich_track_genre(
+    state: State<'_, AppState>,
+    artist: String,
+    title: String,
+    genres: Option<Vec<String>>,
+    tags: Option<Vec<String>>,
+    recording_mbid: Option<String>,
+) -> Result<ResolvedGenre, AppError> {
+    Ok(state
+        .recommendations
+        .enrich_track(
+            &artist,
+            &title,
+            genres.unwrap_or_default(),
+            tags.unwrap_or_default(),
+            recording_mbid,
+        )
+        .await)
 }
 
 #[tauri::command]

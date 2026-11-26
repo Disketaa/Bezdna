@@ -2,12 +2,11 @@ pub mod audio;
 mod commands;
 pub mod config;
 pub mod db;
-mod discovery;
 pub mod error;
+pub mod genre;
 pub mod http_pool;
 pub mod logging;
 pub mod queue;
-mod radio;
 pub mod recommendations;
 pub mod sources;
 
@@ -107,6 +106,7 @@ pub fn run() {
             commands::feedback_submit,
             commands::feedback_record_listen,
             commands::track_explicit_state,
+            commands::enrich_track_genre,
             commands::recommendation_settings_get,
             commands::recommendation_set_token
         ])

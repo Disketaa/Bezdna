@@ -8,7 +8,7 @@ use rusqlite::Connection;
 
 use crate::error::AppError;
 
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 5;
 
 #[derive(Clone)]
 pub struct Database {
@@ -67,6 +67,14 @@ impl Database {
         }
         if version < 3 {
             apply_v3_migration(&conn)?;
+            conn.pragma_update(None, "user_version", 3i64)?;
+        }
+        if version < 4 {
+            apply_v4_migration(&conn)?;
+            conn.pragma_update(None, "user_version", 4i64)?;
+        }
+        if version < 5 {
+            apply_v5_migration(&conn)?;
             conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
         Ok(())
@@ -311,6 +319,44 @@ fn apply_v3_migration(conn: &Connection) -> Result<(), AppError> {
         ALTER TABLE exposure_history ADD COLUMN context TEXT NOT NULL DEFAULT '';
         ALTER TABLE exposure_history ADD COLUMN generation_id INTEGER NOT NULL DEFAULT 0;
         CREATE INDEX IF NOT EXISTS idx_exposure_context ON exposure_history(context);
+        "#,
+    )?;
+    Ok(())
+}
+
+fn apply_v4_migration(conn: &Connection) -> Result<(), AppError> {
+    conn.execute_batch(
+        r#"
+        -- Resolved per-track genre metadata (SoundCloud/ListenBrainz/MusicBrainz).
+        -- Positive results are cached long-term; unsuccessful lookups are cached
+        -- with a short TTL so a missing genre is not re-queried on every play.
+        CREATE TABLE IF NOT EXISTS genre_cache (
+            cache_key TEXT PRIMARY KEY,
+            artist TEXT NOT NULL,
+            title TEXT NOT NULL,
+            genres_json TEXT NOT NULL,
+            tags_json TEXT NOT NULL,
+            source TEXT NOT NULL,
+            confidence REAL,
+            recording_mbid TEXT,
+            fetched_at INTEGER NOT NULL,
+            expires_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_genre_cache_expires ON genre_cache(expires_at);
+        "#,
+    )?;
+    Ok(())
+}
+
+fn apply_v5_migration(conn: &Connection) -> Result<(), AppError> {
+    conn.execute_batch(
+        r#"
+        -- Purge stale negative genre entries cached before artist-level fallback
+        -- and transient-error cache skipping, plus URL-less path-endpoint caches.
+        DELETE FROM genre_cache WHERE source = 'unknown';
+        DELETE FROM api_cache
+         WHERE endpoint IN ('mb/recording-lookup', 'lb-radio/artist')
+           AND cache_key NOT LIKE '%|url=%';
         "#,
     )?;
     Ok(())

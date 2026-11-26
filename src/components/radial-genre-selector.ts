@@ -1,7 +1,7 @@
 import { Component } from "../core/component";
 import "./radial-genre-selector.css";
 
-export interface RadialSeedOption {
+interface RadialSeedOption {
   id: string;
   label: string;
   kind: "genre" | "for_you" | "deep";

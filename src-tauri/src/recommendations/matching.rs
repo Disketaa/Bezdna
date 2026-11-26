@@ -196,6 +196,25 @@ impl TrackMatcher {
                         exposure_count: item.exposure_count,
                         final_score: item.explanation.scores.final_score,
                     };
+                    let mut track = track;
+                    // Reuse recording identity and recording-level genre metadata
+                    // from the matched candidate when the playback source did not
+                    // supply its own genres. Never assign the active radio genre.
+                    if track.recording_mbid.is_none() {
+                        track.recording_mbid = item.candidate.recording_mbid.clone();
+                    }
+                    if track.genres.is_empty() {
+                        let genres =
+                            crate::genre::normalize_genres(item.candidate.tags.iter().cloned());
+                        if !genres.is_empty() {
+                            track.genres = genres;
+                            track.genre_source = Some("listenbrainz".to_string());
+                            track.genre_confidence = Some(0.7);
+                        }
+                    }
+                    if track.tags.is_empty() && !item.candidate.tags.is_empty() {
+                        track.tags = item.candidate.tags.clone();
+                    }
                     Some(RadioTrackItem {
                         track,
                         canonical_key: item.candidate.canonical_key,
@@ -453,6 +472,11 @@ mod tests {
             playable: true,
             unavailable_kind: None,
             unavailable_reason: None,
+            genres: Vec::new(),
+            tags: Vec::new(),
+            genre_source: None,
+            genre_confidence: None,
+            recording_mbid: None,
         }
     }
 

@@ -47,7 +47,7 @@ function clampUnit(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
 
-export function rgbToHex(rgb: Rgb): string {
+function rgbToHex(rgb: Rgb): string {
   const toHex = (n: number): string => clampByte(n).toString(16).padStart(2, "0");
   return `#${toHex(rgb.r)}${toHex(rgb.g)}${toHex(rgb.b)}`;
 }

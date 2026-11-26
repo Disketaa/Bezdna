@@ -18,6 +18,19 @@ export interface Track {
   playable?: boolean;
   unavailable_kind?: StreamFailureKind;
   unavailable_reason?: string;
+  genres?: string[];
+  tags?: string[];
+  genre_source?: string;
+  genre_confidence?: number;
+  recording_mbid?: string;
+}
+
+export interface ResolvedGenre {
+  genres: string[];
+  tags: string[];
+  source: string;
+  confidence?: number | null;
+  recording_mbid?: string | null;
 }
 
 export type PlaybackStatus =
@@ -125,7 +138,7 @@ export interface IpcEventMap {
   "radio:updated": RadioQueueSnapshot;
 }
 
-export async function invoke<T>(
+async function invoke<T>(
   command: string,
   args?: Record<string, unknown>,
 ): Promise<T> {
@@ -144,7 +157,7 @@ export async function invoke<T>(
   return (await api.core.invoke(command, args)) as T;
 }
 
-export function listen<K extends keyof IpcEventMap>(
+function listen<K extends keyof IpcEventMap>(
   event: K,
   handler: (payload: IpcEventMap[K]) => void,
 ): () => void {
@@ -230,6 +243,14 @@ export const player = {
 
   getTrackExplicitState: (artist: string, title: string) =>
     invoke<string>("track_explicit_state", { artist, title }),
+
+  enrichTrackGenre: (params: {
+    artist: string;
+    title: string;
+    genres?: string[];
+    tags?: string[];
+    recordingMbid?: string | null;
+  }) => invoke<ResolvedGenre>("enrich_track_genre", params),
 
   getRecommendationSettings: () =>
     invoke<RecommendationSettingsSnapshot>("recommendation_settings_get"),

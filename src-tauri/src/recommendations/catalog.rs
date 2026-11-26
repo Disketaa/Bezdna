@@ -113,7 +113,10 @@ pub async fn discover_native_candidates(
                             CandidateChannel::SoundCloudArtistCatalog,
                             artist,
                             DiscoveryTier::Close,
-                            seed.genres.first().map(|g| vec![g.clone()]).unwrap_or_default(),
+                            seed.genres
+                                .first()
+                                .map(|g| vec![g.clone()])
+                                .unwrap_or_default(),
                             0.72,
                             &mut seen,
                             &mut stats,
@@ -147,7 +150,10 @@ pub async fn discover_native_candidates(
                             CandidateChannel::SoundCloudRelated,
                             &seed_track.artist,
                             DiscoveryTier::Adjacent,
-                            seed.genres.first().map(|g| vec![g.clone()]).unwrap_or_default(),
+                            seed.genres
+                                .first()
+                                .map(|g| vec![g.clone()])
+                                .unwrap_or_default(),
                             0.66,
                             &mut seen,
                             &mut stats,

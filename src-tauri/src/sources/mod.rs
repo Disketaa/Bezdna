@@ -34,18 +34,6 @@ impl StreamFailureKind {
         }
     }
 
-    pub fn short_badge(self) -> &'static str {
-        match self {
-            Self::UnsupportedFormat => "Unsupported",
-            Self::PreviewOnly => "Preview only",
-            Self::DrmProtected => "DRM protected",
-            Self::PrivateTrack => "Private",
-            Self::RegionRestricted => "Region blocked",
-            Self::ThirdPartyPlaybackDisabled => "Playback disabled",
-            Self::NetworkFailure => "Unavailable",
-        }
-    }
-
     pub fn is_transient(self) -> bool {
         matches!(self, Self::NetworkFailure)
     }
@@ -63,7 +51,13 @@ fn is_true(v: &bool) -> bool {
 ///
 /// `id` is prefixed with the source key (e.g. `sc:12345`)
 /// so that additional sources can coexist without colliding.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+///
+/// `genres` / `tags` / `genre_source` / `genre_confidence` / `recording_mbid`
+/// carry resolved genre metadata. They are independent of any active radio
+/// station genre: a manually selected track is never relabeled with the radio
+/// context. When no reliable genre is known, `genres` stays empty and
+/// `genre_source` is `unknown`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Track {
     pub id: String,
     pub title: String,
@@ -81,6 +75,27 @@ pub struct Track {
     pub unavailable_kind: Option<StreamFailureKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unavailable_reason: Option<String>,
+    /// Resolved track genres (e.g. `["Breakcore"]`). Empty when unknown.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub genres: Vec<String>,
+    /// Raw uploader/community tags (may include non-genre descriptors).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    /// Where the genres came from: `soundcloud`, `listenbrainz`, `musicbrainz`,
+    /// or `unknown`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub genre_source: Option<String>,
+    /// Confidence in the resolved genres, `0.0..1.0`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub genre_confidence: Option<f64>,
+    /// MusicBrainz recording id when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recording_mbid: Option<String>,
+}
+
+impl Track {
+    /// Source label used when no genre information is available.
+    pub const UNKNOWN_GENRE_SOURCE: &'static str = "unknown";
 }
 
 /// A resolved, directly playable stream.
@@ -100,11 +115,7 @@ pub trait MusicSource: Send + Sync {
     /// Discover tracks related to an existing catalog track. Used as a
     /// progressive-fallback stage when external recording recommendations
     /// cannot be matched. Default: unsupported (empty).
-    async fn related_tracks(
-        &self,
-        _track_id: &str,
-        _limit: usize,
-    ) -> Result<Vec<Track>, AppError> {
+    async fn related_tracks(&self, _track_id: &str, _limit: usize) -> Result<Vec<Track>, AppError> {
         Ok(Vec::new())
     }
 

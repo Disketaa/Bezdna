@@ -340,10 +340,14 @@ export class AlbumCover extends Component {
     }
   }
 
-  protected attributeChangedCallback(): void {
-    this.applySource();
-    this.applyPlaying();
-    this.applyGenre();
+  protected attributeChangedCallback(name: string): void {
+    if (name === "src" || name === "alt") {
+      this.applySource();
+    } else if (name === "playing") {
+      this.applyPlaying();
+    } else if (name === "genre") {
+      this.applyGenre();
+    }
   }
 
   setPeaks(peaks: AudioPeaks): void {
