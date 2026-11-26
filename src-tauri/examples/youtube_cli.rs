@@ -5,14 +5,26 @@
 //!   cargo run --example youtube_cli -- resolve yt:<videoId>
 
 use music_streamer_lib::config::Config;
+use music_streamer_lib::sources::pot::PotProvider;
 use music_streamer_lib::sources::youtube::YoutubeSource;
 use music_streamer_lib::sources::MusicSource;
 
 #[tokio::main]
 async fn main() {
+    let _logging = music_streamer_lib::logging::LoggingGuard::init();
     let args: Vec<String> = std::env::args().collect();
     let config = Config::load();
-    let source = YoutubeSource::new(config.yt_dlp_path(), config.proxy());
+    let pot = PotProvider::new(config.pot_server_dir(), config.sources.pot.port);
+    if let Err(err) = pot.ensure_ready().await {
+        eprintln!("po token provider unavailable: {err}");
+    }
+    let source = YoutubeSource::new(
+        config.yt_dlp_path(),
+        config.proxy(),
+        config.sources.cookies_from_browser.clone(),
+        config.sources.cookies_file.clone(),
+        Some(pot),
+    );
 
     match args.get(1).map(String::as_str) {
         Some("search") => {

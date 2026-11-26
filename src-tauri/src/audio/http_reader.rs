@@ -95,7 +95,7 @@ impl HttpRangeReader {
         }
 
         let chunk = response.bytes().map_err(to_io)?;
-        self.buf_start = start;
+        self.buf_start = if status == StatusCode::OK { 0 } else { start };
         self.buf = chunk.to_vec();
         Ok(())
     }
@@ -127,8 +127,13 @@ impl Seek for HttpRangeReader {
     fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
         let target = match position {
             SeekFrom::Start(offset) => offset,
-            SeekFrom::End(offset) => (self.total as i64 + offset) as u64,
-            SeekFrom::Current(offset) => (self.pos as i64 + offset) as u64,
+            SeekFrom::End(offset) => {
+                if self.total == 0 {
+                    return Err(io::Error::other("stream length unknown for SeekFrom::End"));
+                }
+                add_signed(self.total, offset)?
+            }
+            SeekFrom::Current(offset) => add_signed(self.pos, offset)?,
         };
         self.pos = target;
         self.buf.clear();
@@ -137,26 +142,54 @@ impl Seek for HttpRangeReader {
     }
 }
 
-fn probe_total(client: &Client, url: &str) -> u64 {
-    let Ok(response) = client.get(url).header(RANGE, "bytes=0-0").send() else {
-        return 0;
-    };
+fn add_signed(base: u64, delta: i64) -> io::Result<u64> {
+    let sum = base as i128 + delta as i128;
+    u64::try_from(sum).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "seek before start"))
+}
 
-    if let Some(content_range) = response
-        .headers()
-        .get(reqwest::header::CONTENT_RANGE)
-        .and_then(|value| value.to_str().ok())
-    {
-        if let Some((_, total)) = content_range.split_once('/') {
-            if let Ok(total) = total.trim().parse::<u64>() {
-                return total;
+fn probe_total(client: &Client, url: &str) -> u64 {
+    if let Ok(response) = client.get(url).header(RANGE, "bytes=0-0").send() {
+        let status = response.status();
+        if status == StatusCode::PARTIAL_CONTENT {
+            if let Some(content_range) = response
+                .headers()
+                .get(reqwest::header::CONTENT_RANGE)
+                .and_then(|value| value.to_str().ok())
+            {
+                if let Some((_, total)) = content_range.split_once('/') {
+                    if let Ok(total) = total.trim().parse::<u64>() {
+                        if total > 0 {
+                            return total;
+                        }
+                    }
+                }
+            }
+        } else if status == StatusCode::OK {
+            if let Some(len) = response.content_length().filter(|&n| n > 0) {
+                return len;
             }
         }
     }
 
-    response.content_length().unwrap_or(0)
+    if let Ok(head) = client.head(url).send() {
+        if head.status().is_success() {
+            return head.content_length().unwrap_or(0);
+        }
+    }
+
+    0
 }
 
 fn to_io(err: reqwest::Error) -> io::Error {
     io::Error::other(err)
+}
+
+impl symphonia::core::io::MediaSource for HttpRangeReader {
+    fn is_seekable(&self) -> bool {
+        self.total > 0
+    }
+
+    fn byte_len(&self) -> Option<u64> {
+        (self.total > 0).then_some(self.total)
+    }
 }

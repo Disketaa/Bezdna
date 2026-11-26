@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use serde::Deserialize;
 
+use super::pot::PotProvider;
 use super::{MusicSource, StreamInfo, Track};
 use crate::error::AppError;
 
@@ -16,19 +17,56 @@ const ID_PREFIX: &str = "yt:";
 pub struct YoutubeSource {
     yt_dlp_path: PathBuf,
     proxy: Option<String>,
+    cookies_from_browser: Option<String>,
+    cookies_file: Option<String>,
+    pot: Option<PotProvider>,
 }
 
 impl YoutubeSource {
-    pub fn new(yt_dlp_path: PathBuf, proxy: Option<String>) -> Self {
-        Self { yt_dlp_path, proxy }
+    pub fn new(
+        yt_dlp_path: PathBuf,
+        proxy: Option<String>,
+        cookies_from_browser: Option<String>,
+        cookies_file: Option<String>,
+        pot: Option<PotProvider>,
+    ) -> Self {
+        Self {
+            yt_dlp_path,
+            proxy,
+            cookies_from_browser,
+            cookies_file,
+            pot,
+        }
     }
 
     async fn run_yt_dlp(&self, args: &[&str]) -> Result<String, AppError> {
         let mut command = tokio::process::Command::new(&self.yt_dlp_path);
         command.args(args);
+        command.arg("--remote-components").arg("ejs:github");
+        command.arg("--js-runtimes").arg("deno");
+        command.arg("--verbose");
+        command.arg("--encoding").arg("utf-8");
         if let Some(proxy) = &self.proxy {
             command.arg("--proxy").arg(proxy);
         }
+        if let Some(browser) = &self.cookies_from_browser {
+            command.arg("--cookies-from-browser").arg(browser);
+        }
+        if let Some(file) = &self.cookies_file {
+            command.arg("--cookies").arg(file);
+        }
+
+        tracing::debug!(
+            binary = %self.yt_dlp_path.display(),
+            player_client = "default",
+            proxy = self.proxy.is_some(),
+            cookies_from_browser = self.cookies_from_browser.as_deref(),
+            cookies_file = self.cookies_file.is_some(),
+            pot_ready = self.pot.as_ref().is_some_and(PotProvider::is_ready),
+            args = ?args,
+            "running yt-dlp"
+        );
+
         let output = command.output().await.map_err(|err| {
             AppError::Source(format!(
                 "failed to spawn yt-dlp ({}): {err}",
@@ -36,12 +74,16 @@ impl YoutubeSource {
             ))
         })?;
 
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stderr = redact_secrets(stderr.trim());
+        if !stderr.is_empty() {
+            tracing::debug!(stderr = %stderr, "yt-dlp stderr");
+        }
+
         if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
             return Err(AppError::Source(format!(
                 "yt-dlp exited with {}: {}",
-                output.status,
-                stderr.trim()
+                output.status, stderr
             )));
         }
 
@@ -57,7 +99,6 @@ impl MusicSource for YoutubeSource {
         let stdout = self
             .run_yt_dlp(&[
                 "--no-playlist",
-                "--no-warnings",
                 "--flat-playlist",
                 "--dump-single-json",
                 &target,
@@ -76,13 +117,20 @@ impl MusicSource for YoutubeSource {
             return Err(AppError::Source("empty youtube track id".to_string()));
         }
 
+        if let Some(pot) = &self.pot {
+            if let Err(err) = pot.ensure_ready().await {
+                tracing::warn!(error = %err, "po token provider unavailable");
+            }
+        }
+
         let watch_url = format!("https://www.youtube.com/watch?v={id}");
         let stdout = self
             .run_yt_dlp(&[
                 "--no-playlist",
-                "--no-warnings",
+                "--extractor-args",
+                "youtube:player_client=mweb",
                 "-f",
-                "bestaudio[ext=m4a]/bestaudio",
+                "bestaudio[ext=m4a]/bestaudio/best",
                 "--dump-single-json",
                 &watch_url,
             ])
@@ -175,6 +223,31 @@ fn parse_expire(url: &str) -> u64 {
         .unwrap_or(0)
 }
 
+/// Replaces `user:password@` in URLs with `***@` so credentials never reach
+/// logs or error messages.
+fn redact_secrets(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(pos) = rest.find("://") {
+        out.push_str(&rest[..pos + 3]);
+        rest = &rest[pos + 3..];
+        let end = rest
+            .find(['/', '?', '#', ' ', '\t', '\n', '\r', '"'])
+            .unwrap_or(rest.len());
+        let authority = &rest[..end];
+        match authority.rfind('@') {
+            Some(at) => {
+                out.push_str("***@");
+                out.push_str(&authority[at + 1..]);
+            }
+            None => out.push_str(authority),
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 fn mime_from_ext(ext: &str) -> &'static str {
     match ext {
         "m4a" | "mp4" => "audio/mp4",
@@ -245,5 +318,19 @@ mod tests {
     fn mime_falls_back_for_unknown_ext() {
         assert_eq!(mime_from_ext("weird"), "audio/mpeg");
         assert_eq!(mime_from_ext("webm"), "audio/webm");
+    }
+
+    #[test]
+    fn redacts_credentials_in_urls() {
+        let line = "config: ['--proxy', 'http://user:secret@45.142.29.106:8000']";
+        let redacted = redact_secrets(line);
+        assert!(!redacted.contains("secret"));
+        assert!(redacted.contains("***@45.142.29.106:8000"));
+    }
+
+    #[test]
+    fn keeps_urls_without_credentials() {
+        let line = "Downloading https://www.youtube.com/watch?v=abc";
+        assert_eq!(redact_secrets(line), line);
     }
 }

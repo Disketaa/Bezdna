@@ -7,8 +7,8 @@ pub struct LoggingGuard {
 impl LoggingGuard {
     pub fn init() -> Self {
         let filter = EnvFilter::try_from_default_env()
-            .or_else(|_| EnvFilter::try_new("info"))
-            .unwrap_or_else(|_| EnvFilter::new("info"));
+            .or_else(|_| EnvFilter::try_new("info,wry=off"))
+            .unwrap_or_else(|_| EnvFilter::new("info,wry=off"));
 
         let _ = tracing_subscriber::fmt()
             .with_env_filter(filter)

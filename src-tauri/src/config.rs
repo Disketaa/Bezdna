@@ -25,11 +25,31 @@ pub struct GeneralConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SourcesConfig {
+    /// Primary source: `soundcloud` (default) or `youtube`.
+    pub primary: crate::sources::SourceKind,
     pub yt_dlp_path: Option<String>,
     pub search_limit: usize,
-    /// Optional proxy for yt-dlp and stream downloads, e.g.
+    /// Optional proxy for source resolution and stream downloads, e.g.
     /// `http://user:pass@host:port` or `socks5://host:port`.
     pub proxy: Option<String>,
+    /// Pass cookies to yt-dlp from a browser (e.g. "firefox", "chrome", "edge").
+    pub cookies_from_browser: Option<String>,
+    /// Path to a cookies.txt file for yt-dlp.
+    pub cookies_file: Option<String>,
+    /// bgutil PO Token provider sidecar (YouTube only).
+    pub pot: PotConfig,
+}
+
+/// Configuration of the bgutil PO Token provider sidecar.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PotConfig {
+    /// Start the token server on app launch.
+    pub enabled: bool,
+    /// Directory of the bgutil server build. Defaults to the app data dir.
+    pub server_dir: Option<String>,
+    /// Port the token server listens on.
+    pub port: u16,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -61,9 +81,23 @@ impl Default for GeneralConfig {
 impl Default for SourcesConfig {
     fn default() -> Self {
         Self {
+            primary: crate::sources::SourceKind::default(),
             yt_dlp_path: None,
             search_limit: 10,
             proxy: None,
+            cookies_from_browser: None,
+            cookies_file: None,
+            pot: PotConfig::default(),
+        }
+    }
+}
+
+impl Default for PotConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            server_dir: None,
+            port: crate::sources::pot::DEFAULT_PORT,
         }
     }
 }
@@ -138,6 +172,19 @@ impl Config {
             .ok()
             .or_else(|| self.sources.proxy.clone())
             .filter(|proxy| !proxy.trim().is_empty())
+    }
+
+    /// Directory of the bgutil token server, or `None` when not configured.
+    pub fn pot_server_dir(&self) -> Option<PathBuf> {
+        self.sources
+            .pot
+            .server_dir
+            .as_ref()
+            .map(PathBuf::from)
+            .or_else(|| {
+                ProjectDirs::from("com", "MusicStreamer", "MusicStreamer")
+                    .map(|dirs| dirs.data_dir().join("bgutil").join("server"))
+            })
     }
 
     pub fn validate(&self) -> Result<(), AppError> {

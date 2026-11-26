@@ -1,0 +1,11 @@
+search-view {
+  display: block;
+  width: 100%;
+  max-width: var(--content-width);
+  margin-inline: auto;
+  padding: var(--space-4);
+}
+
+.search-view__results {
+  margin-top: var(--space-4);
+}

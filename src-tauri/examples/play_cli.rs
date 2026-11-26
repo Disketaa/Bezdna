@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use music_streamer_lib::audio::{AudioEngine, EngineCommand, PlayerState};
 use music_streamer_lib::config::Config;
+use music_streamer_lib::sources::pot::PotProvider;
 use music_streamer_lib::sources::youtube::YoutubeSource;
 use music_streamer_lib::sources::MusicSource;
 
@@ -32,7 +33,17 @@ async fn main() {
     let proxy = config.proxy();
 
     let url = if let Some(id) = input.strip_prefix("yt:") {
-        let source = YoutubeSource::new(config.yt_dlp_path(), proxy.clone());
+        let pot = PotProvider::new(config.pot_server_dir(), config.sources.pot.port);
+        if let Err(err) = pot.ensure_ready().await {
+            eprintln!("po token provider unavailable: {err}");
+        }
+        let source = YoutubeSource::new(
+            config.yt_dlp_path(),
+            proxy.clone(),
+            config.sources.cookies_from_browser.clone(),
+            config.sources.cookies_file.clone(),
+            Some(pot),
+        );
         match source.resolve(&format!("yt:{id}")).await {
             Ok(info) => info.url,
             Err(err) => {
@@ -54,7 +65,11 @@ async fn main() {
         proxy,
     );
 
-    engine.send(EngineCommand::Play { url, duration_ms });
+    engine.send(EngineCommand::Play {
+        url,
+        duration_ms,
+        is_hls: false,
+    });
     std::thread::sleep(Duration::from_secs(8));
     engine.send(EngineCommand::SetVolume { volume: 0.5 });
     std::thread::sleep(Duration::from_secs(2));

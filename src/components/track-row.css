@@ -1,0 +1,46 @@
+track-row {
+  display: block;
+}
+
+.track-row__button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-primary);
+  font-family: var(--font-family);
+  font-size: var(--font-size-body);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--ease-standard);
+}
+
+.track-row__button:hover {
+  background: var(--color-mica);
+}
+
+.track-row__button--active {
+  background: var(--color-acrylic);
+}
+
+.track-row__button--active .track-row__title {
+  color: var(--color-interaction);
+}
+
+.track-row__title {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.track-row__artist {
+  flex: none;
+  color: var(--color-secondary);
+  font-size: var(--font-size-caption);
+}

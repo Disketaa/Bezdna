@@ -17,3 +17,17 @@ track-progress {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+
+track-progress[loading] .range__track {
+  background: var(--color-interaction);
+  animation: track-progress-pulse 900ms var(--ease-standard) infinite alternate;
+}
+
+@keyframes track-progress-pulse {
+  from {
+    opacity: 0.2;
+  }
+  to {
+    opacity: 0.85;
+  }
+}

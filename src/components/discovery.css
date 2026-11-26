@@ -2,6 +2,7 @@ discovery-block {
   display: block;
   width: min(var(--content-width), 100%);
   margin-inline: auto;
+  padding: var(--space-8) var(--space-4);
 }
 
 .discovery__row {

@@ -22,6 +22,7 @@ export class TrackProgress extends Component {
   private fill: HTMLDivElement | null = null;
   private current: HTMLSpanElement | null = null;
   private total: HTMLSpanElement | null = null;
+  private range: HTMLElement | null = null;
 
   protected override render(): void {
     const fragment = template.content.cloneNode(true) as DocumentFragment;
@@ -29,26 +30,45 @@ export class TrackProgress extends Component {
     this.fill = this.querySelector<HTMLDivElement>(".range__fill");
     this.current = this.querySelector<HTMLSpanElement>(".track-progress__time--current");
     this.total = this.querySelector<HTMLSpanElement>(".track-progress__time--total");
-    const range = this.querySelector<HTMLElement>(".range");
-    if (range) {
-      attachRange(range, (ratio) => {
-        const duration = this.number("duration");
-        const position = ratio * duration;
-        this.setAttribute("position", String(Math.round(position)));
-        this.dispatchEvent(
-          new CustomEvent("track-seek", {
-            detail: { positionMs: Math.round(position * 1000) },
-            bubbles: true,
-            composed: true,
-          }),
-        );
-      });
+    this.range = this.querySelector<HTMLElement>(".range");
+    if (this.range) {
+      attachRange(
+        this.range,
+        (ratio) => {
+          this.preview(ratio);
+        },
+        (ratio) => {
+          const duration = this.number("duration");
+          const position = ratio * duration;
+          this.setAttribute("position", String(Math.round(position)));
+          this.apply();
+          this.dispatchEvent(
+            new CustomEvent("track-seek", {
+              detail: { positionMs: Math.round(position * 1000) },
+              bubbles: true,
+              composed: true,
+            }),
+          );
+        },
+      );
     }
     this.apply();
   }
 
-  protected attributeChangedCallback(): void {
+  protected attributeChangedCallback(name: string): void {
+    if (name === "position" && this.range?.classList.contains("range--dragging")) {
+      return;
+    }
     this.apply();
+  }
+
+  private preview(ratio: number): void {
+    const duration = this.number("duration");
+    const position = ratio * duration;
+    if (this.current) this.current.textContent = formatTime(position);
+    if (this.fill) {
+      this.fill.style.setProperty("--progress", String(Math.min(Math.max(ratio, 0), 1)));
+    }
   }
 
   private apply(): void {

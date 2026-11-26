@@ -34,6 +34,7 @@
   --volume-width: 96px;
   --now-playing-cover: 48px;
   --now-playing-width: 256px;
+  --sidebar-width: 200px;
 
   --border-width: 1px;
   --focus-width: 2px;
@@ -54,7 +55,7 @@
   --color-primary: #f4f1fc;
   --color-secondary: #b0b0c5;
   --color-outline: rgba(176, 176, 197, 0.4);
-  --color-focus: rgba(206, 186, 250, 0.5);
+  --color-focus: rgba(206, 186, 250, 0.4);
   --color-interaction-translucent: rgba(206, 186, 250, 0.12);
   --noise-opacity: 0.035;
   --noise-size: 180px;

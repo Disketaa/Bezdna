@@ -41,7 +41,7 @@ export class TransportControls extends Component {
     this.next?.setAttribute("icon", nextUrl);
     this.shuffle?.setAttribute("icon", shuffleUrl);
     this.repeat?.setAttribute("icon", repeatUrl);
-    this.playing = this.getAttribute("playing") === "true";
+    this.playing = this.isPlayingAttribute();
     this.toggle?.addEventListener("click", () => this.togglePlayback());
     this.prev?.addEventListener("click", () => this.dispatch("transport-prev"));
     this.next?.addEventListener("click", () => this.dispatch("transport-next"));
@@ -51,8 +51,13 @@ export class TransportControls extends Component {
   }
 
   protected attributeChangedCallback(): void {
-    this.playing = this.getAttribute("playing") === "true";
+    this.playing = this.isPlayingAttribute();
     this.sync();
+  }
+
+  private isPlayingAttribute(): boolean {
+    const value = this.getAttribute("playing");
+    return value !== null && value !== "false";
   }
 
   private togglePlayback(): void {
