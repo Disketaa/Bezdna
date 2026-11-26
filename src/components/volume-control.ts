@@ -64,7 +64,7 @@ export class VolumeControl extends Component {
     this.apply();
   }
 
-  private toggleMute(): void {
+  toggleMute(): void {
     const nextMuted = !this.muted;
     this.muted = nextMuted;
     let effective = this.readVolume();

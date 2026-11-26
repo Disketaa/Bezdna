@@ -240,10 +240,11 @@ function buildBandLayers(img: HTMLImageElement): BakedCover {
 }
 
 export class AlbumCover extends Component {
-  static observedAttributes = ["src", "alt", "playing"];
+  static observedAttributes = ["src", "alt", "playing", "genre"];
 
   private frontArt: HTMLDivElement | null = null;
   private backArt: HTMLDivElement | null = null;
+  private vinylText: SVGTextPathElement | null = null;
   private glowEl: HTMLDivElement | null = null;
   private vinylRotor: HTMLDivElement | null = null;
   private peaksCanvas: HTMLCanvasElement | null = null;
@@ -279,6 +280,7 @@ export class AlbumCover extends Component {
       }
       if (this.vinylRotor) {
         this.vinylRotor.innerHTML = vinylSvg;
+        this.buildVinylText();
         this.spin = this.vinylRotor.animate(
           [{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }],
           { duration: 4000, iterations: Infinity, easing: "linear" },
@@ -288,6 +290,47 @@ export class AlbumCover extends Component {
     }
     this.applySource();
     this.applyPlaying();
+    this.applyGenre();
+  }
+
+  private buildVinylText(): void {
+    if (!this.vinylRotor) return;
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 344 344");
+    svg.setAttribute("class", "album-cover__vinyl-text");
+    const defs = document.createElementNS(ns, "defs");
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("id", "album-cover__vinyl-radial");
+    path.setAttribute("d", "M 172 108 A 64 64 0 1 1 171.9 108");
+    path.setAttribute("fill", "none");
+    defs.appendChild(path);
+    const text = document.createElementNS(ns, "text");
+    text.setAttribute("class", "album-cover__vinyl-text-label");
+    const textPath = document.createElementNS(ns, "textPath");
+    textPath.setAttribute("href", "#album-cover__vinyl-radial");
+    textPath.setAttribute("startOffset", "0");
+    textPath.setAttribute("textLength", "402");
+    textPath.setAttribute("lengthAdjust", "spacing");
+    text.appendChild(textPath);
+    svg.append(defs, text);
+    this.vinylRotor.appendChild(svg);
+    this.vinylText = textPath;
+  }
+
+  private applyGenre(): void {
+    if (!this.vinylText) return;
+    const genre = (this.getAttribute("genre") ?? "").trim();
+    if (!genre) {
+      this.vinylText.textContent = "";
+      return;
+    }
+    const upper = genre.toUpperCase();
+    const segment = `${upper}  ·  `;
+    const charWidth = 7;
+    const circumference = 402;
+    const repeats = Math.max(2, Math.floor(circumference / (segment.length * charWidth)));
+    this.vinylText.textContent = segment.repeat(repeats);
   }
 
   disconnectedCallback(): void {
@@ -300,6 +343,7 @@ export class AlbumCover extends Component {
   protected attributeChangedCallback(): void {
     this.applySource();
     this.applyPlaying();
+    this.applyGenre();
   }
 
   setPeaks(peaks: AudioPeaks): void {

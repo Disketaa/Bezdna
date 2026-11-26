@@ -23,6 +23,18 @@ icon-button {
   filter: brightness(var(--hover-brightness));
 }
 
+icon-button.is-hover .icon-button {
+  filter: brightness(var(--hover-brightness));
+}
+
+icon-button[ghost].is-hover .icon-button {
+  background: var(--color-interaction-translucent);
+}
+
+icon-button[ghost].is-hover .icon-button__icon {
+  filter: brightness(var(--hover-brightness));
+}
+
 .icon-button:active {
   transform: scale(var(--press-scale));
 }

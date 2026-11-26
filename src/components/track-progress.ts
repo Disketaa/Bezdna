@@ -28,6 +28,7 @@ export class TrackProgress extends Component {
   private shown = 0;
   private raf = 0;
   private last = 0;
+  private seeking = false;
 
   protected override render(): void {
     const fragment = template.content.cloneNode(true) as DocumentFragment;
@@ -83,12 +84,28 @@ export class TrackProgress extends Component {
   }
 
   private apply(): void {
-    const position = this.number("position");
+    const loading = this.hasAttribute("loading");
+    const position = loading ? 0 : this.number("position");
     const duration = this.number("duration");
     this.duration = duration;
-    this.target = position;
     if (this.current) this.current.textContent = formatTime(position);
     if (this.total) this.total.textContent = formatTime(duration);
+    if (!this.seeking) {
+      this.target = position;
+      if (loading || Math.abs(this.target - this.shown) > 2 || this.shown === 0) {
+        this.shown = this.target;
+        this.paint();
+      }
+    }
+    if (!this.raf) this.raf = requestAnimationFrame(this.tick);
+  }
+
+  seekTo(ratio: number): void {
+    const clamped = Math.min(Math.max(ratio, 0), 1);
+    this.target = clamped * this.duration;
+    this.seeking = true;
+    this.last = 0;
+    if (this.current) this.current.textContent = formatTime(this.target);
     if (!this.raf) this.raf = requestAnimationFrame(this.tick);
   }
 
@@ -96,6 +113,23 @@ export class TrackProgress extends Component {
     if (!this.last) this.last = now;
     const dt = Math.min((now - this.last) / 1000, 0.1);
     this.last = now;
+    if (this.seeking) {
+      const diff = this.target - this.shown;
+      if (Math.abs(diff) < 0.5) {
+        this.shown = this.target;
+        this.seeking = false;
+      } else {
+        this.shown += diff * 0.22;
+      }
+      this.paint();
+      if (this.seeking || this.shown !== this.target) {
+        this.raf = requestAnimationFrame(this.tick);
+      } else {
+        this.raf = 0;
+        this.last = 0;
+      }
+      return;
+    }
     const diff = this.target - this.shown;
     if (Math.abs(diff) < 0.02 || Math.abs(diff) > 2) {
       this.shown = this.target;

@@ -41,8 +41,7 @@ track-progress {
 }
 
 track-progress[loading] .range__track {
-  background: var(--color-interaction);
-  animation: track-progress-pulse 900ms var(--ease-standard) infinite alternate;
+  animation: track-progress-pulse 900ms var(--ease-standard) 1s infinite alternate;
 }
 
 @keyframes track-progress-pulse {

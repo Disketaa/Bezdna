@@ -5,6 +5,7 @@ import prevUrl from "../assets/skip_previous.svg?url";
 import shuffleUrl from "../assets/shuffle.svg?url";
 import repeatUrl from "../assets/repeat.svg?url";
 import { Component } from "../core/component";
+import { animatePress } from "../core/press";
 import "./icon-button";
 import "./transport-controls.css";
 
@@ -83,6 +84,12 @@ export class TransportControls extends Component {
     this.toggle.setAttribute("icon", this.playing ? pauseUrl : playUrl);
     this.toggle.setAttribute("label", this.playing ? "Pause" : "Play");
     this.toggle.toggleAttribute("toggled", this.playing);
+  }
+
+  press(which: "toggle" | "prev" | "next"): void {
+    const el =
+      which === "toggle" ? this.toggle : which === "prev" ? this.prev : this.next;
+    animatePress(el);
   }
 }
 

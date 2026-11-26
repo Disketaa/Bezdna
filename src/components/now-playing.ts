@@ -1,4 +1,5 @@
 import heartUrl from "../assets/heart.svg?url";
+import heartFilledUrl from "../assets/heart_filled.svg?url";
 import { Component } from "../core/component";
 import "./icon-button";
 import "./now-playing.css";
@@ -36,6 +37,7 @@ export class NowPlaying extends Component {
     this.artistEl = this.querySelector<HTMLSpanElement>(".now-playing__artist");
     this.likeEl = this.querySelector<HTMLElement>(".now-playing__like");
     this.likeEl?.setAttribute("icon", heartUrl);
+    this.likeEl?.setAttribute("icon-active", heartFilledUrl);
     this.likeEl?.addEventListener("click", () => {
       const active = this.likeEl?.toggleAttribute("toggled") ?? false;
       this.dispatchEvent(

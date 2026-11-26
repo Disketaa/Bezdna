@@ -19,7 +19,10 @@ import "./components/track-progress";
 import "./components/volume-control";
 import "./components/now-playing";
 import type { NowPlaying } from "./components/now-playing";
-import "./components/genre-button";
+import type { TransportControls } from "./components/transport-controls";
+import type { VolumeControl } from "./components/volume-control";
+import type { TrackProgress } from "./components/track-progress";
+import { animatePress } from "./core/press";
 import "./components/gradient-canvas";
 import type { GradientCanvas } from "./components/gradient-canvas";
 import "./views/search-view";
@@ -28,7 +31,6 @@ import "./views/explore-view";
 import type { ExploreView } from "./views/explore-view";
 import "./views/settings-view";
 import type { SettingsView } from "./views/settings-view";
-import waveformUrl from "./assets/waveform.svg?url";
 import { applyAccentColor, getAverageColor } from "./core/averagecolor";
 import {
   onPlayerPeaks,
@@ -110,10 +112,7 @@ if (app) {
   const discovery = document.createElement("discovery-block");
   const row = document.createElement("div");
   row.className = "discovery__row";
-  const genre = document.createElement("genre-button");
-  genre.setAttribute("genre", "Breakcore");
-  genre.setAttribute("icon", waveformUrl);
-  row.append(cover, genre);
+  row.append(cover);
   discovery.append(row, meta);
   main.append(searchView, exploreView, discovery, settingsView);
 
@@ -124,6 +123,7 @@ if (app) {
   let history: number[] = [];
   let shuffle = saved?.shuffle ?? false;
   let repeat = saved?.repeat ?? false;
+  let currentGenre = "";
   let currentVolume = saved?.volume ?? 0.7;
   let currentMuted = saved?.muted ?? false;
   let lastPositionMs = 0;
@@ -252,6 +252,7 @@ if (app) {
   };
 
   const coverBytesCache = new Map<string, ArrayBuffer>();
+  const likedOverride = new Map<string, boolean>();
 
   const coverUrlForTrack = (track: Track): string => {
     const coverUrl = track.thumbnail_url ?? "";
@@ -325,6 +326,7 @@ if (app) {
     nowPlaying.setAttribute("artist", track.artist);
     meta.setAttribute("title", track.title);
     meta.setAttribute("author", track.artist);
+    cover.setAttribute("genre", currentRadioItem()?.tags?.[0] ?? currentGenre);
     meta.removeAttribute("year");
     meta.removeAttribute("tracks");
     exploreView.setCurrentTrackFeedbackVisible(true);
@@ -332,7 +334,8 @@ if (app) {
       .getTrackExplicitState(track.artist, track.title)
       .then((st) => {
         if (currentTrack?.id === track.id) {
-          nowPlaying.setLiked(st === "liked");
+          const liked = likedOverride.get(track.id) ?? st === "liked";
+          nowPlaying.setLiked(liked);
         }
       })
       .catch(() => {});
@@ -542,9 +545,9 @@ if (app) {
     if (idx >= 0) playAtIndex(idx);
   };
 
-  const playPrev = (): void => {
+  const playPrev = (forcePrevious = false): void => {
     if (queue.length === 0) return;
-    if (lastPositionMs > 3000) {
+    if (!forcePrevious && lastPositionMs > 3000) {
       lastPositionMs = 0;
       progress.setAttribute("position", "0");
       void player.seek(0);
@@ -591,6 +594,12 @@ if (app) {
 
   const startRadioSession = (mode: RadioMode, depth?: number): void => {
     consecutiveRadioSkips = 0;
+    currentGenre =
+      mode.mode === "genre_radio"
+        ? mode.genre
+        : mode.mode === "deep_discovery"
+          ? (mode.seed_genre ?? "")
+          : "";
     exploreView.setLoading(true);
     void player
       .radioStart(mode, depth)
@@ -701,15 +710,11 @@ if (app) {
     startRadioSession(mode);
   });
 
-  genre.addEventListener("genre-toggle", () => {
-    const selectedGenre = genre.getAttribute("genre") ?? "Breakcore";
-    exploreView.setSeedGenre(selectedGenre);
-    setTab("explore");
-    startRadioSession({ mode: "genre_radio", genre: selectedGenre });
-  });
-
   nowPlaying.addEventListener("like-toggle", (event) => {
     const liked = (event as CustomEvent<{ liked: boolean }>).detail.liked;
+    if (currentTrack) {
+      likedOverride.set(currentTrack.id, liked);
+    }
     if (liked) {
       sendTrackFeedback("like");
     } else {
@@ -765,32 +770,128 @@ if (app) {
     }
   };
 
+  let skipTimer = 0;
+  let skipDir: 1 | -1 = 1;
+  let skipForce = false;
+  const queueSkip = (dir: 1 | -1, force = false): void => {
+    skipDir = dir;
+    skipForce = force;
+    if (skipTimer) window.clearTimeout(skipTimer);
+    skipTimer = window.setTimeout(() => {
+      skipTimer = 0;
+      if (skipDir === 1) {
+        playNext(true, true);
+      } else {
+        playPrev(skipForce);
+      }
+    }, 150);
+  };
+
+  const adjustVolume = (delta: number): void => {
+    const next = Math.min(1, Math.max(0, currentVolume + delta));
+    currentVolume = next;
+    currentMuted = next <= 0;
+    volume.setAttribute("volume", String(next));
+    volume.toggleAttribute("muted", currentMuted);
+    saveSession();
+    void player.setVolume(currentMuted ? 0 : currentVolume);
+  };
+
+  const seekBy = (deltaMs: number): void => {
+    const durationMs = currentTrack?.duration_ms ?? 0;
+    const next = Math.min(Math.max(lastPositionMs + deltaMs, 0), durationMs || 0);
+    lastPositionMs = next;
+    if (durationMs > 0) {
+      (progress as TrackProgress).seekTo(next / durationMs);
+    }
+    void player.seek(next);
+  };
+
+  const likeButton = (): HTMLElement | null =>
+    nowPlaying.querySelector<HTMLElement>(".now-playing__like");
+
+  const transportPress = (which: "toggle" | "prev" | "next"): void =>
+    (transport as TransportControls).press(which);
+
   window.addEventListener("keydown", (event) => {
     if (event.defaultPrevented) return;
     const code = event.code;
     const key = event.key;
     const keyCode = event.keyCode;
-    if (code === "MediaPlayPause" || key === "MediaPlayPause" || keyCode === 179) {
+    const is = (...codes: string[]): boolean => codes.includes(code);
+
+    // Media keys work regardless of focus
+    if (is("MediaPlayPause") || key === "MediaPlayPause" || keyCode === 179) {
       event.preventDefault();
+      transportPress("toggle");
       togglePlayback();
       return;
     }
-    if (code === "MediaTrackNext" || key === "MediaTrackNext" || keyCode === 176) {
+    if (is("MediaTrackNext") || key === "MediaTrackNext" || keyCode === 176) {
       event.preventDefault();
-      playNext(true, true);
+      transportPress("next");
+      queueSkip(1);
       return;
     }
-    if (code === "MediaTrackPrevious" || key === "MediaTrackPrevious" || keyCode === 177) {
+    if (is("MediaTrackPrevious") || key === "MediaTrackPrevious" || keyCode === 177) {
       event.preventDefault();
-      playPrev();
+      transportPress("prev");
+      queueSkip(-1, true);
       return;
     }
-    if (code === "Space" || key === " " || keyCode === 32) {
-      if (isInteractiveTarget(event.target) || isInteractiveTarget(document.activeElement)) {
-        return;
-      }
+
+    if (isInteractiveTarget(event.target) || isInteractiveTarget(document.activeElement)) {
+      return;
+    }
+
+    if (is("Space") || key === " " || keyCode === 32) {
       event.preventDefault();
+      transportPress("toggle");
       togglePlayback();
+    } else if (is("ArrowLeft") || key === "ArrowLeft" || keyCode === 37) {
+      event.preventDefault();
+      transportPress("prev");
+      queueSkip(-1, true);
+    } else if (is("ArrowRight") || key === "ArrowRight" || keyCode === 39) {
+      event.preventDefault();
+      transportPress("next");
+      queueSkip(1);
+    } else if (is("KeyM") || key === "m" || key === "M" || keyCode === 77) {
+      event.preventDefault();
+      animatePress(volume.querySelector<HTMLElement>(".volume__button"));
+      (volume as VolumeControl).toggleMute();
+    } else if (
+      is("KeyW", "ArrowUp") ||
+      key === "w" ||
+      key === "W" ||
+      key === "ArrowUp" ||
+      keyCode === 38
+    ) {
+      event.preventDefault();
+      adjustVolume(0.05);
+    } else if (
+      is("KeyS", "ArrowDown") ||
+      key === "s" ||
+      key === "S" ||
+      key === "ArrowDown" ||
+      keyCode === 40
+    ) {
+      event.preventDefault();
+      adjustVolume(-0.05);
+    } else if (is("KeyA") || key === "a" || key === "A" || keyCode === 65) {
+      event.preventDefault();
+      seekBy(-5000);
+    } else if (is("KeyD") || key === "d" || key === "D" || keyCode === 68) {
+      event.preventDefault();
+      seekBy(5000);
+    } else if (is("KeyF") || key === "f" || key === "F" || keyCode === 70) {
+      event.preventDefault();
+      animatePress(likeButton());
+      likeButton()?.click();
+    } else if (is("KeyL") || key === "l" || key === "L" || keyCode === 76) {
+      event.preventDefault();
+      animatePress(transport.querySelector<HTMLElement>(".transport-repeat"));
+      transport.querySelector<HTMLElement>(".transport-repeat")?.click();
     }
   });
 
@@ -861,8 +962,11 @@ if (app) {
     progress.setAttribute("position", String(Math.round(state.position_ms / 1000)));
     progress.setAttribute("duration", String(Math.round(state.duration_ms / 1000)));
 
+    const loading = state.status === "loading";
     const playing = state.status === "playing";
-    isPlaying = playing;
+    if (!loading) {
+      isPlaying = playing;
+    }
     const isError = typeof state.status === "object" && state.status !== null && "error" in state.status;
     if (isError) {
       const errMsg =
@@ -887,21 +991,23 @@ if (app) {
       flushListeningTime();
     }
 
-    document.body.dataset.playing = playing ? "true" : "false";
-    transport.toggleAttribute("playing", playing);
-    cover.setAttribute("playing", playing ? "true" : "false");
-    meta.setPlaying(playing);
-    gradientCanvas.setPlaying(playing);
+    if (!loading) {
+      document.body.dataset.playing = playing ? "true" : "false";
+      transport.toggleAttribute("playing", playing);
+      cover.setAttribute("playing", playing ? "true" : "false");
+      meta.setPlaying(playing);
+      gradientCanvas.setPlaying(playing);
+    }
     if (playing && lastStatus !== "playing") {
       prefetchNext();
     }
 
     if (state.status === "ended" && lastStatus !== "ended" && queue.length > 0) {
       submitCurrentListen(false, currentTrackFailed);
-      if (repeat && queue.length === 1) {
-        playAtIndex(0, false);
+      if (repeat) {
+        playAtIndex(queueIndex, false);
       } else {
-        playNext(repeat, false);
+        playNext(false, false);
       }
     }
     lastStatus = state.status;
