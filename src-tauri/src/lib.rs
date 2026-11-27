@@ -10,6 +10,7 @@ pub mod queue;
 pub mod recommendations;
 pub mod sources;
 
+use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
 use audio::PrefetchSlot;
@@ -27,6 +28,7 @@ pub struct AppState {
     pub pool: HttpPool,
     pub prefetch: Arc<PrefetchSlot>,
     pub recommendations: RecommendationEngine,
+    pub latest_play_seq: AtomicU64,
 }
 
 pub fn run() {
@@ -82,6 +84,7 @@ pub fn run() {
                 pool,
                 prefetch,
                 recommendations,
+                latest_play_seq: AtomicU64::new(0),
             });
             Ok(())
         })
@@ -96,6 +99,10 @@ pub fn run() {
             commands::player_set_volume,
             commands::player_stop,
             commands::toggle_fullscreen,
+            commands::window_minimize,
+            commands::window_toggle_maximize,
+            commands::window_close,
+            commands::window_is_maximized,
             commands::radio_start,
             commands::radio_snapshot,
             commands::radio_set_depth,

@@ -2,7 +2,7 @@ stream-block {
   --album-size: clamp(
     var(--album-min-size),
     min(
-      calc(100vh - var(--dock-height) - var(--stream-chrome-height)),
+      calc(100vh - var(--titlebar-height) - var(--dock-height) - min(var(--stream-chrome-height), calc(var(--space-16) + var(--space-8) + 28vh))),
       calc((100vw - var(--sidebar-width)) * 0.52)
     ),
     var(--album-max-size)
@@ -14,7 +14,10 @@ stream-block {
   min-width: 0;
   min-height: 100%;
   margin-inline: auto;
-  padding: calc(var(--space-12) + var(--space-4)) var(--space-8) clamp(var(--space-4), 3vh, var(--space-8));
+  padding:
+    clamp(var(--space-2), 4vh, calc(var(--space-12) + var(--space-4)))
+    clamp(var(--space-3), 3vw, var(--space-8))
+    var(--space-4);
 }
 
 .stream__row {
@@ -37,9 +40,9 @@ stream-block > album-metadata {
   grid-row: 4;
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: var(--space-3);
+  gap: clamp(var(--space-1), min(1.2vw, 1.4vh), var(--space-3));
   width: 100%;
-  margin-top: clamp(var(--space-3), 2.5vh, var(--space-6));
+  margin-top: clamp(var(--space-1), 2vh, var(--space-6));
   touch-action: pan-y;
   user-select: none;
 }

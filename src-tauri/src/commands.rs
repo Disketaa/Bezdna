@@ -34,19 +34,38 @@ pub async fn play_track(
     state: State<'_, AppState>,
     track_id: String,
     duration_ms: u64,
+    crossfade_ms: Option<u64>,
+    play_seq: Option<u64>,
 ) -> Result<(), AppError> {
+    let crossfade_ms = crossfade_ms.unwrap_or(0);
+    let play_seq = play_seq.unwrap_or(0);
+    if play_seq > 0 {
+        state.latest_play_seq.store(play_seq, Ordering::Release);
+    }
+    let is_superseded = || {
+        play_seq > 0 && state.latest_play_seq.load(Ordering::Acquire) != play_seq
+    };
+
     if let Some(hit) = state.prefetch.take_if_matches(&track_id) {
+        if is_superseded() {
+            return Ok(());
+        }
         tracing::info!(track_id = %track_id, is_hls = hit.is_hls, "prefetch hit on play_track");
         state.engine.send(EngineCommand::Play {
             url: hit.url,
             duration_ms,
             is_hls: hit.is_hls,
             prefetched: hit.hls,
+            crossfade_ms,
+            play_seq,
         });
         return Ok(());
     }
 
     let info = state.source.resolve(&track_id).await?;
+    if is_superseded() {
+        return Ok(());
+    }
     let is_hls = info.mime == "audio/mpegurl" || is_hls_url(&info.url);
 
     if is_hls {
@@ -56,6 +75,9 @@ pub async fn play_track(
             tauri::async_runtime::spawn_blocking(move || HlsSession::open(pool, url, false))
                 .await
                 .map_err(|err| AppError::Audio(format!("hls task: {err}")))?;
+        if is_superseded() {
+            return Ok(());
+        }
         match opened {
             Ok(session) => {
                 state.engine.send(EngineCommand::Play {
@@ -63,6 +85,8 @@ pub async fn play_track(
                     duration_ms,
                     is_hls: true,
                     prefetched: Some(session),
+                    crossfade_ms,
+                    play_seq,
                 });
                 return Ok(());
             }
@@ -70,12 +94,17 @@ pub async fn play_track(
                 tracing::warn!(track_id = %track_id, error = %err, "hls open failed; refreshing stream url");
                 state.source.invalidate_stream(&track_id);
                 let fresh = state.source.resolve(&track_id).await?;
+                if is_superseded() {
+                    return Ok(());
+                }
                 let fresh_hls = fresh.mime == "audio/mpegurl" || is_hls_url(&fresh.url);
                 state.engine.send(EngineCommand::Play {
                     url: fresh.url,
                     duration_ms,
                     is_hls: fresh_hls,
                     prefetched: None,
+                    crossfade_ms,
+                    play_seq,
                 });
                 return Ok(());
             }
@@ -87,6 +116,8 @@ pub async fn play_track(
         duration_ms,
         is_hls: false,
         prefetched: None,
+        crossfade_ms,
+        play_seq,
     });
     Ok(())
 }
@@ -216,6 +247,44 @@ pub fn toggle_fullscreen(window: tauri::WebviewWindow) -> Result<bool, AppError>
         .set_fullscreen(next)
         .map_err(|err| AppError::Audio(format!("set fullscreen: {err}")))?;
     Ok(next)
+}
+
+#[tauri::command]
+pub fn window_minimize(window: tauri::WebviewWindow) -> Result<(), AppError> {
+    window
+        .minimize()
+        .map_err(|err| AppError::Audio(format!("minimize: {err}")))
+}
+
+#[tauri::command]
+pub fn window_toggle_maximize(window: tauri::WebviewWindow) -> Result<bool, AppError> {
+    let maximized = window
+        .is_maximized()
+        .map_err(|err| AppError::Audio(format!("maximize state: {err}")))?;
+    if maximized {
+        window
+            .unmaximize()
+            .map_err(|err| AppError::Audio(format!("unmaximize: {err}")))?;
+    } else {
+        window
+            .maximize()
+            .map_err(|err| AppError::Audio(format!("maximize: {err}")))?;
+    }
+    Ok(!maximized)
+}
+
+#[tauri::command]
+pub fn window_close(window: tauri::WebviewWindow) -> Result<(), AppError> {
+    window
+        .close()
+        .map_err(|err| AppError::Audio(format!("close: {err}")))
+}
+
+#[tauri::command]
+pub fn window_is_maximized(window: tauri::WebviewWindow) -> Result<bool, AppError> {
+    window
+        .is_maximized()
+        .map_err(|err| AppError::Audio(format!("maximize state: {err}")))
 }
 
 #[tauri::command]

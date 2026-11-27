@@ -31,6 +31,7 @@
   --font-size-md: 16px;
   --font-size-body: 14px;
   --font-size-caption: 12px;
+  --font-size-micro: 10px;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -64,16 +65,18 @@
   --reveal-radius: 128px;
   --cursor-remove: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='9' fill='%23f28b82' stroke='%230e0f18' stroke-width='1.5'/%3E%3Cpath d='M15 9L9 15M15 15L9 9' stroke='%230e0f18' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 12 12, not-allowed;
 
-  --album-min-size: 120px;
+  --album-min-size: 32px;
   --album-max-size: 352px;
   --album-size: 352px;
-  --stream-chrome-height: 292px;
+  --stream-chrome-height: 310px;
   --content-width: 640px;
   --content-wide: 760px;
   --radial-size: 288px;
   --radial-orbit: 108px;
   --radial-center-size: 88px;
   --vinyl-offset: -176px;
+  --titlebar-height: 36px;
+  --titlebar-btn-width: 46px;
   --dock-height: 94px;
   --transport-size: 56px;
   --ghost-size: 40px;

@@ -46,6 +46,7 @@ export interface PlayerState {
   position_ms: number;
   duration_ms: number;
   volume: number;
+  play_seq: number;
 }
 
 export type AudioPeaks = [number, number, number, number];
@@ -189,8 +190,8 @@ export const player = {
   search: (query: string, limit: number) =>
     invoke<Track[]>("search", { query, limit }),
   fetchImage: (url: string) => invoke<ArrayBuffer>("fetch_image", { url }),
-  playTrack: (trackId: string, durationMs: number) =>
-    invoke<void>("play_track", { trackId, durationMs }),
+  playTrack: (trackId: string, durationMs: number, crossfadeMs?: number, playSeq?: number) =>
+    invoke<void>("play_track", { trackId, durationMs, crossfadeMs, playSeq }),
   prefetchTrack: (trackId: string) =>
     invoke<void>("prefetch_track", { trackId }),
   pause: () => invoke<void>("player_pause"),
@@ -257,6 +258,13 @@ export const player = {
 
   setListenBrainzToken: (token: string | null) =>
     invoke<RecommendationSettingsSnapshot>("recommendation_set_token", { token }),
+};
+
+export const windowControls = {
+  minimize: () => invoke<void>("window_minimize"),
+  toggleMaximize: () => invoke<boolean>("window_toggle_maximize"),
+  close: () => invoke<void>("window_close"),
+  isMaximized: () => invoke<boolean>("window_is_maximized"),
 };
 
 export function onPlayerState(

@@ -47,6 +47,7 @@ pub struct PcmRing {
     generation: AtomicU64,
     peaks: AtomicU32,
     tape_mode: AtomicU8,
+    fade_out_ms: AtomicU32,
 }
 
 impl PcmRing {
@@ -75,6 +76,7 @@ impl PcmRing {
             generation: AtomicU64::new(0),
             peaks: AtomicU32::new(0),
             tape_mode: AtomicU8::new(TAPE_NORMAL),
+            fade_out_ms: AtomicU32::new(0),
         })
     }
 
@@ -118,6 +120,7 @@ impl PcmRing {
         self.buffering.store(false, Ordering::Release);
         self.peaks.store(0, Ordering::Release);
         self.tape_mode.store(TAPE_NORMAL, Ordering::Release);
+        self.fade_out_ms.store(0, Ordering::Release);
         self.space_cv.notify_all();
     }
 
@@ -183,6 +186,12 @@ impl PcmRing {
         self.tape_mode.store(TAPE_STARTING, Ordering::Release);
     }
 
+    #[inline]
+    pub fn request_fade_out(&self, duration_ms: u32) {
+        self.fade_out_ms
+            .store(duration_ms.max(1), Ordering::Release);
+    }
+
     fn pop_batch(&self, out: &mut Vec<f32>, max: usize) -> (usize, bool) {
         let mut guard = self.state.lock().expect("pcm ring lock");
         let n = guard.buf.len().min(max);
@@ -216,12 +225,26 @@ pub struct RingOutputSource {
     cur_frame: [f32; MAX_TAPE_CHANNELS],
     out_frame: [f32; MAX_TAPE_CHANNELS],
     tape_primed: bool,
+    fade_in_total: u64,
+    fade_in_pos: u64,
+    fade_out_total: u64,
+    fade_out_pos: u64,
 }
 
 impl RingOutputSource {
     pub fn new(ring: Arc<PcmRing>) -> Self {
+        Self::new_with_fade(ring, 0)
+    }
+
+    pub fn new_with_fade(ring: Arc<PcmRing>, fade_in_ms: u32) -> Self {
         let local_gen = ring.generation.load(Ordering::Acquire);
         let sample_rate = ring.sample_rate.get();
+        let ch = ring.channels.get() as u64;
+        let fade_in_total = if fade_in_ms > 0 {
+            ((fade_in_ms as u64 * sample_rate as u64 * ch) / 1000).max(ch)
+        } else {
+            0
+        };
         Self {
             ring,
             local: Vec::with_capacity(OUTPUT_BATCH),
@@ -238,7 +261,48 @@ impl RingOutputSource {
             cur_frame: [0.0; MAX_TAPE_CHANNELS],
             out_frame: [0.0; MAX_TAPE_CHANNELS],
             tape_primed: false,
+            fade_in_total,
+            fade_in_pos: 0,
+            fade_out_total: 0,
+            fade_out_pos: 0,
         }
+    }
+
+    #[inline]
+    fn apply_crossfade_gain(&mut self, sample: f32) -> Option<f32> {
+        let ch = (self.ring.channels.get() as u64).max(1);
+        let mut gain = 1.0f32;
+
+        if self.fade_in_pos < self.fade_in_total {
+            let frame_idx = self.fade_in_pos / ch;
+            let total_frames = (self.fade_in_total / ch).max(1);
+            let t = (frame_idx as f32 / total_frames as f32).min(1.0);
+            gain *= (t * std::f32::consts::FRAC_PI_2).sin();
+            self.fade_in_pos += 1;
+        }
+
+        if self.fade_out_total == 0 {
+            let fade_out_ms = self.ring.fade_out_ms.load(Ordering::Relaxed);
+            if fade_out_ms > 0 {
+                let sr = self.ring.sample_rate.get() as u64;
+                self.fade_out_total = ((fade_out_ms as u64 * sr * ch) / 1000).max(ch);
+                self.fade_out_pos = 0;
+            }
+        }
+
+        if self.fade_out_total > 0 {
+            if self.fade_out_pos >= self.fade_out_total {
+                self.ring.set_peaks(0);
+                return None;
+            }
+            let frame_idx = self.fade_out_pos / ch;
+            let total_frames = (self.fade_out_total / ch).max(1);
+            let t = (frame_idx as f32 / total_frames as f32).min(1.0);
+            gain *= (t * std::f32::consts::FRAC_PI_2).cos();
+            self.fade_out_pos += 1;
+        }
+
+        Some(sample * gain)
     }
 
     #[inline]
@@ -421,10 +485,13 @@ impl Iterator for RingOutputSource {
             self.tape_progress = 0.0;
             self.frac_pos = 0.0;
             self.out_ch = 0;
+            self.fade_in_pos = self.fade_in_total;
+            self.fade_out_total = 0;
+            self.fade_out_pos = 0;
         }
 
         let mode = self.ring.tape_mode.load(Ordering::Relaxed);
-        if mode != TAPE_NORMAL || self.tape_active {
+        let sample = if mode != TAPE_NORMAL || self.tape_active {
             if mode != TAPE_NORMAL && !self.tape_active {
                 self.tape_active = true;
                 self.tape_primed = false;
@@ -433,10 +500,12 @@ impl Iterator for RingOutputSource {
                     self.tape_rate = 0.25;
                 }
             }
-            return self.step_tape_frame(mode);
-        }
+            self.step_tape_frame(mode)?
+        } else {
+            self.pop_raw_sample()?
+        };
 
-        self.pop_raw_sample()
+        self.apply_crossfade_gain(sample)
     }
 }
 
@@ -536,5 +605,41 @@ mod tests {
             assert!(src.next().is_some());
         }
         assert_eq!(ring.tape_mode(), TAPE_NORMAL);
+    }
+
+    #[test]
+    fn crossfade_ramps_in_and_out_to_completion() {
+        let ch = NonZeroU16::new(2).unwrap();
+        let sr = NonZeroU32::new(1000).unwrap();
+        // 1000 Hz stereo: 100 ms = 100 frames = 200 samples
+        let ring = PcmRing::new(4096, ch, sr, None);
+        let pcm = vec![1.0f32; 2000];
+        assert!(ring.push(&pcm));
+
+        let mut src = RingOutputSource::new_with_fade(ring.clone(), 100);
+        // First frame starts at gain 0.0
+        assert_eq!(src.next(), Some(0.0));
+        assert_eq!(src.next(), Some(0.0));
+
+        // Advance to end of 100ms fade-in (198 more samples)
+        let mut last = 0.0;
+        for _ in 0..198 {
+            last = src.next().unwrap();
+        }
+        assert!(last > 0.98, "expected near-unity at end of fade-in, got {last}");
+
+        // Next sample is full unity
+        assert!((src.next().unwrap() - 1.0).abs() < 1e-6);
+        assert!((src.next().unwrap() - 1.0).abs() < 1e-6);
+
+        // Trigger 50ms fade-out (50 frames = 100 samples)
+        ring.request_fade_out(50);
+        let first_out = src.next().unwrap();
+        assert!((first_out - 1.0).abs() < 1e-6);
+        for _ in 0..99 {
+            assert!(src.next().is_some());
+        }
+        // After fade-out completes, iterator ends
+        assert_eq!(src.next(), None);
     }
 }

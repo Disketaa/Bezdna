@@ -29,6 +29,7 @@ import type { TrackProgress } from "./components/track-progress";
 import { animatePress } from "./core/press";
 import "./components/gradient-canvas";
 import type { GradientCanvas } from "./components/gradient-canvas";
+import "./components/window-titlebar";
 import "./views/search-view";
 import type { SearchView } from "./views/search-view";
 import "./views/explore-view";
@@ -64,6 +65,7 @@ interface SavedSession {
   queue: Track[];
   queueIndex: number;
   history: number[];
+  positionMs: number;
   shuffle: boolean;
   repeat: boolean;
   activeTab: TabId;
@@ -73,7 +75,7 @@ interface SavedSession {
 
 function loadSavedSession(): SavedSession | null {
   try {
-    const raw = sessionStorage.getItem(SESSION_KEY);
+    const raw = localStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SavedSession>;
     if (!parsed || typeof parsed !== "object") return null;
@@ -90,6 +92,10 @@ function loadSavedSession(): SavedSession | null {
       history: Array.isArray(parsed.history)
         ? parsed.history.filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0)
         : [],
+      positionMs:
+        typeof parsed.positionMs === "number" && Number.isFinite(parsed.positionMs)
+          ? Math.max(0, parsed.positionMs)
+          : 0,
       shuffle: Boolean(parsed.shuffle),
       repeat: Boolean(parsed.repeat),
       activeTab: tab,
@@ -136,10 +142,13 @@ if (app) {
   let repeat = saved?.repeat ?? false;
   let currentVolume = saved?.volume ?? 0.7;
   let currentMuted = saved?.muted ?? false;
-  let lastPositionMs = 0;
+  let lastPositionMs = saved?.positionMs ?? 0;
+  let lastSavedPositionMs = lastPositionMs;
   let lastStatus: PlaybackStatus = "idle";
   let isPlaying = false;
   let prefetchedForIndex = -1;
+  let pendingRestorePlay = Boolean(currentTrack);
+  let pendingRestoreSeekMs: number | null = null;
 
   // Radio & actual listening-time tracking
   let isRadioQueue = false;
@@ -152,18 +161,20 @@ if (app) {
 
   const saveSession = (): void => {
     try {
+      lastSavedPositionMs = lastPositionMs;
       const payload: SavedSession = {
         track: currentTrack,
         queue,
         queueIndex,
         history: history.slice(-100),
+        positionMs: lastPositionMs,
         shuffle,
         repeat,
         activeTab,
         volume: currentVolume,
         muted: currentMuted,
       };
-      sessionStorage.setItem(SESSION_KEY, JSON.stringify(payload));
+      localStorage.setItem(SESSION_KEY, JSON.stringify(payload));
     } catch {
       // Ignore storage quota/availability failures
     }
@@ -241,8 +252,9 @@ if (app) {
   volume.toggleAttribute("muted", currentMuted);
   dock.append(nowPlaying, transport, progress, volume);
 
+  const titlebar = document.createElement("window-titlebar");
   layout.append(sidebar, main);
-  app.replaceChildren(gradientCanvas, layout, searchView, dock);
+  app.replaceChildren(gradientCanvas, titlebar, layout, searchView, dock);
   transport.querySelector(".transport-shuffle")?.toggleAttribute("toggled", shuffle);
   transport.querySelector(".transport-repeat")?.toggleAttribute("toggled", repeat);
 
@@ -489,22 +501,37 @@ if (app) {
       .catch(() => {});
   };
 
-  const playTrackItem = (track: Track): void => {
+  const CROSSFADE_MS = 1000;
+  const CROSSFADE_MIN_TRACK_MS = 5000;
+  let crossfadeTriggeredForId: string | null = null;
+  let activePlaySeq = 0;
+
+  const playTrackItem = (
+    track: Track,
+    crossfadeMs = isPlaying && !currentTrackFailed ? CROSSFADE_MS : 0,
+    initialPositionMs = 0,
+  ): void => {
+    const playSeq = ++activePlaySeq;
+    pendingRestorePlay = false;
+    pendingRestoreSeekMs = initialPositionMs > 0 ? initialPositionMs : null;
     currentTrack = track;
+    crossfadeTriggeredForId = null;
     currentTrackFailed = false;
     actualListenedMs = 0;
     playTickWallMs = null;
     setNowPlaying(track);
+    lastPositionMs = initialPositionMs;
     saveSession();
     searchView.setActiveTrackId(track.id);
     prefetchedForIndex = -1;
-    lastPositionMs = 0;
-    progress.setAttribute("position", "0");
+    progress.setAttribute("position", String(Math.round(initialPositionMs / 1000)));
     progress.setAttribute("duration", String(Math.round(track.duration_ms / 1000)));
-    progress.toggleAttribute("loading", true);
+    if (crossfadeMs <= 0) {
+      progress.toggleAttribute("loading", true);
+    }
     transport.toggleAttribute("error", false);
     transport.removeAttribute("error-message");
-    void player.playTrack(track.id, track.duration_ms).catch((error) => {
+    void player.playTrack(track.id, track.duration_ms, crossfadeMs, playSeq).catch((error) => {
       const reason = String(error);
       console.error("playback failed", reason);
       currentTrackFailed = true;
@@ -518,7 +545,7 @@ if (app) {
     });
   };
 
-  const playAtIndex = (index: number, recordHistory = true): void => {
+  const playAtIndex = (index: number, recordHistory = true, crossfadeMs?: number): void => {
     const track = queue[index];
     if (!track) return;
     if (recordHistory && queueIndex >= 0 && queueIndex !== index) {
@@ -536,7 +563,7 @@ if (app) {
         exploreView.setSnapshot(radioSnapshot);
       }
     }
-    playTrackItem(track);
+    playTrackItem(track, crossfadeMs);
   };
 
   const nextIndex = (wrap: boolean): number => {
@@ -569,14 +596,8 @@ if (app) {
     if (idx >= 0) playAtIndex(idx);
   };
 
-  const playPrev = (forcePrevious = false): void => {
+  const playPrev = (): void => {
     if (queue.length === 0) return;
-    if (!forcePrevious && lastPositionMs > 3000) {
-      lastPositionMs = 0;
-      progress.setAttribute("position", "0");
-      void player.seek(0);
-      return;
-    }
     if (currentTrack) {
       submitCurrentListen(true, currentTrackFailed);
     }
@@ -913,10 +934,19 @@ if (app) {
       .catch(() => {});
   });
 
+  const resumeRestoredTrack = (): void => {
+    if (!currentTrack) return;
+    playTrackItem(currentTrack, 0, lastPositionMs);
+  };
+
   transport.addEventListener("transport-toggle", (event) => {
     const detail = (event as CustomEvent<{ playing: boolean }>).detail;
     if (detail.playing) {
-      void player.resume();
+      if (pendingRestorePlay && currentTrack && lastStatus === "idle") {
+        resumeRestoredTrack();
+      } else {
+        void player.resume();
+      }
     } else {
       void player.pause();
     }
@@ -948,6 +978,8 @@ if (app) {
     if (!currentTrack) return;
     if (isPlaying) {
       void player.pause();
+    } else if (pendingRestorePlay && lastStatus === "idle") {
+      resumeRestoredTrack();
     } else {
       void player.resume();
     }
@@ -955,17 +987,15 @@ if (app) {
 
   let skipTimer = 0;
   let skipDir: 1 | -1 = 1;
-  let skipForce = false;
-  const queueSkip = (dir: 1 | -1, force = false): void => {
+  const queueSkip = (dir: 1 | -1): void => {
     skipDir = dir;
-    skipForce = force;
     if (skipTimer) window.clearTimeout(skipTimer);
     skipTimer = window.setTimeout(() => {
       skipTimer = 0;
       if (skipDir === 1) {
         playNext(true, true);
       } else {
-        playPrev(skipForce);
+        playPrev();
       }
     }, 150);
   };
@@ -1041,7 +1071,7 @@ if (app) {
     if (is("MediaTrackPrevious") || key === "MediaTrackPrevious" || keyCode === 177) {
       event.preventDefault();
       transportPress("prev");
-      queueSkip(-1, true);
+      queueSkip(-1);
       return;
     }
 
@@ -1056,7 +1086,7 @@ if (app) {
     } else if (is("ArrowLeft") || key === "ArrowLeft" || keyCode === 37) {
       event.preventDefault();
       transportPress("prev");
-      queueSkip(-1, true);
+      queueSkip(-1);
     } else if (is("ArrowRight") || key === "ArrowRight" || keyCode === 39) {
       event.preventDefault();
       transportPress("next");
@@ -1103,9 +1133,14 @@ if (app) {
 
   if (currentTrack) {
     setNowPlaying(currentTrack);
+    lastPositionMs = Math.max(0, Math.min(lastPositionMs, currentTrack.duration_ms));
+    lastSavedPositionMs = lastPositionMs;
     progress.setAttribute("duration", String(Math.round(currentTrack.duration_ms / 1000)));
+    progress.setAttribute("position", String(Math.round(lastPositionMs / 1000)));
     searchView.setActiveTrackId(currentTrack.id);
   } else {
+    lastPositionMs = 0;
+    lastSavedPositionMs = 0;
     clearNowPlaying();
   }
   syncStreamQueue();
@@ -1128,7 +1163,11 @@ if (app) {
       playTickWallMs = performance.now();
     }
     lastPositionMs = detail.positionMs;
-    void player.seek(detail.positionMs);
+    progress.setAttribute("position", String(Math.round(detail.positionMs / 1000)));
+    saveSession();
+    if (!(pendingRestorePlay && lastStatus === "idle")) {
+      void player.seek(detail.positionMs);
+    }
   });
 
   volume.addEventListener("volume-change", (event) => {
@@ -1169,10 +1208,26 @@ if (app) {
   });
 
   const unlistenState = onPlayerState((state) => {
-    lastPositionMs = state.position_ms;
+    if (state.play_seq !== activePlaySeq) return;
+    if (pendingRestoreSeekMs !== null && state.status === "playing") {
+      const seekTarget = pendingRestoreSeekMs;
+      pendingRestoreSeekMs = null;
+      lastPositionMs = seekTarget;
+      progress.setAttribute("position", String(Math.round(seekTarget / 1000)));
+      void player.seek(seekTarget);
+    } else if (pendingRestoreSeekMs === null) {
+      lastPositionMs = state.position_ms;
+      progress.setAttribute("position", String(Math.round(state.position_ms / 1000)));
+    }
     progress.toggleAttribute("loading", state.status === "loading");
-    progress.setAttribute("position", String(Math.round(state.position_ms / 1000)));
     progress.setAttribute("duration", String(Math.round(state.duration_ms / 1000)));
+
+    if (
+      (state.status === "playing" && Math.abs(lastPositionMs - lastSavedPositionMs) >= 1000) ||
+      ((state.status === "paused" || state.status === "ended") && lastStatus !== state.status)
+    ) {
+      saveSession();
+    }
 
     const loading = state.status === "loading";
     const playing = state.status === "playing";
@@ -1211,6 +1266,24 @@ if (app) {
       prefetchNext();
     }
 
+    if (
+      playing &&
+      currentTrack &&
+      queue.length > 0 &&
+      crossfadeTriggeredForId !== currentTrack.id &&
+      state.duration_ms >= CROSSFADE_MIN_TRACK_MS
+    ) {
+      const remainingMs = state.duration_ms - state.position_ms;
+      if (remainingMs <= CROSSFADE_MS + 125) {
+        const targetIdx = repeat ? queueIndex : nextIndex(false);
+        if (targetIdx >= 0) {
+          crossfadeTriggeredForId = currentTrack.id;
+          submitCurrentListen(false, currentTrackFailed);
+          playAtIndex(targetIdx, !repeat, CROSSFADE_MS);
+        }
+      }
+    }
+
     if (state.status === "ended" && lastStatus !== "ended" && queue.length > 0) {
       submitCurrentListen(false, currentTrackFailed);
       if (repeat) {
@@ -1222,8 +1295,14 @@ if (app) {
     lastStatus = state.status;
   });
 
+  const onBeforeUnload = (): void => {
+    saveSession();
+  };
+  window.addEventListener("beforeunload", onBeforeUnload);
+
   import.meta.hot?.dispose(() => {
     if (skipTimer) window.clearTimeout(skipTimer);
+    window.removeEventListener("beforeunload", onBeforeUnload);
     window.removeEventListener("keydown", onKeyDown, true);
     unlistenReveal();
     unlistenRadio();

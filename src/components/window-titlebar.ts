@@ -1,0 +1,124 @@
+import { Component } from "../core/component";
+import { windowControls } from "../core/ipc";
+import "./window-titlebar.css";
+
+const MAXIMIZE_ICON = `
+  <svg class="titlebar__icon" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.25">
+    <rect x="2" y="2" width="8" height="8" rx="1.25" />
+  </svg>
+`;
+
+const RESTORE_ICON = `
+  <svg class="titlebar__icon" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.25">
+    <rect x="1.75" y="3.5" width="6.75" height="6.75" rx="1" />
+    <path d="M3.75 3.5V2.75a1 1 0 0 1 1-1h4.5a1 1 0 0 1 1 1v4.5a1 1 0 0 1-1 1H8.5" />
+  </svg>
+`;
+
+const template = document.createElement("template");
+template.innerHTML = `
+  <header class="titlebar" data-tauri-drag-region>
+    <div class="titlebar__brand" data-tauri-drag-region>
+      <span class="titlebar__dot" aria-hidden="true"></span>
+      <span class="titlebar__title" data-tauri-drag-region>MusicStreamer</span>
+    </div>
+    <div class="titlebar__controls">
+      <button class="titlebar__btn titlebar__btn--minimize" type="button" aria-label="Minimize" title="Minimize">
+        <svg class="titlebar__icon" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round">
+          <path d="M2 6h8" />
+        </svg>
+      </button>
+      <button class="titlebar__btn titlebar__btn--maximize" type="button" aria-label="Maximize" title="Maximize">
+        ${MAXIMIZE_ICON}
+      </button>
+      <button class="titlebar__btn titlebar__btn--close" type="button" aria-label="Close" title="Close">
+        <svg class="titlebar__icon" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round">
+          <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" />
+        </svg>
+      </button>
+    </div>
+  </header>
+`;
+
+export class WindowTitlebar extends Component {
+  private maximizeBtn: HTMLButtonElement | null = null;
+  private resizeRaf = 0;
+
+  private readonly onResize = (): void => {
+    if (this.resizeRaf) return;
+    this.resizeRaf = requestAnimationFrame(() => {
+      this.resizeRaf = 0;
+      void this.syncMaximized();
+    });
+  };
+
+  protected override render(): void {
+    if (!this.querySelector(".titlebar")) {
+      this.appendChild(template.content.cloneNode(true));
+      this.maximizeBtn = this.querySelector<HTMLButtonElement>(".titlebar__btn--maximize");
+
+      this.querySelector<HTMLButtonElement>(".titlebar__btn--minimize")?.addEventListener(
+        "click",
+        () => {
+          void windowControls.minimize().catch(() => {});
+        },
+      );
+
+      this.maximizeBtn?.addEventListener("click", () => {
+        void windowControls
+          .toggleMaximize()
+          .then((maximized) => this.applyMaximized(maximized))
+          .catch(() => {});
+      });
+
+      this.querySelector<HTMLButtonElement>(".titlebar__btn--close")?.addEventListener(
+        "click",
+        () => {
+          void windowControls.close().catch(() => {});
+        },
+      );
+
+      this.querySelector<HTMLElement>(".titlebar")?.addEventListener("dblclick", (event) => {
+        if ((event.target as HTMLElement).closest(".titlebar__controls")) return;
+        void windowControls
+          .toggleMaximize()
+          .then((maximized) => this.applyMaximized(maximized))
+          .catch(() => {});
+      });
+    }
+
+    window.addEventListener("resize", this.onResize);
+    void this.syncMaximized();
+  }
+
+  disconnectedCallback(): void {
+    window.removeEventListener("resize", this.onResize);
+    if (this.resizeRaf) {
+      cancelAnimationFrame(this.resizeRaf);
+      this.resizeRaf = 0;
+    }
+  }
+
+  private async syncMaximized(): Promise<void> {
+    try {
+      const maximized = await windowControls.isMaximized();
+      this.applyMaximized(maximized);
+    } catch {
+      // Ignore outside Tauri (e.g. plain browser preview)
+    }
+  }
+
+  private applyMaximized(maximized: boolean): void {
+    document.body.dataset.maximized = maximized ? "true" : "false";
+    this.toggleAttribute("maximized", maximized);
+    if (!this.maximizeBtn) return;
+    this.maximizeBtn.innerHTML = maximized ? RESTORE_ICON : MAXIMIZE_ICON;
+    const label = maximized ? "Restore" : "Maximize";
+    this.maximizeBtn.setAttribute("aria-label", label);
+    this.maximizeBtn.setAttribute("title", label);
+  }
+}
+
+if (!customElements.get("window-titlebar")) {
+  customElements.define("window-titlebar", WindowTitlebar);
+}

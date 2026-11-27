@@ -52,6 +52,7 @@ pub struct PlayerState {
     pub position_ms: u64,
     pub duration_ms: u64,
     pub volume: f32,
+    pub play_seq: u64,
 }
 
 pub type StateFn = Arc<dyn Fn(PlayerState) + Send + Sync>;
@@ -63,6 +64,8 @@ pub enum EngineCommand {
         duration_ms: u64,
         is_hls: bool,
         prefetched: Option<Arc<HlsSession>>,
+        crossfade_ms: u64,
+        play_seq: u64,
     },
     Pause,
     Resume,
@@ -219,14 +222,21 @@ impl Drop for DecoderSession {
     }
 }
 
+struct FadingOutTrack {
+    player: Player,
+    session: DecoderSession,
+}
+
 struct EngineState {
     stream: Option<MixerDeviceSink>,
     player: Option<Player>,
     session: Option<DecoderSession>,
+    fading_out: Option<FadingOutTrack>,
     url: String,
     is_hls: bool,
     duration_ms: u64,
     volume: f32,
+    play_seq: u64,
     status: PlaybackStatus,
     last_emit: Instant,
     last_peaks_packed: u32,
@@ -240,10 +250,12 @@ impl EngineState {
             stream: None,
             player: None,
             session: None,
+            fading_out: None,
             url: String::new(),
             is_hls: false,
             duration_ms: 0,
             volume: 1.0,
+            play_seq: 0,
             status: PlaybackStatus::Idle,
             last_emit: Instant::now(),
             last_peaks_packed: 0,
@@ -300,6 +312,7 @@ impl EngineState {
             position_ms: self.position_ms(),
             duration_ms: self.duration_ms,
             volume: self.volume,
+            play_seq: self.play_seq,
         };
         self.last_emit = Instant::now();
         state_fn(state);
@@ -333,12 +346,27 @@ impl EngineState {
         Ok(())
     }
 
-    fn start_playback(&mut self, prefetched: Option<Arc<HlsSession>>, state_fn: &StateFn) {
+    fn start_playback(
+        &mut self,
+        prefetched: Option<Arc<HlsSession>>,
+        crossfade_ms: u64,
+        state_fn: &StateFn,
+    ) {
+        let should_crossfade = crossfade_ms > 0
+            && self.status == PlaybackStatus::Playing
+            && self.player.is_some()
+            && self.session.is_some();
+
         self.startup_active.store(true, Ordering::Release);
-        self.status = PlaybackStatus::Loading;
-        self.emit(state_fn);
+        if !should_crossfade {
+            self.status = PlaybackStatus::Loading;
+            self.emit(state_fn);
+        }
 
         if let Err(err) = self.ensure_stream() {
+            if should_crossfade {
+                self.stop_internal();
+            }
             self.startup_active.store(false, Ordering::Release);
             self.status = PlaybackStatus::Error(err.to_string());
             self.emit(state_fn);
@@ -348,6 +376,9 @@ impl EngineState {
         let player = match self.stream.as_ref() {
             Some(stream) => Player::connect_new(stream.mixer()),
             None => {
+                if should_crossfade {
+                    self.stop_internal();
+                }
                 self.startup_active.store(false, Ordering::Release);
                 self.status = PlaybackStatus::Error("audio stream unavailable".to_string());
                 self.emit(state_fn);
@@ -371,18 +402,43 @@ impl EngineState {
                 if self.duration_ms == 0 && resolved_dur_ms > 0 {
                     self.duration_ms = resolved_dur_ms;
                 }
+                let fade_ms = if should_crossfade {
+                    self.stop_fading_out();
+                    if let (Some(old_player), Some(old_session)) =
+                        (self.player.take(), self.session.take())
+                    {
+                        let clamped = crossfade_ms.min(u32::MAX as u64) as u32;
+                        old_session.ring.request_fade_out(clamped);
+                        self.fading_out = Some(FadingOutTrack {
+                            player: old_player,
+                            session: old_session,
+                        });
+                        clamped
+                    } else {
+                        0
+                    }
+                } else {
+                    0
+                };
                 player.set_volume(self.volume);
-                player.append(RingOutputSource::new(session.ring.clone()));
+                player.append(RingOutputSource::new_with_fade(
+                    session.ring.clone(),
+                    fade_ms,
+                ));
                 self.player = Some(player);
                 self.session = Some(session);
                 self.status = PlaybackStatus::Playing;
                 tracing::info!(
                     startup_ms = t_total.elapsed().as_millis(),
                     is_hls = use_hls,
+                    crossfade_ms = fade_ms,
                     "audible playback started"
                 );
             }
             Err(err) => {
+                if should_crossfade {
+                    self.stop_internal();
+                }
                 self.status = PlaybackStatus::Error(err.to_string());
             }
         }
@@ -397,15 +453,25 @@ impl EngineState {
                 duration_ms,
                 is_hls,
                 prefetched,
+                crossfade_ms,
+                play_seq,
             } => {
-                self.stop_internal();
+                let will_crossfade = crossfade_ms > 0
+                    && self.status == PlaybackStatus::Playing
+                    && self.player.is_some()
+                    && self.session.is_some();
+                if !will_crossfade {
+                    self.stop_internal();
+                }
                 self.url = url;
                 self.duration_ms = duration_ms;
                 self.is_hls = is_hls;
-                self.start_playback(prefetched, state_fn);
+                self.play_seq = play_seq;
+                self.start_playback(prefetched, crossfade_ms, state_fn);
             }
             EngineCommand::Pause => {
                 if self.player.is_some() && self.status == PlaybackStatus::Playing {
+                    self.stop_fading_out();
                     if let Some(session) = &self.session {
                         session.ring.request_tape_stop();
                     } else if let Some(player) = &self.player {
@@ -428,12 +494,16 @@ impl EngineState {
                 }
             }
             EngineCommand::Seek { position_ms } => {
+                self.stop_fading_out();
                 self.seek(position_ms, state_fn);
             }
             EngineCommand::SetVolume { volume } => {
                 self.volume = volume.clamp(0.0, 1.0);
                 if let Some(player) = &self.player {
                     player.set_volume(self.volume);
+                }
+                if let Some(fading) = &self.fading_out {
+                    fading.player.set_volume(self.volume);
                 }
                 self.emit(state_fn);
             }
@@ -472,6 +542,14 @@ impl EngineState {
     }
 
     fn tick(&mut self, state_fn: &StateFn) {
+        if self
+            .fading_out
+            .as_ref()
+            .is_some_and(|f| f.player.empty())
+        {
+            self.stop_fading_out();
+        }
+
         if self.status == PlaybackStatus::Paused
             && self
                 .session
@@ -501,7 +579,15 @@ impl EngineState {
         }
     }
 
+    fn stop_fading_out(&mut self) {
+        if let Some(mut fading) = self.fading_out.take() {
+            fading.session.stop();
+            fading.player.clear();
+        }
+    }
+
     fn stop_internal(&mut self) {
+        self.stop_fading_out();
         if let Some(mut session) = self.session.take() {
             let underruns = session.ring.underruns();
             if underruns > 0 {
