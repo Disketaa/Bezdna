@@ -512,7 +512,9 @@ mod tests {
                 .await;
             assert!(r.genres.is_empty());
             assert_eq!(r.source, "unknown");
-            assert!(enricher.get_cached(&canonical_track_key("Unknown", "Track")).is_some());
+            assert!(enricher
+                .get_cached(&canonical_track_key("Unknown", "Track"))
+                .is_some());
         });
     }
 
@@ -532,7 +534,9 @@ mod tests {
                 .resolve(&provider, "Dora", "Doradura", &[], &[], None, &cancel)
                 .await;
             assert!(r.genres.is_empty());
-            assert!(enricher.get_cached(&canonical_track_key("Dora", "Doradura")).is_none());
+            assert!(enricher
+                .get_cached(&canonical_track_key("Dora", "Doradura"))
+                .is_none());
         });
     }
 

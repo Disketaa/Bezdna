@@ -4,7 +4,8 @@ use serde::Serialize;
 use tauri::{Emitter, State};
 
 use crate::audio::hls_reader::HlsSession;
-use crate::audio::{is_hls_url, EngineCommand, PrefetchEntry};
+use crate::audio::loudness::AudioSettings;
+use crate::audio::{analyze_prefetched_hls, is_hls_url, EngineCommand, PrefetchEntry};
 use crate::error::AppError;
 use crate::recommendations::{
     FeedbackType, PopularityTier, RadioMode, RadioQueueSnapshot, RadioTrackItem,
@@ -42,9 +43,8 @@ pub async fn play_track(
     if play_seq > 0 {
         state.latest_play_seq.store(play_seq, Ordering::Release);
     }
-    let is_superseded = || {
-        play_seq > 0 && state.latest_play_seq.load(Ordering::Acquire) != play_seq
-    };
+    let is_superseded =
+        || play_seq > 0 && state.latest_play_seq.load(Ordering::Acquire) != play_seq;
 
     if let Some(hit) = state.prefetch.take_if_matches(&track_id) {
         if is_superseded() {
@@ -52,6 +52,7 @@ pub async fn play_track(
         }
         tracing::info!(track_id = %track_id, is_hls = hit.is_hls, "prefetch hit on play_track");
         state.engine.send(EngineCommand::Play {
+            track_id,
             url: hit.url,
             duration_ms,
             is_hls: hit.is_hls,
@@ -81,6 +82,7 @@ pub async fn play_track(
         match opened {
             Ok(session) => {
                 state.engine.send(EngineCommand::Play {
+                    track_id,
                     url: info.url,
                     duration_ms,
                     is_hls: true,
@@ -99,6 +101,7 @@ pub async fn play_track(
                 }
                 let fresh_hls = fresh.mime == "audio/mpegurl" || is_hls_url(&fresh.url);
                 state.engine.send(EngineCommand::Play {
+                    track_id,
                     url: fresh.url,
                     duration_ms,
                     is_hls: fresh_hls,
@@ -112,6 +115,7 @@ pub async fn play_track(
     }
 
     state.engine.send(EngineCommand::Play {
+        track_id,
         url: info.url,
         duration_ms,
         is_hls: false,
@@ -153,6 +157,15 @@ pub async fn prefetch_track(state: State<'_, AppState>, track_id: String) -> Res
     };
 
     if !state.engine.startup_active.load(Ordering::Acquire) {
+        if let Some(ref session) = hls {
+            let db = state.db.clone();
+            let tid = track_id.clone();
+            let url = info.url.clone();
+            let hls_ref = session.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                analyze_prefetched_hls(&db, &tid, &url, &hls_ref);
+            });
+        }
         state.prefetch.set(PrefetchEntry {
             track_id,
             url: info.url,
@@ -494,6 +507,26 @@ pub fn recommendation_set_token(
     token: Option<String>,
 ) -> Result<RecommendationSettingsSnapshot, AppError> {
     state.recommendations.set_listenbrainz_token(token)
+}
+
+#[tauri::command]
+pub fn audio_settings_get(state: State<'_, AppState>) -> AudioSettings {
+    state.engine.loudness_settings.load()
+}
+
+#[tauri::command]
+pub fn audio_settings_set(
+    state: State<'_, AppState>,
+    settings: AudioSettings,
+) -> Result<AudioSettings, AppError> {
+    let clean = settings.sanitized();
+    let json = serde_json::to_string(&clean)
+        .map_err(|err| AppError::Config(format!("serialize audio settings: {err}")))?;
+    state.db.set_setting("audio_loudness_settings", &json)?;
+    state
+        .engine
+        .send(EngineCommand::UpdateLoudnessSettings(clean));
+    Ok(clean)
 }
 
 #[cfg(test)]

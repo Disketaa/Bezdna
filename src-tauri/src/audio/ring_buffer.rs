@@ -14,6 +14,9 @@ use std::time::Duration;
 use rodio::source::SeekError;
 use rodio::Source;
 
+use super::loudness::{
+    compute_normalization_gain_db, AtomicLoudnessSettings, AudioDspProcessor, AudioSettings,
+};
 use super::peaks::PeakAnalyzer;
 
 /// Batch size popped from the ring under one mutex lock (~5.8 ms at 44.1 kHz stereo).
@@ -48,6 +51,10 @@ pub struct PcmRing {
     peaks: AtomicU32,
     tape_mode: AtomicU8,
     fade_out_ms: AtomicU32,
+    loudness_settings: Arc<AtomicLoudnessSettings>,
+    measured_lufs_bits: AtomicU32,
+    short_term_lufs_bits: AtomicU32,
+    active_secs_bits: AtomicU32,
 }
 
 impl PcmRing {
@@ -56,6 +63,22 @@ impl PcmRing {
         channels: NonZeroU16,
         sample_rate: NonZeroU32,
         total_duration: Option<Duration>,
+    ) -> Arc<Self> {
+        Self::new_with_loudness(
+            capacity_samples,
+            channels,
+            sample_rate,
+            total_duration,
+            AtomicLoudnessSettings::new(AudioSettings::default()),
+        )
+    }
+
+    pub fn new_with_loudness(
+        capacity_samples: usize,
+        channels: NonZeroU16,
+        sample_rate: NonZeroU32,
+        total_duration: Option<Duration>,
+        loudness_settings: Arc<AtomicLoudnessSettings>,
     ) -> Arc<Self> {
         let cap = capacity_samples.max(OUTPUT_BATCH * 4);
         Arc::new(Self {
@@ -77,7 +100,36 @@ impl PcmRing {
             peaks: AtomicU32::new(0),
             tape_mode: AtomicU8::new(TAPE_NORMAL),
             fade_out_ms: AtomicU32::new(0),
+            loudness_settings,
+            measured_lufs_bits: AtomicU32::new(f32::NAN.to_bits()),
+            short_term_lufs_bits: AtomicU32::new(f32::NAN.to_bits()),
+            active_secs_bits: AtomicU32::new(0.0f32.to_bits()),
         })
+    }
+
+    #[inline]
+    pub fn set_loudness_estimate(
+        &self,
+        integrated_lufs: f32,
+        short_term_lufs: f32,
+        active_secs: f32,
+    ) {
+        self.measured_lufs_bits
+            .store(integrated_lufs.to_bits(), Ordering::Release);
+        self.short_term_lufs_bits
+            .store(short_term_lufs.to_bits(), Ordering::Release);
+        self.active_secs_bits
+            .store(active_secs.to_bits(), Ordering::Release);
+    }
+
+    #[inline]
+    pub fn current_target_gain_and_settings(&self) -> (f32, AudioSettings) {
+        let settings = self.loudness_settings.load();
+        let integrated = f32::from_bits(self.measured_lufs_bits.load(Ordering::Acquire)) as f64;
+        let short_term = f32::from_bits(self.short_term_lufs_bits.load(Ordering::Acquire)) as f64;
+        let active_secs = f32::from_bits(self.active_secs_bits.load(Ordering::Acquire)) as f64;
+        let gain_db = compute_normalization_gain_db(integrated, short_term, active_secs, settings);
+        (gain_db, settings)
     }
 
     /// Push interleaved samples from the decoder thread, blocking while full unless closed.
@@ -216,6 +268,9 @@ pub struct RingOutputSource {
     local_gen: u64,
     in_underrun: bool,
     analyzer: PeakAnalyzer,
+    dsp: AudioDspProcessor,
+    #[cfg(test)]
+    bypass_dsp_for_test: bool,
     tape_active: bool,
     tape_rate: f32,
     tape_progress: f32,
@@ -245,7 +300,11 @@ impl RingOutputSource {
         } else {
             0
         };
+        let (initial_gain_db, _) = ring.current_target_gain_and_settings();
         Self {
+            dsp: AudioDspProcessor::new(sample_rate, ring.channels.get(), initial_gain_db),
+            #[cfg(test)]
+            bypass_dsp_for_test: false,
             ring,
             local: Vec::with_capacity(OUTPUT_BATCH),
             cursor: 0,
@@ -316,6 +375,19 @@ impl RingOutputSource {
 
         let (popped, ended) = self.ring.pop_batch(&mut self.local, OUTPUT_BATCH);
         if popped > 0 {
+            #[cfg(test)]
+            let run_dsp = !self.bypass_dsp_for_test;
+            #[cfg(not(test))]
+            let run_dsp = true;
+            if run_dsp {
+                let (target_gain_db, settings) = self.ring.current_target_gain_and_settings();
+                self.dsp.process_interleaved(
+                    &mut self.local[..popped],
+                    target_gain_db,
+                    settings.ceiling_dbtp,
+                    settings.prevent_clipping,
+                );
+            }
             self.analyzer.process_interleaved(
                 &self.local[..popped],
                 self.ring.channels.get() as usize,
@@ -479,6 +551,8 @@ impl Iterator for RingOutputSource {
             self.cursor = 0;
             self.local_gen = cur_gen;
             self.analyzer.reset();
+            let (gain_db, _) = self.ring.current_target_gain_and_settings();
+            self.dsp.reset(gain_db);
             self.tape_active = false;
             self.tape_primed = false;
             self.tape_rate = 1.0;
@@ -544,6 +618,7 @@ mod tests {
         let ring = PcmRing::new(4096, ch, sr, None);
         assert!(ring.push(&[0.25, -0.25, 0.5, -0.5]));
         let mut src = RingOutputSource::new(ring.clone());
+        src.bypass_dsp_for_test = true;
 
         assert_eq!(src.next(), Some(0.25));
         assert_eq!(src.next(), Some(-0.25));
@@ -583,6 +658,7 @@ mod tests {
         assert!(ring.push(&pcm));
 
         let mut src = RingOutputSource::new(ring.clone());
+        src.bypass_dsp_for_test = true;
         // Warm normal playback
         for _ in 0..200 {
             assert!(src.next().is_some());
@@ -617,6 +693,7 @@ mod tests {
         assert!(ring.push(&pcm));
 
         let mut src = RingOutputSource::new_with_fade(ring.clone(), 100);
+        src.bypass_dsp_for_test = true;
         // First frame starts at gain 0.0
         assert_eq!(src.next(), Some(0.0));
         assert_eq!(src.next(), Some(0.0));
@@ -626,7 +703,10 @@ mod tests {
         for _ in 0..198 {
             last = src.next().unwrap();
         }
-        assert!(last > 0.98, "expected near-unity at end of fade-in, got {last}");
+        assert!(
+            last > 0.98,
+            "expected near-unity at end of fade-in, got {last}"
+        );
 
         // Next sample is full unity
         assert!((src.next().unwrap() - 1.0).abs() < 1e-6);

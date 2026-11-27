@@ -9,6 +9,7 @@
 
 pub mod hls_reader;
 pub mod http_reader;
+pub mod loudness;
 pub mod peaks;
 pub mod ring_buffer;
 pub mod symphonia_source;
@@ -23,10 +24,15 @@ use rodio::stream::{DeviceSinkBuilder, MixerDeviceSink};
 use rodio::{Player, Source};
 use serde::Serialize;
 
+use crate::db::{Database, LoudnessCacheEntry};
 use crate::error::AppError;
 use crate::http_pool::HttpPool;
 use hls_reader::HlsSession;
 use http_reader::HttpRangeReader;
+use loudness::{
+    compute_normalization_gain_db, AtomicLoudnessSettings, AudioSettings, LoudnessAnalyzer,
+    LOUDNESS_ALGORITHM_VERSION,
+};
 use ring_buffer::{PcmRing, RingOutputSource, TAPE_PAUSED, TAPE_STOPPING};
 use symphonia_source::SymphoniaSource;
 
@@ -60,6 +66,7 @@ pub type PeaksFn = Arc<dyn Fn([u8; 4]) + Send + Sync>;
 
 pub enum EngineCommand {
     Play {
+        track_id: String,
         url: String,
         duration_ms: u64,
         is_hls: bool,
@@ -75,6 +82,7 @@ pub enum EngineCommand {
     SetVolume {
         volume: f32,
     },
+    UpdateLoudnessSettings(AudioSettings),
     Stop,
 }
 
@@ -140,23 +148,50 @@ impl PrefetchSlot {
 pub struct AudioEngine {
     tx: Sender<EngineCommand>,
     pub startup_active: Arc<AtomicBool>,
+    pub loudness_settings: Arc<AtomicLoudnessSettings>,
 }
 
 impl AudioEngine {
-    pub fn new(state_fn: StateFn, peaks_fn: PeaksFn, pool: HttpPool) -> Self {
+    pub fn new(
+        state_fn: StateFn,
+        peaks_fn: PeaksFn,
+        pool: HttpPool,
+        db: Option<Database>,
+        initial_settings: AudioSettings,
+    ) -> Self {
         let (tx, rx) = std::sync::mpsc::channel();
         let startup_active = Arc::new(AtomicBool::new(false));
         let startup_flag = startup_active.clone();
+        let loudness_settings = AtomicLoudnessSettings::new(initial_settings);
+        let engine_settings = loudness_settings.clone();
         if let Err(err) = thread::Builder::new()
             .name("audio-engine".to_string())
-            .spawn(move || run_engine(rx, state_fn, peaks_fn, pool, startup_flag))
+            .spawn(move || {
+                run_engine(
+                    rx,
+                    state_fn,
+                    peaks_fn,
+                    pool,
+                    db,
+                    engine_settings,
+                    startup_flag,
+                )
+            })
         {
             tracing::error!(error = %err, "failed to spawn audio engine thread");
         }
-        Self { tx, startup_active }
+        Self {
+            tx,
+            startup_active,
+            loudness_settings,
+        }
     }
 
     pub fn send(&self, command: EngineCommand) {
+        if let EngineCommand::UpdateLoudnessSettings(settings) = command {
+            self.loudness_settings.update(settings);
+            return;
+        }
         let _ = self.tx.send(command);
     }
 }
@@ -166,9 +201,11 @@ fn run_engine(
     state_fn: StateFn,
     peaks_fn: PeaksFn,
     pool: HttpPool,
+    db: Option<Database>,
+    loudness_settings: Arc<AtomicLoudnessSettings>,
     startup_active: Arc<AtomicBool>,
 ) {
-    let mut engine = EngineState::new(pool, startup_active);
+    let mut engine = EngineState::new(pool, db, loudness_settings, startup_active);
     loop {
         let wait = if engine.is_active_loop() {
             PEAK_TICK
@@ -232,6 +269,7 @@ struct EngineState {
     player: Option<Player>,
     session: Option<DecoderSession>,
     fading_out: Option<FadingOutTrack>,
+    track_id: String,
     url: String,
     is_hls: bool,
     duration_ms: u64,
@@ -241,16 +279,24 @@ struct EngineState {
     last_emit: Instant,
     last_peaks_packed: u32,
     pool: HttpPool,
+    db: Option<Database>,
+    loudness_settings: Arc<AtomicLoudnessSettings>,
     startup_active: Arc<AtomicBool>,
 }
 
 impl EngineState {
-    fn new(pool: HttpPool, startup_active: Arc<AtomicBool>) -> Self {
+    fn new(
+        pool: HttpPool,
+        db: Option<Database>,
+        loudness_settings: Arc<AtomicLoudnessSettings>,
+        startup_active: Arc<AtomicBool>,
+    ) -> Self {
         Self {
             stream: None,
             player: None,
             session: None,
             fading_out: None,
+            track_id: String::new(),
             url: String::new(),
             is_hls: false,
             duration_ms: 0,
@@ -260,6 +306,8 @@ impl EngineState {
             last_emit: Instant::now(),
             last_peaks_packed: 0,
             pool,
+            db,
+            loudness_settings,
             startup_active,
         }
     }
@@ -389,12 +437,19 @@ impl EngineState {
         let t_total = Instant::now();
         let use_hls = self.is_hls || is_hls_url(&self.url);
 
-        let setup_res = start_decoder_session(
+        let setup_res = start_decoder_session_with_loudness(
             self.pool.clone(),
             self.url.clone(),
             use_hls,
             prefetched,
             self.duration_ms,
+            if self.track_id.is_empty() {
+                None
+            } else {
+                Some(self.track_id.clone())
+            },
+            self.db.clone(),
+            self.loudness_settings.clone(),
         );
 
         match setup_res {
@@ -449,6 +504,7 @@ impl EngineState {
     fn handle(&mut self, command: EngineCommand, state_fn: &StateFn) {
         match command {
             EngineCommand::Play {
+                track_id,
                 url,
                 duration_ms,
                 is_hls,
@@ -463,6 +519,7 @@ impl EngineState {
                 if !will_crossfade {
                     self.stop_internal();
                 }
+                self.track_id = track_id;
                 self.url = url;
                 self.duration_ms = duration_ms;
                 self.is_hls = is_hls;
@@ -507,6 +564,9 @@ impl EngineState {
                 }
                 self.emit(state_fn);
             }
+            EngineCommand::UpdateLoudnessSettings(settings) => {
+                self.loudness_settings.update(settings);
+            }
             EngineCommand::Stop => {
                 self.stop_internal();
                 self.status = PlaybackStatus::Idle;
@@ -542,11 +602,7 @@ impl EngineState {
     }
 
     fn tick(&mut self, state_fn: &StateFn) {
-        if self
-            .fading_out
-            .as_ref()
-            .is_some_and(|f| f.player.empty())
-        {
+        if self.fading_out.as_ref().is_some_and(|f| f.player.empty()) {
             self.stop_fading_out();
         }
 
@@ -602,12 +658,124 @@ impl EngineState {
     }
 }
 
+pub fn parse_track_identity(track_id: &str, url: &str, is_hls: bool) -> (String, String, String) {
+    let provider = track_id
+        .split_once(':')
+        .map(|(p, _)| p)
+        .filter(|p| !p.is_empty())
+        .unwrap_or("soundcloud")
+        .to_string();
+
+    let stream_version = extract_stream_version(url, is_hls);
+    (provider, track_id.to_string(), stream_version)
+}
+
+fn extract_stream_version(url: &str, is_hls: bool) -> String {
+    let kind = if is_hls { "hls" } else { "http" };
+    if let Ok(parsed) = url::Url::parse(url) {
+        for seg in parsed.path().split('/') {
+            let lower = seg.to_ascii_lowercase();
+            if lower.contains("aac_")
+                || lower.contains("opus_")
+                || lower.contains("mp3_")
+                || lower.ends_with(".mp3")
+                || lower.ends_with(".m4a")
+                || lower.ends_with(".opus")
+            {
+                return format!("{kind}:{lower}");
+            }
+        }
+    }
+    kind.to_string()
+}
+
+/// Analyze already-buffered startup HLS segments during prefetch (non-blocking for playback)
+/// and store a preliminary loudness estimate in SQLite if no complete entry exists.
+pub fn analyze_prefetched_hls(db: &Database, track_id: &str, url: &str, hls: &Arc<HlsSession>) {
+    let (provider, tid, stream_version) = parse_track_identity(track_id, url, true);
+    if let Ok(Some(existing)) =
+        db.get_loudness_cache(&provider, &tid, &stream_version, LOUDNESS_ALGORITHM_VERSION)
+    {
+        if existing.is_complete || existing.analyzed_duration_ms >= 2_000 {
+            return;
+        }
+    }
+
+    let reader = Box::new(hls.reader_from_segment(0));
+    let Ok(mut decoder) = SymphoniaSource::try_new(reader) else {
+        return;
+    };
+    let sr = decoder.sample_rate().get();
+    let ch = decoder.channels().get();
+    let Some(mut analyzer) = LoudnessAnalyzer::new(sr, ch) else {
+        return;
+    };
+
+    // Analyze up to ~2.5 seconds of prefetched audio (already in memory from wait_for_startup).
+    let max_ms = 2_500u64;
+    while analyzer.analyzed_duration_ms() < max_ms {
+        let Some(pkt) = decoder.next_packet_samples() else {
+            if analyzer.can_mark_complete() {
+                analyzer.mark_complete();
+            }
+            break;
+        };
+        analyzer.push_interleaved(pkt);
+    }
+
+    if analyzer.analyzed_duration_ms() >= 400 {
+        let snap = analyzer.snapshot();
+        if snap.integrated_lufs.is_finite() {
+            let rec_gain = compute_normalization_gain_db(
+                snap.integrated_lufs,
+                snap.short_term_lufs,
+                snap.active_secs,
+                AudioSettings::default(),
+            );
+            let _ = db.upsert_loudness_cache(&LoudnessCacheEntry {
+                provider,
+                track_id: tid,
+                stream_version,
+                algorithm_version: LOUDNESS_ALGORITHM_VERSION,
+                integrated_lufs: snap.integrated_lufs,
+                max_true_peak_dbtp: snap.max_true_peak_dbtp,
+                is_complete: snap.is_complete,
+                recommended_gain_db: rec_gain as f64,
+                analyzed_duration_ms: snap.analyzed_duration_ms,
+            });
+        }
+    }
+}
+
 pub fn start_decoder_session(
     pool: HttpPool,
     url: String,
     use_hls: bool,
     prefetched: Option<Arc<HlsSession>>,
     hint_duration_ms: u64,
+) -> Result<(DecoderSession, u64), AppError> {
+    start_decoder_session_with_loudness(
+        pool,
+        url,
+        use_hls,
+        prefetched,
+        hint_duration_ms,
+        None,
+        None,
+        AtomicLoudnessSettings::new(AudioSettings::default()),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn start_decoder_session_with_loudness(
+    pool: HttpPool,
+    url: String,
+    use_hls: bool,
+    prefetched: Option<Arc<HlsSession>>,
+    hint_duration_ms: u64,
+    track_id: Option<String>,
+    db: Option<Database>,
+    loudness_settings: Arc<AtomicLoudnessSettings>,
 ) -> Result<(DecoderSession, u64), AppError> {
     let t_reader = Instant::now();
     let (hls_opt, initial_reader): (
@@ -647,10 +815,49 @@ pub fn start_decoder_session(
         .unwrap_or(hint_duration_ms);
 
     let ring_capacity = sr.get() as usize * ch.get() as usize * PCM_RING_SECS;
-    let ring = PcmRing::new(ring_capacity, ch, sr, total_dur);
+    let ring =
+        PcmRing::new_with_loudness(ring_capacity, ch, sr, total_dur, loudness_settings.clone());
+
+    let track_identity = track_id
+        .as_deref()
+        .map(|tid| parse_track_identity(tid, &url, use_hls));
+
+    let mut cached_complete = false;
+    if let (Some(db_ref), Some((provider, tid, stream_ver))) = (&db, &track_identity) {
+        if let Ok(Some(entry)) =
+            db_ref.get_loudness_cache(provider, tid, stream_ver, LOUDNESS_ALGORITHM_VERSION)
+        {
+            cached_complete = entry.is_complete;
+            let active_secs = if entry.is_complete {
+                999.0f32
+            } else {
+                (entry.analyzed_duration_ms as f32 / 1000.0).min(10.0)
+            };
+            ring.set_loudness_estimate(
+                entry.integrated_lufs as f32,
+                f32::NEG_INFINITY,
+                active_secs,
+            );
+            tracing::debug!(
+                track_id = %tid,
+                lufs = entry.integrated_lufs,
+                complete = entry.is_complete,
+                "loaded cached loudness estimate"
+            );
+        }
+    }
+
+    let mut analyzer = if cached_complete {
+        None
+    } else {
+        LoudnessAnalyzer::new(sr.get(), ch.get())
+    };
 
     // Push the first already-decoded packet immediately into the ring.
     if let Some(first_pkt) = decoder.next_packet_samples() {
+        if let Some(a) = analyzer.as_mut() {
+            a.push_interleaved(first_pkt);
+        }
         ring.push(first_pkt);
     }
 
@@ -672,6 +879,10 @@ pub fn start_decoder_session(
                 dec_hls,
                 sr.get(),
                 ch.get(),
+                analyzer,
+                loudness_settings,
+                db,
+                track_identity,
             );
         })
         .map_err(|err| AppError::Audio(format!("spawn decoder thread: {err}")))?;
@@ -681,6 +892,7 @@ pub fn start_decoder_session(
         reader_ms,
         decoder_ms,
         buffered_samples = ring.buffered_samples(),
+        cached_complete,
         "decoder + ring startup ready"
     );
 
@@ -696,6 +908,7 @@ pub fn start_decoder_session(
     ))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_decoder_loop(
     mut decoder: SymphoniaSource,
     ring: Arc<PcmRing>,
@@ -704,8 +917,13 @@ fn run_decoder_loop(
     hls: Option<Arc<HlsSession>>,
     sample_rate: u32,
     channels: u16,
+    mut analyzer: Option<LoudnessAnalyzer>,
+    loudness_settings: Arc<AtomicLoudnessSettings>,
+    db: Option<Database>,
+    track_identity: Option<(String, String, String)>,
 ) {
     let mut eof = false;
+    let mut persisted_complete = false;
     while !cancel.load(Ordering::Acquire) {
         let cmd = if eof {
             match cmd_rx.recv() {
@@ -726,6 +944,10 @@ fn run_decoder_loop(
                             DecoderCmd::Stop => return,
                             DecoderCmd::Seek(ms) => target_ms = ms,
                         }
+                    }
+
+                    if let Some(a) = analyzer.as_mut() {
+                        a.mark_seek();
                     }
 
                     let sample_pos =
@@ -772,12 +994,99 @@ fn run_decoder_loop(
         }
 
         if let Some(samples) = decoder.next_packet_samples() {
+            if let Some(a) = analyzer.as_mut() {
+                a.push_interleaved(samples);
+                let settings = loudness_settings.load();
+                if a.maybe_update_gain(settings, false).is_some() {
+                    let snap = a.snapshot();
+                    ring.set_loudness_estimate(
+                        snap.integrated_lufs as f32,
+                        snap.short_term_lufs as f32,
+                        snap.active_secs as f32,
+                    );
+                }
+            }
             if !ring.push(samples) {
                 break;
             }
         } else {
+            if let Some(a) = analyzer.as_mut() {
+                if !persisted_complete {
+                    a.mark_complete();
+                    let snap = a.snapshot();
+                    if snap.integrated_lufs.is_finite() {
+                        ring.set_loudness_estimate(
+                            snap.integrated_lufs as f32,
+                            f32::NEG_INFINITY,
+                            if snap.is_complete {
+                                999.0
+                            } else {
+                                snap.active_secs as f32
+                            },
+                        );
+                        if let (Some(db_ref), Some((provider, tid, stream_ver))) =
+                            (&db, &track_identity)
+                        {
+                            let rec_gain = compute_normalization_gain_db(
+                                snap.integrated_lufs,
+                                snap.short_term_lufs,
+                                if snap.is_complete {
+                                    999.0
+                                } else {
+                                    snap.active_secs
+                                },
+                                AudioSettings::default(),
+                            );
+                            let _ = db_ref.upsert_loudness_cache(&LoudnessCacheEntry {
+                                provider: provider.clone(),
+                                track_id: tid.clone(),
+                                stream_version: stream_ver.clone(),
+                                algorithm_version: LOUDNESS_ALGORITHM_VERSION,
+                                integrated_lufs: snap.integrated_lufs,
+                                max_true_peak_dbtp: snap.max_true_peak_dbtp,
+                                is_complete: snap.is_complete,
+                                recommended_gain_db: rec_gain as f64,
+                                analyzed_duration_ms: snap.analyzed_duration_ms,
+                            });
+                        }
+                    }
+                    persisted_complete = true;
+                }
+            }
             ring.set_eof();
             eof = true;
+        }
+    }
+
+    // On early stop, persist partial estimate if we analyzed >= 5s sequentially.
+    if !persisted_complete {
+        if let Some(a) = analyzer.as_ref() {
+            if a.analyzed_duration_ms() >= 5_000 {
+                let snap = a.snapshot();
+                if snap.integrated_lufs.is_finite() {
+                    if let (Some(db_ref), Some((provider, tid, stream_ver))) =
+                        (&db, &track_identity)
+                    {
+                        let rec_gain = compute_normalization_gain_db(
+                            snap.integrated_lufs,
+                            snap.short_term_lufs,
+                            snap.active_secs,
+                            AudioSettings::default(),
+                        );
+                        let _ = db_ref.upsert_loudness_cache(&LoudnessCacheEntry {
+                            provider: provider.clone(),
+                            track_id: tid.clone(),
+                            stream_version: stream_ver.clone(),
+                            algorithm_version: LOUDNESS_ALGORITHM_VERSION,
+                            integrated_lufs: snap.integrated_lufs,
+                            max_true_peak_dbtp: snap.max_true_peak_dbtp,
+                            is_complete: false,
+                            recommended_gain_db: rec_gain as f64,
+                            analyzed_duration_ms: snap.analyzed_duration_ms,
+                        });
+                    }
+                }
+            }
         }
     }
 }

@@ -815,7 +815,9 @@ impl RecommendationProvider for ListenBrainzClient {
         }
 
         // Fallback to MusicBrainz recording search (works without token)
-        let parsed = self.search_mb_recordings(artist, title, "5", cancel).await?;
+        let parsed = self
+            .search_mb_recordings(artist, title, "5", cancel)
+            .await?;
         Ok(parsed.recordings.into_iter().next().and_then(|r| {
             let ac = r.artist_credit.first();
             let art = ac
@@ -968,7 +970,9 @@ impl RecommendationProvider for ListenBrainzClient {
         let rec_id = match known_mbid {
             Some(id) => id,
             None => {
-                let parsed = self.search_mb_recordings(artist, title, "1", cancel).await?;
+                let parsed = self
+                    .search_mb_recordings(artist, title, "1", cancel)
+                    .await?;
                 let Some(rec) = parsed.recordings.into_iter().next() else {
                     return Ok(None);
                 };
@@ -1425,7 +1429,10 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(meta1.source, "musicbrainz");
-        assert_eq!(meta1.tags, vec!["pop".to_string(), "russian pop".to_string()]);
+        assert_eq!(
+            meta1.tags,
+            vec!["pop".to_string(), "russian pop".to_string()]
+        );
 
         let meta2 = pool
             .runtime()

@@ -133,6 +133,14 @@ export interface RecommendationSettingsSnapshot {
   listening_events: number;
 }
 
+export interface AudioSettings {
+  normalization_enabled: boolean;
+  target_lufs: number;
+  prevent_clipping: boolean;
+  max_gain_db: number;
+  ceiling_dbtp: number;
+}
+
 export interface IpcEventMap {
   "player:state": PlayerState;
   "player:peaks": AudioPeaks;
@@ -258,6 +266,11 @@ export const player = {
 
   setListenBrainzToken: (token: string | null) =>
     invoke<RecommendationSettingsSnapshot>("recommendation_set_token", { token }),
+
+  getAudioSettings: () => invoke<AudioSettings>("audio_settings_get"),
+
+  setAudioSettings: (settings: AudioSettings) =>
+    invoke<AudioSettings>("audio_settings_set", { settings }),
 };
 
 export const windowControls = {

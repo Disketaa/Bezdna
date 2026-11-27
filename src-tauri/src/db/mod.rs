@@ -8,7 +8,7 @@ use rusqlite::Connection;
 
 use crate::error::AppError;
 
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 6;
 
 #[derive(Clone)]
 pub struct Database {
@@ -75,6 +75,10 @@ impl Database {
         }
         if version < 5 {
             apply_v5_migration(&conn)?;
+            conn.pragma_update(None, "user_version", 5i64)?;
+        }
+        if version < 6 {
+            apply_v6_migration(&conn)?;
             conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
         Ok(())
@@ -362,6 +366,131 @@ fn apply_v5_migration(conn: &Connection) -> Result<(), AppError> {
     Ok(())
 }
 
+fn apply_v6_migration(conn: &Connection) -> Result<(), AppError> {
+    conn.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS loudness_cache (
+            provider TEXT NOT NULL,
+            track_id TEXT NOT NULL,
+            stream_version TEXT NOT NULL,
+            algorithm_version INTEGER NOT NULL,
+            integrated_lufs REAL NOT NULL,
+            max_true_peak_dbtp REAL NOT NULL,
+            is_complete INTEGER NOT NULL DEFAULT 0,
+            recommended_gain_db REAL NOT NULL,
+            analyzed_duration_ms INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (provider, track_id, stream_version, algorithm_version)
+        );
+        CREATE INDEX IF NOT EXISTS idx_loudness_cache_updated ON loudness_cache(updated_at DESC);
+        "#,
+    )?;
+    Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LoudnessCacheEntry {
+    pub provider: String,
+    pub track_id: String,
+    pub stream_version: String,
+    pub algorithm_version: u32,
+    pub integrated_lufs: f64,
+    pub max_true_peak_dbtp: f64,
+    pub is_complete: bool,
+    pub recommended_gain_db: f64,
+    pub analyzed_duration_ms: u64,
+}
+
+impl Database {
+    pub fn get_loudness_cache(
+        &self,
+        provider: &str,
+        track_id: &str,
+        stream_version: &str,
+        algorithm_version: u32,
+    ) -> Result<Option<LoudnessCacheEntry>, AppError> {
+        self.with_conn(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT integrated_lufs, max_true_peak_dbtp, is_complete, recommended_gain_db, analyzed_duration_ms
+                 FROM loudness_cache
+                 WHERE provider = ?1 AND track_id = ?2 AND stream_version = ?3 AND algorithm_version = ?4",
+            )?;
+            let mut rows = stmt.query(rusqlite::params![
+                provider,
+                track_id,
+                stream_version,
+                algorithm_version as i64
+            ])?;
+            if let Some(row) = rows.next()? {
+                let complete: i64 = row.get(2)?;
+                let dur: i64 = row.get(4)?;
+                Ok(Some(LoudnessCacheEntry {
+                    provider: provider.to_string(),
+                    track_id: track_id.to_string(),
+                    stream_version: stream_version.to_string(),
+                    algorithm_version,
+                    integrated_lufs: row.get(0)?,
+                    max_true_peak_dbtp: row.get(1)?,
+                    is_complete: complete != 0,
+                    recommended_gain_db: row.get(3)?,
+                    analyzed_duration_ms: dur.max(0) as u64,
+                }))
+            } else {
+                Ok(None)
+            }
+        })
+    }
+
+    pub fn upsert_loudness_cache(&self, entry: &LoudnessCacheEntry) -> Result<(), AppError> {
+        self.with_conn(|conn| {
+            // Do not overwrite a complete measurement with a partial one.
+            conn.execute(
+                "INSERT INTO loudness_cache (
+                    provider, track_id, stream_version, algorithm_version,
+                    integrated_lufs, max_true_peak_dbtp, is_complete,
+                    recommended_gain_db, analyzed_duration_ms, updated_at
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                ON CONFLICT(provider, track_id, stream_version, algorithm_version) DO UPDATE SET
+                    integrated_lufs = CASE
+                        WHEN loudness_cache.is_complete = 1 AND excluded.is_complete = 0
+                        THEN loudness_cache.integrated_lufs
+                        ELSE excluded.integrated_lufs
+                    END,
+                    max_true_peak_dbtp = CASE
+                        WHEN loudness_cache.is_complete = 1 AND excluded.is_complete = 0
+                        THEN loudness_cache.max_true_peak_dbtp
+                        ELSE excluded.max_true_peak_dbtp
+                    END,
+                    is_complete = MAX(loudness_cache.is_complete, excluded.is_complete),
+                    recommended_gain_db = CASE
+                        WHEN loudness_cache.is_complete = 1 AND excluded.is_complete = 0
+                        THEN loudness_cache.recommended_gain_db
+                        ELSE excluded.recommended_gain_db
+                    END,
+                    analyzed_duration_ms = CASE
+                        WHEN loudness_cache.is_complete = 1 AND excluded.is_complete = 0
+                        THEN loudness_cache.analyzed_duration_ms
+                        ELSE excluded.analyzed_duration_ms
+                    END,
+                    updated_at = excluded.updated_at",
+                rusqlite::params![
+                    entry.provider,
+                    entry.track_id,
+                    entry.stream_version,
+                    entry.algorithm_version as i64,
+                    entry.integrated_lufs,
+                    entry.max_true_peak_dbtp,
+                    if entry.is_complete { 1i64 } else { 0i64 },
+                    entry.recommended_gain_db,
+                    entry.analyzed_duration_ms as i64,
+                    now_epoch(),
+                ],
+            )?;
+            Ok(())
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -375,5 +504,54 @@ mod tests {
             db.get_setting("discovery_depth").expect("get").as_deref(),
             Some("75")
         );
+    }
+
+    #[test]
+    fn loudness_cache_roundtrip_and_preserves_complete() {
+        let db = Database::open_in_memory().expect("in memory db");
+        let partial = LoudnessCacheEntry {
+            provider: "soundcloud".to_string(),
+            track_id: "sc:123".to_string(),
+            stream_version: "hls:aac".to_string(),
+            algorithm_version: 1,
+            integrated_lufs: -18.5,
+            max_true_peak_dbtp: -2.0,
+            is_complete: false,
+            recommended_gain_db: 4.5,
+            analyzed_duration_ms: 15_000,
+        };
+        db.upsert_loudness_cache(&partial).expect("upsert partial");
+        let got = db
+            .get_loudness_cache("soundcloud", "sc:123", "hls:aac", 1)
+            .expect("get")
+            .expect("some");
+        assert!(!got.is_complete);
+        assert!((got.integrated_lufs - (-18.5)).abs() < 1e-6);
+
+        let complete = LoudnessCacheEntry {
+            is_complete: true,
+            integrated_lufs: -16.0,
+            recommended_gain_db: 2.0,
+            analyzed_duration_ms: 180_000,
+            ..partial.clone()
+        };
+        db.upsert_loudness_cache(&complete)
+            .expect("upsert complete");
+        let got2 = db
+            .get_loudness_cache("soundcloud", "sc:123", "hls:aac", 1)
+            .expect("get2")
+            .expect("some2");
+        assert!(got2.is_complete);
+        assert!((got2.integrated_lufs - (-16.0)).abs() < 1e-6);
+
+        // Partial update must NOT overwrite a complete measurement
+        db.upsert_loudness_cache(&partial)
+            .expect("upsert partial again");
+        let got3 = db
+            .get_loudness_cache("soundcloud", "sc:123", "hls:aac", 1)
+            .expect("get3")
+            .expect("some3");
+        assert!(got3.is_complete);
+        assert!((got3.integrated_lufs - (-16.0)).abs() < 1e-6);
     }
 }

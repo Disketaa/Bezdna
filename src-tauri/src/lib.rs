@@ -13,6 +13,7 @@ pub mod sources;
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
+use audio::loudness::AudioSettings;
 use audio::PrefetchSlot;
 use db::Database;
 use http_pool::HttpPool;
@@ -26,6 +27,7 @@ pub struct AppState {
     pub engine: audio::AudioEngine,
     pub source: Arc<dyn MusicSource>,
     pub pool: HttpPool,
+    pub db: Database,
     pub prefetch: Arc<PrefetchSlot>,
     pub recommendations: RecommendationEngine,
     pub latest_play_seq: AtomicU64,
@@ -68,7 +70,20 @@ pub fn run() {
                 tracing::error!(error = %err, "failed to init pooled http client with proxy");
                 HttpPool::new(None).expect("http pool without proxy")
             });
-            let engine = audio::AudioEngine::new(state_fn, peaks_fn, pool.clone());
+            let initial_audio_settings = db
+                .get_setting("audio_loudness_settings")
+                .ok()
+                .flatten()
+                .and_then(|raw| serde_json::from_str::<AudioSettings>(&raw).ok())
+                .map(AudioSettings::sanitized)
+                .unwrap_or_default();
+            let engine = audio::AudioEngine::new(
+                state_fn,
+                peaks_fn,
+                pool.clone(),
+                Some(db.clone()),
+                initial_audio_settings,
+            );
             tracing::info!("primary source: soundcloud");
             let source: Arc<dyn MusicSource> = Arc::new(SoundCloudSource::from_pool(&pool));
             let prefetch = PrefetchSlot::new();
@@ -82,6 +97,7 @@ pub fn run() {
                 engine,
                 source,
                 pool,
+                db,
                 prefetch,
                 recommendations,
                 latest_play_seq: AtomicU64::new(0),
@@ -115,7 +131,9 @@ pub fn run() {
             commands::track_explicit_state,
             commands::enrich_track_genre,
             commands::recommendation_settings_get,
-            commands::recommendation_set_token
+            commands::recommendation_set_token,
+            commands::audio_settings_get,
+            commands::audio_settings_set
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

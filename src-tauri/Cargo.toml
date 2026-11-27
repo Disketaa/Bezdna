@@ -25,6 +25,7 @@ directories = "6"
 async-trait = "0.1"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 rodio = "0.23"
+ebur128 = "0.1"
 reqwest = { version = "0.13", features = ["json", "gzip", "brotli"] }
 symphonia = { version = "0.5", features = ["all"] }
 scraper = "0.20"
