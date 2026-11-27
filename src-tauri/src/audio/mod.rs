@@ -728,8 +728,9 @@ pub fn analyze_prefetched_hls(db: &Database, track_id: &str, url: &str, hls: &Ar
         if snap.integrated_lufs.is_finite() {
             let rec_gain = compute_normalization_gain_db(
                 snap.integrated_lufs,
-                snap.short_term_lufs,
+                snap.max_true_peak_dbtp,
                 snap.active_secs,
+                snap.is_complete,
                 AudioSettings::default(),
             );
             let _ = db.upsert_loudness_cache(&LoudnessCacheEntry {
@@ -835,8 +836,9 @@ pub fn start_decoder_session_with_loudness(
             };
             ring.set_loudness_estimate(
                 entry.integrated_lufs as f32,
-                f32::NEG_INFINITY,
+                entry.max_true_peak_dbtp as f32,
                 active_secs,
+                entry.is_complete,
             );
             tracing::debug!(
                 track_id = %tid,
@@ -997,12 +999,13 @@ fn run_decoder_loop(
             if let Some(a) = analyzer.as_mut() {
                 a.push_interleaved(samples);
                 let settings = loudness_settings.load();
-                if a.maybe_update_gain(settings, false).is_some() {
+                if a.should_publish_estimate(settings) {
                     let snap = a.snapshot();
                     ring.set_loudness_estimate(
                         snap.integrated_lufs as f32,
-                        snap.short_term_lufs as f32,
+                        snap.max_true_peak_dbtp as f32,
                         snap.active_secs as f32,
+                        snap.is_complete,
                     );
                 }
             }
@@ -1017,24 +1020,26 @@ fn run_decoder_loop(
                     if snap.integrated_lufs.is_finite() {
                         ring.set_loudness_estimate(
                             snap.integrated_lufs as f32,
-                            f32::NEG_INFINITY,
+                            snap.max_true_peak_dbtp as f32,
                             if snap.is_complete {
                                 999.0
                             } else {
                                 snap.active_secs as f32
                             },
+                            snap.is_complete,
                         );
                         if let (Some(db_ref), Some((provider, tid, stream_ver))) =
                             (&db, &track_identity)
                         {
                             let rec_gain = compute_normalization_gain_db(
                                 snap.integrated_lufs,
-                                snap.short_term_lufs,
+                                snap.max_true_peak_dbtp,
                                 if snap.is_complete {
                                     999.0
                                 } else {
                                     snap.active_secs
                                 },
+                                snap.is_complete,
                                 AudioSettings::default(),
                             );
                             let _ = db_ref.upsert_loudness_cache(&LoudnessCacheEntry {
@@ -1069,8 +1074,9 @@ fn run_decoder_loop(
                     {
                         let rec_gain = compute_normalization_gain_db(
                             snap.integrated_lufs,
-                            snap.short_term_lufs,
+                            snap.max_true_peak_dbtp,
                             snap.active_secs,
+                            false,
                             AudioSettings::default(),
                         );
                         let _ = db_ref.upsert_loudness_cache(&LoudnessCacheEntry {

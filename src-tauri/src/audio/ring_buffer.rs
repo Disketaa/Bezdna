@@ -15,7 +15,7 @@ use rodio::source::SeekError;
 use rodio::Source;
 
 use super::loudness::{
-    compute_normalization_gain_db, AtomicLoudnessSettings, AudioDspProcessor, AudioSettings,
+    compute_normalization_gain_db, AtomicLoudnessSettings, AudioSettings, StaticGainProcessor,
 };
 use super::peaks::PeakAnalyzer;
 
@@ -53,8 +53,9 @@ pub struct PcmRing {
     fade_out_ms: AtomicU32,
     loudness_settings: Arc<AtomicLoudnessSettings>,
     measured_lufs_bits: AtomicU32,
-    short_term_lufs_bits: AtomicU32,
+    max_true_peak_dbtp_bits: AtomicU32,
     active_secs_bits: AtomicU32,
+    is_complete: AtomicBool,
 }
 
 impl PcmRing {
@@ -102,8 +103,9 @@ impl PcmRing {
             fade_out_ms: AtomicU32::new(0),
             loudness_settings,
             measured_lufs_bits: AtomicU32::new(f32::NAN.to_bits()),
-            short_term_lufs_bits: AtomicU32::new(f32::NAN.to_bits()),
+            max_true_peak_dbtp_bits: AtomicU32::new(f32::NAN.to_bits()),
             active_secs_bits: AtomicU32::new(0.0f32.to_bits()),
+            is_complete: AtomicBool::new(false),
         })
     }
 
@@ -111,24 +113,28 @@ impl PcmRing {
     pub fn set_loudness_estimate(
         &self,
         integrated_lufs: f32,
-        short_term_lufs: f32,
+        max_true_peak_dbtp: f32,
         active_secs: f32,
+        is_complete: bool,
     ) {
         self.measured_lufs_bits
             .store(integrated_lufs.to_bits(), Ordering::Release);
-        self.short_term_lufs_bits
-            .store(short_term_lufs.to_bits(), Ordering::Release);
+        self.max_true_peak_dbtp_bits
+            .store(max_true_peak_dbtp.to_bits(), Ordering::Release);
         self.active_secs_bits
             .store(active_secs.to_bits(), Ordering::Release);
+        self.is_complete.store(is_complete, Ordering::Release);
     }
 
     #[inline]
     pub fn current_target_gain_and_settings(&self) -> (f32, AudioSettings) {
         let settings = self.loudness_settings.load();
         let integrated = f32::from_bits(self.measured_lufs_bits.load(Ordering::Acquire)) as f64;
-        let short_term = f32::from_bits(self.short_term_lufs_bits.load(Ordering::Acquire)) as f64;
+        let max_tp = f32::from_bits(self.max_true_peak_dbtp_bits.load(Ordering::Acquire)) as f64;
         let active_secs = f32::from_bits(self.active_secs_bits.load(Ordering::Acquire)) as f64;
-        let gain_db = compute_normalization_gain_db(integrated, short_term, active_secs, settings);
+        let complete = self.is_complete.load(Ordering::Acquire);
+        let gain_db =
+            compute_normalization_gain_db(integrated, max_tp, active_secs, complete, settings);
         (gain_db, settings)
     }
 
@@ -246,7 +252,14 @@ impl PcmRing {
 
     fn pop_batch(&self, out: &mut Vec<f32>, max: usize) -> (usize, bool) {
         let mut guard = self.state.lock().expect("pcm ring lock");
-        let n = guard.buf.len().min(max);
+        let ch = (self.channels.get() as usize).max(1);
+        let aligned_max = max.saturating_sub(max % ch).max(ch);
+        let raw_n = guard.buf.len().min(aligned_max);
+        let n = if guard.eof && guard.buf.len() < ch {
+            raw_n
+        } else {
+            raw_n - (raw_n % ch)
+        };
         out.clear();
         if n > 0 {
             for _ in 0..n {
@@ -268,9 +281,7 @@ pub struct RingOutputSource {
     local_gen: u64,
     in_underrun: bool,
     analyzer: PeakAnalyzer,
-    dsp: AudioDspProcessor,
-    #[cfg(test)]
-    bypass_dsp_for_test: bool,
+    dsp: StaticGainProcessor,
     tape_active: bool,
     tape_rate: f32,
     tape_progress: f32,
@@ -302,9 +313,7 @@ impl RingOutputSource {
         };
         let (initial_gain_db, _) = ring.current_target_gain_and_settings();
         Self {
-            dsp: AudioDspProcessor::new(sample_rate, ring.channels.get(), initial_gain_db),
-            #[cfg(test)]
-            bypass_dsp_for_test: false,
+            dsp: StaticGainProcessor::new(sample_rate, ring.channels.get(), initial_gain_db),
             ring,
             local: Vec::with_capacity(OUTPUT_BATCH),
             cursor: 0,
@@ -375,19 +384,9 @@ impl RingOutputSource {
 
         let (popped, ended) = self.ring.pop_batch(&mut self.local, OUTPUT_BATCH);
         if popped > 0 {
-            #[cfg(test)]
-            let run_dsp = !self.bypass_dsp_for_test;
-            #[cfg(not(test))]
-            let run_dsp = true;
-            if run_dsp {
-                let (target_gain_db, settings) = self.ring.current_target_gain_and_settings();
-                self.dsp.process_interleaved(
-                    &mut self.local[..popped],
-                    target_gain_db,
-                    settings.ceiling_dbtp,
-                    settings.prevent_clipping,
-                );
-            }
+            let (target_gain_db, _settings) = self.ring.current_target_gain_and_settings();
+            self.dsp
+                .process_interleaved(&mut self.local[..popped], target_gain_db);
             self.analyzer.process_interleaved(
                 &self.local[..popped],
                 self.ring.channels.get() as usize,
@@ -618,7 +617,6 @@ mod tests {
         let ring = PcmRing::new(4096, ch, sr, None);
         assert!(ring.push(&[0.25, -0.25, 0.5, -0.5]));
         let mut src = RingOutputSource::new(ring.clone());
-        src.bypass_dsp_for_test = true;
 
         assert_eq!(src.next(), Some(0.25));
         assert_eq!(src.next(), Some(-0.25));
@@ -658,7 +656,6 @@ mod tests {
         assert!(ring.push(&pcm));
 
         let mut src = RingOutputSource::new(ring.clone());
-        src.bypass_dsp_for_test = true;
         // Warm normal playback
         for _ in 0..200 {
             assert!(src.next().is_some());
@@ -693,7 +690,6 @@ mod tests {
         assert!(ring.push(&pcm));
 
         let mut src = RingOutputSource::new_with_fade(ring.clone(), 100);
-        src.bypass_dsp_for_test = true;
         // First frame starts at gain 0.0
         assert_eq!(src.next(), Some(0.0));
         assert_eq!(src.next(), Some(0.0));

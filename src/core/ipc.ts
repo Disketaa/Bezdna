@@ -136,6 +136,7 @@ export interface RecommendationSettingsSnapshot {
 export interface AudioSettings {
   normalization_enabled: boolean;
   target_lufs: number;
+  normalization_strength: number;
   prevent_clipping: boolean;
   max_gain_db: number;
   ceiling_dbtp: number;

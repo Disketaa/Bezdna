@@ -9,6 +9,7 @@ import "./settings-view.css";
 const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
   normalization_enabled: true,
   target_lufs: -14,
+  normalization_strength: 1,
   prevent_clipping: true,
   max_gain_db: 12,
   ceiling_dbtp: -1,
@@ -52,33 +53,31 @@ template.innerHTML = `
         </div>
       </div>
 
+      <div class="settings-view__field">
+        <span class="settings-view__label">Normalization Strength</span>
+        <div class="settings-view__segmented" role="radiogroup" aria-label="Normalization Strength">
+          <button type="button" class="settings-view__seg-btn settings-view__strength-btn" data-strength="1">
+            <span>100%</span>
+            <span class="settings-view__seg-sub">Full</span>
+          </button>
+          <button type="button" class="settings-view__seg-btn settings-view__strength-btn" data-strength="0.5">
+            <span>50%</span>
+            <span class="settings-view__seg-sub">Gentle</span>
+          </button>
+          <button type="button" class="settings-view__seg-btn settings-view__strength-btn" data-strength="0.25">
+            <span>25%</span>
+            <span class="settings-view__seg-sub">Subtle</span>
+          </button>
+        </div>
+      </div>
+
       <div class="settings-view__toggle-row">
         <div class="settings-view__toggle-copy">
           <label class="settings-view__label" for="audio-clip-toggle">Prevent Clipping</label>
-          <span class="settings-view__hint">Oversampled lookahead true-peak limiter protects against distortion.</span>
+          <span class="settings-view__hint">Caps gain using measured true-peak headroom without compression.</span>
         </div>
         <input id="audio-clip-toggle" class="settings-view__switch" type="checkbox" checked />
       </div>
-
-      <details class="settings-view__advanced">
-        <summary class="settings-view__advanced-summary">Advanced Gain &amp; Limiter</summary>
-        <div class="settings-view__advanced-body">
-          <div class="settings-view__slider-row">
-            <div class="settings-view__slider-head">
-              <label class="settings-view__label" for="audio-max-gain">Maximum Positive Gain</label>
-              <span class="settings-view__value" id="audio-max-gain-val">+12.0 dB</span>
-            </div>
-            <input id="audio-max-gain" class="settings-view__range" type="range" min="0" max="18" step="0.5" value="12" />
-          </div>
-          <div class="settings-view__slider-row">
-            <div class="settings-view__slider-head">
-              <label class="settings-view__label" for="audio-ceiling">True Peak Ceiling</label>
-              <span class="settings-view__value" id="audio-ceiling-val">-1.0 dBTP</span>
-            </div>
-            <input id="audio-ceiling" class="settings-view__range" type="range" min="-3" max="0" step="0.1" value="-1" />
-          </div>
-        </div>
-      </details>
     </div>
 
     <h2 class="settings-view__title">Discovery Settings</h2>
@@ -110,10 +109,7 @@ export class SettingsView extends Component {
   private normToggle: HTMLInputElement | null = null;
   private clipToggle: HTMLInputElement | null = null;
   private targetBtns: HTMLButtonElement[] = [];
-  private maxGainInput: HTMLInputElement | null = null;
-  private maxGainVal: HTMLSpanElement | null = null;
-  private ceilingInput: HTMLInputElement | null = null;
-  private ceilingVal: HTMLSpanElement | null = null;
+  private strengthBtns: HTMLButtonElement[] = [];
 
   private audioSettings: AudioSettings = { ...DEFAULT_AUDIO_SETTINGS };
   private rendered = false;
@@ -133,12 +129,11 @@ export class SettingsView extends Component {
     this.normToggle = this.querySelector<HTMLInputElement>("#audio-norm-toggle");
     this.clipToggle = this.querySelector<HTMLInputElement>("#audio-clip-toggle");
     this.targetBtns = Array.from(
-      this.querySelectorAll<HTMLButtonElement>(".settings-view__seg-btn"),
+      this.querySelectorAll<HTMLButtonElement>(".settings-view__seg-btn[data-lufs]"),
     );
-    this.maxGainInput = this.querySelector<HTMLInputElement>("#audio-max-gain");
-    this.maxGainVal = this.querySelector<HTMLSpanElement>("#audio-max-gain-val");
-    this.ceilingInput = this.querySelector<HTMLInputElement>("#audio-ceiling");
-    this.ceilingVal = this.querySelector<HTMLSpanElement>("#audio-ceiling-val");
+    this.strengthBtns = Array.from(
+      this.querySelectorAll<HTMLButtonElement>(".settings-view__strength-btn"),
+    );
 
     this.normToggle?.addEventListener("change", () => {
       this.audioSettings.normalization_enabled = Boolean(this.normToggle?.checked);
@@ -162,21 +157,15 @@ export class SettingsView extends Component {
       });
     }
 
-    this.maxGainInput?.addEventListener("input", () => {
-      const val = Number(this.maxGainInput?.value);
-      if (!Number.isFinite(val)) return;
-      this.audioSettings.max_gain_db = val;
-      this.renderAudioSettings();
-      void this.persistAudioSettings();
-    });
-
-    this.ceilingInput?.addEventListener("input", () => {
-      const val = Number(this.ceilingInput?.value);
-      if (!Number.isFinite(val)) return;
-      this.audioSettings.ceiling_dbtp = val;
-      this.renderAudioSettings();
-      void this.persistAudioSettings();
-    });
+    for (const btn of this.strengthBtns) {
+      btn.addEventListener("click", () => {
+        const strength = Number(btn.dataset.strength);
+        if (!Number.isFinite(strength)) return;
+        this.audioSettings.normalization_strength = strength;
+        this.renderAudioSettings();
+        void this.persistAudioSettings();
+      });
+    }
 
     this.saveBtn?.addEventListener("click", () => {
       const value = this.inputEl?.value.trim() ?? "";
@@ -219,19 +208,12 @@ export class SettingsView extends Component {
       btn.disabled = !s.normalization_enabled;
     }
 
-    if (this.maxGainInput) {
-      this.maxGainInput.value = String(s.max_gain_db);
-      this.maxGainInput.disabled = !s.normalization_enabled;
-    }
-    if (this.maxGainVal) {
-      this.maxGainVal.textContent = `+${s.max_gain_db.toFixed(1)} dB`;
-    }
-    if (this.ceilingInput) {
-      this.ceilingInput.value = String(s.ceiling_dbtp);
-      this.ceilingInput.disabled = !s.prevent_clipping;
-    }
-    if (this.ceilingVal) {
-      this.ceilingVal.textContent = `${s.ceiling_dbtp.toFixed(1)} dBTP`;
+    for (const btn of this.strengthBtns) {
+      const strength = Number(btn.dataset.strength);
+      const isActive = Math.abs(strength - s.normalization_strength) < 0.05;
+      btn.classList.toggle("is-active", isActive);
+      btn.setAttribute("aria-pressed", String(isActive));
+      btn.disabled = !s.normalization_enabled;
     }
   }
 
