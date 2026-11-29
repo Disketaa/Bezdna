@@ -1082,7 +1082,10 @@ fn run_decoder_loop(
                 break;
             }
         } else {
-            diagnostics::diagnostic!({"event": "decoder_input_ended"});
+            diagnostics::diagnostic!({"event": "decoder_input_ended",
+                "read_errors": decoder.read_errors(), "decode_errors": decoder.decode_errors(),
+                "recoveries": decoder.recoveries(),
+                "position_ms": decoder.position().as_millis() as u64});
             if let Some(a) = analyzer.as_mut() {
                 if !persisted_complete {
                     a.mark_complete();

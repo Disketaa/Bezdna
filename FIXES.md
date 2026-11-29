@@ -43,3 +43,33 @@ Diagnostics are not extended further; existing `MUSICSTREAMER_DIAGNOSTICS_JSONL`
 | --- | --- | ---: | ---: |
 | before (observed in UI run log) | Eminem — Lose Yourself | 2 | 1 (`invalid main_data_begin`, underflow 502 bytes) |
 | after | all three | 20 each | pending live run (network) |
+
+## Fix 2 — Distinguish read/network errors from EOF; count decode errors
+
+**Changed**
+- `SymphoniaSource::fill` now classifies `format.next_packet()` failures:
+  - `IoError(UnexpectedEof)` → clean EOF (no counter, no retry).
+  - any other I/O or demux error → `read_errors += 1`, a `input_error`
+    diagnostic event (kind, position, attempt), then up to
+    `MAX_READ_RETRIES = 3` reconnects. A reconnect seeks the demuxer back to the
+    current decoded position and resets the decoder, so a transient network drop
+    no longer ends the track.
+  - `decoder.decode()` errors → `decode_errors += 1` and a `decode_error`
+    diagnostic event (kind, position); the packet is skipped, playback continues.
+- `decoder_input_ended` now carries `read_errors`, `decode_errors`, `recoveries`
+  and `position_ms`.
+- Counters exposed via `read_errors()`, `decode_errors()`, `recoveries()`,
+  `position()`.
+
+**Risk**
+- A persistent transport failure now costs up to 3 reconnects (~300 ms sleep) before
+  the track ends, instead of ending immediately.
+- Reconnect uses an accurate seek, which may re-decode a small window.
+
+**Revert**
+- `git revert <commit>`.
+
+**Verification**
+- `cargo test --lib`: 73 passed, 0 failed (5 network tests ignored).
+- New unit test `truncated_stream_is_clean_eof_not_read_error`.
+- `cargo fmt`, `npm run build`: pass.

@@ -14,6 +14,7 @@ use symphonia::core::formats::{FormatOptions, SeekMode, SeekTo};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
+use symphonia::core::units::TimeBase;
 use symphonia::default::{get_codecs, get_probe};
 
 use crate::error::AppError;
@@ -22,6 +23,9 @@ use crate::error::AppError;
 pub const DEFAULT_SEEK_PREROLL_FRAMES: u32 = 2;
 /// Nominal MP3 frame size in samples (MPEG-1 Layer III granule pair).
 const MP3_FRAME_SAMPLES: u64 = 1152;
+/// Bounded retries for a recoverable read/network error before giving up.
+const MAX_READ_RETRIES: u32 = 3;
+const READ_RETRY_SLEEP: Duration = Duration::from_millis(100);
 
 pub struct SymphoniaSource {
     format: Box<dyn symphonia::core::formats::FormatReader>,
@@ -33,6 +37,11 @@ pub struct SymphoniaSource {
     total: Option<Duration>,
     track_id: u32,
     seek_preroll_frames: u32,
+    time_base: Option<TimeBase>,
+    position: Duration,
+    read_errors: u64,
+    decode_errors: u64,
+    recoveries: u64,
 }
 
 impl SymphoniaSource {
@@ -84,6 +93,7 @@ impl SymphoniaSource {
         let decoder = get_codecs()
             .make(&track.codec_params, &DecoderOptions::default())
             .map_err(|err| AppError::Audio(format!("decoder: {err}")))?;
+        let time_base = track.codec_params.time_base;
 
         let mut source = Self {
             format,
@@ -95,6 +105,11 @@ impl SymphoniaSource {
             total,
             track_id,
             seek_preroll_frames,
+            time_base,
+            position: Duration::ZERO,
+            read_errors: 0,
+            decode_errors: 0,
+            recoveries: 0,
         };
 
         if !source.fill() {
@@ -120,24 +135,100 @@ impl SymphoniaSource {
         None
     }
 
+    pub fn read_errors(&self) -> u64 {
+        self.read_errors
+    }
+
+    pub fn decode_errors(&self) -> u64 {
+        self.decode_errors
+    }
+
+    pub fn recoveries(&self) -> u64 {
+        self.recoveries
+    }
+
+    pub fn position(&self) -> Duration {
+        self.position
+    }
+
+    /// Re-open the stream at the current position after a transport error. Returns
+    /// `false` when the position is unknown or the demuxer refuses to seek.
+    fn reconnect(&mut self) -> bool {
+        if self.time_base.is_none() {
+            return false;
+        }
+        let pos: symphonia::core::units::Time = self.position.into();
+        match self.format.seek(
+            SeekMode::Accurate,
+            SeekTo::Time {
+                time: pos,
+                track_id: Some(self.track_id),
+            },
+        ) {
+            Ok(_) => {
+                self.decoder.reset();
+                self.current.clear();
+                self.cursor = 0;
+                self.recoveries += 1;
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
     fn fill(&mut self) -> bool {
+        let mut attempts = 0u32;
         loop {
             let packet = match self.format.next_packet() {
                 Ok(packet) => packet,
-                Err(_) => return false,
+                Err(SymphoniaError::IoError(err))
+                    if err.kind() == std::io::ErrorKind::UnexpectedEof =>
+                {
+                    // Clean end of stream.
+                    return false;
+                }
+                Err(err) => {
+                    // Network/read failure or demux error: retry with a bounded
+                    // reconnect instead of silently ending the track.
+                    self.read_errors += 1;
+                    let kind = match &err {
+                        SymphoniaError::IoError(io) => format!("io:{:?}", io.kind()),
+                        other => format!("{other:?}").chars().take(48).collect::<String>(),
+                    };
+                    super::diagnostics::diagnostic!({"event": "input_error",
+                        "kind": kind, "position_ms": self.position.as_millis() as u64,
+                        "attempt": attempts, "recoveries": self.recoveries});
+                    if attempts < MAX_READ_RETRIES {
+                        attempts += 1;
+                        std::thread::sleep(READ_RETRY_SLEEP);
+                        if self.reconnect() {
+                            continue;
+                        }
+                    }
+                    return false;
+                }
             };
             if packet.track_id() != self.track_id {
                 continue;
             }
             let audio = match self.decoder.decode(&packet) {
                 Ok(audio) => audio,
-                Err(_) => continue,
+                Err(err) => {
+                    self.decode_errors += 1;
+                    super::diagnostics::diagnostic!({"event": "decode_error",
+                        "kind": format!("{err:?}").chars().take(48).collect::<String>(),
+                        "position_ms": self.position.as_millis() as u64});
+                    continue;
+                }
             };
             let spec = *audio.spec();
             let frames = audio.capacity() as u64;
             self.channels =
                 NonZeroU16::new(spec.channels.count() as u16).unwrap_or(NonZeroU16::MIN);
             self.sample_rate = NonZeroU32::new(spec.rate).unwrap_or(NonZeroU32::MIN);
+            if let Some(tb) = self.time_base {
+                self.position += Duration::from(tb.calc_time(frames));
+            }
             let mut buffer = SampleBuffer::<f32>::new(frames, spec);
             buffer.copy_interleaved_ref(audio);
             self.current = buffer.samples().to_vec();
@@ -187,6 +278,7 @@ impl Source for SymphoniaSource {
             _ => pos,
         };
         let active_channel = self.cursor % self.channels.get() as usize;
+        self.position = target;
 
         // Start decoding a little before the target so the first emitted sample is
         // a clean frame boundary rather than a mid-frame fragment.
@@ -299,6 +391,26 @@ mod tests {
         assert!(src.next().is_some());
         src.try_seek(Duration::from_millis(250)).unwrap();
         assert!(src.next().is_some());
+    }
+
+    #[test]
+    fn truncated_stream_is_clean_eof_not_read_error() {
+        let wav = make_wav(8000, 16000);
+        let truncated = &wav[..wav.len() - 100];
+        let mut src = SymphoniaSource::try_new(Box::new(Cursor::new(truncated.to_vec()))).unwrap();
+        let mut emitted = 0;
+        while src.next().is_some() {
+            emitted += 1;
+            if emitted > 200_000 {
+                break;
+            }
+        }
+        assert_eq!(
+            src.read_errors(),
+            0,
+            "clean EOF must not count as read error"
+        );
+        assert_eq!(src.decode_errors(), 0);
     }
 
     #[test]
