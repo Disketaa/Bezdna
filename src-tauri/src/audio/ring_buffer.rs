@@ -68,6 +68,7 @@ pub struct PcmRing {
     seek_fade_in_ms: AtomicU32,
     underrun_started_ms: AtomicU64,
     prebuffer_ms: AtomicU32,
+    prebuffer_since_ms: AtomicU64,
     seek_fill_ms: AtomicU32,
     capture: Mutex<CaptureState>,
     loudness_settings: Arc<AtomicLoudnessSettings>,
@@ -123,6 +124,7 @@ impl PcmRing {
             seek_fade_in_ms: AtomicU32::new(0),
             underrun_started_ms: AtomicU64::new(0),
             prebuffer_ms: AtomicU32::new(0),
+            prebuffer_since_ms: AtomicU64::new(0),
             seek_fill_ms: AtomicU32::new(0),
             capture: Mutex::new(CaptureState {
                 rolling: Vec::new(),
@@ -248,6 +250,8 @@ impl PcmRing {
     /// Flush buffered samples (used on seek) and set the new playback sample cursor.
     pub fn flush(&self, new_sample_pos: u64) {
         self.flush_with_fade(new_sample_pos, 0);
+        // A plain flush is a track start, not a seek: do not gate output.
+        self.prebuffer_ms.store(0, Ordering::Release);
     }
 
     /// Flush buffered samples and request a short fade-in on the output source so a
@@ -265,6 +269,7 @@ impl PcmRing {
         self.seek_fade_in_ms.store(fade_in_ms, Ordering::Release);
         self.prebuffer_ms
             .store(self.seek_fill_ms.load(Ordering::Acquire), Ordering::Release);
+        self.prebuffer_since_ms.store(now_ms(), Ordering::Release);
         self.space_cv.notify_all();
     }
 
@@ -489,9 +494,17 @@ impl RingOutputSource {
                 * self.ring.sample_rate.get() as usize
                 * self.ring.channels.get() as usize;
             if self.ring.buffered_samples() < need {
-                return Some(0.0);
+                // Give up waiting after 2 s so a stalled decoder cannot mute forever.
+                if now_ms().saturating_sub(self.ring.prebuffer_since_ms.load(Ordering::Acquire))
+                    > 2000
+                {
+                    self.ring.prebuffer_ms.store(0, Ordering::Release);
+                } else {
+                    return Some(0.0);
+                }
+            } else {
+                self.ring.prebuffer_ms.store(0, Ordering::Release);
             }
-            self.ring.prebuffer_ms.store(0, Ordering::Release);
         }
 
         let (popped, ended) = self.ring.pop_batch(&mut self.local, OUTPUT_BATCH);
