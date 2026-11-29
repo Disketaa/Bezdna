@@ -1,0 +1,914 @@
+{
+  "result": {
+    "albums": {
+      "results": [
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 8095900,
+              "name": "Три дня дождя"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/20189877/93ba4267.a.43991019-1/%%",
+          "id": 43991019,
+          "title": "У ЧАСТЬ ПЕРВАЯ",
+          "year": 2026
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 25465145,
+              "name": "RT-studio"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/17770778/082a6bc9.a.44688197-1/%%",
+          "id": 44688197,
+          "title": "Три дня дождя",
+          "type": "single",
+          "year": 2026
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 26540193,
+              "name": "Route Down"
+            },
+            {
+              "available": true,
+              "id": 26814879,
+              "name": "VEILENE"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/21498071/b601bd33.a.44106793-1/%%",
+          "id": 44106793,
+          "title": "три дня дождя",
+          "type": "single",
+          "year": 2026
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 26170567,
+              "name": "НейроKla$"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/21618906/217a9bda.a.44282657-1/%%",
+          "id": 44282657,
+          "title": "Три дня дождя",
+          "type": "single",
+          "year": 2026
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 8747096,
+              "name": "Ирина Летина"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/19999910/3aa813c9.a.41229077-1/%%",
+          "id": 41229077,
+          "title": "Три дня дождя",
+          "type": "single",
+          "year": 2026
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 8095900,
+              "name": "Три дня дождя"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/14304155/59668c5f.a.36336671-1/%%",
+          "id": 36336671,
+          "title": "Висхолдинг",
+          "year": 2025
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 16237583,
+              "name": "polikarpova"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/14183125/76ea48cd.a.36691265-1/%%",
+          "id": 36691265,
+          "title": "Три дня дождя",
+          "type": "single",
+          "year": 2025
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 8095900,
+              "name": "Три дня дождя"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/16508792/2a0cf55e.a.38368613-1/%%",
+          "id": 38368613,
+          "title": "Nonstop obsession",
+          "type": "single",
+          "year": 2025
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 2643295,
+              "name": "Optimist"
+            },
+            {
+              "available": true,
+              "id": 21592736,
+              "name": "MALININ"
+            },
+            {
+              "available": true,
+              "id": 20178134,
+              "name": "Optimist"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/13911897/b9134f82.a.33580607-1/%%",
+          "id": 33580607,
+          "title": "Три дня дождя",
+          "type": "single",
+          "year": 2024
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 21110278,
+              "name": "Nimzorov"
+            },
+            {
+              "available": true,
+              "id": 22488210,
+              "name": "cold.love"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/9837520/4e8891a0.a.32652838-1/%%",
+          "id": 32652838,
+          "title": "Три дня дождя",
+          "type": "single",
+          "year": 2024
+        }
+      ]
+    },
+    "artists": {
+      "results": [
+        {
+          "available": true,
+          "id": 8095900,
+          "name": "Три дня дождя"
+        },
+        {
+          "available": true,
+          "id": 11905560,
+          "name": "третий день лета"
+        }
+      ]
+    },
+    "best": {
+      "result": {
+        "available": true,
+        "id": 8095900,
+        "name": "Три дня дождя"
+      },
+      "type": "artist"
+    },
+    "tracks": {
+      "results": [
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 21651672,
+                  "name": "Побочный эффект"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/15401259/9595d6a3.a.36346917-1/%%",
+              "id": 36346917,
+              "title": "Side Effect",
+              "year": 2025
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 21651672,
+              "name": "Побочный эффект"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/15401259/9595d6a3.a.36346917-1/%%",
+          "durationMs": 129800,
+          "id": 138496865,
+          "title": "Три дня дождя",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 16237583,
+                  "name": "polikarpova"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/14183125/76ea48cd.a.36691265-1/%%",
+              "id": 36691265,
+              "title": "Три дня дождя",
+              "type": "single",
+              "year": 2025
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 16237583,
+              "name": "polikarpova"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/14183125/76ea48cd.a.36691265-1/%%",
+          "durationMs": 180390,
+          "id": 139317858,
+          "title": "Три дня дождя",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 26540193,
+                  "name": "Route Down"
+                },
+                {
+                  "available": true,
+                  "id": 26814879,
+                  "name": "VEILENE"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/21498071/b601bd33.a.44106793-1/%%",
+              "id": 44106793,
+              "title": "три дня дождя",
+              "type": "single",
+              "year": 2026
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 26540193,
+              "name": "Route Down"
+            },
+            {
+              "available": true,
+              "id": 26814879,
+              "name": "VEILENE"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/21498071/b601bd33.a.44106793-1/%%",
+          "durationMs": 140310,
+          "id": 156154410,
+          "title": "три дня дождя",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 17750620,
+                  "name": "PLAYAPARIS"
+                },
+                {
+                  "available": true,
+                  "id": 21105718,
+                  "name": "YUNGSKR33L"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/10210263/2d5982ef.a.28369959-1/%%",
+              "id": 28369959,
+              "title": "SUM FYE",
+              "year": 2023
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 17750620,
+              "name": "PLAYAPARIS"
+            },
+            {
+              "available": true,
+              "id": 21105718,
+              "name": "YUNGSKR33L"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/10210263/2d5982ef.a.28369959-1/%%",
+          "durationMs": 164390,
+          "id": 119620235,
+          "title": "ТРИ ДНЯ ДОЖДЯ",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 26170567,
+                  "name": "НейроKla$"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/21618906/217a9bda.a.44282657-1/%%",
+              "id": 44282657,
+              "title": "Три дня дождя",
+              "type": "single",
+              "year": 2026
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 26170567,
+              "name": "НейроKla$"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/21618906/217a9bda.a.44282657-1/%%",
+          "durationMs": 206680,
+          "id": 156654338,
+          "title": "Три дня дождя",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 18579537,
+                  "name": "Turkach"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/19035207/cbf6ce7c.a.27622928-3/%%",
+              "id": 27622928,
+              "title": "Три дня дождя",
+              "type": "single",
+              "year": 2023
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 18579537,
+              "name": "Turkach"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/19035207/cbf6ce7c.a.27622928-3/%%",
+          "durationMs": 151280,
+          "id": 117928821,
+          "title": "Три дня дождя",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 21110278,
+                  "name": "Nimzorov"
+                },
+                {
+                  "available": true,
+                  "id": 22488210,
+                  "name": "cold.love"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/9837520/4e8891a0.a.32652838-1/%%",
+              "id": 32652838,
+              "title": "Три дня дождя",
+              "type": "single",
+              "year": 2024
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 21110278,
+              "name": "Nimzorov"
+            },
+            {
+              "available": true,
+              "id": 22488210,
+              "name": "cold.love"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/9837520/4e8891a0.a.32652838-1/%%",
+          "durationMs": 180570,
+          "id": 129565883,
+          "title": "Три дня дождя",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 2643295,
+                  "name": "Optimist"
+                },
+                {
+                  "available": true,
+                  "id": 21592736,
+                  "name": "MALININ"
+                },
+                {
+                  "available": true,
+                  "id": 20178134,
+                  "name": "Optimist"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/13911897/b9134f82.a.33580607-1/%%",
+              "id": 33580607,
+              "title": "Три дня дождя",
+              "type": "single",
+              "year": 2024
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 2643295,
+              "name": "Optimist"
+            },
+            {
+              "available": true,
+              "id": 21592736,
+              "name": "MALININ"
+            },
+            {
+              "available": true,
+              "id": 20178134,
+              "name": "Optimist"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/13911897/b9134f82.a.33580607-1/%%",
+          "durationMs": 182720,
+          "id": 131865144,
+          "title": "Три дня дождя",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 5998529,
+                  "name": "МС Кальмар"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/20974004/9d566313.a.34506278-1/%%",
+              "id": 34506278,
+              "title": "Открыто",
+              "year": 2024
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 5998529,
+              "name": "МС Кальмар"
+            },
+            {
+              "available": true,
+              "id": 21146293,
+              "name": "Николай Должанский"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/20974004/9d566313.a.34506278-1/%%",
+          "durationMs": 132050,
+          "id": 134155891,
+          "title": "Три дня дождя",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 8747096,
+                  "name": "Ирина Летина"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/19999910/3aa813c9.a.41229077-1/%%",
+              "id": 41229077,
+              "title": "Три дня дождя",
+              "type": "single",
+              "year": 2026
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 8747096,
+              "name": "Ирина Летина"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/19999910/3aa813c9.a.41229077-1/%%",
+          "durationMs": 169060,
+          "id": 149440989,
+          "title": "Три дня дождя",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 19616648,
+                  "name": "Rich A."
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/9707577/6144c7db.a.26530346-1/%%",
+              "id": 26530346,
+              "title": "Три дня дождя",
+              "type": "single",
+              "year": 2023
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 19616648,
+              "name": "Rich A."
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/9707577/6144c7db.a.26530346-1/%%",
+          "durationMs": 164460,
+          "id": 115337701,
+          "title": "Три дня дождя",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 7477163,
+                  "name": "Лерон"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/7852894/b5be5ae8.a.24907744-1/%%",
+              "id": 24907744,
+              "title": "Mania I",
+              "year": 2023
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 7477163,
+              "name": "Лерон"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/7852894/b5be5ae8.a.24907744-1/%%",
+          "durationMs": 131830,
+          "id": 111454849,
+          "title": "Три дня дождя",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 25342095,
+                  "name": "Barmiss"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/16464214/ef2796f5.a.40535807-1/%%",
+              "id": 40535807,
+              "title": "I Miss You",
+              "type": "single",
+              "year": 2026
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 25342095,
+              "name": "Barmiss"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/16464214/ef2796f5.a.40535807-1/%%",
+          "durationMs": 146560,
+          "id": 147926522,
+          "title": "Три дня дождя.",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 25465145,
+                  "name": "RT-studio"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/17770778/082a6bc9.a.44688197-1/%%",
+              "id": 44688197,
+              "title": "Три дня дождя",
+              "type": "single",
+              "year": 2026
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 25465145,
+              "name": "RT-studio"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/17770778/082a6bc9.a.44688197-1/%%",
+          "durationMs": 295800,
+          "id": 157628877,
+          "title": "Три дня дождя",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 16919573,
+                  "name": "Kostatel"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/8123381/7a23b1df.a.25651368-1/%%",
+              "id": 25651368,
+              "title": "Свет и Тьма Одиночества",
+              "year": 2023
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 16919573,
+              "name": "Kostatel"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/8123381/7a23b1df.a.25651368-1/%%",
+          "durationMs": 94550,
+          "id": 113321259,
+          "title": "Три дня дождя",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 8095900,
+                  "name": "Три дня дождя"
+                },
+                {
+                  "available": true,
+                  "id": 11872827,
+                  "name": "LYRIQ"
+                },
+                {
+                  "available": true,
+                  "id": 16462671,
+                  "name": "MONA"
+                },
+                {
+                  "available": true,
+                  "id": 9473346,
+                  "name": "тринадцать карат"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/16154377/81f99638.a.27856013-1/%%",
+              "id": 27856013,
+              "title": "melancholia",
+              "year": 2023
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 8095900,
+              "name": "Три дня дождя"
+            },
+            {
+              "available": true,
+              "id": 16462671,
+              "name": "MONA"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/16154377/81f99638.a.27856013-1/%%",
+          "durationMs": 236250,
+          "id": 118465150,
+          "title": "Прощание",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 23167428,
+                  "name": "Neuroman"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/14183125/86f64df6.a.33635129-1/%%",
+              "id": 33635129,
+              "title": "Три дня дождя",
+              "type": "single",
+              "year": 2024
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 23167428,
+              "name": "Neuroman"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/14183125/86f64df6.a.33635129-1/%%",
+          "durationMs": 139620,
+          "id": 132004252,
+          "title": "Три дня дождя",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 24392772,
+                  "name": "Весомый Продукт"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/15499524/70391edf.a.37234025-1/%%",
+              "id": 37234025,
+              "title": "Три дня дождя",
+              "type": "single",
+              "year": 2025
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 24392772,
+              "name": "Весомый Продукт"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/15499524/70391edf.a.37234025-1/%%",
+          "durationMs": 73380,
+          "id": 140603571,
+          "title": "Три дня дождя",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 8095900,
+                  "name": "Три дня дождя"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/17722696/ce3cd6b0.a.41166806-1/%%",
+              "id": 41166806,
+              "title": "Любовь, аддикция и ...",
+              "year": 2020
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 8095900,
+              "name": "Три дня дождя"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/17722696/ce3cd6b0.a.41166806-1/%%",
+          "durationMs": 204920,
+          "id": 62556355,
+          "title": "Демоны",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 8095900,
+                  "name": "Три дня дождя"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/20189877/93ba4267.a.43991019-1/%%",
+              "id": 43991019,
+              "title": "У ЧАСТЬ ПЕРВАЯ",
+              "year": 2026
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 8095900,
+              "name": "Три дня дождя"
+            },
+            {
+              "available": true,
+              "id": 5313769,
+              "name": "pyrokinesis"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/20189877/93ba4267.a.43991019-1/%%",
+          "durationMs": 191510,
+          "id": 155858787,
+          "title": "Магазин",
+          "type": "music"
+        }
+      ]
+    }
+  }
+}

@@ -128,6 +128,7 @@ pub fn run() {
             auth::yandex_auth_disconnect,
             commands::search,
             commands::search_stream,
+            commands::search_artist_popular,
             commands::fetch_image,
             commands::play_track,
             commands::prefetch_track,

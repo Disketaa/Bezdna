@@ -1,0 +1,933 @@
+{
+  "result": {
+    "albums": {
+      "results": [
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 1053,
+              "name": "Eminem"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/10930741/cd124ec5.a.29639675-1/%%",
+          "id": 29639675,
+          "title": "The Eminem Show",
+          "year": 2002
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 1053,
+              "name": "Eminem"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/176019/a7f1eee3.a.5788337-1/%%",
+          "id": 5788337,
+          "title": "Venom",
+          "type": "single",
+          "year": 2018
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 1053,
+              "name": "Eminem"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/34131/6fd4311d.a.4846-2/%%",
+          "id": 4846,
+          "title": "Curtain Call: The Hits",
+          "year": 2005
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 16830423,
+              "name": "Sixtyside"
+            },
+            {
+              "available": true,
+              "id": 16830424,
+              "name": "seaweed chaser"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/6255016/6e48dad0.a.22693515-1/%%",
+          "id": 22693515,
+          "title": "Eminem",
+          "type": "single",
+          "year": 2022
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 1053,
+              "name": "Eminem"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/163479/ff546ba8.a.6835536-2/%%",
+          "id": 6835536,
+          "title": "Mockingbird",
+          "type": "single",
+          "year": 2005
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 19034571,
+              "name": "BELSIN"
+            },
+            {
+              "available": true,
+              "id": 6996050,
+              "name": "Bigode Flow"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/9867886/e31be03b.a.27839416-1/%%",
+          "id": 27839416,
+          "title": "Eminem",
+          "type": "single",
+          "year": 2023
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 1053,
+              "name": "Eminem"
+            },
+            {
+              "available": true,
+              "id": 1057,
+              "name": "Dr. Dre"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/20322863/baae90ec.a.44326369-1/%%",
+          "id": 44326369,
+          "title": "London 2000",
+          "year": 2026
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 7023703,
+              "name": "3DEJAVU"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/17659805/477c4213.a.40466636-1/%%",
+          "id": 40466636,
+          "title": "Эминем",
+          "type": "single",
+          "year": 2026
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 13722625,
+              "name": "Makujin"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/17649213/e86eb8d6.a.35740792-3/%%",
+          "id": 35740792,
+          "title": "Eminem",
+          "type": "single",
+          "year": 2025
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 10746887,
+              "name": "Атам"
+            },
+            {
+              "available": true,
+              "id": 3444221,
+              "name": "Белый"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/9737237/c4e1a7bb.a.26479060-1/%%",
+          "id": 26479060,
+          "title": "Эминем",
+          "type": "single",
+          "year": 2023
+        }
+      ]
+    },
+    "artists": {
+      "results": [
+        {
+          "available": true,
+          "id": 1053,
+          "name": "Eminem"
+        },
+        {
+          "available": true,
+          "id": 19316217,
+          "name": "Eminem"
+        },
+        {
+          "available": true,
+          "id": 26162109,
+          "name": "Eminem"
+        },
+        {
+          "available": true,
+          "id": 23743375,
+          "name": "Mr. Eminem"
+        },
+        {
+          "available": true,
+          "id": 7354327,
+          "name": "Züleyha Eminem"
+        },
+        {
+          "available": true,
+          "id": 22850966,
+          "name": "Eminem Rap祥龙"
+        },
+        {
+          "available": true,
+          "id": 1255320,
+          "name": "Boogaloo To Eminem"
+        },
+        {
+          "available": true,
+          "id": 1726390,
+          "name": "Emine'm"
+        },
+        {
+          "available": true,
+          "id": 416418,
+          "name": "Various Artists - Eminem Tribute"
+        },
+        {
+          "available": true,
+          "id": 643384,
+          "name": "Made famous by Eminem"
+        }
+      ]
+    },
+    "best": {
+      "result": {
+        "available": true,
+        "id": 1053,
+        "name": "Eminem"
+      },
+      "type": "artist"
+    },
+    "tracks": {
+      "results": [
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 249991,
+                  "name": "Oxxxymiron"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/5485872/98a66686.a.19739328-1/%%",
+              "id": 19739328,
+              "title": "Красота и Уродство",
+              "year": 2021
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 249991,
+              "name": "Oxxxymiron"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/5485872/98a66686.a.19739328-1/%%",
+          "durationMs": 168600,
+          "id": 96366201,
+          "title": "Эминем",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 171,
+                  "name": "сборник"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/34131/1a54bbbb.a.843815-1/%%",
+              "id": 843815,
+              "title": "Women Of Istanbul",
+              "type": "compilation",
+              "year": 2005
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 171,
+              "name": "сборник"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/34131/1a54bbbb.a.843815-1/%%",
+          "durationMs": 186530,
+          "id": 8072999,
+          "title": "Eminem",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 166300,
+                  "name": "Бьянка"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/2811629/ad516264.a.5294989-2/%%",
+              "id": 5294989,
+              "title": "Наше поколение",
+              "year": 2011
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 166300,
+              "name": "Бьянка"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/2811629/ad516264.a.5294989-2/%%",
+          "durationMs": 232180,
+          "id": 40684703,
+          "title": "Эминем",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 1053,
+                  "name": "Eminem"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/2789402/ccd034c3.a.4102-2/%%",
+              "id": 4102,
+              "title": "Encore",
+              "year": 2004
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 1053,
+              "name": "Eminem"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/2789402/ccd034c3.a.4102-2/%%",
+          "durationMs": 250760,
+          "id": 18859,
+          "title": "Mockingbird",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 1053,
+                  "name": "Eminem"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/15142616/81f2412b.a.36778157-1/%%",
+              "id": 36778157,
+              "title": "The Marshall Mathers LP",
+              "year": 2025
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 1053,
+              "name": "Eminem"
+            },
+            {
+              "available": true,
+              "id": 35400,
+              "name": "Dido"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/15142616/81f2412b.a.36778157-1/%%",
+          "durationMs": 404100,
+          "id": 18862,
+          "title": "Stan",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 4150759,
+                  "name": "СД"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/2266607/ed9a4f09.a.9191744-1/%%",
+              "id": 9191744,
+              "title": "СДСДСД",
+              "year": 2019
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 4150759,
+              "name": "СД"
+            },
+            {
+              "available": true,
+              "id": 4622988,
+              "name": "Слава КПСС"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/2266607/ed9a4f09.a.9191744-1/%%",
+          "durationMs": 178850,
+          "id": 59821854,
+          "title": "Эминем",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 1053,
+                  "name": "Eminem"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/2411511/dc0b01cf.a.11083463-1/%%",
+              "id": 11083463,
+              "title": "Recovery",
+              "year": 2010
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 1053,
+              "name": "Eminem"
+            },
+            {
+              "available": true,
+              "id": 3477,
+              "name": "Rihanna"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/2411511/dc0b01cf.a.11083463-1/%%",
+          "durationMs": 263370,
+          "id": 637095,
+          "title": "Love The Way You Lie",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 1053,
+                  "name": "Eminem"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/34131/6fd4311d.a.4846-2/%%",
+              "id": 4846,
+              "title": "Curtain Call: The Hits",
+              "year": 2005
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 1053,
+              "name": "Eminem"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/34131/6fd4311d.a.4846-2/%%",
+          "durationMs": 291210,
+          "id": 18855,
+          "title": "Without Me",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 171,
+                  "name": "сборник"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/42108/53b24205.a.2374774-1/%%",
+              "id": 2374774,
+              "title": "SHADYXV",
+              "type": "compilation",
+              "year": 2014
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 1053,
+              "name": "Eminem"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/42108/53b24205.a.2374774-1/%%",
+          "durationMs": 320290,
+          "id": 18860,
+          "title": "Lose Yourself",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 7023703,
+                  "name": "3DEJAVU"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/17659805/477c4213.a.40466636-1/%%",
+              "id": 40466636,
+              "title": "Эминем",
+              "type": "single",
+              "year": 2026
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 7023703,
+              "name": "3DEJAVU"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/17659805/477c4213.a.40466636-1/%%",
+          "durationMs": 184820,
+          "id": 147766372,
+          "title": "Эминем",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 1053,
+                  "name": "Eminem"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/34131/6fd4311d.a.4846-2/%%",
+              "id": 4846,
+              "title": "Curtain Call: The Hits",
+              "year": 2005
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 1053,
+              "name": "Eminem"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/34131/6fd4311d.a.4846-2/%%",
+          "durationMs": 205760,
+          "id": 18867,
+          "title": "FACK",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 171,
+                  "name": "сборник"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/42108/53b24205.a.2374774-1/%%",
+              "id": 2374774,
+              "title": "SHADYXV",
+              "type": "compilation",
+              "year": 2014
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 1053,
+              "name": "Eminem"
+            },
+            {
+              "available": true,
+              "id": 1056,
+              "name": "50 Cent"
+            },
+            {
+              "available": true,
+              "id": 1239794,
+              "name": "Cashis"
+            },
+            {
+              "available": true,
+              "id": 8937,
+              "name": "Lloyd Banks"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/42108/53b24205.a.2374774-1/%%",
+          "durationMs": 257900,
+          "id": 45641,
+          "title": "You Don't Know",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 1053,
+                  "name": "Eminem"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/42108/7a567c2a.a.1671558-1/%%",
+              "id": 1671558,
+              "title": "The Marshall Mathers LP2",
+              "year": 2013
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 1053,
+              "name": "Eminem"
+            },
+            {
+              "available": true,
+              "id": 3477,
+              "name": "Rihanna"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/42108/7a567c2a.a.1671558-1/%%",
+          "durationMs": 250180,
+          "id": 14937363,
+          "title": "The Monster",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 1019186,
+                  "name": "Nimbaso"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/99892/52176a9d.a.5639930-1/%%",
+              "id": 5639930,
+              "title": "Eminem",
+              "year": 2018
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 1019186,
+              "name": "Nimbaso"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/99892/52176a9d.a.5639930-1/%%",
+          "durationMs": 158040,
+          "id": 42643022,
+          "title": "Eminem",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 16830423,
+                  "name": "Sixtyside"
+                },
+                {
+                  "available": true,
+                  "id": 16830424,
+                  "name": "seaweed chaser"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/6255016/6e48dad0.a.22693515-1/%%",
+              "id": 22693515,
+              "title": "Eminem",
+              "type": "single",
+              "year": 2022
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 16830423,
+              "name": "Sixtyside"
+            },
+            {
+              "available": true,
+              "id": 16830424,
+              "name": "seaweed chaser"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/6255016/6e48dad0.a.22693515-1/%%",
+          "durationMs": 121000,
+          "id": 105060717,
+          "title": "Eminem",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 5305499,
+                  "name": "Индаблэк"
+                },
+                {
+                  "available": true,
+                  "id": 3246342,
+                  "name": "Скриптонит"
+                },
+                {
+                  "available": true,
+                  "id": 8295736,
+                  "name": "qurt"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/5234847/a2224468.a.17093622-1/%%",
+              "id": 17093622,
+              "title": "Плохие привычки",
+              "year": 2021
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 3246342,
+              "name": "Скриптонит"
+            },
+            {
+              "available": true,
+              "id": 5305499,
+              "name": "Индаблэк"
+            },
+            {
+              "available": true,
+              "id": 8295736,
+              "name": "qurt"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/5234847/a2224468.a.17093622-1/%%",
+          "durationMs": 265240,
+          "id": 88060691,
+          "title": "Эминэм",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 1053,
+                  "name": "Eminem"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/15142616/81f2412b.a.36778157-1/%%",
+              "id": 36778157,
+              "title": "The Marshall Mathers LP",
+              "year": 2025
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 1053,
+              "name": "Eminem"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/15142616/81f2412b.a.36778157-1/%%",
+          "durationMs": 284200,
+          "id": 18857,
+          "title": "The Real Slim Shady",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 17219312,
+                  "name": "常初沛"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/5966316/d148aa6f.a.23206949-1/%%",
+              "id": 23206949,
+              "title": "冬天的秘密",
+              "year": 2022
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 17219312,
+              "name": "常初沛"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/5966316/d148aa6f.a.23206949-1/%%",
+          "durationMs": 64700,
+          "id": 106467493,
+          "title": "Eminem",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 686877,
+                  "name": "Gamzegül"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/20031403/ede28fff.a.1897835-2/%%",
+              "id": 1897835,
+              "title": "Diyardan Diyara",
+              "type": "compilation",
+              "year": 2001
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 305555,
+              "name": "Gamze"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/20031403/ede28fff.a.1897835-2/%%",
+          "durationMs": 160560,
+          "id": 1155856,
+          "title": "Eminem",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 8763370,
+                  "name": "LEE MAJ"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/3318009/17b9cea2.a.11950301-1/%%",
+              "id": 11950301,
+              "title": "EMINEM",
+              "type": "single",
+              "year": 2020
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 8763370,
+              "name": "LEE MAJ"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/3318009/17b9cea2.a.11950301-1/%%",
+          "durationMs": 217500,
+          "id": 70634622,
+          "title": "EMINEM",
+          "type": "music"
+        }
+      ]
+    }
+  }
+}

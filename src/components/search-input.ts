@@ -97,7 +97,7 @@ export class SearchInput extends Component {
     this.timer = window.setTimeout(() => {
       if (requestId !== this.requestId) return;
       this.dispatchSearch(query);
-    }, 200);
+    }, 600);
   }
 
   private dispatchSearch(query: string): void {

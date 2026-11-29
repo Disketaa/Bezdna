@@ -11,7 +11,7 @@ use crate::recommendations::{
     FeedbackType, PopularityTier, RadioMode, RadioQueueSnapshot, RadioTrackItem,
     RecommendationSettingsSnapshot, ResolvedGenre,
 };
-use crate::sources::Track;
+use crate::sources::{SearchAlbum, SearchArtist, SearchItem, Track};
 use crate::AppState;
 
 #[derive(Debug, Clone, Serialize)]
@@ -30,12 +30,23 @@ pub async fn search(
     state.source.search(&query, limit).await
 }
 
+#[tauri::command]
+pub async fn search_artist_popular(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Vec<Track>, AppError> {
+    state.search_sources[0].artist_popular_tracks(&id).await
+}
+
 #[derive(Clone, Serialize)]
 struct SearchUpdate {
     search_id: String,
     source: &'static str,
     items: Vec<Track>,
-    best: Option<Track>,
+    best: Option<SearchItem>,
+    intent: String,
+    artists: Vec<SearchArtist>,
+    albums: Vec<SearchAlbum>,
     done: bool,
     error: Option<String>,
 }
@@ -71,16 +82,26 @@ pub fn search_stream(
         tasks.push(tauri::async_runtime::spawn(async move {
             let result = tokio::time::timeout(
                 std::time::Duration::from_millis(timeout),
-                source.search(&query, 20),
+                source.search_catalog(&query, 20),
             )
             .await;
-            let (mut items, error) = match result {
-                Ok(Ok(items)) => (items, None),
-                Ok(Err(_)) => (Vec::new(), Some("source unavailable".to_string())),
-                Err(_) => (Vec::new(), Some("timeout".to_string())),
+            let (catalog, error) = match result {
+                Ok(Ok(catalog)) => (Some(catalog), None),
+                Ok(Err(_)) => (None, Some("source unavailable".to_string())),
+                Err(_) => (None, Some("timeout".to_string())),
+            };
+            let (mut items, best, intent, artists, albums) = match catalog {
+                Some(catalog) => (
+                    catalog.tracks,
+                    catalog.best,
+                    catalog.intent,
+                    catalog.artists,
+                    catalog.albums,
+                ),
+                None => (vec![], None, "mixed".to_string(), vec![], vec![]),
             };
             if index == 1 && !show_previews {
-                items.retain(|track| track.duration_ms > 40_000 && track.playable);
+                items.retain(|track| !is_hidden_soundcloud_track(track));
             }
             let _ = app.emit(
                 "search:results",
@@ -88,7 +109,10 @@ pub fn search_stream(
                     search_id,
                     source: name,
                     items,
-                    best: None,
+                    best,
+                    intent,
+                    artists,
+                    albums,
                     done: true,
                     error,
                 },
@@ -96,6 +120,10 @@ pub fn search_stream(
         }));
     }
     Ok(())
+}
+
+fn is_hidden_soundcloud_track(track: &Track) -> bool {
+    !track.playable || (29_000..=31_000).contains(&track.duration_ms)
 }
 
 #[tauri::command]

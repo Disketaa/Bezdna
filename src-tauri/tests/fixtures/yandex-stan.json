@@ -1,0 +1,1010 @@
+{
+  "result": {
+    "albums": {
+      "results": [
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 25880562,
+              "name": "Marshal Soul"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/20113429/d585f523.a.41815339-1/%%",
+          "id": 41815339,
+          "title": "Stan",
+          "type": "single",
+          "year": 2026
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 5926594,
+              "name": "RADIO TAPOK"
+            },
+            {
+              "available": true,
+              "id": 9361974,
+              "name": "Женя Hawk"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/3334966/50085811.a.11649015-1/%%",
+          "id": 11649015,
+          "title": "Stan",
+          "type": "single",
+          "year": 2020
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 21819915,
+              "name": "off day lofi"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/10874616/fcaa1316.a.30202410-1/%%",
+          "id": 30202410,
+          "title": "Stan",
+          "type": "single",
+          "year": 2024
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 4628594,
+              "name": "Sagi Abitbul"
+            },
+            {
+              "available": true,
+              "id": 4665481,
+              "name": "Guy Haliva"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/17784780/78f46388.a.40736071-1/%%",
+          "id": 40736071,
+          "title": "Stanga",
+          "type": "single",
+          "year": 2017
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 10873670,
+              "name": "Lofi Fruits Music"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/12554677/e0a38dca.a.38205372-1/%%",
+          "id": 38205372,
+          "title": "Stan",
+          "type": "single",
+          "year": 2021
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 26070172,
+              "name": "Street Gospel"
+            },
+            {
+              "available": true,
+              "id": 24903598,
+              "name": "Justefunk Funk"
+            },
+            {
+              "available": true,
+              "id": 22699121,
+              "name": "Damon Price"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/20113429/6bed550a.a.42557311-1/%%",
+          "id": 42557311,
+          "title": "Stan",
+          "type": "single",
+          "year": 2026
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 3191083,
+              "name": "Dom B"
+            },
+            {
+              "available": true,
+              "id": 13779238,
+              "name": "lofi mage"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/5412783/2155a481.a.19293790-2/%%",
+          "id": 19293790,
+          "title": "STAN",
+          "type": "single",
+          "year": 2021
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 9191659,
+              "name": "Fets"
+            },
+            {
+              "available": true,
+              "id": 10873670,
+              "name": "Lofi Fruits Music"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/5234847/10249b1a.a.16919080-1/%%",
+          "id": 16919080,
+          "title": "Stan",
+          "type": "single",
+          "year": 2019
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 15807603,
+              "name": "ssklonen"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/20031403/c9c8e7ce.a.43341331-1/%%",
+          "id": 43341331,
+          "title": "стань",
+          "type": "single",
+          "year": 2026
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 24191531,
+              "name": "Sotica"
+            },
+            {
+              "available": true,
+              "id": 12059028,
+              "name": "Kulto"
+            },
+            {
+              "available": true,
+              "id": 5100970,
+              "name": "Afreak"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/14350511/f463559e.a.38077122-1/%%",
+          "id": 38077122,
+          "title": "Stan",
+          "type": "single",
+          "year": 2025
+        }
+      ]
+    },
+    "artists": {
+      "results": [
+        {
+          "available": true,
+          "id": 341331,
+          "name": "Stan"
+        },
+        {
+          "available": true,
+          "id": 8765552,
+          "name": "Stan"
+        },
+        {
+          "available": true,
+          "id": 8765560,
+          "name": "Stan"
+        },
+        {
+          "available": true,
+          "id": 8765662,
+          "name": "Stan"
+        },
+        {
+          "available": true,
+          "id": 18013271,
+          "name": "Stan"
+        },
+        {
+          "available": true,
+          "id": 8765563,
+          "name": "Stan"
+        },
+        {
+          "available": true,
+          "id": 8765590,
+          "name": "Stan"
+        },
+        {
+          "available": true,
+          "id": 8765571,
+          "name": "Stan"
+        },
+        {
+          "available": true,
+          "id": 8765494,
+          "name": "Stan"
+        },
+        {
+          "available": true,
+          "id": 2976,
+          "name": "Stan Getz"
+        }
+      ]
+    },
+    "best": {
+      "result": {
+        "albums": [
+          {
+            "artists": [
+              {
+                "available": true,
+                "id": 1053,
+                "name": "Eminem"
+              }
+            ],
+            "available": true,
+            "coverUri": "music-avatars.music.yandex.net/get-music-content/34131/6fd4311d.a.4846-2/%%",
+            "id": 4846,
+            "title": "Curtain Call: The Hits",
+            "year": 2005
+          }
+        ],
+        "artists": [
+          {
+            "available": true,
+            "id": 1053,
+            "name": "Eminem"
+          },
+          {
+            "available": true,
+            "id": 35400,
+            "name": "Dido"
+          }
+        ],
+        "available": true,
+        "coverUri": "music-avatars.music.yandex.net/get-music-content/34131/6fd4311d.a.4846-2/%%",
+        "durationMs": 404100,
+        "id": 18862,
+        "title": "Stan",
+        "type": "music"
+      },
+      "type": "track"
+    },
+    "tracks": {
+      "results": [
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 1053,
+                  "name": "Eminem"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/34131/6fd4311d.a.4846-2/%%",
+              "id": 4846,
+              "title": "Curtain Call: The Hits",
+              "year": 2005
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 1053,
+              "name": "Eminem"
+            },
+            {
+              "available": true,
+              "id": 35400,
+              "name": "Dido"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/34131/6fd4311d.a.4846-2/%%",
+          "durationMs": 404100,
+          "id": 18862,
+          "title": "Stan",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 25880562,
+                  "name": "Marshal Soul"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/20113429/d585f523.a.41815339-1/%%",
+              "id": 41815339,
+              "title": "Stan",
+              "type": "single",
+              "year": 2026
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 25880562,
+              "name": "Marshal Soul"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/20113429/d585f523.a.41815339-1/%%",
+          "durationMs": 269720,
+          "id": 150803277,
+          "title": "Stan",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 5926594,
+                  "name": "RADIO TAPOK"
+                },
+                {
+                  "available": true,
+                  "id": 9361974,
+                  "name": "Женя Hawk"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/3334966/50085811.a.11649015-1/%%",
+              "id": 11649015,
+              "title": "Stan",
+              "type": "single",
+              "year": 2020
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 5926594,
+              "name": "RADIO TAPOK"
+            },
+            {
+              "available": true,
+              "id": 9361974,
+              "name": "Женя Hawk"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/3334966/50085811.a.11649015-1/%%",
+          "durationMs": 408160,
+          "id": 69535816,
+          "title": "Stan",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 1053,
+                  "name": "Eminem"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/34131/6fd4311d.a.4846-2/%%",
+              "id": 4846,
+              "title": "Curtain Call: The Hits",
+              "year": 2005
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 1053,
+              "name": "Eminem"
+            },
+            {
+              "available": true,
+              "id": 668,
+              "name": "Elton John"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/34131/6fd4311d.a.4846-2/%%",
+          "durationMs": 380480,
+          "id": 18879,
+          "title": "Stan",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 1053,
+                  "name": "Eminem"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/99892/51a4ba4a.a.6980309-1/%%",
+              "id": 6980309,
+              "title": "The Marshall Mathers LP",
+              "year": 2000
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 1053,
+              "name": "Eminem"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/99892/51a4ba4a.a.6980309-1/%%",
+          "durationMs": 403720,
+          "id": 21738139,
+          "title": "Stan",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 4576526,
+                  "name": "6LACK"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/193823/7bd0fb16.a.5753102-1/%%",
+              "id": 5753102,
+              "title": "East Atlanta Love Letter",
+              "year": 2018
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 4576526,
+              "name": "6LACK"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/193823/7bd0fb16.a.5753102-1/%%",
+          "durationMs": 303750,
+          "id": 43268612,
+          "title": "Stan",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 17149,
+                  "name": "Corey Smith"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/5587254/461a4a94.a.21212113-1/%%",
+              "id": 21212113,
+              "title": "Piano Covers Of Famous Songs",
+              "year": 2022
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 17149,
+              "name": "Corey Smith"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/5587254/461a4a94.a.21212113-1/%%",
+          "durationMs": 208370,
+          "id": 100855688,
+          "title": "Stan",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 156849,
+                  "name": "Karaoke"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/28589/58eaa28f.a.2542191-1/%%",
+              "id": 2542191,
+              "title": "The Karaoke Channel - Sing Stan  Like Eminem Feat. Dido",
+              "type": "compilation",
+              "year": 2014
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 156849,
+              "name": "Karaoke"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/28589/58eaa28f.a.2542191-1/%%",
+          "durationMs": 404090,
+          "id": 22071445,
+          "title": "Stan",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 21819915,
+                  "name": "off day lofi"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/10874616/fcaa1316.a.30202410-1/%%",
+              "id": 30202410,
+              "title": "Stan",
+              "type": "single",
+              "year": 2024
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 19564596,
+              "name": "Off Day Lofi"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/10874616/fcaa1316.a.30202410-1/%%",
+          "durationMs": 110280,
+          "id": 123675206,
+          "title": "Stan",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 3151607,
+                  "name": "AcousticAsh"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/10874616/1c158625.a.30434844-1/%%",
+              "id": 30434844,
+              "title": "Acoustic Vibes",
+              "year": 2024
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 3151607,
+              "name": "AcousticAsh"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/10874616/1c158625.a.30434844-1/%%",
+          "durationMs": 445840,
+          "id": 124214539,
+          "title": "Stan",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 1172806,
+                  "name": "Marcela"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/9837803/054482a1.a.27778101-1/%%",
+              "id": 27778101,
+              "title": "Covers",
+              "year": 2023
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 1172806,
+              "name": "Marcela"
+            },
+            {
+              "available": true,
+              "id": 1758966,
+              "name": "Jon Tarifa"
+            },
+            {
+              "available": true,
+              "id": 3933194,
+              "name": "Wesley Nuis"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/9837803/054482a1.a.27778101-1/%%",
+          "durationMs": 246990,
+          "id": 75605326,
+          "title": "Stan",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 9191659,
+                  "name": "Fets"
+                },
+                {
+                  "available": true,
+                  "id": 10873670,
+                  "name": "Lofi Fruits Music"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/5234847/10249b1a.a.16919080-1/%%",
+              "id": 16919080,
+              "title": "Stan",
+              "type": "single",
+              "year": 2019
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 9191659,
+              "name": "Fets"
+            },
+            {
+              "available": true,
+              "id": 10873670,
+              "name": "Lofi Fruits Music"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/5234847/10249b1a.a.16919080-1/%%",
+          "durationMs": 189170,
+          "id": 87497770,
+          "title": "Stan",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 416418,
+                  "name": "Various Artists - Eminem Tribute"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/32236/33fb692f.a.209459-1/%%",
+              "id": 209459,
+              "title": "A Tribute To Eminem",
+              "year": 2007
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 416418,
+              "name": "Various Artists - Eminem Tribute"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/32236/33fb692f.a.209459-1/%%",
+          "durationMs": 303280,
+          "id": 2121916,
+          "title": "Stan",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 805167,
+                  "name": "Sing Karaoke Sing"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/63210/94236472.a.1166883-1/%%",
+              "id": 1166883,
+              "title": "100% Festivals - Karaoke",
+              "type": "compilation",
+              "year": 2013
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 805167,
+              "name": "Sing Karaoke Sing"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/63210/94236472.a.1166883-1/%%",
+          "durationMs": 337720,
+          "id": 10753310,
+          "title": "Stan",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 682592,
+                  "name": "Timpuri Noi"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/5375761/9a15730d.a.19104280-1/%%",
+              "id": 19104280,
+              "title": "Back in Business",
+              "year": 2006
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 682592,
+              "name": "Timpuri Noi"
+            },
+            {
+              "available": true,
+              "id": 545332,
+              "name": "Lucian Stan"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/5375761/9a15730d.a.19104280-1/%%",
+          "durationMs": 189560,
+          "id": 3743876,
+          "title": "Stan",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 26070174,
+                  "name": "Jazzik Again"
+                },
+                {
+                  "available": true,
+                  "id": 24776258,
+                  "name": "MASSIL IA"
+                },
+                {
+                  "available": true,
+                  "id": 24796439,
+                  "name": "Cut Davis"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/20013662/f672a51c.a.42557312-1/%%",
+              "id": 42557312,
+              "title": "Stan",
+              "type": "single",
+              "year": 2026
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 26070174,
+              "name": "Jazzik Again"
+            },
+            {
+              "available": true,
+              "id": 24776258,
+              "name": "MASSIL IA"
+            },
+            {
+              "available": true,
+              "id": 24796439,
+              "name": "Cut Davis"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/20013662/f672a51c.a.42557312-1/%%",
+          "durationMs": 249640,
+          "id": 152456951,
+          "title": "Stan",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 4373533,
+                  "name": "Oyku Dogan"
+                },
+                {
+                  "available": true,
+                  "id": 7584786,
+                  "name": "Maccio"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/6058982/786873fa.a.21883792-1/%%",
+              "id": 21883792,
+              "title": "Stan",
+              "type": "single",
+              "year": 2022
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 4373533,
+              "name": "Oyku Dogan"
+            },
+            {
+              "available": true,
+              "id": 7584786,
+              "name": "Maccio"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/6058982/786873fa.a.21883792-1/%%",
+          "durationMs": 170050,
+          "id": 102824437,
+          "title": "Stan",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 24757082,
+                  "name": "Ngaanr"
+                },
+                {
+                  "available": true,
+                  "id": 3192260,
+                  "name": "Eza"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/16154377/f2abfcb9.a.38244556-1/%%",
+              "id": 38244556,
+              "title": "STAN?",
+              "type": "single",
+              "year": 2025
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 24757082,
+              "name": "Ngaanr"
+            },
+            {
+              "available": true,
+              "id": 3192260,
+              "name": "Eza"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/16154377/f2abfcb9.a.38244556-1/%%",
+          "durationMs": 158000,
+          "id": 142979158,
+          "title": "STAN?",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 10873670,
+                  "name": "Lofi Fruits Music"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/4477012/6b38fe9a.a.15666613-1/%%",
+              "id": 15666613,
+              "title": "Old Songs But It's Lofi Fruits Remix",
+              "type": "compilation",
+              "year": 2021
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 10873670,
+              "name": "Lofi Fruits Music"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/4477012/6b38fe9a.a.15666613-1/%%",
+          "durationMs": 148000,
+          "id": 83283484,
+          "title": "Stan",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 815214,
+                  "name": "It's a Cover Up"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/38044/ee9873b8.a.609440-1/%%",
+              "id": 609440,
+              "title": "It's a Battle - The 90's vs. the 00's, Vol. 1",
+              "year": 2012
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 815214,
+              "name": "It's a Cover Up"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/38044/ee9873b8.a.609440-1/%%",
+          "durationMs": 337050,
+          "id": 5541304,
+          "title": "Stan",
+          "type": "music"
+        }
+      ]
+    }
+  }
+}

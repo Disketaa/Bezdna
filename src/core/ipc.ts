@@ -202,11 +202,18 @@ function listen<K extends keyof IpcEventMap>(
   return () => unlisten?.();
 }
 
+export interface SearchArtist { id: string; name: string; image_url: string | null }
+export interface SearchAlbum { id: string; title: string; artist: string; image_url: string | null; year: number | null }
+export type SearchItem = { type: "track"; value: Track } | { type: "artist"; value: SearchArtist } | { type: "album"; value: SearchAlbum };
+
 export interface SearchUpdate {
   search_id: string;
   source: "yandex" | "soundcloud";
   items: Track[];
-  best: Track | null;
+  best: SearchItem | null;
+  intent: "track" | "artist" | "album" | "mixed";
+  artists: SearchArtist[];
+  albums: SearchAlbum[];
   done: boolean;
   error: string | null;
 }
@@ -228,6 +235,7 @@ export const player = {
     invoke<Track[]>("search", { query, limit }),
   searchStream: (query: string, searchId: string) =>
     invoke<void>("search_stream", { query, searchId }),
+  searchArtistPopular: (id: string) => invoke<Track[]>("search_artist_popular", { id }),
   fetchImage: (url: string) => invoke<ArrayBuffer>("fetch_image", { url }),
   playTrack: (trackId: string, durationMs: number, crossfadeMs?: number, playSeq?: number) =>
     invoke<void>("play_track", { trackId, durationMs, crossfadeMs, playSeq }),

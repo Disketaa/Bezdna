@@ -95,6 +95,39 @@ pub struct Track {
     pub recording_mbid: Option<String>,
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct SearchArtist {
+    pub id: String,
+    pub name: String,
+    pub image_url: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct SearchAlbum {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub image_url: Option<String>,
+    pub year: Option<u64>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(tag = "type", content = "value", rename_all = "snake_case")]
+pub enum SearchItem {
+    Track(Track),
+    Artist(SearchArtist),
+    Album(SearchAlbum),
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct CatalogSearch {
+    pub tracks: Vec<Track>,
+    pub artists: Vec<SearchArtist>,
+    pub albums: Vec<SearchAlbum>,
+    pub best: Option<SearchItem>,
+    pub intent: String,
+}
+
 impl Track {
     /// Source label used when no genre information is available.
     pub const UNKNOWN_GENRE_SOURCE: &'static str = "unknown";
@@ -111,6 +144,18 @@ pub struct StreamInfo {
 #[async_trait::async_trait]
 pub trait MusicSource: Send + Sync {
     async fn search(&self, query: &str, limit: usize) -> Result<Vec<Track>, AppError>;
+    async fn artist_popular_tracks(&self, _id: &str) -> Result<Vec<Track>, AppError> {
+        Err(AppError::Source("artist tracks unsupported".into()))
+    }
+    async fn search_catalog(&self, query: &str, limit: usize) -> Result<CatalogSearch, AppError> {
+        Ok(CatalogSearch {
+            tracks: self.search(query, limit).await?,
+            artists: vec![],
+            albums: vec![],
+            best: None,
+            intent: "mixed".into(),
+        })
+    }
     async fn resolve(&self, track_id: &str) -> Result<StreamInfo, AppError>;
     fn invalidate_stream(&self, _track_id: &str) {}
 

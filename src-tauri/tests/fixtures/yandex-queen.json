@@ -1,0 +1,916 @@
+{
+  "result": {
+    "albums": {
+      "results": [
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 171,
+              "name": "сборник"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/10129881/dcf27ab3.a.31713657-1/%%",
+          "id": 31713657,
+          "title": "Queen Of The Damned (Music From The Motion Picture)",
+          "type": "compilation",
+          "year": 2009
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 11316836,
+              "name": "Ådne Lyngstad Nilsen"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/5234929/ec64aca6.a.19204860-1/%%",
+          "id": 19204860,
+          "title": "Queen",
+          "year": 2021
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 79215,
+              "name": "Queen"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/49876/88270bd7.a.215683-1/%%",
+          "id": 215683,
+          "title": "Queen",
+          "year": 1973
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 31105,
+              "name": "Colin Firth"
+            },
+            {
+              "available": true,
+              "id": 31103,
+              "name": "Stellan Skarsgard"
+            },
+            {
+              "available": true,
+              "id": 31106,
+              "name": "Amanda Seyfried"
+            },
+            {
+              "available": true,
+              "id": 31114,
+              "name": "Christine Baranski"
+            },
+            {
+              "available": true,
+              "id": 31111,
+              "name": "Julie Walters"
+            },
+            {
+              "available": true,
+              "id": 31109,
+              "name": "Pierce Brosnan"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/149669/ebf5d1d7.a.5534869-1/%%",
+          "id": 5534869,
+          "title": "Dancing Queen",
+          "type": "single",
+          "year": 2018
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 13035118,
+              "name": "Yashhh"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/9868087/6f1715df.a.32112714-1/%%",
+          "id": 32112714,
+          "title": "Queen",
+          "type": "single",
+          "year": 2024
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 171,
+              "name": "сборник"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/9837520/1953d82c.a.32612233-1/%%",
+          "id": 32612233,
+          "title": "Mr. Queen",
+          "type": "compilation",
+          "year": 2021
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 188134,
+              "name": "Amit Trivedi"
+            },
+            {
+              "available": true,
+              "id": 14896674,
+              "name": "Rupesh Kumar Ram"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/14715139/6dce1851.a.35628090-1/%%",
+          "id": 35628090,
+          "title": "Queen",
+          "year": 2014
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 79215,
+              "name": "Queen"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/117546/c8c68f43.a.5901220-1/%%",
+          "id": 5901220,
+          "title": "«Богемская рапсодия»",
+          "year": 2018
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 64720,
+              "name": "Richard Gibbs"
+            },
+            {
+              "available": true,
+              "id": 20959,
+              "name": "Jonathan Davis"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/32236/fc6051aa.a.21608-1/%%",
+          "id": 21608,
+          "title": "Queen Of The Damned - The Score Album",
+          "year": 2002
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 166218,
+              "name": "Nicki Minaj"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/114728/bf74dc35.a.6139365-1/%%",
+          "id": 6139365,
+          "title": "Queen",
+          "year": 2018
+        }
+      ]
+    },
+    "artists": {
+      "results": [
+        {
+          "available": true,
+          "id": 79215,
+          "name": "Queen"
+        },
+        {
+          "available": true,
+          "id": 2443128,
+          "name": "Queen"
+        },
+        {
+          "available": true,
+          "id": 1479765,
+          "name": "Queen"
+        },
+        {
+          "available": true,
+          "id": 3018452,
+          "name": "Queen"
+        },
+        {
+          "available": true,
+          "id": 4769390,
+          "name": "Queen"
+        },
+        {
+          "available": true,
+          "id": 822153,
+          "name": "Queen$"
+        },
+        {
+          "available": true,
+          "id": 26981378,
+          "name": "QUEEN+"
+        },
+        {
+          "available": true,
+          "id": 3120,
+          "name": "Freddie Mercury"
+        },
+        {
+          "available": true,
+          "id": 5984660,
+          "name": "Da Queen"
+        },
+        {
+          "available": true,
+          "id": 5558628,
+          "name": "Queen Naija"
+        }
+      ]
+    },
+    "best": {
+      "result": {
+        "available": true,
+        "id": 79215,
+        "name": "Queen"
+      },
+      "type": "artist"
+    },
+    "tracks": {
+      "results": [
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 5801667,
+                  "name": "KVPV"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/13043189/18a7b164.a.16916643-2/%%",
+              "id": 16916643,
+              "title": "Queen",
+              "type": "single",
+              "year": 2021
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 5801667,
+              "name": "KVPV"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/13043189/18a7b164.a.16916643-2/%%",
+          "durationMs": 157710,
+          "id": 87491164,
+          "title": "Queen",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 360102,
+                  "name": "Jessie J"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/2350646/0279b9ac.a.4988025-3/%%",
+              "id": 4988025,
+              "title": "Queen",
+              "type": "single",
+              "year": 2018
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 360102,
+              "name": "Jessie J"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/2350646/0279b9ac.a.4988025-3/%%",
+          "durationMs": 317780,
+          "id": 38831880,
+          "title": "Queen",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 17465062,
+                  "name": "2HXRD"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/17655650/7857b175.a.40769528-1/%%",
+              "id": 40769528,
+              "title": "Queen",
+              "type": "single",
+              "year": 2026
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 17465062,
+              "name": "2HXRD"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/17655650/7857b175.a.40769528-1/%%",
+          "durationMs": 193590,
+          "id": 148452175,
+          "title": "Queen",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 2901845,
+                  "name": "Loren Gray"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/175191/892c01cd.a.6350001-1/%%",
+              "id": 6350001,
+              "title": "Queen",
+              "type": "single",
+              "year": 2018
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 2901845,
+              "name": "Loren Gray"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/175191/892c01cd.a.6350001-1/%%",
+          "durationMs": 160440,
+          "id": 46979278,
+          "title": "Queen",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 25416006,
+                  "name": "twenty3ee"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/17696724/98398b12.a.40512013-1/%%",
+              "id": 40512013,
+              "title": "Queen St",
+              "type": "single",
+              "year": 2025
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 25416006,
+              "name": "twenty3ee"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/17696724/98398b12.a.40512013-1/%%",
+          "durationMs": 128660,
+          "id": 147872699,
+          "title": "Queen St",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 25955373,
+                  "name": "UMAY"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/19999910/c8cf6106.a.42412736-1/%%",
+              "id": 42412736,
+              "title": "QUEEN",
+              "type": "single",
+              "year": 2026
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 25955373,
+              "name": "UMAY"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/19999910/c8cf6106.a.42412736-1/%%",
+          "durationMs": 167270,
+          "id": 152160946,
+          "title": "QUEEN",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 2549147,
+                  "name": "Todrick Hall"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/5412783/ee23c8f6.a.19460831-1/%%",
+              "id": 19460831,
+              "title": "FEMULINE Reloaded",
+              "year": 2021
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 2549147,
+              "name": "Todrick Hall"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/5412783/ee23c8f6.a.19460831-1/%%",
+          "durationMs": 244760,
+          "id": 83040379,
+          "title": "QUEEN",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 6508189,
+                  "name": "Beach Bunny"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/12554677/6e7583c9.a.38077932-1/%%",
+              "id": 38077932,
+              "title": "Prom Queen",
+              "year": 2018
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 6508189,
+              "name": "Beach Bunny"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/12554677/6e7583c9.a.38077932-1/%%",
+          "durationMs": 136620,
+          "id": 142548168,
+          "title": "Prom Queen",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 79215,
+                  "name": "Queen"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/117546/c8c68f43.a.5901220-1/%%",
+              "id": 5901220,
+              "title": "«Богемская рапсодия»",
+              "year": 2018
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 79215,
+              "name": "Queen"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/117546/c8c68f43.a.5901220-1/%%",
+          "durationMs": 181020,
+          "id": 1710820,
+          "title": "Killer Queen",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 329754,
+                  "name": "Neelix"
+                },
+                {
+                  "available": true,
+                  "id": 787229,
+                  "name": "Omiki"
+                },
+                {
+                  "available": true,
+                  "id": 9318322,
+                  "name": "TOX1C"
+                },
+                {
+                  "available": true,
+                  "id": 6168969,
+                  "name": "No/Me"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/10960834/3851c615.a.32027520-1/%%",
+              "id": 32027520,
+              "title": "Queen",
+              "type": "single",
+              "year": 2024
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 329754,
+              "name": "Neelix"
+            },
+            {
+              "available": true,
+              "id": 787229,
+              "name": "Omiki"
+            },
+            {
+              "available": true,
+              "id": 9318322,
+              "name": "TOX1C"
+            },
+            {
+              "available": true,
+              "id": 6168969,
+              "name": "No/Me"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/10960834/3851c615.a.32027520-1/%%",
+          "durationMs": 378590,
+          "id": 127963228,
+          "title": "Queen",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 3292255,
+                  "name": "Croosh"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/2110367/c9c137e4.a.10006247-1/%%",
+              "id": 10006247,
+              "title": "Queen",
+              "type": "single",
+              "year": 2020
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 3292255,
+              "name": "Croosh"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/2110367/c9c137e4.a.10006247-1/%%",
+          "durationMs": 215850,
+          "id": 63082613,
+          "title": "Queen",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 1061132,
+                  "name": "History"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/5678677/fbe6d25c.a.21247504-1/%%",
+              "id": 21247504,
+              "title": "HIM",
+              "year": 2016
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 1061132,
+              "name": "History"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/5678677/fbe6d25c.a.21247504-1/%%",
+          "durationMs": 200420,
+          "id": 100970373,
+          "title": "Queen",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 260044,
+                  "name": "NikitA"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/32236/f77a4d2e.a.2015091-1/%%",
+              "id": 2015091,
+              "title": "Queen",
+              "type": "single",
+              "year": 2013
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 260044,
+              "name": "NikitA"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/32236/f77a4d2e.a.2015091-1/%%",
+          "durationMs": 204850,
+          "id": 18172493,
+          "title": "Queen",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 15873978,
+                  "name": "BLVCK PUMV"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/13911897/f92b9c50.a.33686645-1/%%",
+              "id": 33686645,
+              "title": "QUEEN",
+              "type": "single",
+              "year": 2024
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 15873978,
+              "name": "BLVCK PUMV"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/13911897/f92b9c50.a.33686645-1/%%",
+          "durationMs": 204940,
+          "id": 132130266,
+          "title": "QUEEN",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 6386657,
+                  "name": "Sati Akura"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/5412783/111216d6.a.26379314-1/%%",
+              "id": 26379314,
+              "title": "Queen",
+              "type": "single",
+              "year": 2023
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 6386657,
+              "name": "Sati Akura"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/5412783/111216d6.a.26379314-1/%%",
+          "durationMs": 146820,
+          "id": 114975255,
+          "title": "Queen",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 10222817,
+                  "name": "Colloradoo"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/9784575/dbb6dcd2.a.24098232-2/%%",
+              "id": 24098232,
+              "title": "Queen",
+              "type": "single",
+              "year": 2022
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 10222817,
+              "name": "Colloradoo"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/9784575/dbb6dcd2.a.24098232-2/%%",
+          "durationMs": 134200,
+          "id": 108941478,
+          "title": "Queen",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 10201834,
+                  "name": "m19 [kei]"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/8123381/0332d21d.a.25277055-1/%%",
+              "id": 25277055,
+              "title": "QUEEN",
+              "type": "single",
+              "year": 2023
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 10201834,
+              "name": "m19 [kei]"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/8123381/0332d21d.a.25277055-1/%%",
+          "durationMs": 142490,
+          "id": 112426132,
+          "title": "QUEEN",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 5612542,
+                  "name": "Zior Park"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/13043189/f6efbabf.a.38966596-1/%%",
+              "id": 38966596,
+              "title": "WHERE DOES SASQUATCH LIVE? PART 2",
+              "year": 2023
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 5612542,
+              "name": "Zior Park"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/13043189/f6efbabf.a.38966596-1/%%",
+          "durationMs": 218820,
+          "id": 117654962,
+          "title": "QUEEN",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 79215,
+                  "name": "Queen"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/117546/c8c68f43.a.5901220-1/%%",
+              "id": 5901220,
+              "title": "«Богемская рапсодия»",
+              "year": 2018
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 79215,
+              "name": "Queen"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/117546/c8c68f43.a.5901220-1/%%",
+          "durationMs": 355890,
+          "id": 1710808,
+          "title": "Bohemian Rhapsody",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 2990056,
+                  "name": "Shawn Mendes"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/113160/e6511cd5.a.8184442-1/%%",
+              "id": 8184442,
+              "title": "Shawn Mendes",
+              "year": 2019
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 2990056,
+              "name": "Shawn Mendes"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/113160/e6511cd5.a.8184442-1/%%",
+          "durationMs": 204690,
+          "id": 41333402,
+          "title": "Queen",
+          "type": "music"
+        }
+      ]
+    }
+  }
+}

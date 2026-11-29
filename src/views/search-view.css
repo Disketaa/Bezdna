@@ -76,6 +76,42 @@ search-view {
   color: var(--color-outline);
 }
 
+.search-view__filters,
+.search-view__best {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2);
+}
+
+.search-view__filters button {
+  color: var(--color-interaction);
+  background: transparent;
+  border: var(--border-width) solid var(--color-outline);
+  border-radius: var(--radius-lg);
+  padding: var(--space-1) var(--space-2);
+  cursor: pointer;
+}
+
+.search-view__filters button[aria-pressed="true"] {
+  background: var(--color-surface-translucent);
+}
+
+.search-view__catalog > * {
+  display: block;
+  padding: var(--space-2);
+}
+
+.search-view__artist-avatar {
+  --avatar-size: var(--space-10);
+}
+
+.search-view__catalog > .search-view__artist-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .search-view__results--scrollable {
   padding-right: var(--space-1);
 }

@@ -5,8 +5,12 @@ use std::time::Duration;
 use reqwest::{redirect::Policy, Client, Url};
 use scraper::{Html, Selector};
 use serde_json::Value;
+use unicode_normalization::UnicodeNormalization;
 
-use super::{MusicSource, StreamFailureKind, StreamInfo, Track};
+use super::{
+    CatalogSearch, MusicSource, SearchAlbum, SearchArtist, SearchItem, StreamFailureKind,
+    StreamInfo, Track,
+};
 use crate::error::AppError;
 
 const API: &str = "https://api.music.yandex.net";
@@ -126,6 +130,127 @@ fn parse_track(value: &Value) -> Option<Track> {
     })
 }
 
+fn object_id(value: &Value) -> Option<String> {
+    let id = match &value["id"] {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        _ => return None,
+    };
+    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then_some(id)
+}
+
+fn cover(value: &Value) -> Option<String> {
+    let uri = value["coverUri"]
+        .as_str()
+        .or_else(|| value["cover"]["uri"].as_str())?;
+    let url = format!("https://{}", uri.replace("%%", "200x200"));
+    trusted_url(&url).map(|_| url)
+}
+
+fn parse_artist(value: &Value) -> Option<SearchArtist> {
+    Some(SearchArtist {
+        id: object_id(value)?,
+        name: value["name"].as_str()?.to_string(),
+        image_url: cover(value),
+    })
+}
+
+fn parse_album(value: &Value) -> Option<SearchAlbum> {
+    Some(SearchAlbum {
+        id: object_id(value)?,
+        title: value["title"].as_str()?.to_string(),
+        artist: value["artists"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|a| a["name"].as_str())
+            .collect::<Vec<_>>()
+            .join(", "),
+        image_url: cover(value),
+        year: value["year"].as_u64(),
+    })
+}
+
+fn parse_search(value: &Value, query: &str) -> CatalogSearch {
+    let result = &value["result"];
+    let best = &result["best"];
+    let intent = match best["type"].as_str() {
+        Some("artist") => "artist",
+        Some("track") => "track",
+        Some("album") => "album",
+        _ => "mixed",
+    };
+    let item = &best["result"];
+    let best = match intent {
+        "artist" => parse_artist(item).map(SearchItem::Artist),
+        "track" => parse_track(item).map(SearchItem::Track),
+        "album" => parse_album(item).map(SearchItem::Album),
+        _ => None,
+    };
+    let mut parsed = CatalogSearch {
+        tracks: result["tracks"]["results"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(parse_track)
+            .collect(),
+        artists: result["artists"]["results"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(parse_artist)
+            .collect(),
+        albums: result["albums"]["results"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(parse_album)
+            .collect(),
+        best,
+        intent: intent.into(),
+    };
+    if let Some(artist) = parsed
+        .artists
+        .iter()
+        .find(|artist| normalize_query(&artist.name) == normalize_query(query))
+    {
+        parsed.intent = "artist".into();
+        parsed.best = Some(SearchItem::Artist(artist.clone()));
+    }
+    parsed
+}
+
+fn normalize_query(query: &str) -> String {
+    query
+        .nfkc()
+        .flat_map(char::to_lowercase)
+        .map(|c| if c == 'ё' { 'е' } else { c })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn swap_layout(query: &str) -> String {
+    const LATIN: &str = "qwertyuiop[]asdfghjkl;'zxcvbnm,.`";
+    const CYRILLIC: &str = "йцукенгшщзхъфывапролджэячсмитьбюё";
+    let from_cyrillic = query.chars().any(|c| CYRILLIC.contains(c));
+    let (from, to) = if from_cyrillic {
+        (CYRILLIC, LATIN)
+    } else {
+        (LATIN, CYRILLIC)
+    };
+    query
+        .chars()
+        .map(|c| {
+            from.chars()
+                .position(|x| x == c)
+                .and_then(|i| to.chars().nth(i))
+                .unwrap_or(c)
+        })
+        .collect()
+}
+
 fn trusted_url(input: &str) -> Option<Url> {
     let url = Url::parse(input).ok()?;
     let host = url.host_str()?;
@@ -183,6 +308,48 @@ fn best_download(entries: &[Value]) -> Option<&Value> {
 
 #[async_trait::async_trait]
 impl MusicSource for YandexSource {
+    async fn artist_popular_tracks(&self, id: &str) -> Result<Vec<Track>, AppError> {
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(AppError::Source("invalid artist ID".into()));
+        }
+        let response = self
+            .api_get(&format!("/artists/{id}/brief-info"), &[])
+            .await?;
+        Ok(response["result"]["popularTracks"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(parse_track)
+            .take(10)
+            .collect())
+    }
+    async fn search_catalog(&self, query: &str, _limit: usize) -> Result<CatalogSearch, AppError> {
+        let query = normalize_query(query);
+        let response = self
+            .api_get(
+                "/search",
+                &[("text", &query), ("type", "all"), ("page", "0")],
+            )
+            .await?;
+        let parsed = parse_search(&response, &query);
+        if parsed.tracks.is_empty()
+            && parsed.artists.is_empty()
+            && parsed.albums.is_empty()
+            && parsed.best.is_none()
+        {
+            let alternate = swap_layout(&query);
+            if alternate != query {
+                let response = self
+                    .api_get(
+                        "/search",
+                        &[("text", &alternate), ("type", "all"), ("page", "0")],
+                    )
+                    .await?;
+                return Ok(parse_search(&response, &alternate));
+            }
+        }
+        Ok(parsed)
+    }
     async fn search(&self, query: &str, limit: usize) -> Result<Vec<Track>, AppError> {
         if limit == 0 || query.trim().is_empty() {
             return Ok(vec![]);
@@ -268,6 +435,203 @@ impl MusicSource for YandexSource {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn parses_real_search_fixtures() {
+        for (fixture, intent) in [
+            (
+                include_str!("../../tests/fixtures/yandex-eminem.json"),
+                "artist",
+            ),
+            (
+                include_str!("../../tests/fixtures/yandex-stan.json"),
+                "track",
+            ),
+            (
+                include_str!("../../tests/fixtures/yandex-kino-cyrillic.json"),
+                "artist",
+            ),
+            (
+                include_str!("../../tests/fixtures/yandex-queen.json"),
+                "artist",
+            ),
+        ] {
+            let data: Value = serde_json::from_str(fixture).unwrap();
+            let result = parse_search(&data, "");
+            assert_eq!(result.intent, intent);
+            assert!(result.best.is_some());
+            assert!(!result.tracks.is_empty());
+            assert!(!result.artists.is_empty());
+            assert!(!result.albums.is_empty());
+        }
+    }
+
+    #[test]
+    fn normalizes_and_swaps_keyboard_layout() {
+        assert_eq!(normalize_query("  ＥＭＩＮＥＭ\tЁж  "), "eminem еж");
+        assert_eq!(swap_layout("уьштуь"), "eminem");
+        assert_eq!(swap_layout("eminem"), "уьштуь");
+    }
+
+    #[test]
+    fn exact_artist_takes_priority_over_other_best() {
+        let data = json!({"result": {"best": {"type":"track", "result": {"id":1,"title":"Name","available":true}}, "artists":{"results":[{"id":2,"name":"Три дня дождя"}]}, "tracks":{"results":[]}, "albums":{"results":[]}}});
+        let result = parse_search(&data, "ТРИ ДНЯ ДОЖДЯ");
+        assert_eq!(result.intent, "artist");
+        assert!(matches!(result.best, Some(SearchItem::Artist(_))));
+        let real: Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/yandex-tri-dnya-dozhdya.json"
+        ))
+        .unwrap();
+        let result = parse_search(&real, "три дня дождя");
+        assert_eq!(result.intent, "artist");
+        assert!(
+            matches!(result.best, Some(SearchItem::Artist(artist)) if normalize_query(&artist.name) == "три дня дождя")
+        );
+    }
+
+    #[test]
+    #[ignore = "requires Yandex Music credentials and network access"]
+    fn live_search_checklist() {
+        let soundcloud = crate::sources::soundcloud::SoundCloudSource::new(None).unwrap();
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let yandex = std::sync::Arc::new(YandexSource::new().unwrap());
+            for query in [
+                "eminem",
+                "эминем",
+                "stan",
+                "eminem stan",
+                "уьштуь",
+                "кино",
+                "kino",
+                "queen",
+                "dua lipa",
+                "emenim",
+                "asdfgh",
+            ] {
+                let started = std::time::Instant::now();
+                let ym_source = yandex.clone();
+                let ym = tokio::spawn(async move {
+                    let result = tokio::time::timeout(
+                        Duration::from_secs(3),
+                        ym_source.search_catalog(query, 20),
+                    )
+                    .await;
+                    (started.elapsed().as_millis(), result)
+                });
+                let sc = tokio::time::timeout(Duration::from_secs(4), soundcloud.search(query, 20))
+                    .await;
+                let (first_ms, ym) = ym.await.unwrap();
+                match ym {
+                    Ok(Ok(ym)) => {
+                        let best = match &ym.best {
+                            Some(SearchItem::Artist(artist)) => artist.name.as_str(),
+                            Some(SearchItem::Track(track)) => track.title.as_str(),
+                            Some(SearchItem::Album(album)) => album.title.as_str(),
+                            None => "-",
+                        };
+                        let sc_count = match sc {
+                            Ok(Ok(tracks)) => tracks.len().to_string(),
+                            _ => "error".into(),
+                        };
+                        eprintln!(
+                            "{query} | {} | {} | {} | {} | {} | {} | {} | {best}",
+                            ym.intent,
+                            ym.tracks.len(),
+                            ym.artists.len(),
+                            ym.albums.len(),
+                            sc_count,
+                            first_ms,
+                            started.elapsed().as_millis()
+                        );
+                    }
+                    _ => eprintln!(
+                        "{query} | yandex error | full_ms={}",
+                        started.elapsed().as_millis()
+                    ),
+                }
+            }
+        });
+    }
+
+    #[test]
+    #[ignore = "requires Yandex Music credentials in the OS credential store and network access"]
+    fn live_search_all_shapes() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let source = YandexSource::new().unwrap();
+            for query in ["eminem", "stan", "кино", "queen", "три дня дождя"] {
+                let started = std::time::Instant::now();
+                let response = source
+                    .api_get(
+                        "/search",
+                        &[("text", query), ("type", "all"), ("page", "0")],
+                    )
+                    .await;
+                let response = match response {
+                    Ok(value) => value,
+                    Err(err) => {
+                        eprintln!("{query}: {err}");
+                        continue;
+                    }
+                };
+                let result = &response["result"];
+                let count = |kind: &str| result[kind]["results"].as_array().map_or(0, Vec::len);
+                eprintln!(
+                    "{query}: best={}, tracks={}, artists={}, albums={}, elapsed_ms={}",
+                    result["best"]["type"].as_str().unwrap_or("none"),
+                    count("tracks"),
+                    count("artists"),
+                    count("albums"),
+                    started.elapsed().as_millis()
+                );
+                fn catalog_fields(value: &Value) -> Value {
+                    match value {
+                        Value::Object(map) => Value::Object(
+                            map.iter()
+                                .filter(|(key, _)| {
+                                    matches!(
+                                        key.as_str(),
+                                        "result"
+                                            | "best"
+                                            | "type"
+                                            | "tracks"
+                                            | "artists"
+                                            | "albums"
+                                            | "results"
+                                            | "id"
+                                            | "title"
+                                            | "name"
+                                            | "available"
+                                            | "durationMs"
+                                            | "coverUri"
+                                            | "year"
+                                    )
+                                })
+                                .map(|(key, value)| (key.clone(), catalog_fields(value)))
+                                .collect(),
+                        ),
+                        Value::Array(values) => {
+                            Value::Array(values.iter().map(catalog_fields).collect())
+                        }
+                        other => other.clone(),
+                    }
+                }
+                let directory =
+                    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+                std::fs::create_dir_all(&directory).unwrap();
+                let filename = match query {
+                    "кино" => "kino-cyrillic",
+                    "три дня дождя" => "tri-dnya-dozhdya",
+                    other => other,
+                };
+                std::fs::write(
+                    directory.join(format!("yandex-{filename}.json")),
+                    serde_json::to_vec_pretty(&catalog_fields(&response)).unwrap(),
+                )
+                .unwrap();
+            }
+        });
+    }
 
     #[test]
     fn parses_available_track_and_stable_id() {

@@ -1,0 +1,911 @@
+{
+  "result": {
+    "albums": {
+      "results": [
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 3892062,
+              "name": "MACAN"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/2358262/d217c998.a.10252343-1/%%",
+          "id": 10252343,
+          "title": "Кино",
+          "type": "single",
+          "year": 2020
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 10878798,
+              "name": "XOLIDAYBOY"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/10126140/9bb5155b.a.30749264-1/%%",
+          "id": 30749264,
+          "title": "Кино",
+          "type": "single",
+          "year": 2024
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 171,
+              "name": "сборник"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/6447985/d28af831.a.4474749-2/%%",
+          "id": 4474749,
+          "title": "Мы вышли из кино. Трибьют Кино",
+          "type": "compilation",
+          "year": 2017
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 9538938,
+              "name": "NATCORN"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/21498071/63841757.a.43447453-1/%%",
+          "id": 43447453,
+          "title": "КИНО",
+          "type": "single",
+          "year": 2026
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 171,
+              "name": "сборник"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/41288/58a78643.a.3448499-1/%%",
+          "id": 3448499,
+          "title": "«Angry Birds в кино»",
+          "type": "compilation",
+          "year": 2016
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 6094646,
+              "name": "Досвидошь"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/2266607/7e4f2bfa.a.9937799-1/%%",
+          "id": 9937799,
+          "title": "Кино",
+          "type": "single",
+          "year": 2020
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 22280637,
+              "name": "SYCHEWA"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/10099790/82123a7e.a.31445076-1/%%",
+          "id": 31445076,
+          "title": "Кино",
+          "type": "single",
+          "year": 2024
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 8249896,
+              "name": "Алика"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/16450533/4897d487.a.41958508-1/%%",
+          "id": 41958508,
+          "title": "КИНО",
+          "type": "single",
+          "year": 2026
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 726183,
+              "name": "VSK"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/16154377/d0cbc073.a.43115508-1/%%",
+          "id": 43115508,
+          "title": "Кино",
+          "type": "single",
+          "year": 2026
+        },
+        {
+          "artists": [
+            {
+              "available": true,
+              "id": 12297471,
+              "name": "ния"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/16616584/a8c72797.a.41339830-1/%%",
+          "id": 41339830,
+          "title": "кино",
+          "type": "single",
+          "year": 2026
+        }
+      ]
+    },
+    "artists": {
+      "results": [
+        {
+          "available": true,
+          "id": 41075,
+          "name": "КИНО"
+        },
+        {
+          "available": true,
+          "id": 953565,
+          "name": "Виктор Цой"
+        },
+        {
+          "available": true,
+          "id": 17211163,
+          "name": "Кинотеатр"
+        },
+        {
+          "available": true,
+          "id": 19322183,
+          "name": "Своё Кино"
+        },
+        {
+          "available": true,
+          "id": 3327479,
+          "name": "Юрий Каспарян"
+        },
+        {
+          "available": true,
+          "id": 25289652,
+          "name": "Кино Фильм"
+        },
+        {
+          "available": true,
+          "id": 26271555,
+          "name": "Raw'Кино"
+        },
+        {
+          "available": true,
+          "id": 23333014,
+          "name": "Дима Кино"
+        },
+        {
+          "available": true,
+          "id": 26827561,
+          "name": "НЕМОЕ КИНО"
+        },
+        {
+          "available": true,
+          "id": 24544272,
+          "name": "Артхаусное Кино"
+        }
+      ]
+    },
+    "best": {
+      "result": {
+        "available": true,
+        "id": 41075,
+        "name": "КИНО"
+      },
+      "type": "artist"
+    },
+    "tracks": {
+      "results": [
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 3313381,
+                  "name": "ЛСП"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/16406615/cdd1df81.a.39362975-1/%%",
+              "id": 39362975,
+              "title": "Судный день",
+              "year": 2025
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 3313381,
+              "name": "ЛСП"
+            },
+            {
+              "available": true,
+              "id": 4865954,
+              "name": "GONE.Fludd"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/16406615/cdd1df81.a.39362975-1/%%",
+          "durationMs": 210820,
+          "id": 145486974,
+          "title": "Кино",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 3892062,
+                  "name": "MACAN"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/2358262/d217c998.a.10252343-1/%%",
+              "id": 10252343,
+              "title": "Кино",
+              "type": "single",
+              "year": 2020
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 3892062,
+              "name": "MACAN"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/2358262/d217c998.a.10252343-1/%%",
+          "durationMs": 184440,
+          "id": 64072310,
+          "title": "Кино",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 10878798,
+                  "name": "XOLIDAYBOY"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/10126140/9bb5155b.a.30749264-1/%%",
+              "id": 30749264,
+              "title": "Кино",
+              "type": "single",
+              "year": 2024
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 10878798,
+              "name": "XOLIDAYBOY"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/10126140/9bb5155b.a.30749264-1/%%",
+          "durationMs": 201040,
+          "id": 124904044,
+          "title": "Кино",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 11940739,
+                  "name": "Roza Zərgərli"
+                },
+                {
+                  "available": true,
+                  "id": 1463839,
+                  "name": "Игорь Крутой"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/17730916/40668bb1.a.41541469-1/%%",
+              "id": 41541469,
+              "title": "Кино",
+              "type": "single",
+              "year": 2026
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 11940739,
+              "name": "Roza Zərgərli"
+            },
+            {
+              "available": true,
+              "id": 1463839,
+              "name": "Игорь Крутой"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/17730916/40668bb1.a.41541469-1/%%",
+          "durationMs": 202420,
+          "id": 150167549,
+          "title": "Кино",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 9538938,
+                  "name": "NATCORN"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/21498071/63841757.a.43447453-1/%%",
+              "id": 43447453,
+              "title": "КИНО",
+              "type": "single",
+              "year": 2026
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 9538938,
+              "name": "NATCORN"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/21498071/63841757.a.43447453-1/%%",
+          "durationMs": 126610,
+          "id": 154560834,
+          "title": "КИНО",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 12297471,
+                  "name": "ния"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/16616584/a8c72797.a.41339830-1/%%",
+              "id": 41339830,
+              "title": "кино",
+              "type": "single",
+              "year": 2026
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 12297471,
+              "name": "ния"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/16616584/a8c72797.a.41339830-1/%%",
+          "durationMs": 125770,
+          "id": 149698020,
+          "title": "кино",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 6129147,
+                  "name": "вышел покурить"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/1880735/e4778acf.a.9227539-1/%%",
+              "id": 9227539,
+              "title": "Кино",
+              "year": 2019
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 6129147,
+              "name": "вышел покурить"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/1880735/e4778acf.a.9227539-1/%%",
+          "durationMs": 156000,
+          "id": 59958234,
+          "title": "Кино",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 23116756,
+                  "name": "Locked23"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/20322863/8e5479f5.a.42759612-1/%%",
+              "id": 42759612,
+              "title": "Кино",
+              "type": "single",
+              "year": 2026
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 23116756,
+              "name": "Locked23"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/20322863/8e5479f5.a.42759612-1/%%",
+          "durationMs": 97410,
+          "id": 152930816,
+          "title": "Кино",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 8249896,
+                  "name": "Алика"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/16450533/4897d487.a.41958508-1/%%",
+              "id": 41958508,
+              "title": "КИНО",
+              "type": "single",
+              "year": 2026
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 8249896,
+              "name": "Алика"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/16450533/4897d487.a.41958508-1/%%",
+          "durationMs": 220500,
+          "id": 151092030,
+          "title": "КИНО",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 5625690,
+                  "name": "ROCKET"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/20013662/e47d72a6.a.42051809-1/%%",
+              "id": 42051809,
+              "title": "SHELUVSROCKET",
+              "year": 2026
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 5625690,
+              "name": "ROCKET"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/20013662/e47d72a6.a.42051809-1/%%",
+          "durationMs": 140040,
+          "id": 151299410,
+          "title": "Кино",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 13600351,
+                  "name": "HOVOS"
+                },
+                {
+                  "available": true,
+                  "id": 21434077,
+                  "name": "Айни"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/20855185/eb1ba631.a.43516063-1/%%",
+              "id": 43516063,
+              "title": "Кино",
+              "type": "single",
+              "year": 2026
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 13600351,
+              "name": "HOVOS"
+            },
+            {
+              "available": true,
+              "id": 21434077,
+              "name": "Айни"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/20855185/eb1ba631.a.43516063-1/%%",
+          "durationMs": 153330,
+          "id": 154725984,
+          "title": "Кино",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 5871515,
+                  "name": "musica di strada"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/16334817/1548eb3b.a.7102975-4/%%",
+              "id": 7102975,
+              "title": "Кино",
+              "type": "single",
+              "year": 2017
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 5871515,
+              "name": "musica di strada"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/16334817/1548eb3b.a.7102975-4/%%",
+          "durationMs": 173600,
+          "id": 51098591,
+          "title": "Кино",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 6424375,
+                  "name": "ФРИК ПАТИ"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/17674835/9da71b98.a.43021220-1/%%",
+              "id": 43021220,
+              "title": "Кино",
+              "type": "single",
+              "year": 2026
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 6424375,
+              "name": "ФРИК ПАТИ"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/17674835/9da71b98.a.43021220-1/%%",
+          "durationMs": 115930,
+          "id": 153548269,
+          "title": "Кино",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 6914440,
+                  "name": "ANIKV"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/2386207/bb9e5575.a.12929032-1/%%",
+              "id": 12929032,
+              "title": "Киносеанс",
+              "year": 2020
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 6914440,
+              "name": "ANIKV"
+            },
+            {
+              "available": true,
+              "id": 305245,
+              "name": "ALIZADE"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/2386207/bb9e5575.a.12929032-1/%%",
+          "durationMs": 208500,
+          "id": 74104920,
+          "title": "Кино",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 22762399,
+                  "name": "klenxsex"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/17674835/7d732b53.a.39394011-2/%%",
+              "id": 39394011,
+              "title": "Кино",
+              "type": "single",
+              "year": 2025
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 22762399,
+              "name": "klenxsex"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/17674835/7d732b53.a.39394011-2/%%",
+          "durationMs": 91910,
+          "id": 145553562,
+          "title": "Кино",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 18820894,
+                  "name": "wtwice"
+                },
+                {
+                  "available": true,
+                  "id": 23297821,
+                  "name": "outtaluvv"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/17681324/fa9d0d05.a.41272015-1/%%",
+              "id": 41272015,
+              "title": "Кино",
+              "type": "single",
+              "year": 2024
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 18820894,
+              "name": "wtwice"
+            },
+            {
+              "available": true,
+              "id": 23297821,
+              "name": "outtaluvv"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/17681324/fa9d0d05.a.41272015-1/%%",
+          "durationMs": 177050,
+          "id": 133162326,
+          "title": "Кино",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 41213,
+                  "name": "7Б"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/42108/aa9e967f.a.3359372-1/%%",
+              "id": 3359372,
+              "title": "Молодые ветра. Переиздание",
+              "year": 2002
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 41213,
+              "name": "7Б"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/42108/aa9e967f.a.3359372-1/%%",
+          "durationMs": 259000,
+          "id": 28123433,
+          "title": "Кино",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 5578874,
+                  "name": "Вокруг фонарного столба"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/15018579/08de2083.a.12969161-5/%%",
+              "id": 12969161,
+              "title": "Кино",
+              "year": 2020
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 5578874,
+              "name": "Вокруг фонарного столба"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/15018579/08de2083.a.12969161-5/%%",
+          "durationMs": 172060,
+          "id": 74257066,
+          "title": "Кино",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 7194299,
+                  "name": "163ONMYNECK"
+                },
+                {
+                  "available": true,
+                  "id": 4513009,
+                  "name": "Polyana"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/14350511/a31da08f.a.37392440-1/%%",
+              "id": 37392440,
+              "title": "Ойкумена 2",
+              "year": 2025
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 7194299,
+              "name": "163ONMYNECK"
+            },
+            {
+              "available": true,
+              "id": 4513009,
+              "name": "Polyana"
+            },
+            {
+              "available": true,
+              "id": 4622988,
+              "name": "Слава КПСС"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/14350511/a31da08f.a.37392440-1/%%",
+          "durationMs": 92000,
+          "id": 140409950,
+          "title": "Кино",
+          "type": "music"
+        },
+        {
+          "albums": [
+            {
+              "artists": [
+                {
+                  "available": true,
+                  "id": 359614,
+                  "name": "Театр теней"
+                }
+              ],
+              "available": true,
+              "coverUri": "music-avatars.music.yandex.net/get-music-content/15134515/71bee7fb.a.3287259-3/%%",
+              "id": 3287259,
+              "title": "Кино",
+              "year": 2016
+            }
+          ],
+          "artists": [
+            {
+              "available": true,
+              "id": 359614,
+              "name": "Театр теней"
+            }
+          ],
+          "available": true,
+          "coverUri": "music-avatars.music.yandex.net/get-music-content/15134515/71bee7fb.a.3287259-3/%%",
+          "durationMs": 249690,
+          "id": 40581645,
+          "title": "Кино",
+          "type": "music"
+        }
+      ]
+    }
+  }
+}
