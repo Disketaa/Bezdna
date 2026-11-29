@@ -478,6 +478,7 @@ mod tests {
             duration_ms,
             thumbnail_url: None,
             avatar_url: None,
+            artist_id: None,
             permalink_url: None,
             playable: true,
             unavailable_kind: None,

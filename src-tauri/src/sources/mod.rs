@@ -69,6 +69,9 @@ pub struct Track {
     pub thumbnail_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub avatar_url: Option<String>,
+    /// Source-specific primary artist id, used to resolve the artist avatar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artist_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permalink_url: Option<String>,
     #[serde(default = "default_playable", skip_serializing_if = "is_true")]
@@ -146,6 +149,15 @@ pub trait MusicSource: Send + Sync {
     async fn search(&self, query: &str, limit: usize) -> Result<Vec<Track>, AppError>;
     async fn artist_popular_tracks(&self, _id: &str) -> Result<Vec<Track>, AppError> {
         Err(AppError::Source("artist tracks unsupported".into()))
+    }
+
+    async fn artist_recent_tracks(&self, _id: &str) -> Result<Vec<Track>, AppError> {
+        Err(AppError::Source("artist tracks unsupported".into()))
+    }
+
+    /// Resolve the artist avatar image URL by source-specific artist id.
+    async fn artist_avatar(&self, _id: &str) -> Result<Option<String>, AppError> {
+        Ok(None)
     }
     async fn search_catalog(&self, query: &str, limit: usize) -> Result<CatalogSearch, AppError> {
         Ok(CatalogSearch {

@@ -387,7 +387,7 @@ if (app) {
     nowPlaying.removeAttribute("avatar");
     cover.setAttribute("alt", track.title);
 
-    if (track.avatar_url) {
+    if (track.avatar_url || track.artist_id) {
       void getCachedAvatarUrl(track).then((objectUrl) => {
         if (requestId !== coverRequestId || !objectUrl) return;
         nowPlaying.setAttribute("avatar", objectUrl);
@@ -695,14 +695,14 @@ if (app) {
   };
 
   searchView.addEventListener("track-select", (event) => {
-    const detail = (event as CustomEvent<{ track: Track }>).detail;
+    const detail = (event as CustomEvent<{ track: Track; queue?: Track[] }>).detail;
     if (detail.track.playable === false) return;
     if (currentTrack) {
       submitCurrentListen(true, currentTrackFailed);
     }
     isRadioQueue = false;
     consecutiveRadioSkips = 0;
-    const list = searchView.getTracks().filter((item) => item.playable !== false);
+    const list = (detail.queue ?? [detail.track]).filter((item) => item.playable !== false);
     const idx = list.findIndex((item) => item.id === detail.track.id);
     if (idx >= 0) {
       queue = [...list];
@@ -1075,15 +1075,23 @@ if (app) {
       return;
     }
 
+    if (is("Space") || key === " " || keyCode === 32) {
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])"))) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) {
+        transportPress("toggle");
+        togglePlayback();
+      }
+      return;
+    }
+
     if (isInteractiveTarget(event.target) || isInteractiveTarget(document.activeElement)) {
       return;
     }
 
-    if (is("Space") || key === " " || keyCode === 32) {
-      event.preventDefault();
-      transportPress("toggle");
-      togglePlayback();
-    } else if (is("ArrowLeft") || key === "ArrowLeft" || keyCode === 37) {
+    if (is("ArrowLeft") || key === "ArrowLeft" || keyCode === 37) {
       event.preventDefault();
       transportPress("prev");
       queueSkip(-1);

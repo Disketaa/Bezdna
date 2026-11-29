@@ -115,23 +115,26 @@ export async function getCachedCoverUrl(track: Track): Promise<string | null> {
  */
 export async function getCachedAvatarUrl(track: Track): Promise<string | null> {
   const primary = avatarUrlForTrack(track);
-  const fallback = track.avatar_url ?? "";
-  if (!primary) return null;
+  const key = primary || (track.artist_id ? `yandex:${track.artist_id}` : "");
+  if (!key) return null;
 
-  const cached = avatarUrlCache.get(primary);
+  const cached = avatarUrlCache.get(key);
   if (cached) return cached;
 
-  const inflight = pendingAvatarUrlCache.get(primary);
+  const inflight = pendingAvatarUrlCache.get(key);
   if (inflight) return inflight;
 
-  const promise = fetchImageObjectUrl(primary, fallback)
-    .then((objectUrl) => setCachedObjectUrl(avatarUrlCache, primary, objectUrl))
+  const image = primary
+    ? fetchImageObjectUrl(primary, track.avatar_url)
+    : player.searchArtistAvatar(track.artist_id!).then((url) => url ? fetchImageObjectUrl(url) : null);
+  const promise = image
+    .then((objectUrl) => objectUrl ? setCachedObjectUrl(avatarUrlCache, key, objectUrl) : null)
     .catch(() => null)
     .finally(() => {
-      pendingAvatarUrlCache.delete(primary);
+      pendingAvatarUrlCache.delete(key);
     });
 
-  pendingAvatarUrlCache.set(primary, promise);
+  pendingAvatarUrlCache.set(key, promise);
   return promise;
 }
 

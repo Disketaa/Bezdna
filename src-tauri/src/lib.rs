@@ -129,6 +129,8 @@ pub fn run() {
             commands::search,
             commands::search_stream,
             commands::search_artist_popular,
+            commands::search_artist_recent,
+            commands::search_artist_avatar,
             commands::fetch_image,
             commands::play_track,
             commands::prefetch_track,

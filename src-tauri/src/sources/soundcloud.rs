@@ -1333,6 +1333,7 @@ fn parse_track(value: &Value) -> Option<Track> {
         duration_ms,
         thumbnail_url: artwork,
         avatar_url: avatar,
+        artist_id: None,
         permalink_url,
         playable,
         unavailable_kind,

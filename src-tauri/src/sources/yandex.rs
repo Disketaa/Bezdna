@@ -111,13 +111,26 @@ fn parse_track(value: &Value) -> Option<Track> {
         let url = format!("https://{}", uri.replace("%%", "200x200"));
         trusted_url(&url).map(|_| url)
     });
+    let avatar_url = value["artists"]
+        .as_array()
+        .and_then(|artists| artists.first())
+        .and_then(|artist| artist["coverUri"].as_str())
+        .and_then(|uri| {
+            let url = format!("https://{}", uri.replace("%%", "100x100"));
+            trusted_url(&url).map(|_| url)
+        });
+    let artist_id = value["artists"]
+        .as_array()
+        .and_then(|artists| artists.first())
+        .and_then(object_id);
     Some(Track {
         id: format!("ym:{id}"),
         title: title.into(),
         artist,
         duration_ms: value["durationMs"].as_u64().unwrap_or(0),
         thumbnail_url,
-        avatar_url: None,
+        avatar_url,
+        artist_id,
         permalink_url: None,
         playable: true,
         unavailable_kind: None,
@@ -220,6 +233,15 @@ fn parse_search(value: &Value, query: &str) -> CatalogSearch {
     parsed
 }
 
+fn parse_artist_avatar_url(artist: &Value) -> Option<String> {
+    let uri = artist["coverUri"]
+        .as_str()
+        .or_else(|| artist["cover"]["uri"].as_str())
+        .or_else(|| artist["ogImage"].as_str())?;
+    let url = format!("https://{}", uri.replace("%%", "200x200"));
+    trusted_url(&url).map(|_| url)
+}
+
 fn normalize_query(query: &str) -> String {
     query
         .nfkc()
@@ -308,6 +330,54 @@ fn best_download(entries: &[Value]) -> Option<&Value> {
 
 #[async_trait::async_trait]
 impl MusicSource for YandexSource {
+    async fn artist_recent_tracks(&self, id: &str) -> Result<Vec<Track>, AppError> {
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(AppError::Source("invalid artist ID".into()));
+        }
+        let response = self
+            .api_get(
+                &format!("/artists/{id}/direct-albums"),
+                &[("page", "0"), ("page-size", "50"), ("sort-by", "year")],
+            )
+            .await?;
+        let mut albums: Vec<&Value> = response["result"]["albums"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .collect();
+        albums.sort_by(|a, b| {
+            let key = |album: &Value| {
+                (
+                    album["year"].as_u64().unwrap_or(0),
+                    album["releaseDate"].as_str().unwrap_or("").to_owned(),
+                )
+            };
+            key(b).cmp(&key(a))
+        });
+        let mut seen = std::collections::HashSet::new();
+        let mut tracks = Vec::new();
+        for album in albums.into_iter().take(20) {
+            let Some(album_id) = object_id(album) else { continue };
+            let response = match self.api_get(&format!("/albums/{album_id}/with-tracks"), &[]).await {
+                Ok(response) => response,
+                Err(_) => continue,
+            };
+            for value in response["result"]["volumes"].as_array().into_iter().flatten()
+                .filter_map(Value::as_array).flatten() {
+                if !value["artists"].as_array().into_iter().flatten().any(|artist| object_id(artist).as_deref() == Some(id)) {
+                    continue;
+                }
+                if let Some(track) = parse_track(value) {
+                    if track.playable && seen.insert(track.id.clone()) {
+                        tracks.push(track);
+                        if tracks.len() == 50 { return Ok(tracks); }
+                    }
+                }
+            }
+        }
+        Ok(tracks)
+    }
+
     async fn artist_popular_tracks(&self, id: &str) -> Result<Vec<Track>, AppError> {
         if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
             return Err(AppError::Source("invalid artist ID".into()));
@@ -322,6 +392,15 @@ impl MusicSource for YandexSource {
             .filter_map(parse_track)
             .take(10)
             .collect())
+    }
+    async fn artist_avatar(&self, id: &str) -> Result<Option<String>, AppError> {
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(AppError::Source("invalid artist ID".into()));
+        }
+        let response = self
+            .api_get(&format!("/artists/{id}/brief-info"), &[])
+            .await?;
+        Ok(parse_artist_avatar_url(&response["result"]["artist"]))
     }
     async fn search_catalog(&self, query: &str, _limit: usize) -> Result<CatalogSearch, AppError> {
         let query = normalize_query(query);
@@ -435,6 +514,19 @@ impl MusicSource for YandexSource {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    #[ignore = "requires Yandex Music credentials and network access"]
+    fn live_recent_artist_tracks() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let source = YandexSource::new().unwrap();
+            let result = source.search_catalog("noize mc", 20).await.unwrap();
+            let Some(SearchItem::Artist(artist)) = result.best else { panic!("artist not found") };
+            let tracks = source.artist_recent_tracks(&artist.id).await.unwrap();
+            assert!(!tracks.is_empty(), "no recent tracks returned");
+            eprintln!("{}: {} tracks; first: {}", artist.name, tracks.len(), tracks[0].title);
+        });
+    }
 
     #[test]
     fn parses_real_search_fixtures() {
@@ -635,13 +727,25 @@ mod tests {
 
     #[test]
     fn parses_available_track_and_stable_id() {
-        let track = parse_track(&json!({"id":"123", "title":"Song", "artists":[{"name":"Artist"}], "available":true, "durationMs":1234})).unwrap();
+        let track = parse_track(&json!({"id":"123", "title":"Song", "artists":[{"id":42,"name":"Artist"}], "available":true, "durationMs":1234})).unwrap();
         assert_eq!(track.id, "ym:123");
         assert_eq!(track.artist, "Artist");
+        assert_eq!(track.artist_id.as_deref(), Some("42"));
+        assert!(track.avatar_url.is_none());
         assert_eq!(track.duration_ms, 1234);
         assert!(parse_track(&json!({"id":"123", "title":"Song", "available":false})).is_none());
         assert!(track_id("ym:123/other").is_none());
         assert!(track_id("sc:123").is_none());
+    }
+
+    #[test]
+    fn parses_artist_avatar_from_brief_info_cover() {
+        let artist = json!({"cover":{"uri":"avatars.yandex.net/get-artist/%%"}});
+        assert_eq!(
+            parse_artist_avatar_url(&artist).as_deref(),
+            Some("https://avatars.yandex.net/get-artist/200x200")
+        );
+        assert!(parse_artist_avatar_url(&json!({"cover":{"uri":"example.org/image"}})).is_none());
     }
 
     #[test]

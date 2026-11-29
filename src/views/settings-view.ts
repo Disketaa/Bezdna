@@ -10,7 +10,7 @@ import "./settings-view.css";
 const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
   normalization_enabled: true,
   target_lufs: -14,
-  normalization_strength: 1,
+  normalization_strength: 0.25,
   prevent_clipping: true,
   max_gain_db: 12,
   ceiling_dbtp: -1,

@@ -24,6 +24,10 @@ export class TrackList extends Component {
   setTracks(tracks: Track[]): void {
     this.tracks = tracks;
     if (!this.rows) return;
+    if (this.hasAttribute("animated")) {
+      this.updateAnimatedRows(tracks);
+      return;
+    }
     this.rows.replaceChildren();
     for (const track of tracks) {
       const row = document.createElement("track-row") as TrackRow;
@@ -33,8 +37,65 @@ export class TrackList extends Component {
     }
   }
 
+  private updateAnimatedRows(tracks: Track[]): void {
+    if (!this.rows) return;
+    const rows = this.rows;
+    const existing = new Map<string, TrackRow>();
+    for (const child of Array.from(rows.children)) {
+      const row = child as TrackRow;
+      if (row.track) existing.set(row.track.id, row);
+    }
+    const wanted = new Set(tracks.map((track) => track.id));
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    for (const [id, row] of existing) {
+      if (wanted.has(id) || row.classList.contains("track-list__row--leaving")) continue;
+      if (reducedMotion) {
+        row.remove();
+        continue;
+      }
+      row.classList.remove("track-list__row--entering");
+      row.classList.add("track-list__row--leaving");
+      row.setAttribute("aria-hidden", "true");
+      row.inert = true;
+      row.addEventListener("animationend", (event) => {
+        if (event.target !== row || event.animationName !== "search-track-leave") return;
+        if (row.classList.contains("track-list__row--leaving")) row.remove();
+      });
+    }
+    let position: ChildNode | null = rows.firstChild;
+    for (const track of tracks) {
+      let row = existing.get(track.id);
+      if (row) {
+        row.classList.remove("track-list__row--leaving");
+        row.removeAttribute("aria-hidden");
+        row.inert = false;
+        row.setTrack(track);
+      } else {
+        row = document.createElement("track-row") as TrackRow;
+        row.setTrack(track);
+        if (!reducedMotion) {
+          row.classList.add("track-list__row--entering");
+          const enteringRow = row;
+          row.addEventListener("animationend", (event) => {
+            if (event.target === enteringRow && event.animationName === "search-track-enter") {
+              enteringRow.classList.remove("track-list__row--entering");
+            }
+          });
+        }
+      }
+      row.toggleAttribute("active", track.id === this.activeId);
+      if (row !== position) rows.insertBefore(row, position);
+      position = row.nextSibling;
+    }
+  }
+
   getTracks(): Track[] {
     return this.tracks;
+  }
+
+  clearImmediately(): void {
+    this.tracks = [];
+    this.rows?.replaceChildren();
   }
 
   setActiveTrackId(trackId: string | null): void {

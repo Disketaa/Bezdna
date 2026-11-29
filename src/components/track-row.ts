@@ -116,14 +116,14 @@ export class TrackRow extends Component {
   private applyAvatar(): void {
     if (!this.avatarEl) return;
     const track = this.track;
-    if (!track?.avatar_url) {
+    if (!track?.avatar_url && !track?.artist_id) {
       this.loadedAvatarKey = null;
       ++this.avatarRequestId;
       this.avatarEl.setSrc(null);
       return;
     }
 
-    const key = `${track.id}:${track.avatar_url}`;
+    const key = track.avatar_url ? `${track.id}:${track.avatar_url}` : `yandex:${track.artist_id}`;
     if (this.loadedAvatarKey === key) return;
     this.loadedAvatarKey = key;
 

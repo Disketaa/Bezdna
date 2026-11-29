@@ -4,11 +4,15 @@ import "./search-input.css";
 
 const template = document.createElement("template");
 template.innerHTML = `
-  <div class="search-input__box">
+  <div class="search-input__box reveal-outline">
     <span class="search-input__icon" aria-hidden="true"></span>
     <input class="search-input__field" type="text" placeholder="Search" aria-label="Search tracks" />
     <kbd class="search-input__shortcut" title="Press Ctrl+K to open search">Ctrl K</kbd>
-    <button class="search-input__clear" type="button" aria-label="Clear search" hidden>×</button>
+    <button class="search-input__clear" type="button" aria-label="Clear search" hidden>
+      <svg class="search-input__clear-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+      </svg>
+    </button>
   </div>
 `;
 
@@ -53,6 +57,17 @@ export class SearchInput extends Component {
 
   getValue(): string {
     return this.input?.value ?? "";
+  }
+
+  setQuery(query: string): void {
+    if (!this.input) return;
+    window.clearTimeout(this.timer);
+    ++this.requestId;
+    this.input.value = query;
+    this.syncActions();
+    this.dispatchEvent(new CustomEvent("search-input-changed", { bubbles: true, composed: true }));
+    this.dispatchSearch(query);
+    this.input.focus();
   }
 
   override focus(options?: FocusOptions): void {

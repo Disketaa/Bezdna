@@ -14,6 +14,7 @@ export interface Track {
   duration_ms: number;
   thumbnail_url?: string;
   avatar_url?: string;
+  artist_id?: string;
   permalink_url?: string;
   playable?: boolean;
   unavailable_kind?: StreamFailureKind;
@@ -236,6 +237,8 @@ export const player = {
   searchStream: (query: string, searchId: string) =>
     invoke<void>("search_stream", { query, searchId }),
   searchArtistPopular: (id: string) => invoke<Track[]>("search_artist_popular", { id }),
+  searchArtistRecent: (id: string) => invoke<Track[]>("search_artist_recent", { id }),
+  searchArtistAvatar: (id: string) => invoke<string | null>("search_artist_avatar", { id }),
   fetchImage: (url: string) => invoke<ArrayBuffer>("fetch_image", { url }),
   playTrack: (trackId: string, durationMs: number, crossfadeMs?: number, playSeq?: number) =>
     invoke<void>("play_track", { trackId, durationMs, crossfadeMs, playSeq }),

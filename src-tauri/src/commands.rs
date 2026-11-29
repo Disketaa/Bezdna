@@ -38,6 +38,22 @@ pub async fn search_artist_popular(
     state.search_sources[0].artist_popular_tracks(&id).await
 }
 
+#[tauri::command]
+pub async fn search_artist_recent(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Vec<Track>, AppError> {
+    state.search_sources[0].artist_recent_tracks(&id).await
+}
+
+#[tauri::command]
+pub async fn search_artist_avatar(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Option<String>, AppError> {
+    state.search_sources[0].artist_avatar(&id).await
+}
+
 #[derive(Clone, Serialize)]
 struct SearchUpdate {
     search_id: String,

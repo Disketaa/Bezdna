@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 pub const LOUDNESS_ALGORITHM_VERSION: u32 = 2;
 pub const DEFAULT_TARGET_LUFS: f32 = -14.0;
+pub const DEFAULT_NORMALIZATION_STRENGTH: f32 = 0.25;
 pub const DEFAULT_TRUE_PEAK_CEILING_DBTP: f32 = -1.0;
 pub const DEFAULT_MAX_GAIN_DB: f32 = 12.0;
 
@@ -38,7 +39,7 @@ impl Default for AudioSettings {
         Self {
             normalization_enabled: true,
             target_lufs: DEFAULT_TARGET_LUFS,
-            normalization_strength: 1.0,
+            normalization_strength: DEFAULT_NORMALIZATION_STRENGTH,
             prevent_clipping: true,
             max_gain_db: DEFAULT_MAX_GAIN_DB,
             ceiling_dbtp: DEFAULT_TRUE_PEAK_CEILING_DBTP,
@@ -54,7 +55,7 @@ impl AudioSettings {
         self.target_lufs = self.target_lufs.clamp(-30.0, -5.0);
 
         if !self.normalization_strength.is_finite() {
-            self.normalization_strength = 1.0;
+            self.normalization_strength = DEFAULT_NORMALIZATION_STRENGTH;
         }
         self.normalization_strength = self.normalization_strength.clamp(0.0, 1.0);
 
