@@ -42,7 +42,14 @@ Diagnostics are not extended further; existing `MUSICSTREAMER_DIAGNOSTICS_JSONL`
 | Build | Track | Seeks | Warnings |
 | --- | --- | ---: | ---: |
 | before (observed in UI run log) | Eminem — Lose Yourself | 2 | 1 (`invalid main_data_begin`, underflow 502 bytes) |
-| after | all three | 20 each | pending live run (network) |
+| after (live run 2026-11-29, battery) | Lose Yourself | 20 | 20 |
+| after (live run 2026-11-29, battery) | Rap God | 20 | 20 |
+| after (live run 2026-11-29, battery) | Not Afraid | 20 | 20 |
+
+The live run shows ~1 Symphonia warning per seek persists after the fix. The
+pre-roll/reset/fade-in did not remove the demuxer warning; whether it maps to an
+audible click is not established by this counter. The counter matches lines
+containing `underflow` or `invalid main_data_begin`.
 
 ## Fix 2 — Distinguish read/network errors from EOF; count decode errors
 
