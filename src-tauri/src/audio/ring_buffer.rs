@@ -208,9 +208,17 @@ impl PcmRing {
         };
         if capture.requested {
             capture.requested = false;
-            capture.active = true;
-            capture.recorded = capture.rolling.clone();
-            capture.rolling.clear();
+            // Write the previous ~5 s immediately so a snapshot is produced even
+            // if playback stops right after the button press.
+            let data = std::mem::take(&mut capture.rolling);
+            capture.active = false;
+            let rate = self.sample_rate.get();
+            let channels = self.channels.get();
+            drop(capture);
+            if !data.is_empty() {
+                std::thread::spawn(move || write_snapshot(&data, rate, channels));
+            }
+            return;
         }
         if capture.active {
             capture.recorded.extend_from_slice(samples);
