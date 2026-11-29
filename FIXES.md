@@ -151,6 +151,10 @@ containing `underflow` or `invalid main_data_begin`.
 
 **Verification**
 - `npm run build` (tsc) passes.
-- Benchmark not completed: the run aborted with "Baseline requires paused
-  playback" because the temp WebView profile restored a playing session. Needs a
-  rerun from a paused state; CPU/rAF delta not measured yet.
+- Benchmark (debug, 1100×720, DPR 1, outlet, one run):
+  - pause: CPU 1,99%, rAF 6,9/7,1 ms;
+  - queue+Next: CPU 28,99% (WebView 27,4%), rAF median 7,0 ms, p99 41,7/48,9 ms;
+  - playback+seek: CPU 12,30%, rAF 13,9/20,8 ms.
+- The focused-CPU target is not met: queue/Next is the hotspot (WebView ~27%).
+  This fix is visually neutral and does not change focused numbers; the next
+  changes must target cover/queue work.
