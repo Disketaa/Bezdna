@@ -1082,6 +1082,12 @@ fn run_decoder_loop(
                     let sample_pos =
                         (target_ms as u128 * sample_rate as u128 * channels as u128 / 1000) as u64;
                     ring.flush_with_fade(sample_pos, seek_fade_in_ms);
+                    tracing::info!(
+                        target_ms,
+                        sample_pos,
+                        buffered = ring.buffered_samples(),
+                        "seek flushed"
+                    );
                     eof = false;
 
                     if let Some(hls_session) = &hls {
@@ -1144,6 +1150,11 @@ fn run_decoder_loop(
                 break;
             }
         } else {
+            tracing::info!(
+                position_ms = decoder.position().as_millis() as u64,
+                buffered = ring.buffered_samples(),
+                "decoder input ended"
+            );
             diagnostics::diagnostic!({"event": "decoder_input_ended",
                 "read_errors": decoder.read_errors(), "decode_errors": decoder.decode_errors(),
                 "recoveries": decoder.recoveries(),

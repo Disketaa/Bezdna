@@ -279,6 +279,11 @@ impl Source for SymphoniaSource {
         };
         let active_channel = self.cursor % self.channels.get() as usize;
         self.position = target;
+        tracing::info!(
+            target_ms = target.as_millis() as u64,
+            preroll_frames = self.seek_preroll_frames,
+            "symphonia seek"
+        );
 
         // Start decoding a little before the target so the first emitted sample is
         // a clean frame boundary rather than a mid-frame fragment.
