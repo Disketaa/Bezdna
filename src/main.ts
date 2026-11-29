@@ -252,6 +252,20 @@ if (app) {
   volume.toggleAttribute("muted", currentMuted);
   dock.append(nowPlaying, transport, progress, volume);
 
+  const markBtn = document.createElement("button");
+  markBtn.id = "mark-diagnostic";
+  markBtn.type = "button";
+  markBtn.textContent = "●";
+  markBtn.title = "Mark diagnostic (prev/next 5s)";
+  markBtn.style.cssText =
+    "position:absolute;right:8px;top:4px;width:22px;height:22px;border-radius:50%;border:1px solid var(--border);background:var(--surface);color:var(--accent);cursor:pointer;font-size:10px;line-height:1";
+  markBtn.addEventListener("click", () => {
+    const invoke = (window as unknown as { __TAURI__?: { core?: { invoke?: (cmd: string) => Promise<unknown> } } })
+      .__TAURI__?.core?.invoke;
+    if (invoke) void invoke("mark_diagnostic").catch(() => undefined);
+  });
+  dock.append(markBtn);
+
   const titlebar = document.createElement("window-titlebar");
   layout.append(sidebar, main);
   app.replaceChildren(gradientCanvas, titlebar, layout, searchView, dock);
