@@ -123,13 +123,21 @@ fn parse_track(value: &Value) -> Option<Track> {
         .as_array()
         .and_then(|artists| artists.first())
         .and_then(object_id);
-    let genre = value["genre"].as_str().or_else(|| {
-        value["albums"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find_map(|album| album["genre"].as_str().filter(|genre| !genre.trim().is_empty()))
-    }).map(str::trim).filter(|genre| !genre.is_empty());
+    let genre = value["genre"]
+        .as_str()
+        .or_else(|| {
+            value["albums"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find_map(|album| {
+                    album["genre"]
+                        .as_str()
+                        .filter(|genre| !genre.trim().is_empty())
+                })
+        })
+        .map(str::trim)
+        .filter(|genre| !genre.is_empty());
     Some(Track {
         id: format!("ym:{id}"),
         title: title.into(),
@@ -144,7 +152,14 @@ fn parse_track(value: &Value) -> Option<Track> {
         unavailable_reason: None,
         genres: genre.into_iter().map(str::to_owned).collect(),
         tags: vec![],
-        genre_source: Some(if genre.is_some() { "yandex" } else { Track::UNKNOWN_GENRE_SOURCE }.into()),
+        genre_source: Some(
+            if genre.is_some() {
+                "yandex"
+            } else {
+                Track::UNKNOWN_GENRE_SOURCE
+            }
+            .into(),
+        ),
         genre_confidence: None,
         recording_mbid: None,
     })
@@ -364,19 +379,35 @@ impl MusicSource for YandexSource {
         let mut seen = std::collections::HashSet::new();
         let mut tracks = Vec::new();
         for album in albums.into_iter().take(20) {
-            let Some(album_id) = object_id(album) else { continue };
-            let response = match self.api_get(&format!("/albums/{album_id}/with-tracks"), &[]).await {
+            let Some(album_id) = object_id(album) else {
+                continue;
+            };
+            let response = match self
+                .api_get(&format!("/albums/{album_id}/with-tracks"), &[])
+                .await
+            {
                 Ok(response) => response,
                 Err(_) => continue,
             };
-            for value in response["result"]["volumes"].as_array().into_iter().flatten()
-                .filter_map(Value::as_array).flatten() {
-                if !value["artists"].as_array().into_iter().flatten().any(|artist| object_id(artist).as_deref() == Some(id)) {
+            for value in response["result"]["volumes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_array)
+                .flatten()
+            {
+                if !value["artists"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|artist| object_id(artist).as_deref() == Some(id))
+                {
                     continue;
                 }
                 if let Some(mut track) = parse_track(value) {
                     if track.genres.is_empty() {
-                        let genre = response["result"]["genre"].as_str()
+                        let genre = response["result"]["genre"]
+                            .as_str()
                             .or_else(|| album["genre"].as_str())
                             .map(str::trim)
                             .filter(|genre| !genre.is_empty());
@@ -387,7 +418,9 @@ impl MusicSource for YandexSource {
                     }
                     if track.playable && seen.insert(track.id.clone()) {
                         tracks.push(track);
-                        if tracks.len() == 50 { return Ok(tracks); }
+                        if tracks.len() == 50 {
+                            return Ok(tracks);
+                        }
                     }
                 }
             }
@@ -538,10 +571,17 @@ mod tests {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
             let source = YandexSource::new().unwrap();
             let result = source.search_catalog("noize mc", 20).await.unwrap();
-            let Some(SearchItem::Artist(artist)) = result.best else { panic!("artist not found") };
+            let Some(SearchItem::Artist(artist)) = result.best else {
+                panic!("artist not found")
+            };
             let tracks = source.artist_recent_tracks(&artist.id).await.unwrap();
             assert!(!tracks.is_empty(), "no recent tracks returned");
-            eprintln!("{}: {} tracks; first: {}", artist.name, tracks.len(), tracks[0].title);
+            eprintln!(
+                "{}: {} tracks; first: {}",
+                artist.name,
+                tracks.len(),
+                tracks[0].title
+            );
         });
     }
 
@@ -758,11 +798,13 @@ mod tests {
     #[test]
     fn parses_yandex_track_and_album_genres() {
         let album_genre = parse_track(&json!({"id":123,"title":"Song","available":true,
-            "albums":[{"genre":"rock"}]})).unwrap();
+            "albums":[{"genre":"rock"}]}))
+        .unwrap();
         assert_eq!(album_genre.genres, ["rock"]);
         assert_eq!(album_genre.genre_source.as_deref(), Some("yandex"));
         let track_genre = parse_track(&json!({"id":123,"title":"Song","available":true,
-            "genre":"hip-hop", "albums":[{"genre":"rock"}]})).unwrap();
+            "genre":"hip-hop", "albums":[{"genre":"rock"}]}))
+        .unwrap();
         assert_eq!(track_genre.genres, ["hip-hop"]);
         let missing = parse_track(&json!({"id":123,"title":"Song","available":true})).unwrap();
         assert!(missing.genres.is_empty());
@@ -774,9 +816,19 @@ mod tests {
     fn live_search_album_genre() {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
             let source = YandexSource::new().unwrap();
-            let response = source.api_get("/search", &[("text", "queen"), ("type", "track"), ("page", "0")]).await.unwrap();
+            let response = source
+                .api_get(
+                    "/search",
+                    &[("text", "queen"), ("type", "track"), ("page", "0")],
+                )
+                .await
+                .unwrap();
             let tracks = response["result"]["tracks"]["results"].as_array().unwrap();
-            let with_genre = tracks.iter().filter_map(parse_track).filter(|track| !track.genres.is_empty()).count();
+            let with_genre = tracks
+                .iter()
+                .filter_map(parse_track)
+                .filter(|track| !track.genres.is_empty())
+                .count();
             eprintln!("tracks with Yandex genre: {with_genre}/{}", tracks.len());
             assert!(with_genre > 0, "no genres returned by Yandex");
         });

@@ -37,10 +37,12 @@ fn record(file: &mut File, mut value: Value) {
 #[test]
 #[ignore = "requires Yandex Music credentials and network access"]
 fn yandex_streaming_diagnostic() {
-    let results = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../bench/results/results.jsonl");
+    let results = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench/results/results.jsonl");
     fs::create_dir_all(results.parent().unwrap()).expect("create results directory");
-    let mut log = OpenOptions::new().create(true).append(true).open(results)
+    let mut log = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(results)
         .expect("open diagnostic results");
     let source = YandexSource::new().expect("initialize source");
     let config = Config::load();
@@ -139,7 +141,10 @@ fn yandex_streaming_diagnostic() {
             tokio::time::sleep(Duration::from_secs(3)).await;
         }
     });
-    assert_eq!(failures, 0, "diagnostic failed for {failures} track(s); see results.jsonl");
+    assert_eq!(
+        failures, 0,
+        "diagnostic failed for {failures} track(s); see results.jsonl"
+    );
 }
 
 // This is a network/constant-bitrate model, not audio-device playback. A single
@@ -149,7 +154,11 @@ fn yandex_streaming_diagnostic() {
 fn yandex_realtime_diagnostic() {
     let results = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench/results/results.jsonl");
     fs::create_dir_all(results.parent().unwrap()).expect("create results directory");
-    let mut log = OpenOptions::new().create(true).append(true).open(results).expect("open results");
+    let mut log = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(results)
+        .expect("open results");
     let source = YandexSource::new().expect("initialize source");
     let config = Config::load();
     let proxy = config.proxy();
@@ -250,5 +259,8 @@ fn yandex_realtime_diagnostic() {
             tokio::time::sleep(Duration::from_secs(3)).await;
         }
     });
-    assert_eq!(failures, 0, "realtime diagnostic failed for {failures} track(s)");
+    assert_eq!(
+        failures, 0,
+        "realtime diagnostic failed for {failures} track(s)"
+    );
 }
