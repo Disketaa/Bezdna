@@ -90,13 +90,6 @@ template.innerHTML = `
         </div>
         <input id="ui-lowfx-toggle" class="settings-view__switch" type="checkbox" />
       </div>
-      <div class="settings-view__toggle-row">
-        <div class="settings-view__toggle-copy">
-          <label class="settings-view__label" for="ui-reduce-motion-toggle">Reduce animations</label>
-          <span class="settings-view__hint">Minimises transitions and decorative animations across the interface.</span>
-        </div>
-        <input id="ui-reduce-motion-toggle" class="settings-view__switch" type="checkbox" />
-      </div>
     </div>
 
     <h2 class="settings-view__title">Music Services</h2>
@@ -255,25 +248,6 @@ export class SettingsView extends Component {
         if (lowFx.checked) localStorage.setItem("ui-lowfx", "1");
         else localStorage.removeItem("ui-lowfx");
         window.dispatchEvent(new Event("ui-lowfx-changed"));
-      });
-    }
-
-    if (!document.getElementById("ui-reduce-motion-style")) {
-      const style = document.createElement("style");
-      style.id = "ui-reduce-motion-style";
-      style.textContent =
-        ".reduce-motion *, .reduce-motion *::before, .reduce-motion *::after{animation-duration:.001ms!important;transition-duration:.001ms!important}";
-      document.head.appendChild(style);
-    }
-
-    const reduceMotion = this.querySelector<HTMLInputElement>("#ui-reduce-motion-toggle");
-    if (reduceMotion) {
-      reduceMotion.checked = localStorage.getItem("ui-reduce-motion") === "1";
-      document.documentElement.classList.toggle("reduce-motion", reduceMotion.checked);
-      reduceMotion.addEventListener("change", () => {
-        if (reduceMotion.checked) localStorage.setItem("ui-reduce-motion", "1");
-        else localStorage.removeItem("ui-reduce-motion");
-        document.documentElement.classList.toggle("reduce-motion", reduceMotion.checked);
       });
     }
 
