@@ -9,7 +9,14 @@ use std::collections::VecDeque;
 use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
 
 use rodio::source::SeekError;
 use rodio::Source;
@@ -52,6 +59,7 @@ pub struct PcmRing {
     tape_mode: AtomicU8,
     fade_out_ms: AtomicU32,
     seek_fade_in_ms: AtomicU32,
+    underrun_started_ms: AtomicU64,
     loudness_settings: Arc<AtomicLoudnessSettings>,
     measured_lufs_bits: AtomicU32,
     max_true_peak_dbtp_bits: AtomicU32,
@@ -103,6 +111,7 @@ impl PcmRing {
             tape_mode: AtomicU8::new(TAPE_NORMAL),
             fade_out_ms: AtomicU32::new(0),
             seek_fade_in_ms: AtomicU32::new(0),
+            underrun_started_ms: AtomicU64::new(0),
             loudness_settings,
             measured_lufs_bits: AtomicU32::new(f32::NAN.to_bits()),
             max_true_peak_dbtp_bits: AtomicU32::new(f32::NAN.to_bits()),
@@ -410,7 +419,14 @@ impl RingOutputSource {
             );
             self.ring.set_peaks(self.analyzer.packed());
             self.cursor = 1;
-            self.in_underrun = false;
+            if self.in_underrun {
+                let start = self.ring.underrun_started_ms.swap(0, Ordering::AcqRel);
+                self.in_underrun = false;
+                if start > 0 {
+                    super::diagnostics::diagnostic!({"event": "underrun_end",
+                        "duration_ms": now_ms().saturating_sub(start)});
+                }
+            }
             self.ring.buffering.store(false, Ordering::Relaxed);
             self.ring.played_samples.fetch_add(1, Ordering::Relaxed);
             return Some(self.local[0]);
@@ -423,6 +439,9 @@ impl RingOutputSource {
 
         if !self.in_underrun {
             self.in_underrun = true;
+            self.ring
+                .underrun_started_ms
+                .store(now_ms(), Ordering::Release);
             self.ring.set_peaks(0);
             self.ring.underruns.fetch_add(1, Ordering::Relaxed);
             self.ring.buffering.store(true, Ordering::Relaxed);
