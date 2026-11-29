@@ -219,6 +219,13 @@ impl PcmRing {
         self.state.lock().expect("pcm ring lock").buf.len()
     }
 
+    pub(super) fn diagnostic_buffer(&self) -> Option<(usize, usize)> {
+        self.state
+            .try_lock()
+            .ok()
+            .map(|state| (state.buf.len(), state.capacity))
+    }
+
     #[inline]
     pub fn peaks(&self) -> u32 {
         self.peaks.load(Ordering::Relaxed)

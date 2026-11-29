@@ -4,7 +4,7 @@
 //! progressive audio files stream and seek without per-track TLS handshakes.
 
 use std::io::{self, Read, Seek, SeekFrom};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use reqwest::header::RANGE;
 use reqwest::StatusCode;
@@ -58,10 +58,14 @@ impl HttpRangeReader {
 
         let client = self.pool.client_for_url(&self.url).clone();
         let url = self.url.clone();
-        let (status, chunk) = self
+        let started = Instant::now();
+        let result = self
             .pool
             .runtime()
-            .block_on(async move { fetch_range(&client, &url, start, end).await })?;
+            .block_on(async move { fetch_range(&client, &url, start, end).await });
+        super::diagnostics::diagnostic!({"event": "http_range", "elapsed_ms": started.elapsed().as_millis() as u64,
+            "ok": result.is_ok(), "bytes": result.as_ref().map(|(_, bytes)| bytes.len()).unwrap_or(0)});
+        let (status, chunk) = result?;
 
         self.buf_start = if status == StatusCode::OK { 0 } else { start };
         self.buf = chunk;

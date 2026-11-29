@@ -564,6 +564,9 @@ impl HlsSession {
         let t0 = Instant::now();
         let res = fetch_bytes_with_retry(self.pool.client(), &url, &self.cancel).await;
         let elapsed = t0.elapsed();
+        super::diagnostics::diagnostic!({"event": "hls_segment", "elapsed_ms": elapsed.as_millis() as u64,
+            "ok": res.is_ok(), "bytes": res.as_ref().map(|bytes| bytes.len()).unwrap_or(0),
+            "segment_duration_ms": seg_dur_ms});
 
         let mut store = self.store.lock().expect("hls store");
         store.in_flight[index] = false;

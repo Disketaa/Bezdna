@@ -7,6 +7,7 @@
 //! 3. Audio Output: [`RingOutputSource`] feeding Rodio's mixer without ever
 //!    performing blocking network I/O on the audio callback thread.
 
+mod diagnostics;
 pub mod hls_reader;
 pub mod http_reader;
 pub mod loudness;
@@ -363,6 +364,28 @@ impl EngineState {
             play_seq: self.play_seq,
         };
         self.last_emit = Instant::now();
+        if let Some(sender) = diagnostics::sender() {
+            if let Some(session) = &self.session {
+                if let Some((buffered, capacity)) = session.ring.diagnostic_buffer() {
+                    diagnostics::emit(
+                        sender,
+                        serde_json::json!({
+                            "event": "pcm_snapshot", "play_seq": self.play_seq,
+                            "status": match self.status {
+                                PlaybackStatus::Idle => "idle",
+                                PlaybackStatus::Loading => "loading",
+                                PlaybackStatus::Playing => "playing",
+                                PlaybackStatus::Paused => "paused",
+                                PlaybackStatus::Ended => "ended",
+                                PlaybackStatus::Error(_) => "error",
+                            },
+                            "position_ms": state.position_ms, "buffered_samples": buffered,
+                            "capacity_samples": capacity, "underrun_episodes": session.ring.underruns()
+                        }),
+                    );
+                }
+            }
+        }
         state_fn(state);
     }
 
@@ -454,6 +477,10 @@ impl EngineState {
 
         match setup_res {
             Ok((session, resolved_dur_ms)) => {
+                diagnostics::diagnostic!({"event": "playback_ready", "play_seq": self.play_seq,
+                    "track_id": diagnostics::safe_track_id(&self.track_id),
+                    "transport": if use_hls { "hls" } else { "http" },
+                    "setup_ms": t_total.elapsed().as_millis() as u64});
                 if self.duration_ms == 0 && resolved_dur_ms > 0 {
                     self.duration_ms = resolved_dur_ms;
                 }
@@ -491,6 +518,8 @@ impl EngineState {
                 );
             }
             Err(err) => {
+                diagnostics::diagnostic!({"event": "playback_setup_failed", "play_seq": self.play_seq,
+                    "transport": if use_hls { "hls" } else { "http" }});
                 if should_crossfade {
                     self.stop_internal();
                 }
@@ -535,6 +564,8 @@ impl EngineState {
                         player.pause();
                     }
                     self.status = PlaybackStatus::Paused;
+                    diagnostics::diagnostic!({"event": "pause", "play_seq": self.play_seq,
+                        "position_ms": self.position_ms()});
                     self.emit(state_fn);
                 }
             }
@@ -546,6 +577,8 @@ impl EngineState {
                     player.play();
                     if self.status == PlaybackStatus::Paused {
                         self.status = PlaybackStatus::Playing;
+                        diagnostics::diagnostic!({"event": "resume", "play_seq": self.play_seq,
+                            "position_ms": self.position_ms()});
                         self.emit(state_fn);
                     }
                 }
@@ -587,6 +620,8 @@ impl EngineState {
         } else {
             position_ms
         };
+        diagnostics::diagnostic!({"event": "seek_requested", "play_seq": self.play_seq,
+            "from_ms": self.position_ms(), "target_ms": target_ms});
         session.ring.set_played_ms(target_ms);
         let _ = session.cmd_tx.send(DecoderCmd::Seek(target_ms));
 
@@ -890,6 +925,9 @@ pub fn start_decoder_session_with_loudness(
         .map_err(|err| AppError::Audio(format!("spawn decoder thread: {err}")))?;
 
     ring.wait_for_startup(startup_samples);
+    diagnostics::diagnostic!({"event": "decoder_ready", "transport": if use_hls { "hls" } else { "http" },
+        "reader_ms": reader_ms as u64, "decoder_init_ms": decoder_ms as u64,
+        "sample_rate_hz": sr.get(), "channels": ch.get(), "buffered_samples": ring.buffered_samples()});
     tracing::info!(
         reader_ms,
         decoder_ms,
@@ -1013,6 +1051,7 @@ fn run_decoder_loop(
                 break;
             }
         } else {
+            diagnostics::diagnostic!({"event": "decoder_input_ended"});
             if let Some(a) = analyzer.as_mut() {
                 if !persisted_complete {
                     a.mark_complete();

@@ -379,7 +379,7 @@ if (app) {
           track.recording_mbid = resolved.recording_mbid;
         }
         if (requestId === coverRequestId && currentTrack?.id === track.id) {
-          cover.setAttribute("genre", resolved.genres[0] || "Music");
+          cover.setAttribute("genre", resolved.genres[0] || track.genres?.[0] || "Music");
         }
       })
       .catch(() => {});
