@@ -421,7 +421,12 @@ mod tests {
 
     #[test]
     fn static_gain_caps_by_true_peak_headroom_without_compression() {
-        let settings = AudioSettings::default(); // -14 LUFS, -1 dBTP, +12 dB max
+        // Full-strength normalization so the assertions below describe the raw
+        // gain policy rather than the default 0.25 strength.
+        let settings = AudioSettings {
+            normalization_strength: 1.0,
+            ..AudioSettings::default()
+        }; // -14 LUFS, -1 dBTP, +12 dB max
 
         // Quiet dynamic track: -24 LUFS integrated, -3.0 dBTP peak.
         // Requested = +10 dB, but safe headroom = -1.0 - (-3.0) = +2.0 dB.

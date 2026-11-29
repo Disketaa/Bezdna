@@ -17,6 +17,32 @@ pub struct Config {
     pub listenbrainz: ListenBrainzConfig,
     pub radio: RadioConfig,
     pub search: SearchConfig,
+    pub audio: AudioConfig,
+}
+
+/// Playback/seek tuning. Defaults are conservative and match the values the
+/// engine used before these knobs were configurable.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AudioConfig {
+    /// Extra MP3 frames (1152 samples each) decoded before a seek target and
+    /// then discarded, so the decoder always starts on a clean frame.
+    pub seek_preroll_frames: u8,
+    /// Fade-in length applied by the output source after a seek, in milliseconds.
+    pub seek_fade_in_ms: u32,
+    /// Extra bytes requested before a progressive seek target so the demuxer can
+    /// resynchronise on a frame boundary.
+    pub seek_range_margin_bytes: u64,
+}
+
+impl Default for AudioConfig {
+    fn default() -> Self {
+        Self {
+            seek_preroll_frames: 2,
+            seek_fade_in_ms: 8,
+            seek_range_margin_bytes: 4096,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

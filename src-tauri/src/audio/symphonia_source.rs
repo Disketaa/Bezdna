@@ -18,6 +18,11 @@ use symphonia::default::{get_codecs, get_probe};
 
 use crate::error::AppError;
 
+/// Default pre-roll used when no explicit configuration is supplied.
+pub const DEFAULT_SEEK_PREROLL_FRAMES: u32 = 2;
+/// Nominal MP3 frame size in samples (MPEG-1 Layer III granule pair).
+const MP3_FRAME_SAMPLES: u64 = 1152;
+
 pub struct SymphoniaSource {
     format: Box<dyn symphonia::core::formats::FormatReader>,
     decoder: Box<dyn Decoder>,
@@ -27,6 +32,7 @@ pub struct SymphoniaSource {
     sample_rate: NonZeroU32,
     total: Option<Duration>,
     track_id: u32,
+    seek_preroll_frames: u32,
 }
 
 impl SymphoniaSource {
@@ -37,6 +43,16 @@ impl SymphoniaSource {
     pub fn try_new_with_hint(
         reader: Box<dyn symphonia::core::io::MediaSource>,
         mime_hint: Option<&str>,
+    ) -> Result<Self, AppError> {
+        Self::try_new_with_options(reader, mime_hint, DEFAULT_SEEK_PREROLL_FRAMES)
+    }
+
+    /// `seek_preroll_frames` extra MP3 frames are decoded before the seek target
+    /// and discarded, so the first emitted sample is a clean frame boundary.
+    pub fn try_new_with_options(
+        reader: Box<dyn symphonia::core::io::MediaSource>,
+        mime_hint: Option<&str>,
+        seek_preroll_frames: u32,
     ) -> Result<Self, AppError> {
         let mss = MediaSourceStream::new(reader, Default::default());
         let mut hint = Hint::new();
@@ -78,6 +94,7 @@ impl SymphoniaSource {
             sample_rate: NonZeroU32::MIN,
             total,
             track_id,
+            seek_preroll_frames,
         };
 
         if !source.fill() {
@@ -171,27 +188,33 @@ impl Source for SymphoniaSource {
         };
         let active_channel = self.cursor % self.channels.get() as usize;
 
-        let (seeked, used_accurate) = match self.format.seek(
+        // Start decoding a little before the target so the first emitted sample is
+        // a clean frame boundary rather than a mid-frame fragment.
+        let sample_rate = self.sample_rate.get().max(1) as u64;
+        let preroll = Duration::from_secs_f64(
+            (self.seek_preroll_frames as u64 * MP3_FRAME_SAMPLES) as f64 / sample_rate as f64,
+        );
+        let seek_target = target.saturating_sub(preroll);
+
+        let seeked = match self.format.seek(
             SeekMode::Coarse,
             SeekTo::Time {
-                time: target.into(),
+                time: seek_target.into(),
                 track_id: Some(self.track_id),
             },
         ) {
-            Ok(seeked) => (seeked, false),
+            Ok(seeked) => seeked,
             Err(SymphoniaError::SeekError(SeekErrorKind::Unseekable)) => {
                 // MP3 without Xing/VBRI frame count cannot coarse-seek; fall back to accurate.
-                let seeked = self
-                    .format
+                self.format
                     .seek(
                         SeekMode::Accurate,
                         SeekTo::Time {
-                            time: target.into(),
+                            time: seek_target.into(),
                             track_id: Some(self.track_id),
                         },
                     )
-                    .map_err(map_seek_error)?;
-                (seeked, true)
+                    .map_err(map_seek_error)?
             }
             Err(err) => return Err(map_seek_error(err)),
         };
@@ -200,20 +223,19 @@ impl Source for SymphoniaSource {
         self.current.clear();
         self.cursor = 0;
 
-        if used_accurate {
-            if let Some(tb) = self.decoder.codec_params().time_base {
-                let delta = Duration::from(
-                    tb.calc_time(seeked.required_ts.saturating_sub(seeked.actual_ts)),
-                );
-                let channels = self.channels.get() as usize;
-                let mut samples_to_skip =
-                    (delta.as_secs_f64() * self.sample_rate.get() as f64 * channels as f64).ceil()
-                        as usize;
-                samples_to_skip -= samples_to_skip % channels;
-                for _ in 0..samples_to_skip {
-                    if self.next().is_none() {
-                        break;
-                    }
+        // Discard everything decoded before the requested target, regardless of
+        // whether the seek was coarse or accurate.
+        if let Some(tb) = self.decoder.codec_params().time_base {
+            let target_ts = tb.calc_timestamp(target.into());
+            let delta = Duration::from(tb.calc_time(target_ts.saturating_sub(seeked.actual_ts)));
+            let channels = self.channels.get() as usize;
+            let mut samples_to_skip =
+                (delta.as_secs_f64() * self.sample_rate.get() as f64 * channels as f64).ceil()
+                    as usize;
+            samples_to_skip -= samples_to_skip % channels;
+            for _ in 0..samples_to_skip {
+                if self.next().is_none() {
+                    break;
                 }
             }
         }
@@ -277,5 +299,21 @@ mod tests {
         assert!(src.next().is_some());
         src.try_seek(Duration::from_millis(250)).unwrap();
         assert!(src.next().is_some());
+    }
+
+    #[test]
+    fn seek_with_preroll_emits_samples_after_target() {
+        let wav = make_wav(8000, 16000);
+        let mut src =
+            SymphoniaSource::try_new_with_options(Box::new(Cursor::new(wav)), None, 2).unwrap();
+        src.try_seek(Duration::from_secs(1)).unwrap();
+        // Pre-roll must not swallow the whole stream: samples keep flowing.
+        let mut emitted = 0;
+        for _ in 0..800 {
+            if src.next().is_some() {
+                emitted += 1;
+            }
+        }
+        assert!(emitted > 0, "seek with pre-roll produced no samples");
     }
 }

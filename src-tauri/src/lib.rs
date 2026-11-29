@@ -89,6 +89,7 @@ pub fn run() {
                 pool.clone(),
                 Some(db.clone()),
                 initial_audio_settings,
+                config.audio.clone(),
             );
             tracing::info!("primary source: yandex music; secondary source: soundcloud");
             let yandex: Arc<dyn MusicSource> = Arc::new(

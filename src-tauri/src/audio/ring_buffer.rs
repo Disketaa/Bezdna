@@ -51,6 +51,7 @@ pub struct PcmRing {
     peaks: AtomicU32,
     tape_mode: AtomicU8,
     fade_out_ms: AtomicU32,
+    seek_fade_in_ms: AtomicU32,
     loudness_settings: Arc<AtomicLoudnessSettings>,
     measured_lufs_bits: AtomicU32,
     max_true_peak_dbtp_bits: AtomicU32,
@@ -101,6 +102,7 @@ impl PcmRing {
             peaks: AtomicU32::new(0),
             tape_mode: AtomicU8::new(TAPE_NORMAL),
             fade_out_ms: AtomicU32::new(0),
+            seek_fade_in_ms: AtomicU32::new(0),
             loudness_settings,
             measured_lufs_bits: AtomicU32::new(f32::NAN.to_bits()),
             max_true_peak_dbtp_bits: AtomicU32::new(f32::NAN.to_bits()),
@@ -170,6 +172,12 @@ impl PcmRing {
 
     /// Flush buffered samples (used on seek) and set the new playback sample cursor.
     pub fn flush(&self, new_sample_pos: u64) {
+        self.flush_with_fade(new_sample_pos, 0);
+    }
+
+    /// Flush buffered samples and request a short fade-in on the output source so a
+    /// seek does not start with a hard step.
+    pub fn flush_with_fade(&self, new_sample_pos: u64, fade_in_ms: u32) {
         let mut guard = self.state.lock().expect("pcm ring lock");
         guard.buf.clear();
         guard.eof = false;
@@ -179,6 +187,7 @@ impl PcmRing {
         self.peaks.store(0, Ordering::Release);
         self.tape_mode.store(TAPE_NORMAL, Ordering::Release);
         self.fade_out_ms.store(0, Ordering::Release);
+        self.seek_fade_in_ms.store(fade_in_ms, Ordering::Release);
         self.space_cv.notify_all();
     }
 
@@ -565,7 +574,14 @@ impl Iterator for RingOutputSource {
             self.tape_progress = 0.0;
             self.frac_pos = 0.0;
             self.out_ch = 0;
-            self.fade_in_pos = self.fade_in_total;
+            let seek_fade_ms = self.ring.seek_fade_in_ms.load(Ordering::Acquire);
+            let ch = self.ring.channels.get() as u64;
+            self.fade_in_total = if seek_fade_ms > 0 {
+                ((seek_fade_ms as u64 * self.ring.sample_rate.get() as u64 * ch) / 1000).max(ch)
+            } else {
+                0
+            };
+            self.fade_in_pos = 0;
             self.fade_out_total = 0;
             self.fade_out_pos = 0;
         }
@@ -646,6 +662,33 @@ mod tests {
         ring.set_eof();
         // Drain local batch from src first? `src` already drained local before underrun.
         assert_eq!(src.next(), None);
+    }
+
+    #[test]
+    fn flush_with_fade_ramps_output_after_seek() {
+        let ch = NonZeroU16::new(2).unwrap();
+        let sr = NonZeroU32::new(1000).unwrap();
+        let ring = PcmRing::new(4096, ch, sr, None);
+        let pcm = vec![1.0f32; 4000];
+        assert!(ring.push(&pcm));
+        let mut src = RingOutputSource::new(ring.clone());
+        // Warm up so the first generation is already observed.
+        for _ in 0..16 {
+            let _ = src.next();
+        }
+        // 10 ms fade at 1 kHz stereo = 10 frames = 20 samples.
+        ring.flush_with_fade(0, 10);
+        assert!(ring.push(&pcm));
+        let first = src.next().unwrap();
+        assert!(
+            first.abs() < 1e-6,
+            "first sample after seek must be faded in"
+        );
+        let mut last = first;
+        for _ in 0..40 {
+            last = src.next().unwrap();
+        }
+        assert!(last > 0.9, "fade-in should reach unity, got {last}");
     }
 
     #[test]

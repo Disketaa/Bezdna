@@ -22,10 +22,21 @@ pub struct HttpRangeReader {
     pos: u64,
     buf: Vec<u8>,
     buf_start: u64,
+    seek_margin: u64,
 }
 
 impl HttpRangeReader {
     pub fn new(url: String, pool: HttpPool) -> Result<Self, AppError> {
+        Self::new_with_margin(url, pool, 0)
+    }
+
+    /// `seek_margin` extra bytes are requested before a forward seek target so the
+    /// demuxer can resynchronise on a frame boundary instead of starting mid-frame.
+    pub fn new_with_margin(
+        url: String,
+        pool: HttpPool,
+        seek_margin: u64,
+    ) -> Result<Self, AppError> {
         let total = pool
             .runtime()
             .block_on(probe_total(pool.client_for_url(&url), &url));
@@ -36,6 +47,7 @@ impl HttpRangeReader {
             pos: 0,
             buf: Vec::new(),
             buf_start: 0,
+            seek_margin,
         })
     }
 
@@ -99,7 +111,7 @@ impl Read for HttpRangeReader {
 
 impl Seek for HttpRangeReader {
     fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
-        let target = match position {
+        let requested = match position {
             SeekFrom::Start(offset) => offset,
             SeekFrom::End(offset) => {
                 if self.total == 0 {
@@ -108,6 +120,12 @@ impl Seek for HttpRangeReader {
                 add_signed(self.total, offset)?
             }
             SeekFrom::Current(offset) => add_signed(self.pos, offset)?,
+        };
+        // Only pull the start of a forward seek back by the margin; sequential and
+        // relative seeks must keep their exact position.
+        let target = match position {
+            SeekFrom::Start(offset) if offset > 0 => offset.saturating_sub(self.seek_margin),
+            _ => requested,
         };
         self.pos = target;
         if target < self.buf_start || target >= self.buf_start + self.buf.len() as u64 {

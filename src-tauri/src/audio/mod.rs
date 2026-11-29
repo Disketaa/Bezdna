@@ -25,6 +25,7 @@ use rodio::stream::{DeviceSinkBuilder, MixerDeviceSink};
 use rodio::{Player, Source};
 use serde::Serialize;
 
+use crate::config::AudioConfig;
 use crate::db::{Database, LoudnessCacheEntry};
 use crate::error::AppError;
 use crate::http_pool::HttpPool;
@@ -159,6 +160,7 @@ impl AudioEngine {
         pool: HttpPool,
         db: Option<Database>,
         initial_settings: AudioSettings,
+        audio_config: AudioConfig,
     ) -> Self {
         let (tx, rx) = std::sync::mpsc::channel();
         let startup_active = Arc::new(AtomicBool::new(false));
@@ -176,6 +178,7 @@ impl AudioEngine {
                     db,
                     engine_settings,
                     startup_flag,
+                    audio_config,
                 )
             })
         {
@@ -205,8 +208,9 @@ fn run_engine(
     db: Option<Database>,
     loudness_settings: Arc<AtomicLoudnessSettings>,
     startup_active: Arc<AtomicBool>,
+    audio_config: AudioConfig,
 ) {
-    let mut engine = EngineState::new(pool, db, loudness_settings, startup_active);
+    let mut engine = EngineState::new(pool, db, loudness_settings, startup_active, audio_config);
     loop {
         let wait = if engine.is_active_loop() {
             PEAK_TICK
@@ -241,6 +245,11 @@ pub struct DecoderSession {
 }
 
 impl DecoderSession {
+    /// Request a seek; the decoder thread performs it asynchronously.
+    pub fn seek(&self, position_ms: u64) {
+        let _ = self.cmd_tx.send(DecoderCmd::Seek(position_ms));
+    }
+
     pub fn stop(&mut self) {
         self.cancel.store(true, Ordering::Release);
         let _ = self.cmd_tx.send(DecoderCmd::Stop);
@@ -283,6 +292,7 @@ struct EngineState {
     db: Option<Database>,
     loudness_settings: Arc<AtomicLoudnessSettings>,
     startup_active: Arc<AtomicBool>,
+    audio_config: AudioConfig,
 }
 
 impl EngineState {
@@ -291,6 +301,7 @@ impl EngineState {
         db: Option<Database>,
         loudness_settings: Arc<AtomicLoudnessSettings>,
         startup_active: Arc<AtomicBool>,
+        audio_config: AudioConfig,
     ) -> Self {
         Self {
             stream: None,
@@ -310,6 +321,7 @@ impl EngineState {
             db,
             loudness_settings,
             startup_active,
+            audio_config,
         }
     }
 
@@ -473,6 +485,7 @@ impl EngineState {
             },
             self.db.clone(),
             self.loudness_settings.clone(),
+            self.audio_config.clone(),
         );
 
         match setup_res {
@@ -799,6 +812,7 @@ pub fn start_decoder_session(
         None,
         None,
         AtomicLoudnessSettings::new(AudioSettings::default()),
+        AudioConfig::default(),
     )
 }
 
@@ -812,6 +826,7 @@ pub fn start_decoder_session_with_loudness(
     track_id: Option<String>,
     db: Option<Database>,
     loudness_settings: Arc<AtomicLoudnessSettings>,
+    audio_config: AudioConfig,
 ) -> Result<(DecoderSession, u64), AppError> {
     let t_reader = Instant::now();
     let (hls_opt, initial_reader): (
@@ -829,13 +844,21 @@ pub fn start_decoder_session_with_loudness(
         let reader = Box::new(hls.reader_from_segment(0));
         (Some(hls), reader)
     } else {
-        let reader = Box::new(HttpRangeReader::new(url.clone(), pool.clone())?);
+        let reader = Box::new(HttpRangeReader::new_with_margin(
+            url.clone(),
+            pool.clone(),
+            audio_config.seek_range_margin_bytes,
+        )?);
         (None, reader)
     };
     let reader_ms = t_reader.elapsed().as_millis();
 
     let t_dec = Instant::now();
-    let mut decoder = SymphoniaSource::try_new(initial_reader)?;
+    let mut decoder = SymphoniaSource::try_new_with_options(
+        initial_reader,
+        None,
+        audio_config.seek_preroll_frames as u32,
+    )?;
     let decoder_ms = t_dec.elapsed().as_millis();
 
     let sr = decoder.sample_rate();
@@ -920,6 +943,8 @@ pub fn start_decoder_session_with_loudness(
                 loudness_settings,
                 db,
                 track_identity,
+                audio_config.seek_preroll_frames as u32,
+                audio_config.seek_fade_in_ms,
             );
         })
         .map_err(|err| AppError::Audio(format!("spawn decoder thread: {err}")))?;
@@ -961,6 +986,8 @@ fn run_decoder_loop(
     loudness_settings: Arc<AtomicLoudnessSettings>,
     db: Option<Database>,
     track_identity: Option<(String, String, String)>,
+    seek_preroll_frames: u32,
+    seek_fade_in_ms: u32,
 ) {
     let mut eof = false;
     let mut persisted_complete = false;
@@ -992,13 +1019,17 @@ fn run_decoder_loop(
 
                     let sample_pos =
                         (target_ms as u128 * sample_rate as u128 * channels as u128 / 1000) as u64;
-                    ring.flush(sample_pos);
+                    ring.flush_with_fade(sample_pos, seek_fade_in_ms);
                     eof = false;
 
                     if let Some(hls_session) = &hls {
                         let (seg_idx, intra_ms) = hls_session.seek_to_ms(target_ms);
                         let reader = Box::new(hls_session.reader_from_segment(seg_idx));
-                        match SymphoniaSource::try_new(reader) {
+                        match SymphoniaSource::try_new_with_options(
+                            reader,
+                            None,
+                            seek_preroll_frames,
+                        ) {
                             Ok(mut new_dec) => {
                                 let mut to_skip =
                                     (intra_ms as u128 * sample_rate as u128 * channels as u128
