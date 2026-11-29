@@ -1,5 +1,7 @@
 track-row {
   display: block;
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--space-12);
 }
 
 .track-row__button {

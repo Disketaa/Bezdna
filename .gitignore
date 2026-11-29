@@ -4,6 +4,7 @@
 /src-tauri/target
 /src-tauri/gen
 /bench/results/
+/src-tauri/bench/
 *.log
 /config.toml
 /src-tauri/config.toml
