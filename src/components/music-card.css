@@ -4,6 +4,7 @@ music-card {
   width: 100%;
   min-width: 0;
   z-index: 1;
+  contain: layout paint;
 }
 
 music-card[active] {
