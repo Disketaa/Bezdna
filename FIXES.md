@@ -73,3 +73,30 @@ Diagnostics are not extended further; existing `MUSICSTREAMER_DIAGNOSTICS_JSONL`
 - `cargo test --lib`: 73 passed, 0 failed (5 network tests ignored).
 - New unit test `truncated_stream_is_clean_eof_not_read_error`.
 - `cargo fmt`, `npm run build`: pass.
+
+## Fix 3a — Range read-ahead and 401/403 link refresh (mechanism)
+
+**Changed**
+- `HttpRangeReader::new_with_options(url, pool, seek_margin, refresher, prefetch_blocks)`.
+- Keeps up to `prefetch_blocks` (default 2, `audio.prefetch_blocks`) 512 KiB blocks
+  ready ahead of playback; a block is served from the queue when it covers the
+  current position.
+- On `401`/`403` the reader calls the injected `UrlRefresher`, swaps the URL and
+  retries the **same byte range** (bounded by `MAX_RETRIES`). A mid-block body
+  abort is retried as well.
+- `AudioConfig.prefetch_blocks` added (default 2).
+
+**Risk**
+- Read-ahead runs inline on the decoder thread (not a separate thread), so a slow
+  prefetch can delay the next block.
+- **Production passes `refresher: None` for now**, so a real expired Yandex link
+  still ends playback. Wiring the resolver is Fix 3b.
+
+**Revert**
+- `git revert <commit>` or set `audio.prefetch_blocks = 0`.
+
+**Verification**
+- `cargo test --lib`: 73 passed, 0 failed (6 ignored).
+- Mock test `prefetch_and_expired_link_recovery` is `#[ignore]`: the system proxy
+  intercepts `127.0.0.1`, so it needs a no-proxy client to run.
+- `cargo fmt`, `npm run build`: pass.

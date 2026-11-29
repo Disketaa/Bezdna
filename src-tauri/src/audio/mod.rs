@@ -844,10 +844,12 @@ pub fn start_decoder_session_with_loudness(
         let reader = Box::new(hls.reader_from_segment(0));
         (Some(hls), reader)
     } else {
-        let reader = Box::new(HttpRangeReader::new_with_margin(
+        let reader = Box::new(HttpRangeReader::new_with_options(
             url.clone(),
             pool.clone(),
             audio_config.seek_range_margin_bytes,
+            None,
+            audio_config.prefetch_blocks,
         )?);
         (None, reader)
     };

@@ -33,6 +33,8 @@ pub struct AudioConfig {
     /// Extra bytes requested before a progressive seek target so the demuxer can
     /// resynchronise on a frame boundary.
     pub seek_range_margin_bytes: u64,
+    /// Number of 512 KiB blocks read ahead of playback.
+    pub prefetch_blocks: usize,
 }
 
 impl Default for AudioConfig {
@@ -41,6 +43,7 @@ impl Default for AudioConfig {
             seek_preroll_frames: 2,
             seek_fade_in_ms: 8,
             seek_range_margin_bytes: 4096,
+            prefetch_blocks: 2,
         }
     }
 }
