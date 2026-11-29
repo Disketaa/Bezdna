@@ -1,2 +1,0 @@
-{"variant":"youtube_D1_control","track":"YouTube dQw4w9WgXcQ","control_id":"youtube_dQw4w9WgXcQ","is_control":true,"status":"not_run","error":"proxy_missing","error_class":"proxy_missing","latency_ms":null}
-{"variant":"vk_audio","track":"VK audio authorization","status":"auth_failed","error":"password_bruteforce_attempt","error_class":"password_bruteforce_attempt","latency_ms":null}
