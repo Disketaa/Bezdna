@@ -245,6 +245,10 @@ export class GradientCanvas extends Component {
       };
       document.addEventListener("visibilitychange", resume);
       window.addEventListener("focus", resume);
+      window.addEventListener("ui-lowfx-changed", () => {
+        this.resizeCanvas();
+        this.draw();
+      });
     }
     if (this.rafId || !this.renderedOnce) return;
     this.lastTick = performance.now();

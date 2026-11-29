@@ -81,6 +81,17 @@ template.innerHTML = `
       </div>
     </div>
 
+    <h2 class="settings-view__title">Performance</h2>
+    <div class="settings-view__section">
+      <div class="settings-view__toggle-row">
+        <div class="settings-view__toggle-copy">
+          <label class="settings-view__label" for="ui-lowfx-toggle">Reduced background effects</label>
+          <span class="settings-view__hint">Caps the ambient background to ~30 fps and half resolution. Saves CPU/GPU.</span>
+        </div>
+        <input id="ui-lowfx-toggle" class="settings-view__switch" type="checkbox" />
+      </div>
+    </div>
+
     <h2 class="settings-view__title">Music Services</h2>
     <div class="settings-view__section">
       <span class="settings-view__label">Yandex Music</span>
@@ -229,6 +240,17 @@ export class SettingsView extends Component {
     });
 
     this.renderAudioSettings();
+
+    const lowFx = this.querySelector<HTMLInputElement>("#ui-lowfx-toggle");
+    if (lowFx) {
+      lowFx.checked = localStorage.getItem("ui-lowfx") === "1";
+      lowFx.addEventListener("change", () => {
+        if (lowFx.checked) localStorage.setItem("ui-lowfx", "1");
+        else localStorage.removeItem("ui-lowfx");
+        window.dispatchEvent(new Event("ui-lowfx-changed"));
+      });
+    }
+
     void this.refresh();
   }
 
