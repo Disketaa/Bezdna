@@ -100,3 +100,27 @@ Diagnostics are not extended further; existing `MUSICSTREAMER_DIAGNOSTICS_JSONL`
 - Mock test `prefetch_and_expired_link_recovery` is `#[ignore]`: the system proxy
   intercepts `127.0.0.1`, so it needs a no-proxy client to run.
 - `cargo fmt`, `npm run build`: pass.
+
+## Fix 3b — Wire the production link resolver
+
+**Changed**
+- `AppState` now builds a `UrlRefresher` from the real `MusicSource`: it resolves
+  the current `track_id` to a fresh URL when a stream answers `401`/`403`.
+- The current track id is shared with the engine (`Arc<Mutex<String>>`) and set on
+  every `Play`; the refresher is passed through `AudioEngine` → `EngineState` →
+  `start_decoder_session_with_loudness` → `HttpRangeReader`.
+- Refresh is rate-limited to one per 5 s and logs `stream_link_refresh` without
+  URLs or tokens.
+
+**Risk**
+- `resolve` is async and is called with `block_on` from the decoder thread; a slow
+  resolver blocks that thread briefly (bounded by the HTTP client timeout).
+- If the resolver fails, the reader still ends the track (no infinite retry).
+
+**Revert**
+- `git revert <commit>`.
+
+**Verification**
+- `cargo test --lib`: 73 passed, 0 failed (6 ignored).
+- `cargo fmt`, `npm run build`: pass.
+- Live 401-mid-track behaviour not exercised (needs a real expired link).

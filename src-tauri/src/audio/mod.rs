@@ -31,6 +31,7 @@ use crate::error::AppError;
 use crate::http_pool::HttpPool;
 use hls_reader::HlsSession;
 use http_reader::HttpRangeReader;
+pub use http_reader::UrlRefresher;
 use loudness::{
     compute_normalization_gain_db, AtomicLoudnessSettings, AudioSettings, LoudnessAnalyzer,
     LOUDNESS_ALGORITHM_VERSION,
@@ -161,6 +162,8 @@ impl AudioEngine {
         db: Option<Database>,
         initial_settings: AudioSettings,
         audio_config: AudioConfig,
+        refresher: Option<http_reader::UrlRefresher>,
+        current_track_id: Arc<std::sync::Mutex<String>>,
     ) -> Self {
         let (tx, rx) = std::sync::mpsc::channel();
         let startup_active = Arc::new(AtomicBool::new(false));
@@ -179,6 +182,8 @@ impl AudioEngine {
                     engine_settings,
                     startup_flag,
                     audio_config,
+                    refresher,
+                    current_track_id,
                 )
             })
         {
@@ -209,8 +214,18 @@ fn run_engine(
     loudness_settings: Arc<AtomicLoudnessSettings>,
     startup_active: Arc<AtomicBool>,
     audio_config: AudioConfig,
+    refresher: Option<http_reader::UrlRefresher>,
+    current_track_id: Arc<std::sync::Mutex<String>>,
 ) {
-    let mut engine = EngineState::new(pool, db, loudness_settings, startup_active, audio_config);
+    let mut engine = EngineState::new(
+        pool,
+        db,
+        loudness_settings,
+        startup_active,
+        audio_config,
+        refresher,
+        current_track_id,
+    );
     loop {
         let wait = if engine.is_active_loop() {
             PEAK_TICK
@@ -293,6 +308,8 @@ struct EngineState {
     loudness_settings: Arc<AtomicLoudnessSettings>,
     startup_active: Arc<AtomicBool>,
     audio_config: AudioConfig,
+    refresher: Option<http_reader::UrlRefresher>,
+    current_track_id: Arc<std::sync::Mutex<String>>,
 }
 
 impl EngineState {
@@ -302,6 +319,8 @@ impl EngineState {
         loudness_settings: Arc<AtomicLoudnessSettings>,
         startup_active: Arc<AtomicBool>,
         audio_config: AudioConfig,
+        refresher: Option<http_reader::UrlRefresher>,
+        current_track_id: Arc<std::sync::Mutex<String>>,
     ) -> Self {
         Self {
             stream: None,
@@ -322,6 +341,8 @@ impl EngineState {
             loudness_settings,
             startup_active,
             audio_config,
+            refresher,
+            current_track_id,
         }
     }
 
@@ -486,6 +507,7 @@ impl EngineState {
             self.db.clone(),
             self.loudness_settings.clone(),
             self.audio_config.clone(),
+            self.refresher.clone(),
         );
 
         match setup_res {
@@ -562,6 +584,9 @@ impl EngineState {
                     self.stop_internal();
                 }
                 self.track_id = track_id;
+                if let Ok(mut guard) = self.current_track_id.lock() {
+                    *guard = self.track_id.clone();
+                }
                 self.url = url;
                 self.duration_ms = duration_ms;
                 self.is_hls = is_hls;
@@ -813,6 +838,7 @@ pub fn start_decoder_session(
         None,
         AtomicLoudnessSettings::new(AudioSettings::default()),
         AudioConfig::default(),
+        None,
     )
 }
 
@@ -827,6 +853,7 @@ pub fn start_decoder_session_with_loudness(
     db: Option<Database>,
     loudness_settings: Arc<AtomicLoudnessSettings>,
     audio_config: AudioConfig,
+    refresher: Option<http_reader::UrlRefresher>,
 ) -> Result<(DecoderSession, u64), AppError> {
     let t_reader = Instant::now();
     let (hls_opt, initial_reader): (
@@ -848,7 +875,7 @@ pub fn start_decoder_session_with_loudness(
             url.clone(),
             pool.clone(),
             audio_config.seek_range_margin_bytes,
-            None,
+            refresher,
             audio_config.prefetch_blocks,
         )?);
         (None, reader)

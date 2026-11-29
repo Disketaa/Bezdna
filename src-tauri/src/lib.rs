@@ -83,14 +83,6 @@ pub fn run() {
                 .and_then(|raw| serde_json::from_str::<AudioSettings>(&raw).ok())
                 .map(AudioSettings::sanitized)
                 .unwrap_or_default();
-            let engine = audio::AudioEngine::new(
-                state_fn,
-                peaks_fn,
-                pool.clone(),
-                Some(db.clone()),
-                initial_audio_settings,
-                config.audio.clone(),
-            );
             tracing::info!("primary source: yandex music; secondary source: soundcloud");
             let yandex: Arc<dyn MusicSource> = Arc::new(
                 YandexSource::new()
@@ -101,6 +93,48 @@ pub fn run() {
                 Arc::clone(&yandex),
                 Arc::clone(&soundcloud),
             ));
+            // Resolver used when a stream link expires (401/403) mid-track.
+            let current_track_id = Arc::new(std::sync::Mutex::new(String::new()));
+            let refresher_track = current_track_id.clone();
+            let refresher_source = Arc::clone(&source);
+            let refresher_pool = pool.clone();
+            let last_refresh_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let refresher: audio::UrlRefresher = Arc::new(move || {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis() as u64;
+                // Guard against a refresh storm: at most one refresh per 5 s.
+                if now.saturating_sub(last_refresh_ms.load(std::sync::atomic::Ordering::Relaxed))
+                    < 5_000
+                {
+                    return None;
+                }
+                let track_id = refresher_track.lock().ok()?.clone();
+                if track_id.is_empty() {
+                    return None;
+                }
+                last_refresh_ms.store(now, std::sync::atomic::Ordering::Relaxed);
+                let info = refresher_pool
+                    .runtime()
+                    .block_on(refresher_source.resolve(&track_id))
+                    .ok()?;
+                tracing::warn!(
+                    event = "stream_link_refresh",
+                    "refreshing expired stream link"
+                );
+                Some(info.url)
+            });
+            let engine = audio::AudioEngine::new(
+                state_fn,
+                peaks_fn,
+                pool.clone(),
+                Some(db.clone()),
+                initial_audio_settings,
+                config.audio.clone(),
+                Some(refresher),
+                current_track_id,
+            );
             let prefetch = PrefetchSlot::new();
             let recommendations = RecommendationEngine::new(
                 db.clone(),
