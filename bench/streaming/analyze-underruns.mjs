@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-const rows = readFileSync("bench/results/playback.jsonl", "utf8")
+const rows = readFileSync(process.argv[2] ?? "bench/results/playback.jsonl", "utf8")
   .split(/\r?\n/).filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } })
   .filter(Boolean);
 

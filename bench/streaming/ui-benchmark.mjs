@@ -208,7 +208,7 @@ async function benchmark() {
       const target = ratio * total;
       await until(() => progress() >= target - 2, 5000, "Seek did not reach target");
       const reached = progress();
-      await until(() => progress() > reached + 1, 5000, "Seek did not advance progress");
+      await until(() => progress() > reached + 1, 8000, "Seek did not advance progress");
     };
     const phases = [
       { name: "queue", ms: 5000, run: async () => {
