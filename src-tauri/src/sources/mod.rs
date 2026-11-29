@@ -4,7 +4,9 @@
 //! `sc:<trackId>`) into a playable [`StreamInfo`]. The primary source is
 //! [`soundcloud`] (anonymous, no account).
 
+pub mod router;
 pub mod soundcloud;
+pub mod yandex;
 
 use crate::error::AppError;
 

@@ -26,7 +26,11 @@ async-trait = "0.1"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 rodio = "0.23"
 ebur128 = "0.1"
-reqwest = { version = "0.13", features = ["json", "gzip", "brotli"] }
+reqwest = { version = "0.13", features = ["json", "gzip", "brotli", "form", "query"] }
+keyring = { version = "3", features = ["windows-native"] }
+uuid = { version = "1", features = ["v4"] }
+md5 = "0.7"
+open = "5"
 symphonia = { version = "0.5", features = ["all"] }
 scraper = "0.20"
 url = "2"

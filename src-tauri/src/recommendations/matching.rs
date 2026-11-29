@@ -15,6 +15,14 @@ use crate::sources::{MusicSource, Track};
 const MATCH_CACHE_TTL_SECS: i64 = 60 * 60 * 24 * 7; // 7 days
 const NEGATIVE_CACHE_TTL_SECS: i64 = 60 * 60 * 12; // 12 hours
 
+fn track_provider(track: &Track) -> &'static str {
+    if track.id.starts_with("ym:") {
+        "yandex"
+    } else {
+        "soundcloud"
+    }
+}
+
 #[derive(Clone)]
 pub struct TrackMatcher {
     db: Database,
@@ -63,7 +71,7 @@ impl TrackMatcher {
             .collect();
         scored.sort_by(|a, b| b.1.total_cmp(&a.1));
 
-        // Try top-3 scored SoundCloud matches to bypass SNIP previews / Go+ encrypted uploads
+        // Try top candidates and verify that the selected source can play them.
         for (candidate_track, conf) in scored.into_iter().take(3) {
             if verify_stream && source.resolve(&candidate_track.id).await.is_err() {
                 continue;
@@ -71,7 +79,7 @@ impl TrackMatcher {
             self.put_matched(
                 canonical_key,
                 recording_mbid,
-                "soundcloud",
+                track_provider(&candidate_track),
                 &candidate_track,
                 conf,
             )?;
@@ -137,7 +145,7 @@ impl TrackMatcher {
                         let _ = matcher.put_matched(
                             &item.candidate.canonical_key,
                             item.candidate.recording_mbid.as_deref(),
-                            "soundcloud",
+                            track_provider(&native),
                             &native,
                             1.0,
                         );
@@ -177,14 +185,14 @@ impl TrackMatcher {
                             let _ = matcher.put_failed(
                                 &item.candidate.canonical_key,
                                 item.candidate.recording_mbid.as_deref(),
-                                "soundcloud",
+                                track_provider(&track),
                             );
                         }
                         return None;
                     }
                     let debug = CandidateDebug {
                         provider: if item.candidate.native_track.is_some() {
-                            "soundcloud".to_string()
+                            track_provider(&track).to_string()
                         } else {
                             "listenbrainz".to_string()
                         },
@@ -301,6 +309,7 @@ impl TrackMatcher {
                     (canonical_key, provider, status, provider_track_id, track_json, confidence, updated_at, expires_at, recording_mbid)
                  VALUES (?1, ?2, 'matched', ?3, ?4, ?5, ?6, ?7, ?8)
                  ON CONFLICT(canonical_key) DO UPDATE SET
+                    provider = excluded.provider,
                     status = 'matched',
                     provider_track_id = excluded.provider_track_id,
                     track_json = excluded.track_json,
@@ -337,6 +346,7 @@ impl TrackMatcher {
                     (canonical_key, provider, status, provider_track_id, track_json, confidence, updated_at, expires_at, recording_mbid)
                  VALUES (?1, ?2, 'failed', NULL, NULL, 0.0, ?3, ?4, ?5)
                  ON CONFLICT(canonical_key) DO UPDATE SET
+                    provider = excluded.provider,
                     status = 'failed',
                     provider_track_id = NULL,
                     track_json = NULL,

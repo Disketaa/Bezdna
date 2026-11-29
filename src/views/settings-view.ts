@@ -3,6 +3,7 @@ import {
   player,
   type AudioSettings,
   type RecommendationSettingsSnapshot,
+  type YandexAuthStatus,
 } from "../core/ipc";
 import "./settings-view.css";
 
@@ -80,14 +81,35 @@ template.innerHTML = `
       </div>
     </div>
 
+    <h2 class="settings-view__title">Music Services</h2>
+    <div class="settings-view__section">
+      <span class="settings-view__label">Yandex Music</span>
+      <span class="settings-view__hint" id="yandex-status" role="status">Checking connection...</span>
+      <div id="yandex-code" class="settings-view__field" hidden>
+        <div class="settings-view__yandex-instruction">
+          <span class="settings-view__hint">Open this address and enter the code:</span>
+          <a id="yandex-url" class="settings-view__yandex-link" href="#"></a>
+        </div>
+        <div class="settings-view__yandex-code-row">
+          <input id="yandex-user-code" class="settings-view__yandex-code" type="text" readonly aria-label="Yandex verification code" />
+          <button type="button" id="yandex-copy-code" class="settings-view__clear">Copy</button>
+        </div>
+        <span id="yandex-action-hint" class="settings-view__hint" role="status"></span>
+      </div>
+      <div class="settings-view__row">
+        <button type="button" id="yandex-connect" class="settings-view__save">Connect</button>
+        <button type="button" id="yandex-disconnect" class="settings-view__clear">Disconnect</button>
+      </div>
+    </div>
+
     <h2 class="settings-view__title">Discovery Settings</h2>
 
     <div class="settings-view__section">
       <label class="settings-view__label" for="listenbrainz-token">ListenBrainz User Token (Optional)</label>
       <div class="settings-view__row">
         <input id="listenbrainz-token" class="settings-view__input" type="password" autocomplete="off" placeholder="Optional ListenBrainz token" />
-        <button type="button" class="settings-view__save">Save</button>
-        <button type="button" class="settings-view__clear">Clear</button>
+        <button type="button" id="listenbrainz-save" class="settings-view__save">Save</button>
+        <button type="button" id="listenbrainz-clear" class="settings-view__clear">Clear</button>
       </div>
       <span class="settings-view__hint" id="listenbrainz-hint"></span>
     </div>
@@ -113,6 +135,18 @@ export class SettingsView extends Component {
 
   private audioSettings: AudioSettings = { ...DEFAULT_AUDIO_SETTINGS };
   private rendered = false;
+  private yandexTimer: ReturnType<typeof setTimeout> | undefined;
+  private yandexRequest = 0;
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    void this.refreshYandex();
+  }
+
+  disconnectedCallback(): void {
+    this.yandexRequest++;
+    clearTimeout(this.yandexTimer);
+  }
 
   protected override render(): void {
     if (this.rendered) return;
@@ -121,8 +155,8 @@ export class SettingsView extends Component {
     this.appendChild(fragment);
 
     this.inputEl = this.querySelector<HTMLInputElement>("#listenbrainz-token");
-    this.saveBtn = this.querySelector<HTMLButtonElement>(".settings-view__save");
-    this.clearBtn = this.querySelector<HTMLButtonElement>(".settings-view__clear");
+    this.saveBtn = this.querySelector<HTMLButtonElement>("#listenbrainz-save");
+    this.clearBtn = this.querySelector<HTMLButtonElement>("#listenbrainz-clear");
     this.hintEl = this.querySelector<HTMLSpanElement>("#listenbrainz-hint");
     this.statsEl = this.querySelector<HTMLSpanElement>(".settings-view__stats");
 
@@ -177,8 +211,96 @@ export class SettingsView extends Component {
       void this.saveToken(null);
     });
 
+    this.querySelector<HTMLButtonElement>("#yandex-connect")?.addEventListener("click", () => {
+      void this.changeYandex(true);
+    });
+    this.querySelector<HTMLButtonElement>("#yandex-disconnect")?.addEventListener("click", () => {
+      void this.changeYandex(false);
+    });
+    this.querySelector<HTMLAnchorElement>("#yandex-url")?.addEventListener("click", (event) => {
+      event.preventDefault();
+      void player.yandexAuthOpenBrowser().catch(() => {
+        const hint = this.querySelector<HTMLElement>("#yandex-action-hint");
+        if (hint) hint.textContent = "Could not open the browser. Open the address manually.";
+      });
+    });
+    this.querySelector<HTMLButtonElement>("#yandex-copy-code")?.addEventListener("click", () => {
+      void this.copyYandexCode();
+    });
+
     this.renderAudioSettings();
     void this.refresh();
+  }
+
+  private async changeYandex(connect: boolean): Promise<void> {
+    clearTimeout(this.yandexTimer);
+    const request = ++this.yandexRequest;
+    const button = this.querySelector<HTMLButtonElement>(connect ? "#yandex-connect" : "#yandex-disconnect");
+    if (button) button.disabled = true;
+    try {
+      const status = await (connect ? player.yandexAuthStart() : player.yandexAuthDisconnect());
+      if (request !== this.yandexRequest) return;
+      this.showYandex(status);
+    } catch {
+      if (request === this.yandexRequest) this.showYandexError();
+    }
+  }
+
+  private async refreshYandex(): Promise<void> {
+    const request = ++this.yandexRequest;
+    try {
+      const status = await player.yandexAuthStatus();
+      if (request === this.yandexRequest && this.isConnected) this.showYandex(status);
+    } catch {
+      if (request === this.yandexRequest && this.isConnected) this.showYandexError();
+    }
+  }
+
+  private showYandexError(): void {
+    this.showYandex({ status: "error", message: "Could not access Yandex Music authorization or secure storage.", verification_url: null, user_code: null });
+  }
+
+  private async copyYandexCode(): Promise<void> {
+    const input = this.querySelector<HTMLInputElement>("#yandex-user-code");
+    const hint = this.querySelector<HTMLElement>("#yandex-action-hint");
+    if (!input?.value) return;
+    try {
+      await navigator.clipboard.writeText(input.value);
+      if (hint) hint.textContent = "Code copied.";
+    } catch {
+      input.focus();
+      input.select();
+      if (hint) hint.textContent = "Copy unavailable. The code is selected for manual copying.";
+    }
+  }
+
+  private showYandex(status: YandexAuthStatus): void {
+    const message = this.querySelector<HTMLElement>("#yandex-status");
+    const code = this.querySelector<HTMLElement>("#yandex-code");
+    const link = this.querySelector<HTMLAnchorElement>("#yandex-url");
+    const userCode = this.querySelector<HTMLInputElement>("#yandex-user-code");
+    const connect = this.querySelector<HTMLButtonElement>("#yandex-connect");
+    const disconnect = this.querySelector<HTMLButtonElement>("#yandex-disconnect");
+    if (message) message.textContent = status.message;
+    if (code) code.hidden = status.status !== "pending";
+    if (link) {
+      link.textContent = status.verification_url ?? "";
+      link.href = status.verification_url ?? "#";
+    }
+    if (userCode && userCode.value !== (status.user_code ?? "")) {
+      userCode.value = status.user_code ?? "";
+      const hint = this.querySelector<HTMLElement>("#yandex-action-hint");
+      if (hint) hint.textContent = "";
+    }
+    if (connect) connect.disabled = status.status === "starting" || status.status === "pending" || status.status === "connected";
+    if (disconnect) {
+      disconnect.disabled = status.status === "idle";
+      disconnect.textContent = status.status === "starting" || status.status === "pending" ? "Cancel and disconnect" : "Disconnect";
+    }
+    clearTimeout(this.yandexTimer);
+    if (status.status === "starting" || status.status === "pending") {
+      this.yandexTimer = setTimeout(() => void this.refreshYandex(), 1500);
+    }
   }
 
   async refresh(): Promise<void> {

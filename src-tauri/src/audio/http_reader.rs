@@ -26,7 +26,9 @@ pub struct HttpRangeReader {
 
 impl HttpRangeReader {
     pub fn new(url: String, pool: HttpPool) -> Result<Self, AppError> {
-        let total = pool.runtime().block_on(probe_total(pool.client(), &url));
+        let total = pool
+            .runtime()
+            .block_on(probe_total(pool.client_for_url(&url), &url));
         Ok(Self {
             pool,
             url,
@@ -54,7 +56,7 @@ impl HttpRangeReader {
             start + CHUNK - 1
         };
 
-        let client = self.pool.client().clone();
+        let client = self.pool.client_for_url(&self.url).clone();
         let url = self.url.clone();
         let (status, chunk) = self
             .pool
@@ -147,7 +149,10 @@ async fn fetch_range(
             Ok(resp) => {
                 let status = resp.status();
                 if status == StatusCode::PARTIAL_CONTENT || status.is_success() {
-                    let bytes = resp.bytes().await.map_err(io::Error::other)?;
+                    let bytes = resp
+                        .bytes()
+                        .await
+                        .map_err(|err| io::Error::other(err.without_url()))?;
                     return Ok((status, bytes.to_vec()));
                 }
                 last_err = format!("range request failed with status {status}");
@@ -155,7 +160,7 @@ async fn fetch_range(
                     break;
                 }
             }
-            Err(err) => last_err = format!("range request failed: {err}"),
+            Err(err) => last_err = format!("range request failed: {}", err.without_url()),
         }
     }
     Err(io::Error::other(last_err))

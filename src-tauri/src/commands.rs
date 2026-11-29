@@ -128,6 +128,10 @@ pub async fn play_track(
 
 #[tauri::command]
 pub async fn prefetch_track(state: State<'_, AppState>, track_id: String) -> Result<(), AppError> {
+    // Yandex's signed progressive links expire; resolve them at playback time.
+    if track_id.starts_with("ym:") {
+        return Ok(());
+    }
     if state.engine.startup_active.load(Ordering::Acquire) {
         return Ok(());
     }
@@ -184,13 +188,18 @@ pub async fn fetch_image(
     let parsed =
         url::Url::parse(&url).map_err(|_| AppError::Source("invalid image url".to_string()))?;
     let host = parsed.host_str().unwrap_or("");
-    if parsed.scheme() != "https" || !is_allowed_image_host(host) {
+    if parsed.scheme() != "https"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some()
+        || !is_allowed_image_host(host)
+    {
         return Err(AppError::Source("unsupported image host".to_string()));
     }
 
     let response = state
         .pool
-        .client()
+        .image_client_for_url(&url)
         .get(parsed)
         .send()
         .await
@@ -221,8 +230,12 @@ pub async fn fetch_image(
     Ok(tauri::ipc::Response::new(bytes.to_vec()))
 }
 
-fn is_allowed_image_host(host: &str) -> bool {
+pub(crate) fn is_allowed_image_host(host: &str) -> bool {
     host.ends_with(".sndcdn.com")
+        || matches!(
+            host,
+            "avatars.yandex.net" | "music-avatars.music.yandex.net"
+        )
 }
 
 #[tauri::command]
@@ -536,6 +549,12 @@ mod tests {
     #[test]
     fn allowed_image_hosts_match_cdn_domains() {
         assert!(is_allowed_image_host("i1.sndcdn.com"));
+        assert!(is_allowed_image_host("music-avatars.music.yandex.net"));
+        assert!(is_allowed_image_host("avatars.yandex.net"));
+        assert!(!is_allowed_image_host(
+            "music-avatars.music.yandex.net.example.org"
+        ));
+        assert!(!is_allowed_image_host("attacker.music.yandex.net"));
         assert!(!is_allowed_image_host("localhost"));
         assert!(!is_allowed_image_host("evil-sndcdn.com"));
     }

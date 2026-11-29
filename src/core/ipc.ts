@@ -142,6 +142,13 @@ export interface AudioSettings {
   ceiling_dbtp: number;
 }
 
+export interface YandexAuthStatus {
+  status: "idle" | "starting" | "pending" | "connected" | "error";
+  message: string;
+  verification_url: string | null;
+  user_code: string | null;
+}
+
 export interface IpcEventMap {
   "player:state": PlayerState;
   "player:peaks": AudioPeaks;
@@ -196,6 +203,10 @@ function listen<K extends keyof IpcEventMap>(
 }
 
 export const player = {
+  yandexAuthStart: () => invoke<YandexAuthStatus>("yandex_auth_start"),
+  yandexAuthStatus: () => invoke<YandexAuthStatus>("yandex_auth_status"),
+  yandexAuthOpenBrowser: () => invoke<void>("yandex_auth_open_browser"),
+  yandexAuthDisconnect: () => invoke<YandexAuthStatus>("yandex_auth_disconnect"),
   search: (query: string, limit: number) =>
     invoke<Track[]>("search", { query, limit }),
   fetchImage: (url: string) => invoke<ArrayBuffer>("fetch_image", { url }),

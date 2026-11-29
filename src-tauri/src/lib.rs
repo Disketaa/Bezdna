@@ -1,4 +1,5 @@
 pub mod audio;
+pub mod auth;
 mod commands;
 pub mod config;
 pub mod db;
@@ -19,7 +20,9 @@ use db::Database;
 use http_pool::HttpPool;
 use logging::LoggingGuard;
 use recommendations::RecommendationEngine;
+use sources::router::SourceRouter;
 use sources::soundcloud::SoundCloudSource;
+use sources::yandex::YandexSource;
 use sources::MusicSource;
 use tauri::{Emitter, Manager};
 
@@ -84,8 +87,14 @@ pub fn run() {
                 Some(db.clone()),
                 initial_audio_settings,
             );
-            tracing::info!("primary source: soundcloud");
-            let source: Arc<dyn MusicSource> = Arc::new(SoundCloudSource::from_pool(&pool));
+            tracing::info!("primary source: yandex music; secondary source: soundcloud");
+            let source: Arc<dyn MusicSource> = Arc::new(SourceRouter::new(
+                Arc::new(
+                    YandexSource::new()
+                        .map_err(|_| std::io::Error::other("failed to initialize Yandex Music"))?,
+                ),
+                Arc::new(SoundCloudSource::from_pool(&pool)),
+            ));
             let prefetch = PrefetchSlot::new();
             let recommendations = RecommendationEngine::new(
                 db.clone(),
@@ -105,6 +114,10 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            auth::yandex_auth_start,
+            auth::yandex_auth_status,
+            auth::yandex_auth_open_browser,
+            auth::yandex_auth_disconnect,
             commands::search,
             commands::fetch_image,
             commands::play_track,
