@@ -255,14 +255,17 @@ if (app) {
   const markBtn = document.createElement("button");
   markBtn.id = "mark-diagnostic";
   markBtn.type = "button";
-  markBtn.textContent = "●";
-  markBtn.title = "Mark diagnostic (prev/next 5s)";
+  markBtn.textContent = "● Snapshot";
+  markBtn.title = "Save prev/next 5s audio + spectrogram";
   markBtn.style.cssText =
-    "position:absolute;right:8px;top:4px;width:22px;height:22px;border-radius:50%;border:1px solid var(--border);background:var(--surface);color:var(--accent);cursor:pointer;font-size:10px;line-height:1";
+    "position:absolute;right:8px;top:4px;height:22px;padding:0 8px;border-radius:11px;border:1px solid var(--border);background:var(--surface);color:var(--accent);cursor:pointer;font-size:10px;line-height:22px";
   markBtn.addEventListener("click", () => {
     const invoke = (window as unknown as { __TAURI__?: { core?: { invoke?: (cmd: string) => Promise<unknown> } } })
       .__TAURI__?.core?.invoke;
-    if (invoke) void invoke("mark_diagnostic").catch(() => undefined);
+    if (invoke) {
+      void invoke("mark_diagnostic").catch(() => undefined);
+      void invoke("snapshot_diagnostic").catch(() => undefined);
+    }
   });
   dock.append(markBtn);
 

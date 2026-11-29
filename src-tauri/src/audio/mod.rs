@@ -79,6 +79,7 @@ pub enum EngineCommand {
     },
     Pause,
     Resume,
+    Snapshot,
     Seek {
         position_ms: u64,
     },
@@ -598,6 +599,11 @@ impl EngineState {
                 self.is_hls = is_hls;
                 self.play_seq = play_seq;
                 self.start_playback(prefetched, crossfade_ms, state_fn);
+            }
+            EngineCommand::Snapshot => {
+                if let Some(session) = &self.session {
+                    session.ring.request_snapshot();
+                }
             }
             EngineCommand::Pause => {
                 if self.player.is_some() && self.status == PlaybackStatus::Playing {

@@ -61,6 +61,12 @@ fn mark_diagnostic() -> Result<(), String> {
         .map_err(|err| err.to_string())
 }
 
+#[tauri::command]
+fn snapshot_diagnostic(state: tauri::State<'_, AppState>) -> Result<(), String> {
+    state.engine.send(audio::EngineCommand::Snapshot);
+    Ok(())
+}
+
 pub fn run() {
     let _logging = LoggingGuard::init();
 
@@ -180,6 +186,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             mark_diagnostic,
+            snapshot_diagnostic,
             auth::yandex_auth_start,
             auth::yandex_auth_status,
             auth::yandex_auth_open_browser,
