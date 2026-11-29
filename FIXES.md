@@ -131,3 +131,26 @@ containing `underflow` or `invalid main_data_begin`.
 - `cargo test --lib`: 73 passed, 0 failed (6 ignored).
 - `cargo fmt`, `npm run build`: pass.
 - Live 401-mid-track behaviour not exercised (needs a real expired link).
+
+## UI fix 1 — pause background when hidden; optional low-FX background
+
+**Changed**
+- `gradient-canvas.ts`: the RAF loop stops when `document.hidden` or the window
+  loses focus, and resumes on `visibilitychange`/`focus`. Visually neutral.
+- Optional low-FX mode behind `localStorage["ui-lowfx"] = "1"` (default off):
+  caps the background to ~30 fps and renders it at half resolution, stretched by
+  CSS. Default behaviour is unchanged.
+
+**Risk**
+- Low-FX can show banding/soft edges; it is off by default and needs a visual
+  check before enabling.
+- Pausing on blur means the background freezes while the window is unfocused.
+
+**Revert**
+- `git revert <commit>` or clear `ui-lowfx`.
+
+**Verification**
+- `npm run build` (tsc) passes.
+- Benchmark not completed: the run aborted with "Baseline requires paused
+  playback" because the temp WebView profile restored a playing session. Needs a
+  rerun from a paused state; CPU/rAF delta not measured yet.

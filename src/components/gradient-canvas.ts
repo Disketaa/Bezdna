@@ -175,6 +175,16 @@ export class GradientCanvas extends Component {
     this.resizeObserver = null;
   }
 
+  private lastDraw = 0;
+  private lowFxBound = false;
+
+  private lowFx(): boolean {
+    return (
+      typeof localStorage !== "undefined" &&
+      localStorage.getItem("ui-lowfx") === "1"
+    );
+  }
+
   setPalette(palette: CoverPalette | null): void {
     const next = orbsFromPalette(palette);
     const nextBase = palette
@@ -228,12 +238,29 @@ export class GradientCanvas extends Component {
   }
 
   private ensureLoop(): void {
+    if (!this.lowFxBound && typeof document !== "undefined") {
+      this.lowFxBound = true;
+      const resume = () => {
+        if (this.playing || this.envelope.hasEnergy()) this.ensureLoop();
+      };
+      document.addEventListener("visibilitychange", resume);
+      window.addEventListener("focus", resume);
+    }
     if (this.rafId || !this.renderedOnce) return;
     this.lastTick = performance.now();
     this.rafId = requestAnimationFrame(this.tick);
   }
 
   private tick = (now: number): void => {
+    if (document.hidden || !document.hasFocus()) {
+      this.rafId = 0;
+      return;
+    }
+    if (this.lowFx() && now - this.lastDraw < 33) {
+      this.rafId = requestAnimationFrame(this.tick);
+      return;
+    }
+    this.lastDraw = now;
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTick) / 1000));
     this.lastTick = now;
 
@@ -276,8 +303,9 @@ export class GradientCanvas extends Component {
 
   private resizeCanvas(): void {
     if (!this.canvas) return;
-    const width = Math.max(1, Math.floor(this.clientWidth || window.innerWidth));
-    const height = Math.max(1, Math.floor(this.clientHeight || window.innerHeight));
+    const scale = this.lowFx() ? 0.5 : 1;
+    const width = Math.max(1, Math.floor((this.clientWidth || window.innerWidth) * scale));
+    const height = Math.max(1, Math.floor((this.clientHeight || window.innerHeight) * scale));
 
     if (this.canvas.width !== width || this.canvas.height !== height) {
       this.canvas.width = width;
