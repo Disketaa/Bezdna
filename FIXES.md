@@ -132,6 +132,29 @@ containing `underflow` or `invalid main_data_begin`.
 - `cargo fmt`, `npm run build`: pass.
 - Live 401-mid-track behaviour not exercised (needs a real expired link).
 
+## Audio fix 4 — larger ring + prebuffer after seek (underrun 0.4–0.7 s)
+
+**Root cause (from `playback.jsonl`):** all 20 underruns were `after seek`
+(seek 12–730 ms earlier), buffer 0, Range 150–354 ms, no input errors. The ring
+was flushed on seek and output resumed before the decoder refilled it.
+
+**Changed (config `[audio]`, defaults)**
+- `ring_seconds` 4 → 12.
+- `seek_fill_ms` 300: output emits silence (not counted as underrun) until this
+  much is buffered after a seek.
+- `start_fill_ms` 1000 (reserved for track start).
+
+**Risk**
+- Slightly longer silence after a seek (up to ~300 ms) instead of a click.
+- More memory for the ring (~12 s PCM).
+
+**Revert**
+- `git revert <commit>` or set `ring_seconds = 4`, `seek_fill_ms = 0`.
+
+**Verification**
+- `cargo test --lib`: 73 passed.
+- Live before/after underrun count not measured yet.
+
 ## UI fix 1 — pause background when hidden; optional low-FX background
 
 **Changed**

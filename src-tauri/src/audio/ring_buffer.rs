@@ -67,6 +67,8 @@ pub struct PcmRing {
     fade_out_ms: AtomicU32,
     seek_fade_in_ms: AtomicU32,
     underrun_started_ms: AtomicU64,
+    prebuffer_ms: AtomicU32,
+    seek_fill_ms: AtomicU32,
     capture: Mutex<CaptureState>,
     loudness_settings: Arc<AtomicLoudnessSettings>,
     measured_lufs_bits: AtomicU32,
@@ -120,6 +122,8 @@ impl PcmRing {
             fade_out_ms: AtomicU32::new(0),
             seek_fade_in_ms: AtomicU32::new(0),
             underrun_started_ms: AtomicU64::new(0),
+            prebuffer_ms: AtomicU32::new(0),
+            seek_fill_ms: AtomicU32::new(0),
             capture: Mutex::new(CaptureState {
                 rolling: Vec::new(),
                 active: false,
@@ -259,7 +263,14 @@ impl PcmRing {
         self.tape_mode.store(TAPE_NORMAL, Ordering::Release);
         self.fade_out_ms.store(0, Ordering::Release);
         self.seek_fade_in_ms.store(fade_in_ms, Ordering::Release);
+        self.prebuffer_ms
+            .store(self.seek_fill_ms.load(Ordering::Acquire), Ordering::Release);
         self.space_cv.notify_all();
+    }
+
+    /// Configure how much audio the output waits for after a seek.
+    pub fn set_seek_fill_ms(&self, ms: u32) {
+        self.seek_fill_ms.store(ms, Ordering::Release);
     }
 
     pub fn set_eof(&self) {
@@ -470,6 +481,17 @@ impl RingOutputSource {
             self.cursor += 1;
             self.ring.played_samples.fetch_add(1, Ordering::Relaxed);
             return Some(sample);
+        }
+
+        let prebuffer = self.ring.prebuffer_ms.load(Ordering::Acquire);
+        if prebuffer > 0 {
+            let need = prebuffer as usize
+                * self.ring.sample_rate.get() as usize
+                * self.ring.channels.get() as usize;
+            if self.ring.buffered_samples() < need {
+                return Some(0.0);
+            }
+            self.ring.prebuffer_ms.store(0, Ordering::Release);
         }
 
         let (popped, ended) = self.ring.pop_batch(&mut self.local, OUTPUT_BATCH);

@@ -35,6 +35,12 @@ pub struct AudioConfig {
     pub seek_range_margin_bytes: u64,
     /// Number of 512 KiB blocks read ahead of playback.
     pub prefetch_blocks: usize,
+    /// PCM ring capacity in seconds.
+    pub ring_seconds: u32,
+    /// Output waits for this much buffered audio after a seek.
+    pub seek_fill_ms: u32,
+    /// Output waits for this much buffered audio at track start.
+    pub start_fill_ms: u32,
 }
 
 impl Default for AudioConfig {
@@ -44,6 +50,9 @@ impl Default for AudioConfig {
             seek_fade_in_ms: 8,
             seek_range_margin_bytes: 4096,
             prefetch_blocks: 2,
+            ring_seconds: 12,
+            seek_fill_ms: 300,
+            start_fill_ms: 1000,
         }
     }
 }

@@ -41,7 +41,7 @@ use symphonia_source::SymphoniaSource;
 
 const TICK: Duration = Duration::from_millis(250);
 const PEAK_TICK: Duration = Duration::from_millis(22);
-const PCM_RING_SECS: usize = 4;
+
 const STARTUP_PCM_MS: usize = 400;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -933,10 +933,11 @@ pub fn start_decoder_session_with_loudness(
     let resolved_dur_ms = total_dur
         .map(|d| d.as_millis() as u64)
         .unwrap_or(hint_duration_ms);
-
-    let ring_capacity = sr.get() as usize * ch.get() as usize * PCM_RING_SECS;
+    let ring_capacity =
+        sr.get() as usize * ch.get() as usize * audio_config.ring_seconds.max(1) as usize;
     let ring =
         PcmRing::new_with_loudness(ring_capacity, ch, sr, total_dur, loudness_settings.clone());
+    ring.set_seek_fill_ms(audio_config.seek_fill_ms);
 
     let track_identity = track_id
         .as_deref()
