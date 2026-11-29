@@ -30,6 +30,74 @@ pub async fn search(
     state.source.search(&query, limit).await
 }
 
+#[derive(Clone, Serialize)]
+struct SearchUpdate {
+    search_id: String,
+    source: &'static str,
+    items: Vec<Track>,
+    best: Option<Track>,
+    done: bool,
+    error: Option<String>,
+}
+
+#[tauri::command]
+pub fn search_stream(
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+    query: String,
+    search_id: String,
+) -> Result<(), AppError> {
+    let mut tasks = state
+        .search_tasks
+        .lock()
+        .map_err(|_| AppError::Source("search lock unavailable".into()))?;
+    for task in tasks.drain(..) {
+        task.abort();
+    }
+    if query.trim().is_empty() {
+        return Ok(());
+    }
+    for (index, name) in ["yandex", "soundcloud"].into_iter().enumerate() {
+        let source = state.search_sources[index].clone();
+        let timeout = if index == 0 {
+            state.search_config.yandex_timeout_ms
+        } else {
+            state.search_config.soundcloud_timeout_ms
+        };
+        let show_previews = state.search_config.show_previews;
+        let query = query.clone();
+        let search_id = search_id.clone();
+        let app = app.clone();
+        tasks.push(tauri::async_runtime::spawn(async move {
+            let result = tokio::time::timeout(
+                std::time::Duration::from_millis(timeout),
+                source.search(&query, 20),
+            )
+            .await;
+            let (mut items, error) = match result {
+                Ok(Ok(items)) => (items, None),
+                Ok(Err(_)) => (Vec::new(), Some("source unavailable".to_string())),
+                Err(_) => (Vec::new(), Some("timeout".to_string())),
+            };
+            if index == 1 && !show_previews {
+                items.retain(|track| track.duration_ms > 40_000 && track.playable);
+            }
+            let _ = app.emit(
+                "search:results",
+                SearchUpdate {
+                    search_id,
+                    source: name,
+                    items,
+                    best: None,
+                    done: true,
+                    error,
+                },
+            );
+        }));
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn play_track(
     state: State<'_, AppState>,

@@ -34,6 +34,9 @@ pub struct AppState {
     pub prefetch: Arc<PrefetchSlot>,
     pub recommendations: RecommendationEngine,
     pub latest_play_seq: AtomicU64,
+    pub search_sources: [Arc<dyn MusicSource>; 2],
+    pub search_tasks: std::sync::Mutex<Vec<tauri::async_runtime::JoinHandle<()>>>,
+    pub search_config: config::SearchConfig,
 }
 
 pub fn run() {
@@ -88,12 +91,14 @@ pub fn run() {
                 initial_audio_settings,
             );
             tracing::info!("primary source: yandex music; secondary source: soundcloud");
+            let yandex: Arc<dyn MusicSource> = Arc::new(
+                YandexSource::new()
+                    .map_err(|_| std::io::Error::other("failed to initialize Yandex Music"))?,
+            );
+            let soundcloud: Arc<dyn MusicSource> = Arc::new(SoundCloudSource::from_pool(&pool));
             let source: Arc<dyn MusicSource> = Arc::new(SourceRouter::new(
-                Arc::new(
-                    YandexSource::new()
-                        .map_err(|_| std::io::Error::other("failed to initialize Yandex Music"))?,
-                ),
-                Arc::new(SoundCloudSource::from_pool(&pool)),
+                Arc::clone(&yandex),
+                Arc::clone(&soundcloud),
             ));
             let prefetch = PrefetchSlot::new();
             let recommendations = RecommendationEngine::new(
@@ -110,6 +115,9 @@ pub fn run() {
                 prefetch,
                 recommendations,
                 latest_play_seq: AtomicU64::new(0),
+                search_sources: [yandex, soundcloud],
+                search_tasks: std::sync::Mutex::new(Vec::new()),
+                search_config: config.search.clone(),
             });
             Ok(())
         })
@@ -119,6 +127,7 @@ pub fn run() {
             auth::yandex_auth_open_browser,
             auth::yandex_auth_disconnect,
             commands::search,
+            commands::search_stream,
             commands::fetch_image,
             commands::play_track,
             commands::prefetch_track,

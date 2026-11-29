@@ -16,6 +16,25 @@ pub struct Config {
     pub sources: SourcesConfig,
     pub listenbrainz: ListenBrainzConfig,
     pub radio: RadioConfig,
+    pub search: SearchConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SearchConfig {
+    pub yandex_timeout_ms: u64,
+    pub soundcloud_timeout_ms: u64,
+    pub show_previews: bool,
+}
+
+impl Default for SearchConfig {
+    fn default() -> Self {
+        Self {
+            yandex_timeout_ms: 3000,
+            soundcloud_timeout_ms: 4000,
+            show_previews: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

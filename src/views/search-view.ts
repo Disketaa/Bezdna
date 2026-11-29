@@ -1,5 +1,5 @@
 import { Component } from "../core/component";
-import { player, type Track } from "../core/ipc";
+import { listenSearch, player, type Track } from "../core/ipc";
 import "../components/search-input";
 import type { SearchInput } from "../components/search-input";
 import "../components/track-list";
@@ -12,6 +12,7 @@ template.innerHTML = `
     <search-input></search-input>
     <div class="search-view__popup" hidden>
       <div class="search-view__results">
+        <div class="search-view__status" role="status"></div>
         <track-list></track-list>
       </div>
     </div>
@@ -28,6 +29,10 @@ export class SearchView extends Component {
   private rendered = false;
   private open = false;
   private tracks: Track[] = [];
+  private sourceTracks: Record<string, Track[]> = {};
+  private errors: string[] = [];
+  private completed = 0;
+  private unlisten: (() => void) | null = null;
   private resizeObserver: ResizeObserver | null = null;
 
   private onDocumentPointerDown = (event: PointerEvent): void => {
@@ -53,6 +58,14 @@ export class SearchView extends Component {
         void this.runSearch(detail.query);
       });
 
+      this.addEventListener("search-input-changed", () => {
+        ++this.requestId;
+        this.tracks = [];
+        this.list?.setTracks([]);
+        this.setOpen(false);
+        void player.searchStream("", String(this.requestId)).catch(() => {});
+      });
+
       this.inputEl?.addEventListener("focusin", () => {
         if (!this.open && this.tracks.length > 0 && this.inputEl?.getValue().trim()) {
           this.setOpen(true);
@@ -62,11 +75,7 @@ export class SearchView extends Component {
       this.addEventListener("keydown", (event) => {
         if (event.key === "Escape") {
           event.preventDefault();
-          if (this.open) {
-            this.setOpen(false);
-          } else {
-            this.inputEl?.clear();
-          }
+          this.inputEl?.clear();
           this.inputEl?.blur();
         }
       });
@@ -83,6 +92,8 @@ export class SearchView extends Component {
     document.removeEventListener("pointerdown", this.onDocumentPointerDown);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+    this.unlisten?.();
+    this.unlisten = null;
   }
 
   focusSearch(): void {
@@ -105,7 +116,7 @@ export class SearchView extends Component {
   }
 
   private setOpen(open: boolean): void {
-    this.open = open && this.tracks.length > 0;
+    this.open = open;
     this.viewEl?.classList.toggle("search-view--open", this.open);
     if (this.popupEl) {
       this.popupEl.hidden = !this.open;
@@ -124,27 +135,48 @@ export class SearchView extends Component {
 
   private async runSearch(query: string): Promise<void> {
     const requestId = ++this.requestId;
-    console.log("[search] query", query);
+    this.unlisten?.();
+    this.unlisten = null;
     if (!query.trim()) {
       this.tracks = [];
       this.list?.setTracks([]);
       this.setOpen(false);
+      void player.searchStream("", String(requestId)).catch(() => {});
       return;
     }
+    this.sourceTracks = {};
+    this.errors = [];
+    this.completed = 0;
+    this.tracks = [];
+    this.list?.setTracks([]);
+    this.setStatus("Загрузка...");
+    this.setOpen(true);
     try {
-      const tracks = await player.search(query, 20);
-      console.log("[search] results", tracks.length);
-      if (requestId !== this.requestId) return;
-      this.tracks = tracks;
-      this.list?.setTracks(tracks);
-      this.setOpen(tracks.length > 0);
+      const unlisten = await listenSearch((update) => {
+        if (requestId !== this.requestId || update.search_id !== String(requestId)) return;
+        this.sourceTracks[update.source] = update.items;
+        if (update.error) this.errors.push(update.source === "soundcloud" ? "SoundCloud не ответил" : "Яндекс не ответил");
+        this.completed += 1;
+        this.tracks = [...(this.sourceTracks.yandex ?? []), ...(this.sourceTracks.soundcloud ?? [])];
+        this.list?.setTracks(this.tracks);
+        const status = this.errors.join(" · ") || (this.completed < 2 ? "Загрузка..." : this.tracks.length ? "" : "Ничего не найдено");
+        this.setStatus(status);
+      });
+      if (requestId !== this.requestId) { unlisten(); return; }
+      this.unlisten = unlisten;
+      await player.searchStream(query, String(requestId));
     } catch (error) {
-      console.error("search failed", error);
       if (requestId !== this.requestId) return;
+      console.error("search failed", error);
       this.tracks = [];
       this.list?.setTracks([]);
-      this.setOpen(false);
+      this.setStatus("Поиск недоступен");
     }
+  }
+
+  private setStatus(message: string): void {
+    const status = this.querySelector<HTMLElement>(".search-view__status");
+    if (status) status.textContent = message;
   }
 }
 

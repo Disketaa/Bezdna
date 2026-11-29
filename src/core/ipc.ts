@@ -202,6 +202,23 @@ function listen<K extends keyof IpcEventMap>(
   return () => unlisten?.();
 }
 
+export interface SearchUpdate {
+  search_id: string;
+  source: "yandex" | "soundcloud";
+  items: Track[];
+  best: Track | null;
+  done: boolean;
+  error: string | null;
+}
+
+export async function listenSearch(handler: (payload: SearchUpdate) => void): Promise<() => void> {
+  const api = (window as unknown as { __TAURI__?: { event?: {
+    listen: (event: string, callback: (message: { payload: SearchUpdate }) => void) => Promise<() => void>;
+  } } }).__TAURI__;
+  if (!api?.event) throw new Error("Tauri event API unavailable");
+  return api.event.listen("search:results", ({ payload }) => handler(payload));
+}
+
 export const player = {
   yandexAuthStart: () => invoke<YandexAuthStatus>("yandex_auth_start"),
   yandexAuthStatus: () => invoke<YandexAuthStatus>("yandex_auth_status"),
@@ -209,6 +226,8 @@ export const player = {
   yandexAuthDisconnect: () => invoke<YandexAuthStatus>("yandex_auth_disconnect"),
   search: (query: string, limit: number) =>
     invoke<Track[]>("search", { query, limit }),
+  searchStream: (query: string, searchId: string) =>
+    invoke<void>("search_stream", { query, searchId }),
   fetchImage: (url: string) => invoke<ArrayBuffer>("fetch_image", { url }),
   playTrack: (trackId: string, durationMs: number, crossfadeMs?: number, playSeq?: number) =>
     invoke<void>("play_track", { trackId, durationMs, crossfadeMs, playSeq }),

@@ -90,13 +90,14 @@ export class SearchInput extends Component {
 
   private onInput(): void {
     const query = this.input?.value ?? "";
+    this.dispatchEvent(new CustomEvent("search-input-changed", { bubbles: true, composed: true }));
     this.syncActions();
     const requestId = ++this.requestId;
     window.clearTimeout(this.timer);
     this.timer = window.setTimeout(() => {
       if (requestId !== this.requestId) return;
       this.dispatchSearch(query);
-    }, 250);
+    }, 200);
   }
 
   private dispatchSearch(query: string): void {
