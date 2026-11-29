@@ -252,23 +252,6 @@ if (app) {
   volume.toggleAttribute("muted", currentMuted);
   dock.append(nowPlaying, transport, progress, volume);
 
-  const markBtn = document.createElement("button");
-  markBtn.id = "mark-diagnostic";
-  markBtn.type = "button";
-  markBtn.textContent = "● Snapshot";
-  markBtn.title = "Save prev/next 5s audio + spectrogram";
-  markBtn.style.cssText =
-    "position:absolute;right:8px;top:4px;height:22px;padding:0 8px;border-radius:11px;border:1px solid var(--border);background:var(--surface);color:var(--accent);cursor:pointer;font-size:10px;line-height:22px";
-  markBtn.addEventListener("click", () => {
-    const invoke = (window as unknown as { __TAURI__?: { core?: { invoke?: (cmd: string) => Promise<unknown> } } })
-      .__TAURI__?.core?.invoke;
-    if (invoke) {
-      void invoke("mark_diagnostic").catch(() => undefined);
-      void invoke("snapshot_diagnostic").catch(() => undefined);
-    }
-  });
-  dock.append(markBtn);
-
   const titlebar = document.createElement("window-titlebar");
   layout.append(sidebar, main);
   app.replaceChildren(gradientCanvas, titlebar, layout, searchView, dock);
@@ -975,6 +958,15 @@ if (app) {
 
   transport.addEventListener("transport-next", () => {
     playNext(true, true);
+  });
+
+  transport.addEventListener("transport-snapshot", () => {
+    const invoke = (window as unknown as { __TAURI__?: { core?: { invoke?: (cmd: string) => Promise<unknown> } } })
+      .__TAURI__?.core?.invoke;
+    if (invoke) {
+      void invoke("mark_diagnostic").catch(() => undefined);
+      void invoke("snapshot_diagnostic").catch(() => undefined);
+    }
   });
 
   const isInteractiveTarget = (target: EventTarget | null): boolean => {
