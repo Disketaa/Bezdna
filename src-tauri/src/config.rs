@@ -51,7 +51,7 @@ impl Default for AudioConfig {
             seek_range_margin_bytes: 4096,
             prefetch_blocks: 2,
             ring_seconds: 12,
-            seek_fill_ms: 300,
+            seek_fill_ms: 0,
             start_fill_ms: 1000,
         }
     }
