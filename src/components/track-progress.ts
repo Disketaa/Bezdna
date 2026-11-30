@@ -52,7 +52,11 @@ export class TrackProgress extends Component {
     this.total = this.querySelector<HTMLSpanElement>(".track-progress__time--total");
     this.range = this.querySelector<HTMLElement>(".range");
     if (this.range) {
-      attachRangeTooltip(this.range, (ratio) => formatTime(ratio * this.number("duration")));
+      attachRangeTooltip(this.range, (ratio) => formatTime(ratio * this.number("duration")), (ratio) => {
+        const backwards = ratio * this.duration < this.shown;
+        const expanded = !!document.querySelector("stream-block:not([hidden]) .stream__queue--expanded:not([hidden])");
+        return backwards ? (expanded ? "J" : "A | J") : (expanded ? "L" : "D | L");
+      });
       attachRange(
         this.range,
         (ratio) => {

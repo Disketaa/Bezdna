@@ -43,9 +43,11 @@ function update(): void {
     content = nextContent;
     tooltip.replaceChildren(document.createTextNode(label));
     if (shortcut) {
-      const key = document.createElement("kbd");
-      key.textContent = shortcut;
-      tooltip.append(key);
+      for (const name of shortcut.split("|").map((part) => part.trim()).filter(Boolean)) {
+        const key = document.createElement("kbd");
+        key.textContent = name;
+        tooltip.append(key);
+      }
     }
   }
   const anchor = active.classList.contains("range") ? active.querySelector<HTMLElement>(".range__track") ?? active : active;
@@ -95,7 +97,7 @@ document.addEventListener("click", () => {
 window.addEventListener("scroll", hide, true);
 window.addEventListener("resize", hide);
 
-export function attachRangeTooltip(target: HTMLElement, format: (ratio: number) => string): void {
+export function attachRangeTooltip(target: HTMLElement, format: (ratio: number) => string, shortcut?: (ratio: number) => string): void {
   target.dataset.tooltip = format(0);
   target.addEventListener("pointermove", (event) => {
     if (event.pointerType === "touch") return;
@@ -103,6 +105,7 @@ export function attachRangeTooltip(target: HTMLElement, format: (ratio: number) 
     if (rect.width <= 0) return;
     const ratio = Math.min(Math.max((event.clientX - rect.left) / rect.width, 0), 1);
     const text = format(ratio);
+    if (shortcut) target.dataset.shortcut = shortcut(ratio);
     if (active === target) pointerX = event.clientX;
     if (target.dataset.tooltip !== text) target.dataset.tooltip = text;
     else if (active === target) update();

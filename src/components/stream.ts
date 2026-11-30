@@ -48,7 +48,7 @@ export class Stream extends Component {
   private queueNotificationTimer: number | null = null;
   private queueNotificationSwapTimer: number | null = null;
   private pendingQueueNotification: { message: string; icon: QueueNotificationIcon } | null = null;
-  private queueNotificationAddedCount = 0;
+  private queueNotificationTotal: { kind: "added" | "seek"; value: number } | null = null;
   private layoutAnimations: Animation[] = [];
   private tracks: Track[] = [];
   private queueEntries: Array<{ track: Track; key: string }> = [];
@@ -173,7 +173,7 @@ export class Stream extends Component {
     if (this.queueNotificationSwapTimer !== null) window.clearTimeout(this.queueNotificationSwapTimer);
     this.queueNotificationSwapTimer = null;
     this.pendingQueueNotification = null;
-    this.queueNotificationAddedCount = 0;
+    this.queueNotificationTotal = null;
     this.layoutAnimations.forEach((animation) => animation.cancel());
     this.layoutAnimations = [];
     this.queueHeader?.querySelector(".stream__queue-summary")?.classList.remove("stream__queue-summary--notifying", "stream__queue-summary--switching");
@@ -211,7 +211,7 @@ export class Stream extends Component {
 
   showQueueNotification(message: string, icon: QueueNotificationIcon): void {
     if (!this.queueHeader) return;
-    if (icon !== "send") this.queueNotificationAddedCount = 0;
+    this.queueNotificationTotal = null;
     const summary = this.queueHeader.querySelector<HTMLElement>(".stream__queue-summary");
     const notification = this.queueHeader.querySelector<HTMLElement>(".stream__queue-notification");
     if (!summary || !notification) return;
@@ -242,7 +242,7 @@ export class Stream extends Component {
       summary.classList.remove("stream__queue-summary--notifying");
       this.queueNotificationTimer = window.setTimeout(() => {
         this.queueNotificationTimer = null;
-        this.queueNotificationAddedCount = 0;
+        this.queueNotificationTotal = null;
         notification.textContent = "";
         if (this.tracks.length <= 1) this.syncQueue();
       }, 200);
@@ -259,9 +259,25 @@ export class Stream extends Component {
   }
 
   notifyTracksAdded(count: number): void {
-    this.queueNotificationAddedCount += count;
-    const total = this.queueNotificationAddedCount;
-    this.showQueueNotification(`+${trackCount(total)}`, "send");
+    this.accumulateQueueNotification("added", count);
+  }
+
+  notifySeek(deltaMs: number, positionMs: number): void {
+    if (Math.abs(deltaMs) < 500) return;
+    this.accumulateQueueNotification("seek", deltaMs, positionMs);
+  }
+
+  private accumulateQueueNotification(kind: "added" | "seek", value: number, positionMs = 0): void {
+    const total = (this.queueNotificationTotal?.kind === kind ? this.queueNotificationTotal.value : 0) + value;
+    if (kind === "added") {
+      this.showQueueNotification(`+${trackCount(total)}`, "send");
+    } else {
+      const seconds = Math.round(Math.abs(total) / 1000);
+      const position = Math.floor(Math.max(0, positionMs) / 1000);
+      const time = `${Math.floor(position / 60)}:${String(position % 60).padStart(2, "0")}`;
+      this.showQueueNotification(`${t("seekOffset", { value: `${total < 0 ? "-" : "+"}${seconds}` })} • ${time}`, total < 0 ? "skip_previous" : "skip_next");
+    }
+    this.queueNotificationTotal = { kind, value: total };
   }
 
   private syncQueueSummary(): void {
@@ -300,6 +316,10 @@ export class Stream extends Component {
     if (!this.expanded && this.tracks.length <= this.visibleCardCount) return false;
     this.setExpanded(!this.expanded);
     return true;
+  }
+
+  get isQueueExpanded(): boolean {
+    return this.expanded && !this.hidden;
   }
 
   scrollExpandedQueue(direction: -1 | 1): boolean {

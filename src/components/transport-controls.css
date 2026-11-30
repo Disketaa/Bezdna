@@ -35,3 +35,17 @@ transport-controls {
   --glow-fallback: var(--color-interaction);
   transition: opacity var(--motion-base) var(--ease-standard);
 }
+
+transport-controls icon-button[disabled] .icon-button,
+transport-controls icon-button[disabled].is-hover .icon-button {
+  background: transparent;
+  filter: none;
+  cursor: not-allowed;
+  transform: none;
+}
+
+transport-controls icon-button[disabled] .icon-button__icon,
+transport-controls icon-button[disabled].is-hover .icon-button__icon {
+  background: color-mix(in srgb, var(--color-secondary) 35%, var(--color-canvas));
+  filter: none;
+}

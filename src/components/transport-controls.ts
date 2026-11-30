@@ -21,10 +21,10 @@ template.innerHTML = `
     <icon-button class="transport-prev" ghost shortcut="←" label="${t("previous")}"></icon-button>
     <div class="transport-toggle-wrap">
       <span class="transport-toggle__glow ambient-glow" aria-hidden="true"></span>
-      <icon-button class="transport-toggle" shortcut="Space"></icon-button>
+      <icon-button class="transport-toggle" shortcut="Space | K"></icon-button>
     </div>
     <icon-button class="transport-next" ghost shortcut="→" label="${t("next")}"></icon-button>
-    <icon-button class="transport-repeat" ghost shortcut="L" label="${t("repeat")}" label-active="${t("disableRepeat")}"></icon-button>
+    <icon-button class="transport-repeat" ghost label="${t("repeat")}" label-active="${t("disableRepeat")}"></icon-button>
   </div>
 `;
 
@@ -59,8 +59,8 @@ export class TransportControls extends Component {
     this.repeat?.setAttribute("icon", repeatUrl);
     this.playing = this.isPlayingAttribute();
     this.toggle?.addEventListener("click", () => this.togglePlayback());
-    this.prev?.addEventListener("click", () => this.dispatch("transport-prev"));
-    this.next?.addEventListener("click", () => this.dispatch("transport-next"));
+    this.prev?.addEventListener("click", () => { if (!this.prev?.hasAttribute("disabled")) this.dispatch("transport-prev"); });
+    this.next?.addEventListener("click", () => { if (!this.next?.hasAttribute("disabled")) this.dispatch("transport-next"); });
     this.shuffle?.addEventListener("click", () => {
       if (this.shuffle) animatePress(this.shuffle);
       this.dispatch("transport-shuffle");
@@ -130,7 +130,12 @@ export class TransportControls extends Component {
   press(which: "toggle" | "prev" | "next"): void {
     const el =
       which === "toggle" ? this.toggle : which === "prev" ? this.prev : this.next;
-    animatePress(el);
+    if (!el?.hasAttribute("disabled")) animatePress(el);
+  }
+
+  setNavigationAvailable(previous: boolean, next: boolean): void {
+    this.prev?.toggleAttribute("disabled", !previous);
+    this.next?.toggleAttribute("disabled", !next);
   }
 }
 

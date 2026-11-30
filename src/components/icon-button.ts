@@ -10,7 +10,7 @@ template.innerHTML = `
 `;
 
 export class IconButton extends Component {
-  static observedAttributes = ["icon", "icon-active", "label", "label-active", "shortcut", "toggled"];
+  static observedAttributes = ["icon", "icon-active", "label", "label-active", "shortcut", "toggled", "disabled"];
 
   private button: HTMLButtonElement | null = null;
   private icon: HTMLSpanElement | null = null;
@@ -39,6 +39,7 @@ export class IconButton extends Component {
     if (this.button) {
       const label = (this.hasAttribute("toggled") ? this.getAttribute("label-active") : null) ?? this.getAttribute("label") ?? "";
       this.button.setAttribute("aria-label", label);
+      this.button.setAttribute("aria-disabled", String(this.hasAttribute("disabled")));
       this.button.dataset.tooltip = label;
       this.button.dataset.shortcut = this.getAttribute("shortcut") ?? "";
     }

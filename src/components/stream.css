@@ -48,7 +48,12 @@ stream-block::before {
   right: 0;
   bottom: 0;
   height: max(calc(var(--space-16) * 2), calc(var(--queue-backdrop-height, var(--space-1)) + var(--space-8)));
-  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--color-canvas) 65%, transparent));
+  background: linear-gradient(to bottom,
+    transparent,
+    color-mix(in srgb, var(--color-canvas) 4%, transparent) 15%,
+    color-mix(in srgb, var(--color-canvas) 16%, transparent) 30%,
+    color-mix(in srgb, var(--color-canvas) 40%, transparent) 50%,
+    color-mix(in srgb, var(--color-canvas) 65%, transparent) 100%);
   opacity: 0;
   pointer-events: none;
   transition: height var(--motion-base) var(--ease-standard), opacity var(--motion-base) var(--ease-standard);
@@ -60,7 +65,12 @@ stream-block:has(.stream__queue:not([hidden]):not([data-notification-only]))::be
 
 stream-block:has(.stream__queue--expanded:not([hidden]))::before {
   z-index: 2;
-  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--color-canvas) 92%, transparent) 65%);
+  background: linear-gradient(to bottom,
+    transparent,
+    color-mix(in srgb, var(--color-canvas) 6%, transparent) 13%,
+    color-mix(in srgb, var(--color-canvas) 24%, transparent) 26%,
+    color-mix(in srgb, var(--color-canvas) 58%, transparent) 43%,
+    color-mix(in srgb, var(--color-canvas) 92%, transparent) 65%);
 }
 
 stream-block:has(.stream__queue--expanded:not([hidden])) > :is(.stream__row, album-metadata) {
