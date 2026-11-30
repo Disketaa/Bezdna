@@ -30,3 +30,14 @@ test("prioritizes current, previous and future tracks in a long queue", () => {
   stream.previousIndex = 4;
   assert.deepEqual(stream.computeVisibleSlots().map((slot) => slot.index), [4, 5, 6, 7, 8, 9]);
 });
+
+test("visible queue expands and contracts with available columns", () => {
+  const stream = new Stream();
+  stream.tracks = Array.from({ length: 12 }, (_, id) => ({ id: String(id) }));
+  stream.activeIndex = 1;
+  stream.previousIndex = 0;
+  stream.visibleCardCount = 8;
+  assert.deepEqual(stream.computeVisibleSlots().map((slot) => slot.index), [0, 1, 2, 3, 4, 5, 6, 7]);
+  stream.visibleCardCount = 3;
+  assert.deepEqual(stream.computeVisibleSlots().map((slot) => slot.index), [0, 1, 2]);
+});

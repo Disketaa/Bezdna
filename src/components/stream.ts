@@ -4,7 +4,7 @@ import "./music-card";
 import type { MusicCard } from "./music-card";
 import "./stream.css";
 
-const VISIBLE_QUEUE_CARDS = 6;
+const DEFAULT_VISIBLE_QUEUE_CARDS = 6;
 const DRAG_THRESHOLD_PX = 6;
 const REMOVE_THRESHOLD_PX = 48;
 const SLIDE_DURATION_MS = 320;
@@ -28,10 +28,14 @@ interface DragSession {
 
 export class Stream extends Component {
   private queueEl: HTMLDivElement | null = null;
+  private queueHeader: HTMLDivElement | null = null;
+  private clearConfirmTimer: number | null = null;
   private tracks: Track[] = [];
   private activeIndex = -1;
   private previousIndex = -1;
   private playing = false;
+  private visibleCardCount = DEFAULT_VISIBLE_QUEUE_CARDS;
+  private queueResizeObserver: ResizeObserver | null = null;
 
   private mountedCards = new Map<string, MusicCard>();
   private lastSlots: Array<{ key: string; index: number }> = [];
@@ -51,15 +55,73 @@ export class Stream extends Component {
         this.queueEl.hidden = true;
         this.appendChild(this.queueEl);
       }
+      this.queueHeader = document.createElement("div");
+      this.queueHeader.className = "stream__queue-header";
+      const summary = document.createElement("span");
+      summary.className = "stream__queue-summary";
+      const clear = document.createElement("button");
+      clear.type = "button";
+      clear.className = "stream__queue-clear";
+      clear.innerHTML = '<span class="stream__queue-clear-label">Очистить</span><span class="stream__queue-clear-confirm" aria-hidden="true">Подтвердить очистку</span>';
+      clear.setAttribute("aria-label", "Очистить очередь");
+      const resetClear = () => {
+        if (this.clearConfirmTimer !== null) window.clearTimeout(this.clearConfirmTimer);
+        this.clearConfirmTimer = null;
+        clear.classList.remove("stream__queue-clear--confirming");
+        clear.setAttribute("aria-label", "Очистить очередь");
+      };
+      clear.addEventListener("blur", resetClear);
+      clear.addEventListener("click", () => {
+        if (this.clearConfirmTimer !== null) {
+          resetClear();
+          this.dispatchEvent(new CustomEvent("queue-clear", { bubbles: true, composed: true }));
+          return;
+        }
+        clear.classList.add("stream__queue-clear--confirming");
+        clear.setAttribute("aria-label", "Подтвердить очистку очереди");
+        this.clearConfirmTimer = window.setTimeout(resetClear, 5000);
+      });
+      this.queueHeader.append(summary, clear);
       this.bindQueueEvents(this.queueEl);
     }
+    if (!this.queueResizeObserver && typeof ResizeObserver !== "undefined") {
+      this.queueResizeObserver = new ResizeObserver(() => {
+        if (!this.queueEl || this.queueEl.hidden) return;
+        const columns = getComputedStyle(this.queueEl).gridTemplateColumns;
+        const count = columns && columns !== "none" ? columns.trim().split(/\s+/).length : 0;
+        if (count < 1 || count === this.visibleCardCount) return;
+        this.visibleCardCount = count;
+        if (this.drag?.active) this.pendingSync = true;
+        else this.syncQueue();
+      });
+      this.queueResizeObserver.observe(this.queueEl);
+    }
     this.syncQueue();
+  }
+
+  disconnectedCallback(): void {
+    if (this.clearConfirmTimer !== null) window.clearTimeout(this.clearConfirmTimer);
+    this.clearConfirmTimer = null;
+    this.queueHeader?.querySelector(".stream__queue-clear")?.classList.remove("stream__queue-clear--confirming");
+    this.queueHeader?.querySelector(".stream__queue-clear")?.setAttribute("aria-label", "Очистить очередь");
+    this.queueResizeObserver?.disconnect();
+    this.queueResizeObserver = null;
   }
 
   setQueue(tracks: Track[], activeIndex: number, previousIndex = -1): void {
     this.tracks = tracks;
     this.activeIndex = activeIndex;
     this.previousIndex = previousIndex;
+    const summary = this.queueHeader?.querySelector<HTMLElement>(".stream__queue-summary");
+    if (summary) {
+      const count = tracks.length;
+      const suffix = count % 10 === 1 && count % 100 !== 11 ? "трек" : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14) ? "трека" : "треков";
+      const seconds = Math.floor(tracks.reduce((sum, track) => sum + Math.max(0, Number.isFinite(track.duration_ms) ? track.duration_ms : 0), 0) / 1000);
+      const hours = Math.floor(seconds / 3600);
+      const minutes = Math.floor(seconds % 3600 / 60);
+      const duration = hours > 0 ? `${hours} ч ${minutes} мин` : `${minutes} мин`;
+      summary.textContent = `${count} ${suffix} \u2022 ${duration}`;
+    }
     if (this.drag?.active) {
       this.pendingSync = true;
       return;
@@ -405,7 +467,7 @@ export class Stream extends Component {
   }
 
   private computeVisibleSlots(): Array<{ index: number; key: string }> {
-    const targetCount = Math.min(VISIBLE_QUEUE_CARDS, this.tracks.length);
+    const targetCount = Math.min(this.visibleCardCount, this.tracks.length);
     const indices: number[] = [];
     const seen = new Set<number>();
     const pushIfNew = (idx: number): void => {
@@ -545,7 +607,7 @@ export class Stream extends Component {
     this.lastActiveKey = nextActiveKey;
 
     this.queueEl.hidden = false;
-    this.queueEl.replaceChildren(...nextCards, ...outgoingClones.map((g) => g.el));
+    this.queueEl.replaceChildren(...(this.queueHeader ? [this.queueHeader] : []), ...nextCards, ...outgoingClones.map((g) => g.el));
 
     const postRect = this.queueEl.getBoundingClientRect();
     if (reducedMotion || postRect.width <= 0) return;

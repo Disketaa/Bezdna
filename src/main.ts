@@ -230,10 +230,6 @@ if (app) {
     sidebar.appendChild(button);
   }
 
-  const spacer = document.createElement("div");
-  spacer.className = "sidebar__spacer";
-  sidebar.appendChild(spacer);
-
   const settingsBtn = document.createElement("button");
   settingsBtn.className = "sidebar__item reveal-outline";
   settingsBtn.type = "button";
@@ -260,6 +256,7 @@ if (app) {
 
   let coverRequestId = 0;
   let coverObjectUrl: string | null = null;
+  let genreTimer: number | null = null;
 
   const resetTheme = (): void => {
     applyAccentColor(null);
@@ -268,6 +265,8 @@ if (app) {
 
   const clearNowPlaying = (): void => {
     stream.setAttribute("data-empty", "");
+    if (genreTimer !== null) window.clearTimeout(genreTimer);
+    genreTimer = null;
     ++coverRequestId;
     meta.setAttribute("title", "No track playing");
     meta.setAttribute("author", "Search a track or start radio");
@@ -363,8 +362,11 @@ if (app) {
 
     const requestId = ++coverRequestId;
     const rItem = currentRadioItem();
-    void player
-      .enrichTrackGenre({
+    if (genreTimer !== null) window.clearTimeout(genreTimer);
+    genreTimer = window.setTimeout(() => {
+      genreTimer = null;
+      if (requestId !== coverRequestId) return;
+      void player.enrichTrackGenre({
         artist: track.artist,
         title: track.title,
         genres: track.genres ?? [],
@@ -385,7 +387,8 @@ if (app) {
           cover.setAttribute("genre", resolved.genres[0] || track.genres?.[0] || "Music");
         }
       })
-      .catch(() => {});
+        .catch(() => {});
+    }, 1500);
     nowPlaying.removeAttribute("cover");
     nowPlaying.removeAttribute("avatar");
     cover.setAttribute("alt", track.title);
@@ -409,7 +412,7 @@ if (app) {
     nowPlaying.toggleAttribute("cover-loading", true);
     cover.toggleAttribute("cover-loading", true);
 
-    void fetchCoverBytes(track)
+    void fetchCoverBytes(track, "large")
       .then(async (bytes) => {
         if (requestId !== coverRequestId) return;
         const objectUrl = createObjectUrlFromBytes(bytes);
@@ -829,6 +832,24 @@ if (app) {
     prefetchNext();
     saveSession();
     syncStreamQueue();
+  });
+
+  stream.addEventListener("queue-clear", () => {
+    if (currentTrack) submitCurrentListen(true, currentTrackFailed);
+    if (isRadioQueue) void player.radioCancel().catch(() => {});
+    isRadioQueue = false;
+    radioSnapshot = null;
+    queue = [];
+    queueIndex = -1;
+    history = [];
+    currentTrack = null;
+    isPlaying = false;
+    prefetchedForIndex = -1;
+    activePlaySeq += 1;
+    void player.stop().catch(() => {});
+    clearNowPlaying();
+    syncStreamQueue();
+    saveSession();
   });
 
   stream.addEventListener("queue-remove", (event) => {
@@ -1346,6 +1367,7 @@ if (app) {
   window.addEventListener("beforeunload", onBeforeUnload);
 
   import.meta.hot?.dispose(() => {
+    if (genreTimer !== null) window.clearTimeout(genreTimer);
     if (skipTimer) window.clearTimeout(skipTimer);
     window.removeEventListener("beforeunload", onBeforeUnload);
     window.removeEventListener("keydown", onKeyDown, true);

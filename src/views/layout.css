@@ -65,17 +65,12 @@
   background: var(--color-interaction);
 }
 
-.sidebar__spacer {
-  flex: 1;
-}
-
 .main {
   height: 100%;
   min-width: 0;
   overflow-x: hidden;
   overflow-y: auto;
   padding-top: var(--titlebar-height);
-  padding-left: var(--sidebar-width);
   padding-bottom: var(--dock-height);
 }
 

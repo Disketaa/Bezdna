@@ -25,9 +25,20 @@ function sniffImageMime(head: Uint8Array): string {
   return "";
 }
 
-export function coverUrlForTrack(track: Track): string {
+export function coverUrlForTrack(track: Track, quality: "thumbnail" | "large" = "thumbnail"): string {
   const coverUrl = track.thumbnail_url ?? "";
   if (!coverUrl) return "";
+  if (quality === "large") {
+    try {
+      const url = new URL(coverUrl);
+      if ((url.hostname === "music-avatars.music.yandex.net" || url.hostname === "avatars.yandex.net") && /\/200x200$/.test(url.pathname)) {
+        url.pathname = url.pathname.replace(/\/200x200$/, "/1000x1000");
+        return url.toString();
+      }
+    } catch {
+      return coverUrl;
+    }
+  }
   return coverUrl.includes("-large.") ? coverUrl.replace("-large.", "-t500x500.") : coverUrl;
 }
 
@@ -52,14 +63,15 @@ export async function fetchImageObjectUrl(primaryUrl: string, fallbackUrl?: stri
   return createObjectUrlFromBytes(bytes);
 }
 
-export async function fetchCoverBytes(track: Track): Promise<ArrayBuffer> {
-  const cached = coverBytesCache.get(track.id);
+export async function fetchCoverBytes(track: Track, quality: "thumbnail" | "large" = "thumbnail"): Promise<ArrayBuffer> {
+  const primary = coverUrlForTrack(track, quality);
+  const cacheKey = `${track.id}:${quality}:${primary}`;
+  const cached = coverBytesCache.get(cacheKey);
   if (cached) return cached;
 
-  const inflight = pendingBytesCache.get(track.id);
+  const inflight = pendingBytesCache.get(cacheKey);
   if (inflight) return inflight;
 
-  const primary = coverUrlForTrack(track);
   const fallback = track.thumbnail_url ?? "";
   if (!primary) throw new Error("no cover");
 
@@ -76,14 +88,14 @@ export async function fetchCoverBytes(track: Track): Promise<ArrayBuffer> {
         const oldest = coverBytesCache.keys().next().value;
         if (oldest) coverBytesCache.delete(oldest);
       }
-      coverBytesCache.set(track.id, bytes);
+      coverBytesCache.set(cacheKey, bytes);
       return bytes;
     })
     .finally(() => {
-      pendingBytesCache.delete(track.id);
+      pendingBytesCache.delete(cacheKey);
     });
 
-  pendingBytesCache.set(track.id, promise);
+  pendingBytesCache.set(cacheKey, promise);
   return promise;
 }
 
