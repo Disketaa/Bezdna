@@ -20,6 +20,14 @@ transport-controls {
   z-index: 1;
 }
 
+.transport-toggle[toggled] .icon-button__icon {
+  display: none;
+}
+
+.transport-toggle .pause-spectrum {
+  color: var(--color-canvas);
+}
+
 .transport-toggle__glow {
   --glow-inset: 0;
   --glow-radius: 50%;

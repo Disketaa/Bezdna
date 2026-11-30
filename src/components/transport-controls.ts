@@ -1,5 +1,4 @@
 import playUrl from "../assets/play.svg?url";
-import pauseUrl from "../assets/pause.svg?url";
 import nextUrl from "../assets/skip_next.svg?url";
 import prevUrl from "../assets/skip_previous.svg?url";
 import shuffleUrl from "../assets/shuffle.svg?url";
@@ -7,9 +6,11 @@ import repeatUrl from "../assets/repeat.svg?url";
 import { Component } from "../core/component";
 import type { AudioPeaks } from "../core/ipc";
 import { applyAmbientGlow, DEFAULT_GLOW_ENVELOPE, GlowEnvelopeLoop } from "../core/peaks-envelope";
+import type { PauseSpectrum } from "./pause-spectrum";
 import { animatePress } from "../core/press";
 import "../styles/ambient-glow.css";
 import "./icon-button";
+import "./pause-spectrum";
 import "./transport-controls.css";
 
 const template = document.createElement("template");
@@ -30,7 +31,8 @@ export class TransportControls extends Component {
   static observedAttributes = ["playing"];
 
   private toggle: HTMLElement | null = null;
-  private glowEl: HTMLSpanElement | null = null;
+  private spectrum: PauseSpectrum | null = null;
+  private glowEl: HTMLElement | null = null;
   private prev: HTMLElement | null = null;
   private next: HTMLElement | null = null;
   private shuffle: HTMLElement | null = null;
@@ -45,7 +47,7 @@ export class TransportControls extends Component {
     const fragment = template.content.cloneNode(true) as DocumentFragment;
     this.appendChild(fragment);
     this.toggle = this.querySelector<HTMLElement>(".transport-toggle");
-    this.glowEl = this.querySelector<HTMLSpanElement>(".transport-toggle__glow");
+    this.glowEl = this.querySelector<HTMLElement>(".transport-toggle__glow");
     this.prev = this.querySelector<HTMLElement>(".transport-prev");
     this.next = this.querySelector<HTMLElement>(".transport-next");
     this.shuffle = this.querySelector<HTMLElement>(".transport-shuffle");
@@ -75,6 +77,7 @@ export class TransportControls extends Component {
   setPeaks(peaks: AudioPeaks): void {
     if (!this.playing) return;
     this.glowLoop.setPeaks(peaks);
+    this.spectrum?.setPeaks(peaks);
   }
 
   private isPlayingAttribute(): boolean {
@@ -102,10 +105,22 @@ export class TransportControls extends Component {
 
   private sync(): void {
     if (!this.toggle) return;
-    this.toggle.setAttribute("icon", this.playing ? pauseUrl : playUrl);
-    this.toggle.setAttribute("label", this.playing ? "Pause" : "Play");
-    this.toggle.toggleAttribute("toggled", this.playing);
     this.glowLoop.setPlaying(this.playing);
+    this.toggle.setAttribute("label", this.playing ? "Pause" : "Play");
+    this.toggle.setAttribute("icon", playUrl);
+    this.toggle.toggleAttribute("toggled", this.playing);
+    if (this.playing) {
+      if (!this.spectrum) {
+        const button = this.toggle.querySelector<HTMLButtonElement>(".icon-button");
+        if (!button) return;
+        this.spectrum = document.createElement("pause-spectrum") as PauseSpectrum;
+        this.spectrum.setAttribute("playing", "");
+        button.appendChild(this.spectrum);
+      }
+    } else {
+      this.spectrum?.remove();
+      this.spectrum = null;
+    }
   }
 
   press(which: "toggle" | "prev" | "next"): void {
