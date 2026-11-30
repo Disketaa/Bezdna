@@ -64,6 +64,12 @@ music-card[active] {
   opacity: 1;
 }
 
+.music-card__bg.cover-loading {
+  position: absolute;
+  opacity: 1;
+  background-color: var(--color-acrylic);
+}
+
 .music-card__scrim {
   position: absolute;
   inset: 0;

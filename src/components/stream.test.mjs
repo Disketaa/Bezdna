@@ -23,12 +23,32 @@ test("shows all remaining tracks when the queue fits", () => {
   assert.deepEqual(stream.computeVisibleSlots().map((slot) => slot.index), [0, 1, 2]);
 });
 
+test("does not expand a queue that fits in the available columns", () => {
+  const stream = new Stream();
+  stream.tracks = Array.from({ length: 6 }, (_, id) => ({ id: String(id) }));
+  stream.setExpanded(true);
+  assert.equal(stream.expanded, false);
+  stream.visibleCardCount = 7;
+  stream.setExpanded(true);
+  assert.equal(stream.expanded, false);
+});
+
+test("hides the overflow card when no upcoming tracks are hidden", () => {
+  const stream = new Stream();
+  stream.tracks = Array.from({ length: 12 }, (_, id) => ({ id: String(id) }));
+  stream.activeIndex = 10;
+  assert.equal(stream.hasOverflowCard(), false);
+  assert.equal(stream.computeVisibleSlots().length, 6);
+  stream.activeIndex = 5;
+  assert.equal(stream.hasOverflowCard(), true);
+});
+
 test("prioritizes current, previous and future tracks in a long queue", () => {
   const stream = new Stream();
   stream.tracks = Array.from({ length: 12 }, (_, id) => ({ id: String(id) }));
   stream.activeIndex = 5;
   stream.previousIndex = 4;
-  assert.deepEqual(stream.computeVisibleSlots().map((slot) => slot.index), [4, 5, 6, 7, 8, 9]);
+  assert.deepEqual(stream.computeVisibleSlots().map((slot) => slot.index), [4, 5, 6, 7, 8]);
 });
 
 test("visible queue expands and contracts with available columns", () => {
@@ -37,7 +57,32 @@ test("visible queue expands and contracts with available columns", () => {
   stream.activeIndex = 1;
   stream.previousIndex = 0;
   stream.visibleCardCount = 8;
-  assert.deepEqual(stream.computeVisibleSlots().map((slot) => slot.index), [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(stream.computeVisibleSlots().map((slot) => slot.index), [0, 1, 2, 3, 4, 5, 6]);
   stream.visibleCardCount = 3;
-  assert.deepEqual(stream.computeVisibleSlots().map((slot) => slot.index), [0, 1, 2]);
+  assert.deepEqual(stream.computeVisibleSlots().map((slot) => slot.index), [0, 1]);
+});
+
+test("expanded queue exposes every track in order", () => {
+  const stream = new Stream();
+  stream.tracks = Array.from({ length: 12 }, (_, id) => ({ id: String(id) }));
+  stream.activeIndex = 3;
+  stream.visibleCardCount = 6;
+  stream.expanded = true;
+  assert.deepEqual(stream.computeVisibleSlots().map((slot) => slot.index), Array.from({ length: 12 }, (_, i) => i));
+});
+
+test("expanded queue mounts only a small window of a thousand tracks", () => {
+  const stream = new Stream();
+  stream.tracks = Array.from({ length: 1000 }, (_, id) => ({ id: String(id) }));
+  stream.visibleCardCount = 6;
+  stream.expanded = true;
+  const slots = stream.computeVisibleSlots();
+  assert.ok(slots.length < 60);
+  assert.equal(slots[0].index, 0);
+  stream.virtualScrollTarget = 6000;
+  const scrolled = stream.computeVisibleSlots();
+  assert.ok(scrolled.length < 60);
+  assert.ok(scrolled[0].index > 0);
+  assert.ok(stream.virtualRange.top > 0);
+  assert.ok(stream.virtualRange.bottom > 0);
 });

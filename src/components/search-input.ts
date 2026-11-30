@@ -2,6 +2,8 @@ import searchUrl from "../assets/search.svg?url";
 import { Component } from "../core/component";
 import "./search-input.css";
 
+import { closeIcon } from "./close-icon";
+
 const template = document.createElement("template");
 template.innerHTML = `
   <div class="search-input__box reveal-outline">
@@ -9,9 +11,7 @@ template.innerHTML = `
     <input class="search-input__field" type="text" placeholder="Search" aria-label="Search tracks" />
     <kbd class="search-input__shortcut" title="Press Ctrl+K to open search">Ctrl K</kbd>
     <button class="search-input__clear" type="button" aria-label="Clear search" hidden>
-      <svg class="search-input__clear-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-      </svg>
+      ${closeIcon}
     </button>
   </div>
 `;

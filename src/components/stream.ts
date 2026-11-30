@@ -2,6 +2,8 @@ import { Component } from "../core/component";
 import type { AudioPeaks, Track } from "../core/ipc";
 import "./music-card";
 import type { MusicCard } from "./music-card";
+import { closeIcon } from "./close-icon";
+import { virtualQueueRange } from "../core/virtual-queue";
 import "./stream.css";
 
 const DEFAULT_VISIBLE_QUEUE_CARDS = 6;
@@ -29,6 +31,7 @@ interface DragSession {
 export class Stream extends Component {
   private queueEl: HTMLDivElement | null = null;
   private queueHeader: HTMLDivElement | null = null;
+  private expanded = false;
   private clearConfirmTimer: number | null = null;
   private tracks: Track[] = [];
   private activeIndex = -1;
@@ -36,6 +39,9 @@ export class Stream extends Component {
   private playing = false;
   private visibleCardCount = DEFAULT_VISIBLE_QUEUE_CARDS;
   private queueResizeObserver: ResizeObserver | null = null;
+  private virtualFrame: number | null = null;
+  private virtualScrollTarget: number | null = null;
+  private virtualRange = { start: 0, end: 0, top: 0, bottom: 0 };
 
   private mountedCards = new Map<string, MusicCard>();
   private lastSlots: Array<{ key: string; index: number }> = [];
@@ -57,8 +63,13 @@ export class Stream extends Component {
       }
       this.queueHeader = document.createElement("div");
       this.queueHeader.className = "stream__queue-header";
-      const summary = document.createElement("span");
+      const summary = document.createElement("button");
+      summary.type = "button";
       summary.className = "stream__queue-summary";
+      summary.innerHTML = '<svg class="stream__queue-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 10L8 6L12 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg><span class="stream__queue-summary-text"></span>';
+      summary.setAttribute("aria-expanded", "false");
+      summary.setAttribute("aria-label", "Показать всю очередь");
+      summary.addEventListener("click", () => this.setExpanded(!this.expanded));
       const clear = document.createElement("button");
       clear.type = "button";
       clear.className = "stream__queue-clear";
@@ -83,14 +94,35 @@ export class Stream extends Component {
       });
       this.queueHeader.append(summary, clear);
       this.bindQueueEvents(this.queueEl);
+      this.queueEl.addEventListener("scroll", () => {
+        if (!this.expanded || this.virtualFrame !== null) return;
+        this.virtualFrame = requestAnimationFrame(() => {
+          this.virtualFrame = null;
+          const range = this.getVirtualRange();
+          if (range.start !== this.virtualRange.start || range.end !== this.virtualRange.end) this.syncQueue();
+        });
+      }, { passive: true });
     }
+    window.addEventListener("keydown", this.onQueueKeyDown);
+    document.addEventListener("pointerdown", this.onOutsidePointerDown);
     if (!this.queueResizeObserver && typeof ResizeObserver !== "undefined") {
       this.queueResizeObserver = new ResizeObserver(() => {
         if (!this.queueEl || this.queueEl.hidden) return;
-        const columns = getComputedStyle(this.queueEl).gridTemplateColumns;
-        const count = columns && columns !== "none" ? columns.trim().split(/\s+/).length : 0;
-        if (count < 1 || count === this.visibleCardCount) return;
+        this.style.setProperty("--queue-backdrop-height", `${Math.ceil(this.queueEl.getBoundingClientRect().height)}px`);
+        const style = getComputedStyle(this.queueEl);
+        const columns = style.gridTemplateColumns;
+        let count = columns && columns !== "none" ? columns.trim().split(/\s+/).length : 0;
+        if (this.queueEl.querySelector(":scope > .stream__queue-overflow")) {
+          const width = this.queueEl.clientWidth;
+          const gap = parseFloat(style.columnGap) || 0;
+          const cardWidth = (parseFloat(style.getPropertyValue("--space-16")) || 64) * 2;
+          count = width > 0 ? Math.max(1, Math.floor((width + gap) / (Math.min(width, cardWidth) + gap))) : 0;
+        }
+        if (count < 1) return;
+        const columnsChanged = count !== this.visibleCardCount;
         this.visibleCardCount = count;
+        const range = this.expanded ? this.getVirtualRange() : null;
+        if (!columnsChanged && (!range || (range.start === this.virtualRange.start && range.end === this.virtualRange.end && range.top === this.virtualRange.top && range.bottom === this.virtualRange.bottom))) return;
         if (this.drag?.active) this.pendingSync = true;
         else this.syncQueue();
       });
@@ -100,19 +132,23 @@ export class Stream extends Component {
   }
 
   disconnectedCallback(): void {
+    window.removeEventListener("keydown", this.onQueueKeyDown);
+    document.removeEventListener("pointerdown", this.onOutsidePointerDown);
     if (this.clearConfirmTimer !== null) window.clearTimeout(this.clearConfirmTimer);
     this.clearConfirmTimer = null;
     this.queueHeader?.querySelector(".stream__queue-clear")?.classList.remove("stream__queue-clear--confirming");
     this.queueHeader?.querySelector(".stream__queue-clear")?.setAttribute("aria-label", "Очистить очередь");
     this.queueResizeObserver?.disconnect();
     this.queueResizeObserver = null;
+    if (this.virtualFrame !== null) cancelAnimationFrame(this.virtualFrame);
+    this.virtualFrame = null;
   }
 
   setQueue(tracks: Track[], activeIndex: number, previousIndex = -1): void {
     this.tracks = tracks;
     this.activeIndex = activeIndex;
     this.previousIndex = previousIndex;
-    const summary = this.queueHeader?.querySelector<HTMLElement>(".stream__queue-summary");
+    const summary = this.queueHeader?.querySelector<HTMLElement>(".stream__queue-summary-text");
     if (summary) {
       const count = tracks.length;
       const suffix = count % 10 === 1 && count % 100 !== 11 ? "трек" : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14) ? "трека" : "треков";
@@ -125,6 +161,47 @@ export class Stream extends Component {
     if (this.drag?.active) {
       this.pendingSync = true;
       return;
+    }
+    this.syncQueue();
+  }
+
+  private onQueueKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== "Escape" || !this.expanded) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.setExpanded(false);
+    this.queueHeader?.querySelector<HTMLButtonElement>(".stream__queue-summary")?.focus();
+  };
+
+  private onOutsidePointerDown = (event: PointerEvent): void => {
+    if (!this.expanded || !(event.target instanceof Element) || this.queueEl?.contains(event.target)) return;
+    if (event.target.closest("search-view")) {
+      this.setExpanded(false);
+      return;
+    }
+    if (event.target.closest("button, a, input, select, textarea, [contenteditable='true']")) return;
+    this.setExpanded(false);
+  };
+
+  private setExpanded(expanded: boolean): void {
+    if (expanded && this.tracks.length <= this.visibleCardCount) return;
+    if (expanded && !this.expanded && this.queueEl) {
+      const margin = parseFloat(getComputedStyle(this.queueEl).marginTop) || 0;
+      this.style.setProperty("--queue-collapsed-height", `${Math.ceil(this.queueEl.getBoundingClientRect().height + margin)}px`);
+    }
+    this.expanded = expanded && this.tracks.length > 0;
+    this.queueEl?.classList.toggle("stream__queue--expanded", this.expanded);
+    const summary = this.queueHeader?.querySelector<HTMLButtonElement>(".stream__queue-summary");
+    summary?.setAttribute("aria-expanded", String(this.expanded));
+    summary?.setAttribute("aria-label", this.expanded ? "Свернуть очередь" : "Показать всю очередь");
+    if (this.expanded && this.activeIndex >= 0 && this.queueEl) {
+      const style = getComputedStyle(this.queueEl);
+      const rowHeight = parseFloat(style.getPropertyValue("--queue-expanded-card-height")) || 64;
+      const gap = parseFloat(style.rowGap) || 0;
+      const viewport = Math.min(window.innerHeight / 2, 336);
+      this.virtualScrollTarget = Math.max(0, Math.floor(this.activeIndex / this.visibleCardCount) * (rowHeight + gap) - viewport / 2);
+    } else {
+      this.virtualScrollTarget = null;
     }
     this.syncQueue();
   }
@@ -180,6 +257,7 @@ export class Stream extends Component {
   }
 
   private onPointerDown(event: PointerEvent): void {
+    if (this.expanded) return;
     if (event.button !== 0 || !this.queueEl || this.drag) return;
     const card = (event.target as HTMLElement).closest<MusicCard>("music-card");
     if (!card || !this.queueEl.contains(card)) return;
@@ -466,8 +544,29 @@ export class Stream extends Component {
     );
   }
 
+  private getVirtualRange() {
+    const style = this.queueEl ? getComputedStyle(this.queueEl) : null;
+    const rowHeight = parseFloat(style?.getPropertyValue("--queue-expanded-card-height") ?? "") || 64;
+    const gap = parseFloat(style?.rowGap ?? "") || 0;
+    const viewport = this.queueEl?.clientHeight || (typeof window === "undefined" ? 336 : Math.min(window.innerHeight / 2, 336));
+    return virtualQueueRange(this.tracks.length, this.visibleCardCount, this.virtualScrollTarget ?? this.queueEl?.scrollTop ?? 0, viewport, rowHeight, gap);
+  }
+
+  private hasOverflowCard(): boolean {
+    if (this.tracks.length <= this.visibleCardCount) return false;
+    if (this.activeIndex < 0 || this.activeIndex >= this.tracks.length) return true;
+    return this.tracks.length - this.activeIndex - 1 > Math.max(0, this.visibleCardCount - 2);
+  }
+
   private computeVisibleSlots(): Array<{ index: number; key: string }> {
-    const targetCount = Math.min(this.visibleCardCount, this.tracks.length);
+    if (this.expanded) {
+      this.virtualRange = this.getVirtualRange();
+      const { start, end } = this.virtualRange;
+      return this.tracks.slice(start, end).map((track, offset) => ({ index: start + offset, key: `expanded:${track.id}:${start + offset}` }));
+    }
+    const targetCount = this.hasOverflowCard()
+      ? this.visibleCardCount - 1
+      : Math.min(this.visibleCardCount, this.tracks.length);
     const indices: number[] = [];
     const seen = new Set<number>();
     const pushIfNew = (idx: number): void => {
@@ -521,7 +620,54 @@ export class Stream extends Component {
 
   private syncQueue(): void {
     if (!this.queueEl) return;
+    const canExpand = this.tracks.length > this.visibleCardCount;
+    const showOverflow = !this.expanded && this.hasOverflowCard();
+    if (showOverflow) {
+      this.queueEl.style.setProperty("--queue-overflow-columns", this.visibleCardCount > 1
+        ? `repeat(${this.visibleCardCount - 1}, minmax(0, 1fr)) var(--space-10)`
+        : "minmax(0, 1fr)");
+    }
+    const oldOverflow = this.queueEl.querySelector<HTMLElement>(":scope > .stream__queue-overflow");
+    const oldOverflowCount = oldOverflow?.querySelector(".stream__queue-overflow-button span")?.textContent;
+    if (oldOverflow && !showOverflow && !this.prefersReducedMotion()) {
+      const rect = oldOverflow.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        oldOverflow.style.position = "fixed";
+        oldOverflow.style.left = `${rect.left}px`;
+        oldOverflow.style.top = `${rect.top}px`;
+        oldOverflow.style.width = `${rect.width}px`;
+        oldOverflow.style.height = `${rect.height}px`;
+        oldOverflow.style.zIndex = "10";
+        oldOverflow.style.pointerEvents = "none";
+        oldOverflow.setAttribute("aria-hidden", "true");
+        oldOverflow.setAttribute("inert", "");
+        document.body.append(oldOverflow);
+        const animation = oldOverflow.animate(
+          [{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(0.92)" }],
+          { duration: EXIT_DURATION_MS, easing: SLIDE_EASING, fill: "forwards" },
+        );
+        animation.onfinish = animation.oncancel = () => oldOverflow.remove();
+      }
+    }
+    if (!canExpand && this.expanded) {
+      this.expanded = false;
+      this.virtualScrollTarget = null;
+      this.queueEl.classList.remove("stream__queue--expanded");
+    }
+    const summary = this.queueHeader?.querySelector<HTMLButtonElement>(".stream__queue-summary");
+    if (summary) {
+      summary.disabled = !canExpand;
+      if (canExpand) {
+        summary.setAttribute("aria-expanded", String(this.expanded));
+        summary.setAttribute("aria-label", this.expanded ? "Свернуть очередь" : "Показать всю очередь");
+      } else {
+        summary.removeAttribute("aria-expanded");
+        summary.removeAttribute("aria-label");
+      }
+    }
     if (this.tracks.length === 0) {
+      this.expanded = false;
+      this.queueEl.classList.remove("stream__queue--expanded");
       this.pendingVisualRects = null;
       this.pendingFromDrag = false;
       this.queueEl.hidden = true;
@@ -540,7 +686,7 @@ export class Stream extends Component {
 
     const wasHidden = this.queueEl.hidden;
     const queueRect = !wasHidden ? this.queueEl.getBoundingClientRect() : null;
-    const canMeasureOld = Boolean(!reducedMotion && queueRect && queueRect.width > 0);
+    const canMeasureOld = Boolean(!this.expanded && !reducedMotion && queueRect && queueRect.width > 0);
     const oldRects = new Map<string, DOMRect>();
     if (canMeasureOld) {
       for (const [key, card] of this.mountedCards) {
@@ -598,16 +744,75 @@ export class Stream extends Component {
       card.setTrack(track);
       card.toggleAttribute("active", isActive);
       card.setPlaying(this.playing && isActive);
+      if (this.expanded && !card.querySelector(".stream__expanded-remove")) {
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "stream__expanded-remove";
+        remove.innerHTML = closeIcon;
+        remove.setAttribute("aria-label", `Удалить из очереди: ${track.title}`);
+        remove.addEventListener("click", (event) => {
+          event.stopPropagation();
+          const currentIndex = Number(card.dataset.queueIndex);
+          const currentTrack = this.tracks[currentIndex];
+          if (currentTrack) this.dispatchEvent(new CustomEvent("queue-remove", { detail: { index: currentIndex, track: currentTrack }, bubbles: true, composed: true }));
+        });
+        card.append(remove);
+      }
       nextMounted.set(key, card);
       return card;
     });
+
+    let overflow: HTMLDivElement | null = null;
+    if (showOverflow) {
+      const shown = new Set(nextSlots.map((slot) => slot.index));
+      const active = this.activeIndex >= 0 && this.activeIndex < this.tracks.length ? this.activeIndex : -1;
+      const hiddenUpcoming = this.tracks.filter((_, index) => index > active && !shown.has(index));
+      overflow = document.createElement("div");
+      overflow.className = "stream__queue-overflow";
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "music-card reveal-outline stream__queue-overflow-button";
+      const count = document.createElement("span");
+      count.textContent = String(hiddenUpcoming.length);
+      button.append(count);
+      button.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 10L8 6L12 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>');
+      button.setAttribute("aria-label", `Показать всю очередь: следующих треков скрыто ${hiddenUpcoming.length}`);
+      button.addEventListener("click", () => this.setExpanded(true));
+      overflow.append(button);
+    }
 
     this.mountedCards = nextMounted;
     this.lastSlots = nextSlots;
     this.lastActiveKey = nextActiveKey;
 
     this.queueEl.hidden = false;
-    this.queueEl.replaceChildren(...(this.queueHeader ? [this.queueHeader] : []), ...nextCards, ...outgoingClones.map((g) => g.el));
+    const scrollTop = this.virtualScrollTarget ?? this.queueEl.scrollTop;
+    const spacer = (height: number): HTMLDivElement => {
+      const el = document.createElement("div");
+      el.className = "stream__queue-spacer";
+      el.style.height = `${height}px`;
+      el.setAttribute("aria-hidden", "true");
+      return el;
+    };
+    this.queueEl.replaceChildren(
+      ...(this.queueHeader ? [this.queueHeader] : []),
+      ...(this.expanded && this.virtualRange.top > 0 ? [spacer(this.virtualRange.top)] : []),
+      ...nextCards,
+      ...(overflow ? [overflow] : []),
+      ...(this.expanded && this.virtualRange.bottom > 0 ? [spacer(this.virtualRange.bottom)] : []),
+      ...outgoingClones.map((g) => g.el),
+    );
+    const overflowCount = overflow?.querySelector<HTMLElement>(".stream__queue-overflow-button span");
+    if (overflowCount && oldOverflowCount != null && oldOverflowCount !== overflowCount.textContent && !reducedMotion) {
+      overflowCount.animate(
+        [{ opacity: 0.35, transform: "scale(1.08)" }, { opacity: 1, transform: "scale(1)" }],
+        { duration: SLIDE_DURATION_MS, easing: SLIDE_EASING },
+      );
+    }
+    if (nextActiveKey) this.mountedCards.get(nextActiveKey)?.setPlaying(this.playing);
+    if (this.expanded) this.queueEl.scrollTop = scrollTop;
+    this.virtualScrollTarget = null;
+    if (this.expanded) return;
 
     const postRect = this.queueEl.getBoundingClientRect();
     if (reducedMotion || postRect.width <= 0) return;
@@ -625,7 +830,6 @@ export class Stream extends Component {
       anim.oncancel = () => el.remove();
     }
 
-    const enterX = shiftDx === 0 ? 0 : -Math.sign(shiftDx) * 24;
     let enterOrder = 0;
 
     for (const card of nextCards) {
@@ -659,18 +863,18 @@ export class Stream extends Component {
       } else if (fromDrag) {
         card.animate(
           [
-            { transform: "scale(0.92)", opacity: 0 },
-            { transform: "scale(1)", opacity: 1 },
+            { transform: "translateY(8px)", opacity: 0 },
+            { transform: "translateY(0)", opacity: 1 },
           ],
           { duration: SLIDE_DURATION_MS, easing: SLIDE_EASING },
         );
       } else {
-        const delay = enterOrder * ENTER_STAGGER_MS;
+        const delay = Math.min(enterOrder, 5) * ENTER_STAGGER_MS;
         enterOrder += 1;
         card.animate(
           [
-            { transform: `translate3d(${enterX}px, 10px, 0) scale(0.9)`, opacity: 0 },
-            { transform: "translate3d(0, 0, 0) scale(1)", opacity: 1 },
+            { transform: "translateY(8px)", opacity: 0 },
+            { transform: "translateY(0)", opacity: 1 },
           ],
           {
             duration: SLIDE_DURATION_MS,

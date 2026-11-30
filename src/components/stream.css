@@ -47,8 +47,20 @@ stream-block:has(.stream__queue:not([hidden]))::before {
   left: 0;
   right: 0;
   bottom: 0;
-  height: calc(var(--space-16) * 2);
+  height: max(calc(var(--space-16) * 2), calc(var(--queue-backdrop-height, var(--space-1)) + var(--space-8)));
   background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--color-canvas) 65%, transparent));
+  pointer-events: none;
+  transition: height var(--motion-base) var(--ease-standard);
+}
+
+stream-block:has(.stream__queue--expanded:not([hidden]))::before {
+  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--color-canvas) 92%, transparent) 65%);
+}
+
+stream-block:has(.stream__queue--expanded:not([hidden]))::after {
+  content: "";
+  grid-row: 5;
+  height: var(--queue-collapsed-height, var(--space-16));
   pointer-events: none;
 }
 
@@ -76,8 +88,153 @@ stream-block:has(.stream__queue:not([hidden]))::before {
 }
 
 .stream__queue-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) 0;
+  border: 0;
+  background: transparent;
   color: var(--color-secondary);
+  font: inherit;
   font-size: var(--font-size-caption);
+  cursor: pointer;
+  text-align: left;
+}
+
+.stream__queue-chevron {
+  width: var(--space-4);
+  height: var(--space-4);
+  flex: none;
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+
+.stream__queue-summary[aria-expanded="true"] .stream__queue-chevron {
+  transform: rotate(180deg);
+}
+
+.stream__queue-summary:disabled {
+  cursor: default;
+}
+
+.stream__queue-summary:disabled .stream__queue-chevron {
+  display: none;
+}
+
+.stream__queue-summary:not(:disabled):hover {
+  color: var(--color-primary);
+}
+
+.stream__queue--expanded {
+  --queue-expanded-card-height: var(--space-16);
+  position: absolute;
+  left: var(--space-6);
+  bottom: var(--space-4);
+  width: calc(100% - 2 * var(--space-6));
+  margin: 0;
+  max-height: min(50vh, calc(var(--space-16) * 4 + var(--space-3) * 4 + var(--space-8)));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.stream__queue--expanded .music-card {
+  height: var(--queue-expanded-card-height);
+}
+
+.stream__queue-spacer {
+  grid-column: 1 / -1;
+  pointer-events: none;
+}
+
+.stream__queue:has(> .stream__queue-overflow) {
+  grid-template-columns: var(--queue-overflow-columns);
+}
+
+.stream__queue-overflow {
+  position: relative;
+  justify-self: end;
+  width: min(100%, var(--space-10));
+  min-height: var(--space-12);
+  border-radius: clamp(var(--radius-sm), 1.4vh, var(--radius-md));
+}
+
+.stream__queue-overflow .stream__queue-overflow-button {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  place-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  gap: var(--space-1);
+  border-color: color-mix(in srgb, var(--color-interaction) 35%, var(--color-hairline));
+  background: color-mix(in srgb, var(--color-interaction) 20%, var(--color-acrylic));
+  color: var(--color-interaction);
+  font: inherit;
+  font-size: var(--font-size-caption);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.stream__queue-overflow-button span {
+  line-height: 1;
+}
+
+.stream__queue-overflow-button svg {
+  width: var(--space-4);
+  height: var(--space-4);
+}
+
+.stream__queue--expanded .stream__queue-header {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+
+.stream__expanded-remove {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  width: var(--space-5);
+  height: var(--space-5);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--color-secondary);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard);
+}
+
+.stream__expanded-remove:hover {
+  color: var(--color-danger);
+  background: var(--color-interaction-translucent);
+}
+
+.stream__expanded-remove svg {
+  width: var(--space-4);
+  height: var(--space-4);
+  pointer-events: none;
+}
+
+.stream__queue--expanded music-card:hover .stream__expanded-remove,
+.stream__queue--expanded music-card:focus-within .stream__expanded-remove {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .stream__expanded-remove {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .stream__queue-clear {
@@ -114,9 +271,15 @@ stream-block:has(.stream__queue:not([hidden]))::before {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  stream-block:has(.stream__queue:not([hidden]))::before {
+    transition: none;
+  }
   .stream__queue-clear,
   .stream__queue-clear-label,
   .stream__queue-clear-confirm {
+    transition: none;
+  }
+  .stream__queue-chevron {
     transition: none;
   }
 }

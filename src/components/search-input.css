@@ -93,7 +93,7 @@ search-input {
   background: var(--color-interaction-translucent);
 }
 
-.search-input__clear-icon {
+.search-input__clear svg {
   display: block;
   width: var(--space-4);
   height: var(--space-4);
