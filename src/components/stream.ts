@@ -125,6 +125,9 @@ export class Stream extends Component {
     if (cards.length === 0) return;
     const fromSlot = cards.indexOf(card);
     if (fromSlot < 0) return;
+    const index = Number(card.dataset.queueIndex);
+    const activeSlot = cards.findIndex((item) => Number(item.dataset.queueIndex) === this.activeIndex);
+    if (!Number.isInteger(index) || index === this.activeIndex || index === this.previousIndex || (activeSlot >= 0 && fromSlot <= activeSlot)) return;
 
     this.drag = {
       pointerId: event.pointerId,
@@ -167,7 +170,10 @@ export class Stream extends Component {
     const liftY = dy < 0 ? Math.max(-72, dy * 0.7) : Math.min(14, dy * 0.25);
     const nextRemoving = dy <= -REMOVE_THRESHOLD_PX;
     const scale = nextRemoving ? 0.96 : 1.03;
-    drag.card.style.transform = `translate3d(${dx}px, ${liftY}px, 0) scale(${scale})`;
+    const activeSlot = drag.cards.findIndex((card) => Number(card.dataset.queueIndex) === this.activeIndex);
+    const firstMovableSlot = activeSlot >= 0 ? activeSlot + 1 : 0;
+    const minDx = ((drag.rects[firstMovableSlot]?.left ?? drag.rects[drag.fromSlot]?.left ?? 0) - (drag.rects[drag.fromSlot]?.left ?? 0));
+    drag.card.style.transform = `translate3d(${Math.max(dx, minDx)}px, ${liftY}px, 0) scale(${scale})`;
     drag.card.style.opacity = nextRemoving ? "0.68" : "";
     drag.card.classList.toggle("music-card--removing", nextRemoving);
     this.queueEl.classList.toggle("stream__queue--removing", nextRemoving);
@@ -179,7 +185,7 @@ export class Stream extends Component {
     let nextTarget = drag.fromSlot;
     if (!nextRemoving) {
       let bestDist = Infinity;
-      for (let i = 0; i < drag.rects.length; i += 1) {
+      for (let i = firstMovableSlot; i < drag.rects.length; i += 1) {
         const r = drag.rects[i]!;
         const center = r.left + r.width * 0.5;
         const dist = Math.abs(dragCenter - center);
@@ -244,10 +250,14 @@ export class Stream extends Component {
     const fromIndex = Number(drag.card.dataset.queueIndex);
     const targetCard = drag.cards[drag.targetSlot];
     const toIndex = targetCard ? Number(targetCard.dataset.queueIndex) : fromIndex;
-    const didRemove = !cancelled && drag.removing && Number.isInteger(fromIndex);
+    const activeSlot = drag.cards.findIndex((card) => Number(card.dataset.queueIndex) === this.activeIndex);
+    const movable = Number.isInteger(fromIndex) && fromIndex !== this.activeIndex && fromIndex !== this.previousIndex && (activeSlot < 0 || drag.fromSlot > activeSlot);
+    const didRemove = !cancelled && drag.removing && movable;
     const didReorder =
       !cancelled &&
       !didRemove &&
+      movable &&
+      (activeSlot < 0 || drag.targetSlot > activeSlot) &&
       drag.targetSlot !== drag.fromSlot &&
       Number.isInteger(fromIndex) &&
       Number.isInteger(toIndex);

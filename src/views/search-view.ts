@@ -22,7 +22,6 @@ template.innerHTML = `
     <div class="search-view__popup" hidden>
       <div class="search-view__results">
         <div class="search-view__history" aria-label="Недавние запросы" hidden></div>
-        <div class="search-view__skeleton" aria-hidden="true"><span></span><div><span></span><span></span></div></div>
         <div class="search-view__status" role="status"></div>
         <div class="search-view__best"></div>
         <track-list class="search-view__best-track" animated></track-list>

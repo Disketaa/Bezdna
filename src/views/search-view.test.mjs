@@ -55,3 +55,22 @@ test("loading completion does not replace the artist hero", () => {
   view.popular = [{ id: "track" }];
   view.renderBest();
 });
+
+test("artist pause remains visible while the next track loads", () => {
+  const view = new SearchView();
+  const attributes = new Map();
+  const button = {
+    setAttribute: (name, value) => attributes.set(name, value),
+    toggleAttribute: (name, enabled) => enabled ? attributes.set(name, "") : attributes.delete(name),
+    querySelector: () => null,
+  };
+  const hero = { classList: { toggle() {} }, setAttribute() {}, querySelector: (selector) => selector === ".reactive-outline" ? null : button };
+  view.querySelector = () => hero;
+  view.heroArtist = { id: "artist", name: "Artist" };
+  view.setPlaybackState({ artist_id: "artist" }, true, true);
+  assert.equal(attributes.get("label"), "Пауза: Artist");
+  assert.equal(attributes.has("toggled"), true);
+  view.setPlaybackState({ artist_id: "artist" }, false, false);
+  assert.equal(attributes.get("label"), "Играть: Artist");
+  assert.equal(attributes.has("toggled"), false);
+});

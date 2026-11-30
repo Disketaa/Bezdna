@@ -4,7 +4,6 @@ import { getCachedAccentHex, getCachedAvatarUrl, getCachedCoverUrl } from "../co
 import type { AudioPeaks, Track } from "../core/ipc";
 import { applyAmbientGlow, DEFAULT_GLOW_ENVELOPE, GlowEnvelopeLoop } from "../core/peaks-envelope";
 import { renderTrackTitle } from "../core/track-format";
-import "../styles/reactive-outline.css";
 import "../styles/ambient-glow.css";
 import "./author-avatar";
 import type { AuthorAvatar } from "./author-avatar";
@@ -14,7 +13,6 @@ const template = document.createElement("template");
 template.innerHTML = `
   <span class="music-card__glow ambient-glow" aria-hidden="true"></span>
   <button class="music-card reveal-outline" type="button">
-    <span class="reactive-outline" aria-hidden="true"></span>
     <span class="music-card__inner-glow" aria-hidden="true"></span>
     <span class="music-card__bg" aria-hidden="true"></span>
     <span class="music-card__scrim" aria-hidden="true"></span>
@@ -84,7 +82,6 @@ export class MusicCard extends Component {
   setPlaying(playing: boolean): void {
     const active = playing && this.hasAttribute("active");
     this.buttonEl?.classList.toggle("music-card--playing", active);
-    this.buttonEl?.querySelector(".reactive-outline")?.classList.toggle("reactive-outline--playing", active);
     this.glowLoop.setPlaying(active);
   }
 
@@ -137,7 +134,6 @@ export class MusicCard extends Component {
     }
     if (!active) {
       this.buttonEl?.classList.remove("music-card--playing");
-      this.buttonEl?.querySelector(".reactive-outline")?.classList.remove("reactive-outline--playing");
       this.glowLoop.setPlaying(false);
     } else {
       this.glowLoop.emit();
@@ -236,8 +232,6 @@ export class MusicCard extends Component {
 
   private updateGlow(glow: number, reduced: boolean): void {
     applyAmbientGlow(this.glowEl, glow, this.hasAttribute("active"), reduced);
-    const strength = reduced ? 30 : 8 + Math.min(1, glow) * 80;
-    this.buttonEl?.style.setProperty("--artist-glow-strength", `${strength}%`);
     this.buttonEl?.style.setProperty("--artist-inner-strength", `${reduced ? 60 : Math.min(100, 12 + Math.min(1, glow) * 70)}%`);
   }
 

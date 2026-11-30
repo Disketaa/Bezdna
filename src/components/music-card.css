@@ -89,15 +89,6 @@ music-card[active] {
   border-color: var(--card-accent, var(--color-interaction));
 }
 
-.music-card--playing {
-  border-color: color-mix(in srgb, var(--color-interaction) 20%, var(--color-canvas));
-}
-
-.music-card--playing .reactive-outline {
-  background: conic-gradient(from var(--reactive-ring-angle), transparent, color-mix(in srgb, var(--color-interaction) calc(50% + var(--artist-glow-strength, 12%) * 0.5), transparent), transparent 45%);
-  opacity: 1;
-}
-
 .music-card__inner-glow {
   position: absolute;
   inset: 0;
@@ -111,9 +102,6 @@ music-card[active] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .music-card--playing .reactive-outline {
-    background: color-mix(in srgb, var(--color-interaction) 30%, transparent);
-  }
   .music-card--playing .music-card__inner-glow {
     box-shadow: inset 0 0 var(--space-6) color-mix(in srgb, var(--color-interaction) 60%, transparent);
   }

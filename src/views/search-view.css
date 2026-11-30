@@ -97,51 +97,6 @@ search-view {
   padding-inline: var(--space-2);
 }
 
-.search-view__skeleton {
-  display: none;
-  height: var(--space-16);
-  padding: var(--space-3);
-  gap: var(--space-3);
-  align-items: center;
-  border-radius: var(--radius-lg);
-  background: var(--color-acrylic);
-}
-
-.search-view--loading:not(:has(.search-view__artist-hero)) .search-view__skeleton {
-  display: flex;
-}
-
-.search-view__skeleton span {
-  height: var(--space-4);
-  border-radius: var(--radius-sm);
-  background: var(--color-interaction-translucent);
-}
-
-.search-view__skeleton span:first-child {
-  display: block;
-}
-
-.search-view__skeleton > span {
-  flex: none;
-  width: var(--space-10);
-  height: var(--space-10);
-}
-
-.search-view__skeleton > div {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.search-view__skeleton > div span:first-child {
-  width: 35%;
-}
-
-.search-view__skeleton > div span:last-child {
-  width: 55%;
-}
-
 .search-view__results--fade-top,
 .search-view__results--fade-bottom {
   mask-image: linear-gradient(
@@ -241,15 +196,19 @@ search-view {
   display: flex;
   gap: var(--space-2);
   align-items: center;
-  padding-bottom: var(--space-2);
+  margin-bottom: var(--space-2);
 }
 
 .search-view .track-row__button {
   padding: var(--space-2);
 }
 
+.search-view .track-list__rows {
+  gap: var(--space-2);
+}
+
 .search-view__best:empty {
-  padding: 0;
+  margin: 0;
 }
 
 .search-view__filter {
@@ -333,7 +292,7 @@ search-view {
 }
 
 .search-view__best-track:has(track-row:not(.track-list__row--leaving)) + .search-view__popular:has(track-row:not(.track-list__row--leaving)) {
-  margin-top: var(--space-1);
+  margin-top: var(--space-2);
 }
 
 .search-view__artist-hero:hover {
@@ -360,6 +319,10 @@ search-view {
   filter: blur(var(--space-2)) brightness(1.05) saturate(1.15);
   opacity: 0.5;
   pointer-events: none;
+}
+
+.search-view--loading .search-view__track-heading {
+  display: none;
 }
 
 .search-view__artist-hero::after {

@@ -526,7 +526,7 @@ if (app) {
     lastPositionMs = initialPositionMs;
     saveSession();
     searchView.setActiveTrackId(track.id);
-    searchView.setPlaybackState(track, false, true);
+    searchView.setPlaybackState(track, isPlaying, true);
     prefetchedForIndex = -1;
     progress.setAttribute("position", String(Math.round(initialPositionMs / 1000)));
     progress.setAttribute("duration", String(Math.round(track.duration_ms / 1000)));
@@ -1265,10 +1265,10 @@ if (app) {
 
     const loading = state.status === "loading";
     const playing = state.status === "playing";
-    searchView.setPlaybackState(currentTrack, playing, loading);
     if (!loading) {
       isPlaying = playing;
     }
+    searchView.setPlaybackState(currentTrack, isPlaying, loading);
     if (typeof state.status === "object" && state.status !== null && "error" in state.status) {
       const errMsg = String(state.status.error);
       currentTrackFailed = true;
