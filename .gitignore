@@ -9,3 +9,7 @@
 /config.toml
 /src-tauri/config.toml
 .DS_Store
+*.pyc
+__pycache__/
+*.pyo
+*.pyd
