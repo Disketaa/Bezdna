@@ -86,7 +86,7 @@ export class Stream extends Component {
       const clear = document.createElement("button");
       clear.type = "button";
       clear.className = "stream__queue-clear";
-      clear.innerHTML = '<span class="stream__queue-clear-label">Очистить</span><span class="stream__queue-clear-confirm" aria-hidden="true">Подтвердить очистку</span>';
+      clear.innerHTML = '<span class="stream__queue-clear-label">Очистить</span><span class="stream__queue-clear-confirm" aria-hidden="true">Подтвердить очистку</span><span class="stream__queue-clear-icon" aria-hidden="true"></span>';
       clear.setAttribute("aria-label", "Очистить очередь");
       const resetClear = () => {
         if (this.clearConfirmTimer !== null) window.clearTimeout(this.clearConfirmTimer);
@@ -209,8 +209,8 @@ export class Stream extends Component {
     if (event.key !== "Escape" || !this.expanded) return;
     event.preventDefault();
     event.stopPropagation();
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     this.setExpanded(false);
-    this.queueHeader?.querySelector<HTMLButtonElement>(".stream__queue-summary")?.focus();
   };
 
   private onOutsidePointerDown = (event: PointerEvent): void => {
@@ -958,8 +958,14 @@ export class Stream extends Component {
           const currentIndex = Number(card.dataset.queueIndex);
           const currentTrack = this.tracks[currentIndex];
           if (currentTrack) {
+            const restoreFocus = event.detail === 0 && document.activeElement === remove;
             this.queueEntries.splice(currentIndex, 1);
             this.dispatchEvent(new CustomEvent("queue-remove", { detail: { index: currentIndex, track: currentTrack }, bubbles: true, composed: true }));
+            if (restoreFocus && this.queueEl && !this.queueEl.hidden) {
+              const cards = Array.from(this.queueEl.querySelectorAll<MusicCard>(":scope > music-card"));
+              const next = cards.find((item) => Number(item.dataset.queueIndex) >= currentIndex) ?? cards.at(-1);
+              next?.querySelector<HTMLButtonElement>(".stream__card-remove")?.focus();
+            }
           }
         });
         card.append(remove);
@@ -1011,6 +1017,8 @@ export class Stream extends Component {
       el.setAttribute("aria-hidden", "true");
       return el;
     };
+    const focused = document.activeElement instanceof HTMLElement && this.queueEl.contains(document.activeElement)
+      ? document.activeElement : null;
     this.queueEl.replaceChildren(
       ...(!this.expanded && this.queueHeader ? [this.queueHeader] : []),
       ...(this.expanded && this.virtualRange.top > 0 ? [spacer(this.virtualRange.top)] : []),
@@ -1019,6 +1027,7 @@ export class Stream extends Component {
       ...(this.expanded && this.virtualRange.bottom > 0 ? [spacer(this.virtualRange.bottom)] : []),
       ...outgoingClones.map((g) => g.el),
     );
+    if (focused?.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
     const overflowCount = overflow?.querySelector<HTMLElement>(".stream__queue-overflow-button span");
     if (overflowCount && oldOverflowCount != null && oldOverflowCount !== overflowCount.textContent && !reducedMotion) {
       overflowCount.animate(

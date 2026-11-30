@@ -953,18 +953,9 @@ if (app) {
     queueSkip(1);
   });
 
-  const isInteractiveTarget = (target: EventTarget | null): boolean => {
+  const isEditingTarget = (target: EventTarget | null): boolean => {
     if (!(target instanceof HTMLElement)) return false;
-    const tag = target.tagName;
-    return (
-      tag === "INPUT" ||
-      tag === "TEXTAREA" ||
-      tag === "SELECT" ||
-      tag === "BUTTON" ||
-      tag === "A" ||
-      target.isContentEditable ||
-      !!target.closest("button, a, input, textarea, select, [contenteditable]")
-    );
+    return target.isContentEditable || !!target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])");
   };
 
   const togglePlayback = (): void => {
@@ -1084,7 +1075,7 @@ if (app) {
 
     if (is("Space") || key === " " || keyCode === 32) {
       const target = event.target;
-      if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])"))) return;
+      if (isEditingTarget(target) || (target instanceof Element && target.closest("button, a, [role='button'], [role='slider']"))) return;
       event.preventDefault();
       event.stopPropagation();
       if (!event.repeat) {
@@ -1094,9 +1085,12 @@ if (app) {
       return;
     }
 
-    if (isInteractiveTarget(event.target) || isInteractiveTarget(document.activeElement)) {
+    if (isEditingTarget(event.target) || isEditingTarget(document.activeElement) || event.ctrlKey || event.metaKey || event.altKey) {
       return;
     }
+
+    if ((key.startsWith("Arrow") || (keyCode >= 37 && keyCode <= 40))
+      && event.target instanceof Element && event.target.closest("[role='slider']")) return;
 
     if (is("KeyQ") && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
       if (!stream.hidden && stream.toggleQueue()) event.preventDefault();
@@ -1150,6 +1144,11 @@ if (app) {
     }
   };
   window.addEventListener("keydown", onKeyDown, true);
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !event.defaultPrevented && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  });
 
   if (currentTrack) {
     setNowPlaying(currentTrack);

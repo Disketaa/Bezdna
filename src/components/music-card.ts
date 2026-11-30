@@ -51,7 +51,7 @@ export class MusicCard extends Component {
       this.rendered = true;
       if (!this.querySelector(".music-card")) {
         const fragment = template.content.cloneNode(true) as DocumentFragment;
-        this.appendChild(fragment);
+        this.prepend(fragment);
       }
       this.buttonEl = this.querySelector<HTMLButtonElement>(".music-card");
       this.glowEl = this.querySelector<HTMLSpanElement>(".music-card__glow");

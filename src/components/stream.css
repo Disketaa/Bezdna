@@ -148,6 +148,11 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
   height: var(--queue-expanded-card-height);
 }
 
+.stream__queue .music-card:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
 .stream__queue music-card[data-queue-past] .music-card {
   --card-accent: var(--color-secondary);
   background: color-mix(in srgb, var(--color-acrylic) 65%, var(--color-canvas));
@@ -292,6 +297,9 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
 
 .stream__queue-clear {
   display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  column-gap: var(--space-1);
   padding: var(--space-1) 0;
   border: 0;
   background: transparent;
@@ -300,6 +308,14 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
   font-size: var(--font-size-caption);
   cursor: pointer;
   transition: color var(--motion-fast) var(--ease-standard);
+}
+
+.stream__queue-clear-icon {
+  grid-area: 1 / 2;
+  width: var(--space-4);
+  height: var(--space-4);
+  background-color: currentColor;
+  mask: url("../assets/trash.svg") center / contain no-repeat;
 }
 
 .stream__queue-clear:hover,
