@@ -2,7 +2,10 @@ import shuffleUrl from "../assets/shuffle.svg?url";
 import playUrl from "../assets/play.svg?url";
 import pauseUrl from "../assets/pause.svg?url";
 import { Component } from "../core/component";
-import { listenSearch, player, type SearchArtist, type SearchItem, type Track } from "../core/ipc";
+import { listenSearch, player, type AudioPeaks, type SearchArtist, type SearchItem, type Track } from "../core/ipc";
+import { GlowEnvelopeLoop } from "../core/peaks-envelope";
+import { PauseSpectrum } from "../components/pause-spectrum";
+import "../styles/reactive-outline.css";
 import { getCachedAvatarUrl } from "../core/cover";
 import "../components/search-input";
 import type { SearchInput } from "../components/search-input";
@@ -85,6 +88,12 @@ export class SearchView extends Component {
   private activeArtistId: string | null = null;
   private artistPlaying = false;
   private artistPlaybackLoading = false;
+  private artistGlow = new GlowEnvelopeLoop((glow, reduced) => {
+    const hero = this.querySelector<HTMLElement>(".search-view__artist-hero");
+    const strength = reduced ? 30 : 12 + Math.min(1, glow) * 38;
+    hero?.style.setProperty("--artist-glow-strength", `${strength}%`);
+    hero?.style.setProperty("--artist-inner-strength", `${Math.min(100, strength * 2)}%`);
+  });
   private sourceTracks: Record<string, Track[]> = {};
   private completed = 0;
   private yandexResolved = false;
@@ -192,6 +201,7 @@ export class SearchView extends Component {
   }
 
   disconnectedCallback(): void {
+    this.artistGlow.stop();
     document.removeEventListener("pointerdown", this.onDocumentPointerDown);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
@@ -223,15 +233,33 @@ export class SearchView extends Component {
     this.syncArtistPlayback();
   }
 
+  setPeaks(peaks: AudioPeaks): void {
+    if (this.open && this.artistPlaying && this.heroArtist?.id === this.activeArtistId) {
+      this.artistGlow.setPeaks(peaks.map((peak) => Math.sqrt(Math.max(0, Math.min(255, peak)) / 255) * 255) as AudioPeaks);
+      this.querySelector<PauseSpectrum>(".search-view__artist-play pause-spectrum")?.setPeaks(peaks);
+    }
+  }
+
   private syncArtistPlayback(): void {
     const hero = this.querySelector<HTMLElement>(".search-view__artist-hero");
     const button = hero?.querySelector<HTMLElement>(".search-view__artist-play");
     const playing = !!this.heroArtist && this.heroArtist.id === this.activeArtistId && this.artistPlaying;
+    this.artistGlow.setPlaying(playing && this.open);
     hero?.classList.toggle("search-view__artist-hero--playing", !!this.heroArtist && this.heroArtist.id === this.activeArtistId && (playing || this.artistPlaybackLoading));
+    hero?.querySelector(".reactive-outline")?.classList.toggle("reactive-outline--playing", playing || this.artistPlaybackLoading && !!this.heroArtist && this.heroArtist.id === this.activeArtistId);
     hero?.setAttribute("aria-label", `${playing ? "Пауза" : "Играть треки"}: ${this.heroArtist?.name ?? ""}`);
     button?.setAttribute("icon", playing ? pauseUrl : playUrl);
     button?.setAttribute("label", `${playing ? "Пауза" : "Играть"}: ${this.heroArtist?.name ?? ""}`);
     button?.toggleAttribute("toggled", playing);
+    const nativeButton = button?.querySelector<HTMLButtonElement>(".icon-button");
+    const spectrum = nativeButton?.querySelector<PauseSpectrum>("pause-spectrum");
+    if (playing && nativeButton && !spectrum) {
+      const next = document.createElement("pause-spectrum") as PauseSpectrum;
+      next.setAttribute("playing", "");
+      nativeButton.appendChild(next);
+    } else if (!playing) {
+      spectrum?.remove();
+    }
   }
 
   private toggleArtistPlayback(): void {
@@ -251,6 +279,7 @@ export class SearchView extends Component {
 
   private setOpen(open: boolean): void {
     this.open = open;
+    this.artistGlow.setPlaying(open && !!this.heroArtist && this.heroArtist.id === this.activeArtistId && this.artistPlaying);
     if (!open) this.selectHistory(-1);
     this.viewEl?.classList.toggle("search-view--open", this.open);
     if (this.popupEl) {
@@ -482,7 +511,7 @@ export class SearchView extends Component {
     reveal.className = "search-view__artist-reveal reveal-outline";
     reveal.setAttribute("aria-hidden", "true");
     const ring = document.createElement("span");
-    ring.className = "search-view__artist-ring";
+    ring.className = "reactive-outline";
     ring.setAttribute("aria-hidden", "true");
     const heroImage = this.artistAvatar(artist);
     const label = document.createElement("strong");

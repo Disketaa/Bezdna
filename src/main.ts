@@ -1221,6 +1221,7 @@ if (app) {
     cover.setPeaks(peaks);
     meta.setPeaks(peaks);
     stream.setPeaks(peaks);
+    searchView.setPeaks(peaks);
     transport.setPeaks(peaks);
     gradientCanvas.setPeaks(peaks);
   });

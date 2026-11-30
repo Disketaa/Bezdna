@@ -1,9 +1,3 @@
-@property --artist-ring-angle {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-
 search-view {
   position: fixed;
   top: calc(var(--titlebar-height) + var(--space-2));
@@ -354,34 +348,7 @@ search-view {
 .search-view__artist-hero--playing::after {
   z-index: 2;
   background: transparent;
-  animation: artist-inner-breathe 1.4s ease-in-out infinite alternate;
-}
-
-.search-view__artist-ring {
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  border-radius: inherit;
-  padding: var(--border-width);
-  pointer-events: none;
-  opacity: 0;
-  background: conic-gradient(
-    from var(--artist-ring-angle),
-    transparent 0deg,
-    color-mix(in srgb, var(--color-interaction) 85%, transparent) 70deg,
-    transparent 150deg,
-    transparent 360deg
-  );
-  -webkit-mask: linear-gradient(var(--color-primary) 0 0) content-box, linear-gradient(var(--color-primary) 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(var(--color-primary) 0 0) content-box, linear-gradient(var(--color-primary) 0 0);
-  mask-composite: exclude;
-  transition: opacity var(--motion-base) var(--ease-standard);
-}
-
-.search-view__artist-hero--playing .search-view__artist-ring {
-  opacity: 1;
-  animation: artist-ring-spin 2.4s linear infinite;
+  box-shadow: inset 0 0 var(--space-6) color-mix(in srgb, var(--color-interaction) var(--artist-inner-strength, 24%), transparent);
 }
 
 .search-view__artist-hero::before {
@@ -402,15 +369,6 @@ search-view {
   z-index: -1;
   background: linear-gradient(110deg, color-mix(in srgb, var(--color-canvas) 68%, transparent), color-mix(in srgb, var(--color-interaction) 28%, transparent));
   pointer-events: none;
-}
-
-@keyframes artist-ring-spin {
-  to { --artist-ring-angle: 360deg; }
-}
-
-@keyframes artist-inner-breathe {
-  from { box-shadow: inset 0 0 var(--space-3) color-mix(in srgb, var(--color-interaction) 18%, transparent); }
-  to { box-shadow: inset 0 0 var(--space-6) color-mix(in srgb, var(--color-interaction) 45%, transparent); }
 }
 
 .search-view__artist-hero > author-avatar {
@@ -470,6 +428,18 @@ search-view {
   background: var(--color-interaction);
 }
 
+.search-view__artist-play[toggled] .icon-button__icon {
+  display: none;
+}
+
+.search-view__artist-play .pause-spectrum {
+  color: color-mix(in srgb, var(--color-interaction) 65%, var(--color-canvas));
+}
+
+.search-view__artist-hero:hover .search-view__artist-play .pause-spectrum {
+  color: var(--color-interaction);
+}
+
 .search-view__artist-modes {
   display: flex;
   flex-wrap: wrap;
@@ -511,11 +481,7 @@ search-view {
     border-color: color-mix(in srgb, var(--color-interaction) 55%, var(--color-hairline));
   }
   .search-view__artist-hero--playing::after {
-    animation: none;
-    box-shadow: inset 0 0 var(--space-6) color-mix(in srgb, var(--color-interaction) 45%, transparent);
-  }
-  .search-view__artist-hero--playing .search-view__artist-ring {
-    animation: none;
+    box-shadow: inset 0 0 var(--space-6) color-mix(in srgb, var(--color-interaction) 60%, transparent);
   }
   .search-view--loading .search-input__box {
     animation: none;

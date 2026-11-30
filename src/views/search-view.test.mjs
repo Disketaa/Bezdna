@@ -30,8 +30,8 @@ const { SearchView } = await import(`data:text/javascript;base64,${Buffer.from(r
 test("artist glow follows loading and playback, not pause or failure", () => {
   const view = new SearchView();
   const classes = new Set();
-  const button = { setAttribute() {}, toggleAttribute() {} };
-  const hero = { classList: { toggle: (name, on) => on ? classes.add(name) : classes.delete(name) }, setAttribute() {}, querySelector: () => button };
+  const button = { setAttribute() {}, toggleAttribute() {}, querySelector: () => null };
+  const hero = { classList: { toggle: (name, on) => on ? classes.add(name) : classes.delete(name) }, setAttribute() {}, querySelector: (selector) => selector === ".reactive-outline" ? null : button };
   view.querySelector = () => hero;
   view.heroArtist = { id: "artist", name: "Artist" };
   const track = { artist_id: "artist" };
