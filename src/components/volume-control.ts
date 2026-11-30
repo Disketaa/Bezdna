@@ -1,6 +1,7 @@
-import volumeUrl from "../assets/volume.svg?url";
-import volumeMuteUrl from "../assets/volume_mute.svg?url";
+import volumeUrl from "../assets/icons/volume.svg?url";
+import volumeMuteUrl from "../assets/icons/volume_mute.svg?url";
 import { Component } from "../core/component";
+import { t } from "../core/i18n";
 import { attachRange } from "../core/range";
 import "./icon-button";
 import "../styles/range.css";
@@ -9,7 +10,7 @@ import "./volume-control.css";
 const template = document.createElement("template");
 template.innerHTML = `
   <div class="volume">
-    <icon-button class="volume__button" ghost label="Mute"></icon-button>
+    <icon-button class="volume__button" ghost label="${t("mute")}"></icon-button>
     <div class="range">
       <div class="range__track">
         <div class="range__fill"></div>
@@ -95,7 +96,7 @@ export class VolumeControl extends Component {
     if (volume <= 0) this.muted = true;
     const effective = this.muted ? 0 : volume;
     this.fill?.style.setProperty("--progress", String(effective));
-    this.button?.setAttribute("label", this.muted ? "Unmute" : "Mute");
+    this.button?.setAttribute("label", t(this.muted ? "unmute" : "mute"));
     this.button?.toggleAttribute("toggled", this.muted);
   }
 }

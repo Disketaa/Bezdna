@@ -1,9 +1,10 @@
-import playUrl from "../assets/play.svg?url";
-import nextUrl from "../assets/skip_next.svg?url";
-import prevUrl from "../assets/skip_previous.svg?url";
-import shuffleUrl from "../assets/shuffle.svg?url";
-import repeatUrl from "../assets/repeat.svg?url";
+import playUrl from "../assets/icons/play.svg?url";
+import nextUrl from "../assets/icons/skip_next.svg?url";
+import prevUrl from "../assets/icons/skip_previous.svg?url";
+import shuffleUrl from "../assets/icons/shuffle.svg?url";
+import repeatUrl from "../assets/icons/repeat.svg?url";
 import { Component } from "../core/component";
+import { t } from "../core/i18n";
 import type { AudioPeaks } from "../core/ipc";
 import { applyAmbientGlow, DEFAULT_GLOW_ENVELOPE, GlowEnvelopeLoop } from "../core/peaks-envelope";
 import type { PauseSpectrum } from "./pause-spectrum";
@@ -16,14 +17,14 @@ import "./transport-controls.css";
 const template = document.createElement("template");
 template.innerHTML = `
   <div class="transport-row">
-    <icon-button class="transport-shuffle" ghost label="Перемешать очередь (R)"></icon-button>
-    <icon-button class="transport-prev" ghost label="Previous"></icon-button>
+    <icon-button class="transport-shuffle" ghost label="${t("shuffleQueue")}"></icon-button>
+    <icon-button class="transport-prev" ghost label="${t("previous")}"></icon-button>
     <div class="transport-toggle-wrap">
       <span class="transport-toggle__glow ambient-glow" aria-hidden="true"></span>
       <icon-button class="transport-toggle"></icon-button>
     </div>
-    <icon-button class="transport-next" ghost label="Next"></icon-button>
-    <icon-button class="transport-repeat" ghost label="Repeat"></icon-button>
+    <icon-button class="transport-next" ghost label="${t("next")}"></icon-button>
+    <icon-button class="transport-repeat" ghost label="${t("repeat")}"></icon-button>
   </div>
 `;
 
@@ -109,7 +110,7 @@ export class TransportControls extends Component {
   private sync(): void {
     if (!this.toggle) return;
     this.glowLoop.setPlaying(this.playing);
-    this.toggle.setAttribute("label", this.playing ? "Pause" : "Play");
+    this.toggle.setAttribute("label", t(this.playing ? "pause" : "play"));
     this.toggle.setAttribute("icon", playUrl);
     this.toggle.toggleAttribute("toggled", this.playing);
     if (this.playing) {

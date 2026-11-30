@@ -1,4 +1,5 @@
 import { Component } from "../core/component";
+import { t } from "../core/i18n";
 import "./radial-genre-selector.css";
 
 interface RadialSeedOption {
@@ -35,7 +36,7 @@ export class RadialGenreSelector extends Component {
     const center = document.createElement("button");
     center.type = "button";
     center.className = "radial-selector__center";
-    center.textContent = "For You";
+    center.textContent = t("forYou");
     center.addEventListener("click", () => {
       this.setSelected("for_you", true);
     });

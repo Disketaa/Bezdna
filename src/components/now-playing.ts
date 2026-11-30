@@ -1,6 +1,7 @@
-import heartUrl from "../assets/heart.svg?url";
-import heartFilledUrl from "../assets/heart_filled.svg?url";
+import heartUrl from "../assets/icons/heart.svg?url";
+import heartFilledUrl from "../assets/icons/heart_filled.svg?url";
 import { Component } from "../core/component";
+import { t } from "../core/i18n";
 import { renderTrackTitle } from "../core/track-format";
 import "./author-avatar";
 import type { AuthorAvatar } from "./author-avatar";
@@ -18,7 +19,7 @@ template.innerHTML = `
         <author-avatar class="now-playing__avatar" hidden></author-avatar>
       </div>
     </div>
-    <icon-button class="now-playing__like" ghost label="Like"></icon-button>
+    <icon-button class="now-playing__like" ghost label="${t("like")}"></icon-button>
   </div>
 `;
 

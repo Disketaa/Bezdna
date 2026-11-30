@@ -178,7 +178,7 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
   content: "";
   opacity: 0;
   background-color: currentColor;
-  mask: url("../assets/note.svg") center / contain no-repeat;
+  mask: url("../assets/icons/note.svg") center / contain no-repeat;
 }
 
 .stream__queue-summary:disabled:not(.stream__queue-summary--notifying) .stream__queue-summary-icon::before {
@@ -201,20 +201,20 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
 }
 
 .stream__queue-summary[data-notification-icon="shuffle"] .stream__queue-notification-icon {
-  mask: url("../assets/shuffle.svg") center / contain no-repeat;
+  mask: url("../assets/icons/shuffle.svg") center / contain no-repeat;
 }
-.stream__queue-summary[data-notification-icon="play"] .stream__queue-notification-icon { mask: url("../assets/play.svg") center / contain no-repeat; }
-.stream__queue-summary[data-notification-icon="profile"] .stream__queue-notification-icon { mask: url("../assets/profile.svg") center / contain no-repeat; }
-.stream__queue-summary[data-notification-icon="pause"] .stream__queue-notification-icon { mask: url("../assets/pause.svg") center / contain no-repeat; }
-.stream__queue-summary[data-notification-icon="trash"] .stream__queue-notification-icon { mask: url("../assets/trash.svg") center / contain no-repeat; }
-.stream__queue-summary[data-notification-icon="repeat"] .stream__queue-notification-icon { mask: url("../assets/repeat.svg") center / contain no-repeat; }
-.stream__queue-summary[data-notification-icon="send"] .stream__queue-notification-icon { mask: url("../assets/send.svg") center / contain no-repeat; }
-.stream__queue-summary[data-notification-icon="volume"] .stream__queue-notification-icon { mask: url("../assets/volume.svg") center / contain no-repeat; }
-.stream__queue-summary[data-notification-icon="volume_mute"] .stream__queue-notification-icon { mask: url("../assets/volume_mute.svg") center / contain no-repeat; }
-.stream__queue-summary[data-notification-icon="heart"] .stream__queue-notification-icon { mask: url("../assets/heart.svg") center / contain no-repeat; }
-.stream__queue-summary[data-notification-icon="heart_filled"] .stream__queue-notification-icon { mask: url("../assets/heart_filled.svg") center / contain no-repeat; }
-.stream__queue-summary[data-notification-icon="skip_next"] .stream__queue-notification-icon { mask: url("../assets/skip_next.svg") center / contain no-repeat; }
-.stream__queue-summary[data-notification-icon="skip_previous"] .stream__queue-notification-icon { mask: url("../assets/skip_previous.svg") center / contain no-repeat; }
+.stream__queue-summary[data-notification-icon="play"] .stream__queue-notification-icon { mask: url("../assets/icons/play.svg") center / contain no-repeat; }
+.stream__queue-summary[data-notification-icon="profile"] .stream__queue-notification-icon { mask: url("../assets/icons/profile.svg") center / contain no-repeat; }
+.stream__queue-summary[data-notification-icon="pause"] .stream__queue-notification-icon { mask: url("../assets/icons/pause.svg") center / contain no-repeat; }
+.stream__queue-summary[data-notification-icon="trash"] .stream__queue-notification-icon { mask: url("../assets/icons/trash.svg") center / contain no-repeat; }
+.stream__queue-summary[data-notification-icon="repeat"] .stream__queue-notification-icon { mask: url("../assets/icons/repeat.svg") center / contain no-repeat; }
+.stream__queue-summary[data-notification-icon="send"] .stream__queue-notification-icon { mask: url("../assets/icons/send.svg") center / contain no-repeat; }
+.stream__queue-summary[data-notification-icon="volume"] .stream__queue-notification-icon { mask: url("../assets/icons/volume.svg") center / contain no-repeat; }
+.stream__queue-summary[data-notification-icon="volume_mute"] .stream__queue-notification-icon { mask: url("../assets/icons/volume_mute.svg") center / contain no-repeat; }
+.stream__queue-summary[data-notification-icon="heart"] .stream__queue-notification-icon { mask: url("../assets/icons/heart.svg") center / contain no-repeat; }
+.stream__queue-summary[data-notification-icon="heart_filled"] .stream__queue-notification-icon { mask: url("../assets/icons/heart_filled.svg") center / contain no-repeat; }
+.stream__queue-summary[data-notification-icon="skip_next"] .stream__queue-notification-icon { mask: url("../assets/icons/skip_next.svg") center / contain no-repeat; }
+.stream__queue-summary[data-notification-icon="skip_previous"] .stream__queue-notification-icon { mask: url("../assets/icons/skip_previous.svg") center / contain no-repeat; }
 
 .stream__queue[data-notification-only] .stream__queue-header {
   justify-content: center;
@@ -463,7 +463,7 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
   width: var(--space-4);
   height: var(--space-4);
   background-color: currentColor;
-  mask: url("../assets/trash.svg") center / contain no-repeat;
+  mask: url("../assets/icons/trash.svg") center / contain no-repeat;
 }
 
 .stream__queue-clear:hover,

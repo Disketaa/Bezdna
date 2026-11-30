@@ -1,12 +1,13 @@
-import shuffleUrl from "../assets/shuffle.svg?url";
-import playUrl from "../assets/play.svg?url";
-import pauseUrl from "../assets/pause.svg?url";
+import shuffleUrl from "../assets/icons/shuffle.svg?url";
+import playUrl from "../assets/icons/play.svg?url";
+import pauseUrl from "../assets/icons/pause.svg?url";
 import { Component } from "../core/component";
+import { t } from "../core/i18n";
 import { listenSearch, player, type AudioPeaks, type SearchArtist, type SearchItem, type Track } from "../core/ipc";
 import { GlowEnvelopeLoop } from "../core/peaks-envelope";
 import { syncScrollFade } from "../core/scroll-fade";
 import { PauseSpectrum } from "../components/pause-spectrum";
-import sendUrl from "../assets/send.svg?url";
+import sendUrl from "../assets/icons/send.svg?url";
 import "../styles/reactive-outline.css";
 import "../styles/scroll-fade.css";
 import { getCachedAvatarUrl } from "../core/cover";
@@ -24,7 +25,7 @@ template.innerHTML = `
     <search-input></search-input>
     <div class="search-view__popup" hidden>
       <div class="search-view__results">
-        <div class="search-view__history" aria-label="Недавние запросы" hidden></div>
+        <div class="search-view__history" aria-label="${t("recentSearches")}" hidden></div>
         <div class="search-view__status" role="status"></div>
         <div class="search-view__best"></div>
         <track-list class="search-view__best-track" animated></track-list>
@@ -147,7 +148,7 @@ export class SearchView extends Component {
           this.viewEl?.classList.remove("search-view--history");
           const history = this.querySelector<HTMLElement>(".search-view__history");
           if (history) history.hidden = true;
-          this.setStatus("Загрузка...");
+          this.setStatus(t("loading"));
           this.setOpen(true);
         } else {
           this.setOpen(false);
@@ -249,9 +250,9 @@ export class SearchView extends Component {
     this.artistGlow.setPlaying(playing && this.open);
     hero?.classList.toggle("search-view__artist-hero--playing", !!this.heroArtist && this.heroArtist.id === this.activeArtistId && (playing || this.artistPlaybackLoading));
     hero?.querySelector(".reactive-outline")?.classList.toggle("reactive-outline--playing", playing || this.artistPlaybackLoading && !!this.heroArtist && this.heroArtist.id === this.activeArtistId);
-    hero?.setAttribute("aria-label", `${playing ? "Пауза" : "Играть треки"}: ${this.heroArtist?.name ?? ""}`);
+    hero?.setAttribute("aria-label", `${t(playing ? "pause" : "playTracks")}: ${this.heroArtist?.name ?? ""}`);
     button?.setAttribute("icon", playing ? pauseUrl : playUrl);
-    button?.setAttribute("label", `${playing ? "Пауза" : "Играть"}: ${this.heroArtist?.name ?? ""}`);
+    button?.setAttribute("label", `${t(playing ? "pause" : "play")}: ${this.heroArtist?.name ?? ""}`);
     button?.toggleAttribute("toggled", playing);
     const nativeButton = button?.querySelector<HTMLButtonElement>(".icon-button");
     const spectrum = nativeButton?.querySelector<PauseSpectrum>("pause-spectrum");
@@ -322,7 +323,7 @@ export class SearchView extends Component {
     this.renderResults();
     this.completed = 0;
     this.yandexResolved = false;
-    this.setStatus("Загрузка...");
+    this.setStatus(t("loading"));
     this.setOpen(true);
     try {
       const unlisten = await listenSearch((update) => {
@@ -370,7 +371,7 @@ export class SearchView extends Component {
         this.tracks = [...previous, ...byId.values()].slice(0, 10);
         this.renderResults();
         const hasResults = this.tracks.length > 0 || this.heroArtist !== null;
-        this.setStatus(hasResults ? "" : this.completed < 2 ? "Загрузка..." : "Ничего не найдено");
+        this.setStatus(hasResults ? "" : t(this.completed < 2 ? "loading" : "notFound"));
       });
       if (requestId !== this.requestId) { unlisten(); return; }
       this.unlisten = unlisten;
@@ -380,14 +381,14 @@ export class SearchView extends Component {
       console.error("search failed", error);
       this.tracks = [];
       this.list?.setTracks([]);
-      this.setStatus("Поиск недоступен");
+      this.setStatus(t("searchUnavailable"));
     }
   }
 
   private setStatus(message: string): void {
     const status = this.querySelector<HTMLElement>(".search-view__status");
-    if (status) status.textContent = message === "Загрузка..." ? "" : message;
-    this.searchLoading = message === "Загрузка...";
+    if (status) status.textContent = message === t("loading") ? "" : message;
+    this.searchLoading = message === t("loading");
     this.syncLoading();
   }
 
@@ -421,7 +422,7 @@ export class SearchView extends Component {
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "search-view__history-remove";
-      remove.setAttribute("aria-label", `Удалить запрос: ${query}`);
+      remove.setAttribute("aria-label", t("removeQuery", { name: query }));
       remove.innerHTML = '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>';
       remove.addEventListener("click", () => {
         this.history = this.history.filter((item) => item !== query);
@@ -471,7 +472,7 @@ export class SearchView extends Component {
       this.popularList.setTracks(artistTracks);
     }
     const heading = this.querySelector<HTMLElement>(".search-view__track-heading");
-    if (heading) heading.textContent = !loadingArtist && visibleTracks.length && this.heroArtist ? "По названию" : "";
+    if (heading) heading.textContent = !loadingArtist && visibleTracks.length && this.heroArtist ? t("byTitle") : "";
     this.renderBest();
     const enqueueButton = this.querySelector<HTMLButtonElement>(".search-view__artist-enqueue .icon-button");
     if (enqueueButton) enqueueButton.disabled = loadingArtist || this.artistQueue().length === 0;
@@ -493,7 +494,7 @@ export class SearchView extends Component {
     hero.className = "search-view__artist-hero";
     hero.tabIndex = 0;
     hero.setAttribute("role", "button");
-    hero.setAttribute("aria-label", `Играть треки: ${artist.name}`);
+    hero.setAttribute("aria-label", `${t("playTracks")}: ${artist.name}`);
     hero.addEventListener("click", (event) => {
       if ((event.target as Element).closest("button, icon-button")) return;
       if (event.altKey) {
@@ -524,7 +525,7 @@ export class SearchView extends Component {
     toolbar.className = "search-view__artist-toolbar";
     const mode = document.createElement("div");
     mode.className = "search-view__artist-modes";
-    for (const [id, text] of [["popular", "Лучшие треки"], ["recent", "Последние треки"]] as const) {
+    for (const [id, text] of [["popular", t("topTracks")], ["recent", t("recentTracks")]] as const) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "search-view__filter";
@@ -544,7 +545,7 @@ export class SearchView extends Component {
     shuffle.className = "search-view__artist-shuffle";
     shuffle.setAttribute("ghost", "");
     shuffle.setAttribute("icon", shuffleUrl);
-    shuffle.setAttribute("label", "Перемешать треки");
+    shuffle.setAttribute("label", t("shuffleTracks"));
     shuffle.toggleAttribute("toggled", this.artistShuffle);
     shuffle.addEventListener("click", () => {
       this.artistShuffle = !this.artistShuffle;
@@ -555,7 +556,7 @@ export class SearchView extends Component {
     enqueue.className = "search-view__artist-enqueue";
     enqueue.setAttribute("ghost", "");
     enqueue.setAttribute("icon", sendUrl);
-    enqueue.setAttribute("label", "Добавить треки в очередь");
+    enqueue.setAttribute("label", t("addTracks"));
     enqueue.addEventListener("click", () => this.enqueueArtistQueue());
     mode.append(shuffle, enqueue);
     identity.append(label, mode);
@@ -589,7 +590,7 @@ export class SearchView extends Component {
     const added = this.dispatchEvent(new CustomEvent("track-enqueue", {
       detail: { tracks }, bubbles: true, composed: true, cancelable: true,
     }));
-    this.querySelector(".search-view__artist-enqueue")?.setAttribute("label", added ? "Треки добавлены в очередь" : "Недоступно в режиме радио");
+    this.querySelector(".search-view__artist-enqueue")?.setAttribute("label", t(added ? "tracksAdded" : "radioUnavailable"));
   }
 
   private saveArtistPreferences(): void {

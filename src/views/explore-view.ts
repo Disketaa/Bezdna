@@ -1,4 +1,5 @@
 import { Component } from "../core/component";
+import { t } from "../core/i18n";
 import { attachRange } from "../core/range";
 import { renderTrackTitle } from "../core/track-format";
 import {
@@ -20,34 +21,34 @@ template.innerHTML = `
       <radial-genre-selector></radial-genre-selector>
       <div class="explore-view__controls">
         <div class="explore-view__heading">
-          <span class="explore-view__mode-label">For You</span>
+          <span class="explore-view__mode-label">${t("forYou")}</span>
           <span class="explore-view__status" hidden></span>
         </div>
         <div class="explore-view__depth">
           <div class="explore-view__depth-head">
-            <span class="explore-view__depth-label">Discovery Depth</span>
+            <span class="explore-view__depth-label">${t("discoveryDepth")}</span>
             <span class="explore-view__depth-value">50</span>
           </div>
-          <div class="range explore-view__depth-range" role="slider" aria-label="Discovery Depth" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0">
+          <div class="range explore-view__depth-range" role="slider" aria-label="${t("discoveryDepth")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0">
             <div class="range__track">
               <div class="range__fill"></div>
             </div>
           </div>
         </div>
         <div class="explore-view__actions">
-          <button type="button" class="explore-view__start reveal-outline">Start Radio</button>
-          <button type="button" class="explore-view__deep reveal-outline" title="Higher novelty and underground discovery">Deep Discovery</button>
+          <button type="button" class="explore-view__start reveal-outline">${t("startRadio")}</button>
+          <button type="button" class="explore-view__deep reveal-outline" title="${t("deepHint")}">${t("deepDiscovery")}</button>
         </div>
       </div>
     </div>
 
     <div class="explore-view__feedback" hidden>
-      <button type="button" class="explore-view__fb-btn reveal-outline" data-fb="like">Like</button>
-      <button type="button" class="explore-view__fb-btn reveal-outline" data-fb="dislike">Dislike</button>
-      <button type="button" class="explore-view__fb-btn reveal-outline" data-fb="more_like_this">More like this</button>
-      <button type="button" class="explore-view__fb-btn reveal-outline" data-fb="less_like_this">Less like this</button>
-      <button type="button" class="explore-view__fb-btn reveal-outline" data-seed="track">Track Radio</button>
-      <button type="button" class="explore-view__fb-btn reveal-outline" data-seed="artist">Artist Radio</button>
+      <button type="button" class="explore-view__fb-btn reveal-outline" data-fb="like">${t("like")}</button>
+      <button type="button" class="explore-view__fb-btn reveal-outline" data-fb="dislike">${t("dislike")}</button>
+      <button type="button" class="explore-view__fb-btn reveal-outline" data-fb="more_like_this">${t("moreLike")}</button>
+      <button type="button" class="explore-view__fb-btn reveal-outline" data-fb="less_like_this">${t("lessLike")}</button>
+      <button type="button" class="explore-view__fb-btn reveal-outline" data-seed="track">${t("trackRadio")}</button>
+      <button type="button" class="explore-view__fb-btn reveal-outline" data-seed="artist">${t("artistRadio")}</button>
     </div>
 
     <div class="explore-view__queue"></div>
@@ -176,10 +177,10 @@ export class ExploreView extends Component {
     this.loading = loading;
     if (this.startBtn) {
       this.startBtn.disabled = loading;
-      this.startBtn.textContent = loading ? "Tuning..." : "Start Radio";
+      this.startBtn.textContent = t(loading ? "tuning" : "startRadio");
     }
     if (this.statusEl) {
-      const text = message ?? (loading ? "Exploring ListenBrainz graph..." : "");
+      const text = message ?? (loading ? t("exploringGraph") : "");
       this.statusEl.textContent = text;
       this.statusEl.hidden = !text;
     }
@@ -191,7 +192,7 @@ export class ExploreView extends Component {
     this.loading = false;
     if (this.startBtn) {
       this.startBtn.disabled = false;
-      this.startBtn.textContent = "Start Radio";
+      this.startBtn.textContent = t("startRadio");
     }
     this.sync();
   }
@@ -204,7 +205,7 @@ export class ExploreView extends Component {
 
   private updateModeHeading(seed: string): void {
     if (!this.modeLabelEl) return;
-    this.modeLabelEl.textContent = seed === "for_you" ? "For You" : `${seed} Radio`;
+    this.modeLabelEl.textContent = seed === "for_you" ? t("forYou") : t("genreRadio", { name: seed });
   }
 
   private dispatchStartRadio(mode: RadioMode): void {
@@ -219,7 +220,7 @@ export class ExploreView extends Component {
 
   private sync(): void {
     if (this.statusEl) {
-      const msg = this.snapshot?.status_message ?? (this.loading ? "Exploring..." : "");
+      const msg = this.snapshot?.status_message ?? (this.loading ? t("exploring") : "");
       this.statusEl.textContent = msg;
       this.statusEl.hidden = !msg;
     }

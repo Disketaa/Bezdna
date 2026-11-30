@@ -1,4 +1,5 @@
 import { Component } from "../core/component";
+import { t } from "../core/i18n";
 import { windowControls } from "../core/ipc";
 import "./window-titlebar.css";
 
@@ -23,15 +24,15 @@ template.innerHTML = `
       <span class="titlebar__title" data-tauri-drag-region>MusicStreamer</span>
     </div>
     <div class="titlebar__controls">
-      <button class="titlebar__btn titlebar__btn--minimize" type="button" aria-label="Minimize" title="Minimize">
+      <button class="titlebar__btn titlebar__btn--minimize" type="button" aria-label="${t("minimize")}" title="${t("minimize")}">
         <svg class="titlebar__icon" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round">
           <path d="M2 6h8" />
         </svg>
       </button>
-      <button class="titlebar__btn titlebar__btn--maximize" type="button" aria-label="Maximize" title="Maximize">
+      <button class="titlebar__btn titlebar__btn--maximize" type="button" aria-label="${t("maximize")}" title="${t("maximize")}">
         ${MAXIMIZE_ICON}
       </button>
-      <button class="titlebar__btn titlebar__btn--close" type="button" aria-label="Close" title="Close">
+      <button class="titlebar__btn titlebar__btn--close" type="button" aria-label="${t("close")}" title="${t("close")}">
         <svg class="titlebar__icon" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round">
           <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" />
         </svg>
@@ -113,7 +114,7 @@ export class WindowTitlebar extends Component {
     this.toggleAttribute("maximized", maximized);
     if (!this.maximizeBtn) return;
     this.maximizeBtn.innerHTML = maximized ? RESTORE_ICON : MAXIMIZE_ICON;
-    const label = maximized ? "Restore" : "Maximize";
+    const label = t(maximized ? "restore" : "maximize");
     this.maximizeBtn.setAttribute("aria-label", label);
     this.maximizeBtn.setAttribute("title", label);
   }

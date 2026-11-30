@@ -1,5 +1,6 @@
-import searchUrl from "../assets/search.svg?url";
+import searchUrl from "../assets/icons/search.svg?url";
 import { Component } from "../core/component";
+import { t } from "../core/i18n";
 import "./search-input.css";
 
 import { closeIcon } from "./close-icon";
@@ -8,9 +9,9 @@ const template = document.createElement("template");
 template.innerHTML = `
   <div class="search-input__box reveal-outline">
     <span class="search-input__icon" aria-hidden="true"></span>
-    <input class="search-input__field" type="text" placeholder="Search" aria-label="Search tracks" />
-    <kbd class="search-input__shortcut" title="Press Ctrl+K to open search">Ctrl K</kbd>
-    <button class="search-input__clear" type="button" aria-label="Clear search" hidden>
+    <input class="search-input__field" type="text" placeholder="${t("search")}" aria-label="${t("searchTracks")}" />
+    <kbd class="search-input__shortcut" title="${t("searchShortcut")}">${t("searchKeys")}</kbd>
+    <button class="search-input__clear" type="button" aria-label="${t("clearSearch")}" hidden>
       ${closeIcon}
     </button>
   </div>

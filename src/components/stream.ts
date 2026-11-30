@@ -1,4 +1,5 @@
 import { Component } from "../core/component";
+import { t, trackCount } from "../core/i18n";
 import type { AudioPeaks, Track } from "../core/ipc";
 import "./music-card";
 import type { MusicCard } from "./music-card";
@@ -88,18 +89,18 @@ export class Stream extends Component {
       summary.className = "stream__queue-summary";
       summary.innerHTML = '<span class="stream__queue-summary-icon"><svg class="stream__queue-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 10L8 6L12 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg><span class="stream__queue-notification-icon" aria-hidden="true"></span></span><span class="stream__queue-summary-content"><span class="stream__queue-summary-text"></span><span class="stream__queue-notification" role="status" aria-live="polite"></span></span>';
       summary.setAttribute("aria-expanded", "false");
-      summary.setAttribute("aria-label", "Показать всю очередь");
+      summary.setAttribute("aria-label", t("showQueue"));
       summary.addEventListener("click", () => this.toggleQueue());
       const clear = document.createElement("button");
       clear.type = "button";
       clear.className = "stream__queue-clear";
-      clear.innerHTML = '<span class="stream__queue-clear-label">Очистить</span><span class="stream__queue-clear-confirm" aria-hidden="true">Подтвердить очистку</span><span class="stream__queue-clear-icon" aria-hidden="true"></span>';
-      clear.setAttribute("aria-label", "Очистить очередь");
+      clear.innerHTML = `<span class="stream__queue-clear-label">${t("clear")}</span><span class="stream__queue-clear-confirm" aria-hidden="true">${t("confirmClear")}</span><span class="stream__queue-clear-icon" aria-hidden="true"></span>`;
+      clear.setAttribute("aria-label", t("clearQueue"));
       const resetClear = () => {
         if (this.clearConfirmTimer !== null) window.clearTimeout(this.clearConfirmTimer);
         this.clearConfirmTimer = null;
         clear.classList.remove("stream__queue-clear--confirming");
-        clear.setAttribute("aria-label", "Очистить очередь");
+        clear.setAttribute("aria-label", t("clearQueue"));
       };
       clear.addEventListener("blur", resetClear);
       clear.addEventListener("click", () => {
@@ -109,7 +110,7 @@ export class Stream extends Component {
           return;
         }
         clear.classList.add("stream__queue-clear--confirming");
-        clear.setAttribute("aria-label", "Подтвердить очистку очереди");
+        clear.setAttribute("aria-label", t("confirmClearQueue"));
         this.clearConfirmTimer = window.setTimeout(resetClear, 5000);
       });
       this.queueHeader.append(summary, clear);
@@ -179,7 +180,7 @@ export class Stream extends Component {
     const notification = this.queueHeader?.querySelector(".stream__queue-notification");
     if (notification) notification.textContent = "";
     this.queueHeader?.querySelector(".stream__queue-clear")?.classList.remove("stream__queue-clear--confirming");
-    this.queueHeader?.querySelector(".stream__queue-clear")?.setAttribute("aria-label", "Очистить очередь");
+    this.queueHeader?.querySelector(".stream__queue-clear")?.setAttribute("aria-label", t("clearQueue"));
     this.queueResizeObserver?.disconnect();
     this.queueResizeObserver = null;
     if (this.virtualFrame !== null) cancelAnimationFrame(this.virtualFrame);
@@ -260,21 +261,19 @@ export class Stream extends Component {
   notifyTracksAdded(count: number): void {
     this.queueNotificationAddedCount += count;
     const total = this.queueNotificationAddedCount;
-    const suffix = total % 10 === 1 && total % 100 !== 11 ? "трек" : total % 10 >= 2 && total % 10 <= 4 && (total % 100 < 12 || total % 100 > 14) ? "трека" : "треков";
-    this.showQueueNotification(`+${total} ${suffix}`, "send");
+    this.showQueueNotification(`+${trackCount(total)}`, "send");
   }
 
   private syncQueueSummary(): void {
     const summary = this.queueHeader?.querySelector<HTMLElement>(".stream__queue-summary-text");
     if (summary) {
       const count = this.tracks.length;
-      const suffix = count % 10 === 1 && count % 100 !== 11 ? "трек" : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14) ? "трека" : "треков";
       const currentDuration = Math.max(0, this.tracks[this.activeIndex]?.duration_ms || 0);
       const remainingMinutes = Math.ceil(Math.max(0, this.remainingDurationMs - Math.min(this.queuePositionMs, currentDuration)) / 60000);
       const hours = Math.floor(remainingMinutes / 60);
       const minutes = remainingMinutes % 60;
-      const duration = hours > 0 ? `${hours} ч ${minutes} мин` : `${minutes} мин`;
-      const text = `${count} ${suffix} \u2022 ${duration}`;
+      const duration = hours > 0 ? t("durationHours", { hours, minutes }) : t("durationMinutes", { minutes });
+      const text = `${trackCount(count)} \u2022 ${duration}`;
       if (summary.textContent !== text) summary.textContent = text;
     }
   }
@@ -320,7 +319,7 @@ export class Stream extends Component {
     this.queueEl?.classList.toggle("stream__queue--expanded", this.expanded);
     const summary = this.queueHeader?.querySelector<HTMLButtonElement>(".stream__queue-summary");
     summary?.setAttribute("aria-expanded", String(this.expanded));
-    summary?.setAttribute("aria-label", this.expanded ? "Свернуть очередь" : "Показать всю очередь");
+    summary?.setAttribute("aria-label", t(this.expanded ? "collapseQueue" : "showQueue"));
     if (this.expanded && this.activeIndex >= 0 && this.queueEl) {
       const style = getComputedStyle(this.queueEl);
       const rowHeight = parseFloat(style.getPropertyValue("--queue-expanded-card-height")) || 64;
@@ -932,7 +931,7 @@ export class Stream extends Component {
       summary.disabled = !canExpand;
       if (canExpand) {
         summary.setAttribute("aria-expanded", String(this.expanded));
-        summary.setAttribute("aria-label", this.expanded ? "Свернуть очередь" : "Показать всю очередь");
+        summary.setAttribute("aria-label", t(this.expanded ? "collapseQueue" : "showQueue"));
       } else {
         summary.removeAttribute("aria-expanded");
         summary.removeAttribute("aria-label");
@@ -1045,7 +1044,7 @@ export class Stream extends Component {
         remove.type = "button";
         remove.className = "stream__card-remove";
         remove.innerHTML = closeIcon;
-        remove.setAttribute("aria-label", `Удалить из очереди: ${track.title}`);
+        remove.setAttribute("aria-label", t("removeFromQueue", { name: track.title }));
         remove.addEventListener("click", (event) => {
           event.stopPropagation();
           const currentIndex = Number(card.dataset.queueIndex);
@@ -1063,7 +1062,7 @@ export class Stream extends Component {
         });
         card.append(remove);
       }
-      card.querySelector<HTMLButtonElement>(".stream__card-remove")?.setAttribute("aria-label", `Удалить из очереди: ${track.title}`);
+      card.querySelector<HTMLButtonElement>(".stream__card-remove")?.setAttribute("aria-label", t("removeFromQueue", { name: track.title }));
       nextMounted.set(key, card);
       return card;
     });
@@ -1082,7 +1081,7 @@ export class Stream extends Component {
       count.textContent = String(hiddenUpcoming.length);
       button.append(count);
       button.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 10L8 6L12 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>');
-      button.setAttribute("aria-label", `Показать всю очередь: следующих треков скрыто ${hiddenUpcoming.length}`);
+      button.setAttribute("aria-label", t("hiddenTracks", { count: hiddenUpcoming.length }));
       button.addEventListener("click", () => this.setExpanded(true));
       overflow.append(button);
     }

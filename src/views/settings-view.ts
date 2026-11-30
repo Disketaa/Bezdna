@@ -1,4 +1,5 @@
 import { Component } from "../core/component";
+import { getLanguage, setLanguage, t } from "../core/i18n";
 import {
   player,
   type AudioSettings,
@@ -17,105 +18,113 @@ const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
 };
 
 const TARGET_PRESETS = [
-  { label: "Quiet", lufs: -19, caption: "-19 LUFS" },
-  { label: "Balanced", lufs: -14, caption: "-14 LUFS" },
-  { label: "Loud", lufs: -11, caption: "-11 LUFS" },
+  { label: t("quiet"), lufs: -19, caption: t("quietLufs") },
+  { label: t("balanced"), lufs: -14, caption: t("balancedLufs") },
+  { label: t("loud"), lufs: -11, caption: t("loudLufs") },
 ] as const;
 
 const template = document.createElement("template");
 template.innerHTML = `
   <div class="settings-view">
-    <h2 class="settings-view__title">Audio</h2>
+    <h2 class="settings-view__title">${t("language")}</h2>
+    <div class="settings-view__section">
+      <label class="settings-view__label" for="interface-language">${t("language")}</label>
+      <select id="interface-language" class="settings-view__input">
+        <option value="ru">${t("russian")}</option>
+        <option value="en">${t("english")}</option>
+      </select>
+    </div>
+    <h2 class="settings-view__title">${t("audio")}</h2>
 
     <div class="settings-view__section">
       <div class="settings-view__toggle-row">
         <div class="settings-view__toggle-copy">
-          <label class="settings-view__label" for="audio-norm-toggle">Loudness Normalization</label>
-          <span class="settings-view__hint">Consistent perceived volume across tracks using ITU-R BS.1770.</span>
+          <label class="settings-view__label" for="audio-norm-toggle">${t("normalization")}</label>
+          <span class="settings-view__hint">${t("normalizationHint")}</span>
         </div>
         <input id="audio-norm-toggle" class="settings-view__switch" type="checkbox" checked />
       </div>
 
       <div class="settings-view__field">
-        <span class="settings-view__label">Loudness Target</span>
-        <div class="settings-view__segmented" role="radiogroup" aria-label="Loudness Target">
+        <span class="settings-view__label">${t("target")}</span>
+        <div class="settings-view__segmented" role="radiogroup" aria-label="${t("target")}">
           <button type="button" class="settings-view__seg-btn" data-lufs="-19">
-            <span>Quiet</span>
-            <span class="settings-view__seg-sub">-19 LUFS</span>
+            <span>${t("quiet")}</span>
+            <span class="settings-view__seg-sub">${t("quietLufs")}</span>
           </button>
           <button type="button" class="settings-view__seg-btn" data-lufs="-14">
-            <span>Balanced</span>
-            <span class="settings-view__seg-sub">-14 LUFS</span>
+            <span>${t("balanced")}</span>
+            <span class="settings-view__seg-sub">${t("balancedLufs")}</span>
           </button>
           <button type="button" class="settings-view__seg-btn" data-lufs="-11">
-            <span>Loud</span>
-            <span class="settings-view__seg-sub">-11 LUFS</span>
+            <span>${t("loud")}</span>
+            <span class="settings-view__seg-sub">${t("loudLufs")}</span>
           </button>
         </div>
       </div>
 
       <div class="settings-view__field">
-        <span class="settings-view__label">Normalization Strength</span>
-        <div class="settings-view__segmented" role="radiogroup" aria-label="Normalization Strength">
+        <span class="settings-view__label">${t("strength")}</span>
+        <div class="settings-view__segmented" role="radiogroup" aria-label="${t("strength")}">
           <button type="button" class="settings-view__seg-btn settings-view__strength-btn" data-strength="1">
             <span>100%</span>
-            <span class="settings-view__seg-sub">Full</span>
+            <span class="settings-view__seg-sub">${t("full")}</span>
           </button>
           <button type="button" class="settings-view__seg-btn settings-view__strength-btn" data-strength="0.5">
             <span>50%</span>
-            <span class="settings-view__seg-sub">Gentle</span>
+            <span class="settings-view__seg-sub">${t("gentle")}</span>
           </button>
           <button type="button" class="settings-view__seg-btn settings-view__strength-btn" data-strength="0.25">
             <span>25%</span>
-            <span class="settings-view__seg-sub">Subtle</span>
+            <span class="settings-view__seg-sub">${t("subtle")}</span>
           </button>
         </div>
       </div>
 
       <div class="settings-view__toggle-row">
         <div class="settings-view__toggle-copy">
-          <label class="settings-view__label" for="audio-clip-toggle">Prevent Clipping</label>
-          <span class="settings-view__hint">Caps gain using measured true-peak headroom without compression.</span>
+          <label class="settings-view__label" for="audio-clip-toggle">${t("clipping")}</label>
+          <span class="settings-view__hint">${t("clippingHint")}</span>
         </div>
         <input id="audio-clip-toggle" class="settings-view__switch" type="checkbox" checked />
       </div>
     </div>
 
-    <h2 class="settings-view__title">Music Services</h2>
+    <h2 class="settings-view__title">${t("services")}</h2>
     <div class="settings-view__section">
-      <span class="settings-view__label">Yandex Music</span>
-      <span class="settings-view__hint" id="yandex-status" role="status">Checking connection...</span>
+      <span class="settings-view__label">${t("yandexMusic")}</span>
+      <span class="settings-view__hint" id="yandex-status" role="status">${t("checking")}</span>
       <div id="yandex-code" class="settings-view__field" hidden>
         <div class="settings-view__yandex-instruction">
-          <span class="settings-view__hint">Open this address and enter the code:</span>
+          <span class="settings-view__hint">${t("enterCode")}</span>
           <a id="yandex-url" class="settings-view__yandex-link" href="#"></a>
         </div>
         <div class="settings-view__yandex-code-row">
-          <input id="yandex-user-code" class="settings-view__yandex-code" type="text" readonly aria-label="Yandex verification code" />
-          <button type="button" id="yandex-copy-code" class="settings-view__clear">Copy</button>
+          <input id="yandex-user-code" class="settings-view__yandex-code" type="text" readonly aria-label="${t("verificationCode")}" />
+          <button type="button" id="yandex-copy-code" class="settings-view__clear">${t("copy")}</button>
         </div>
         <span id="yandex-action-hint" class="settings-view__hint" role="status"></span>
       </div>
       <div class="settings-view__row">
-        <button type="button" id="yandex-connect" class="settings-view__save">Connect</button>
-        <button type="button" id="yandex-disconnect" class="settings-view__clear">Disconnect</button>
+        <button type="button" id="yandex-connect" class="settings-view__save">${t("connect")}</button>
+        <button type="button" id="yandex-disconnect" class="settings-view__clear">${t("disconnect")}</button>
       </div>
     </div>
 
-    <h2 class="settings-view__title">Discovery Settings</h2>
+    <h2 class="settings-view__title">${t("discovery")}</h2>
 
     <div class="settings-view__section">
-      <label class="settings-view__label" for="listenbrainz-token">ListenBrainz User Token (Optional)</label>
+      <label class="settings-view__label" for="listenbrainz-token">${t("token")}</label>
       <div class="settings-view__row">
-        <input id="listenbrainz-token" class="settings-view__input" type="password" autocomplete="off" placeholder="Optional ListenBrainz token" />
-        <button type="button" id="listenbrainz-save" class="settings-view__save">Save</button>
-        <button type="button" id="listenbrainz-clear" class="settings-view__clear">Clear</button>
+        <input id="listenbrainz-token" class="settings-view__input" type="password" autocomplete="off" placeholder="${t("tokenPlaceholder")}" />
+        <button type="button" id="listenbrainz-save" class="settings-view__save">${t("save")}</button>
+        <button type="button" id="listenbrainz-clear" class="settings-view__clear">${t("clear")}</button>
       </div>
       <span class="settings-view__hint" id="listenbrainz-hint"></span>
     </div>
 
     <div class="settings-view__section">
-      <span class="settings-view__label">Local Taste Profile</span>
+      <span class="settings-view__label">${t("profile")}</span>
       <span class="settings-view__stats"></span>
     </div>
   </div>
@@ -153,6 +162,12 @@ export class SettingsView extends Component {
     this.rendered = true;
     const fragment = template.content.cloneNode(true) as DocumentFragment;
     this.appendChild(fragment);
+
+    const language = this.querySelector<HTMLSelectElement>("#interface-language");
+    if (language) {
+      language.value = getLanguage();
+      language.addEventListener("change", () => setLanguage(language.value === "en" ? "en" : "ru"));
+    }
 
     this.inputEl = this.querySelector<HTMLInputElement>("#listenbrainz-token");
     this.saveBtn = this.querySelector<HTMLButtonElement>("#listenbrainz-save");
@@ -221,7 +236,7 @@ export class SettingsView extends Component {
       event.preventDefault();
       void player.yandexAuthOpenBrowser().catch(() => {
         const hint = this.querySelector<HTMLElement>("#yandex-action-hint");
-        if (hint) hint.textContent = "Could not open the browser. Open the address manually.";
+        if (hint) hint.textContent = t("browserError");
       });
     });
     this.querySelector<HTMLButtonElement>("#yandex-copy-code")?.addEventListener("click", () => {
@@ -258,7 +273,7 @@ export class SettingsView extends Component {
   }
 
   private showYandexError(): void {
-    this.showYandex({ status: "error", message: "Could not access Yandex Music authorization or secure storage.", verification_url: null, user_code: null });
+    this.showYandex({ status: "error", message: t("authError"), verification_url: null, user_code: null });
   }
 
   private async copyYandexCode(): Promise<void> {
@@ -267,11 +282,11 @@ export class SettingsView extends Component {
     if (!input?.value) return;
     try {
       await navigator.clipboard.writeText(input.value);
-      if (hint) hint.textContent = "Code copied.";
+      if (hint) hint.textContent = t("copied");
     } catch {
       input.focus();
       input.select();
-      if (hint) hint.textContent = "Copy unavailable. The code is selected for manual copying.";
+      if (hint) hint.textContent = t("copyError");
     }
   }
 
@@ -282,7 +297,10 @@ export class SettingsView extends Component {
     const userCode = this.querySelector<HTMLInputElement>("#yandex-user-code");
     const connect = this.querySelector<HTMLButtonElement>("#yandex-connect");
     const disconnect = this.querySelector<HTMLButtonElement>("#yandex-disconnect");
-    if (message) message.textContent = status.message;
+    if (message) {
+      const labels = { idle: "authIdle", starting: "authStarting", pending: "authPending", connected: "authConnected" } as const;
+      message.textContent = status.status === "error" ? status.message : t(labels[status.status]);
+    }
     if (code) code.hidden = status.status !== "pending";
     if (link) {
       link.textContent = status.verification_url ?? "";
@@ -296,7 +314,7 @@ export class SettingsView extends Component {
     if (connect) connect.disabled = status.status === "starting" || status.status === "pending" || status.status === "connected";
     if (disconnect) {
       disconnect.disabled = status.status === "idle";
-      disconnect.textContent = status.status === "starting" || status.status === "pending" ? "Cancel and disconnect" : "Disconnect";
+      disconnect.textContent = t(status.status === "starting" || status.status === "pending" ? "cancelDisconnect" : "disconnect");
     }
     clearTimeout(this.yandexTimer);
     if (status.status === "starting" || status.status === "pending") {
@@ -362,18 +380,18 @@ export class SettingsView extends Component {
         }),
       );
     } catch (err) {
-      if (this.hintEl) this.hintEl.textContent = `Save failed: ${String(err)}`;
+      if (this.hintEl) this.hintEl.textContent = `${t("saveError")}: ${String(err)}`;
     }
   }
 
   private applySnapshot(snap: RecommendationSettingsSnapshot): void {
     if (this.hintEl) {
       this.hintEl.textContent = snap.has_optional_token
-        ? `Optional token active (${snap.token_hint ?? "configured"}). Stored locally; never logged.`
-        : "Not required — core ListenBrainz discovery works without an account. Optional token enables prompt LB Radio and metadata lookup.";
+        ? t("tokenActive", { hint: snap.token_hint ?? t("configured") })
+        : t("tokenOptional");
     }
     if (this.statsEl) {
-      this.statsEl.textContent = `${snap.liked_tracks} liked · ${snap.disliked_tracks} disliked · ${snap.known_artists} artists · ${snap.listening_events} plays · ${snap.cooldown_days}d cooldown`;
+      this.statsEl.textContent = t("stats", { liked: snap.liked_tracks, disliked: snap.disliked_tracks, artists: snap.known_artists, plays: snap.listening_events, days: snap.cooldown_days });
     }
   }
 }

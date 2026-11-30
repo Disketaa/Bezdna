@@ -1,4 +1,4 @@
-import vinylSvg from "../assets/vynil.svg?raw";
+import vinylSvg from "../assets/icons/vynil.svg?raw";
 import {
   extractPaletteFromImageData,
   rgbToRgba,

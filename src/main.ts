@@ -6,10 +6,12 @@ import "@fontsource/inter/cyrillic-400.css";
 import "@fontsource/inter/cyrillic-500.css";
 import "@fontsource/inter/cyrillic-600.css";
 import "@fontsource/inter/cyrillic-700.css";
-import globeUrl from "./assets/globe.svg?url";
-import signalUrl from "./assets/signal.svg?url";
+import globeUrl from "./assets/icons/globe.svg?url";
+import signalUrl from "./assets/icons/signal.svg?url";
+import settingsUrl from "./assets/icons/settings.svg?url";
 import "./styles/base.css";
 import { shuffleUpcoming } from "./core/shuffle-queue";
+import { t } from "./core/i18n";
 import { stepQueuedSkip } from "./core/queue-navigation";
 import "./styles/reveal-outline.css";
 import "./views/layout.css";
@@ -205,8 +207,8 @@ if (app) {
   const sidebar = document.createElement("nav");
   sidebar.className = "sidebar";
   const primaryTabs: Array<{ id: TabId; label: string; icon?: string }> = [
-    { id: "stream", label: "Stream", icon: signalUrl },
-    { id: "explore", label: "Explore", icon: globeUrl },
+    { id: "stream", label: t("stream"), icon: signalUrl },
+    { id: "explore", label: t("explore"), icon: globeUrl },
   ];
   const tabButtons = new Map<TabId, HTMLButtonElement>();
   const setTab = (nextId: TabId): void => {
@@ -244,7 +246,12 @@ if (app) {
   const settingsBtn = document.createElement("button");
   settingsBtn.className = "sidebar__item reveal-outline";
   settingsBtn.type = "button";
-  settingsBtn.textContent = "Settings";
+  const settingsIcon = document.createElement("span");
+  settingsIcon.className = "sidebar__icon";
+  settingsIcon.setAttribute("aria-hidden", "true");
+  settingsIcon.style.maskImage = `url("${settingsUrl}")`;
+  settingsIcon.style.webkitMaskImage = `url("${settingsUrl}")`;
+  settingsBtn.append(settingsIcon, document.createTextNode(t("settings")));
   settingsBtn.addEventListener("click", () => setTab("settings"));
   tabButtons.set("settings", settingsBtn);
   sidebar.appendChild(settingsBtn);
@@ -279,8 +286,8 @@ if (app) {
     if (genreTimer !== null) window.clearTimeout(genreTimer);
     genreTimer = null;
     ++coverRequestId;
-    meta.setAttribute("title", "No track playing");
-    meta.setAttribute("author", "Search a track or start radio");
+    meta.setAttribute("title", t("noTrack"));
+    meta.setAttribute("author", t("findTrack"));
     meta.removeAttribute("year");
     meta.removeAttribute("tracks");
     meta.setPlaying(false);
@@ -356,7 +363,7 @@ if (app) {
     nowPlaying.setAttribute("artist", track.artist);
     meta.setAttribute("title", track.title);
     meta.setAttribute("author", track.artist);
-    const initialGenre = track.genres?.[0] || "Music";
+    const initialGenre = track.genres?.[0] || t("music");
     cover.setAttribute("genre", initialGenre);
     meta.removeAttribute("year");
     meta.removeAttribute("tracks");
@@ -395,7 +402,7 @@ if (app) {
           track.recording_mbid = resolved.recording_mbid;
         }
         if (requestId === coverRequestId && currentTrack?.id === track.id) {
-          cover.setAttribute("genre", resolved.genres[0] || track.genres?.[0] || "Music");
+          cover.setAttribute("genre", resolved.genres[0] || track.genres?.[0] || t("music"));
         }
       })
         .catch(() => {});
@@ -719,7 +726,7 @@ if (app) {
       history = [];
     }
     syncStreamQueue();
-    if (detail.queue) stream.showQueueNotification("Плейлист запущен", "profile");
+    if (detail.queue) stream.showQueueNotification(t("playlistStarted"), "profile");
     playTrackItem(detail.track);
   });
 
@@ -807,7 +814,7 @@ if (app) {
     void player.stop().catch(() => {});
     clearNowPlaying();
     syncStreamQueue();
-    stream.showQueueNotification("Очередь очищена", "trash");
+    stream.showQueueNotification(t("queueCleared"), "trash");
     saveSession();
   });
 
@@ -913,7 +920,7 @@ if (app) {
     const liked = (event as CustomEvent<{ liked: boolean }>).detail.liked;
     if (currentTrack) {
       likedOverride.set(currentTrack.id, liked);
-      stream.showQueueNotification(liked ? "Трек понравился" : "Отметка снята", liked ? "heart_filled" : "heart");
+      stream.showQueueNotification(t(liked ? "trackLiked" : "likeRemoved"), liked ? "heart_filled" : "heart");
     }
     if (liked) {
       sendTrackFeedback("like");
@@ -938,7 +945,7 @@ if (app) {
   transport.addEventListener("transport-toggle", (event) => {
     cancelQueuedSkip();
     const detail = (event as CustomEvent<{ playing: boolean }>).detail;
-    if (currentTrack) stream.showQueueNotification(detail.playing ? "Воспроизведение" : "Пауза", detail.playing ? "play" : "pause");
+    if (currentTrack) stream.showQueueNotification(t(detail.playing ? "playback" : "pause"), detail.playing ? "play" : "pause");
     if (detail.playing) {
       if (pendingRestorePlay && currentTrack && lastStatus === "idle") {
         resumeRestoredTrack();
@@ -966,7 +973,7 @@ if (app) {
   const togglePlayback = (): void => {
     cancelQueuedSkip();
     if (!currentTrack) return;
-    stream.showQueueNotification(isPlaying ? "Пауза" : "Воспроизведение", isPlaying ? "pause" : "play");
+    stream.showQueueNotification(t(isPlaying ? "pause" : "playback"), isPlaying ? "pause" : "play");
     if (isPlaying) {
       void player.pause();
     } else if (pendingRestorePlay && lastStatus === "idle") {
@@ -980,7 +987,7 @@ if (app) {
 
   const queueSkip = (dir: 1 | -1): void => {
     if (queue.length === 0) return;
-    stream.showQueueNotification(dir === 1 ? "Следующий трек" : "Предыдущий трек", dir === 1 ? "skip_next" : "skip_previous");
+    stream.showQueueNotification(t(dir === 1 ? "nextTrack" : "previousTrack"), dir === 1 ? "skip_next" : "skip_previous");
     pendingSkip = stepQueuedSkip(queue, pendingSkip ?? { index: queueIndex, history, seekToStart: false }, dir, repeat);
     renderStreamQueue(pendingSkip.index);
     if (skipTimer) window.clearTimeout(skipTimer);
@@ -1010,7 +1017,7 @@ if (app) {
     currentMuted = next <= 0;
     volume.setAttribute("volume", String(next));
     volume.toggleAttribute("muted", currentMuted);
-    stream.showQueueNotification(currentMuted ? "Звук выключен" : `Громкость: ${Math.round(next * 100)}%`, currentMuted ? "volume_mute" : "volume");
+    stream.showQueueNotification(currentMuted ? t("muted") : t("volume", { value: Math.round(next * 100) }), currentMuted ? "volume_mute" : "volume");
     saveSession();
     void player.setVolume(currentMuted ? 0 : currentVolume);
   };
@@ -1180,13 +1187,13 @@ if (app) {
     prefetchedForIndex = -1;
     prefetchNext();
     syncStreamQueue();
-    stream.showQueueNotification("Очередь перемешана", "shuffle");
+    stream.showQueueNotification(t("queueShuffled"), "shuffle");
     saveSession();
   });
 
   transport.addEventListener("transport-repeat", (event) => {
     repeat = (event as CustomEvent<{ active: boolean }>).detail.active;
-    stream.showQueueNotification(repeat ? "Повтор трека включён" : "Повтор трека выключен", "repeat");
+    stream.showQueueNotification(t(repeat ? "repeatOn" : "repeatOff"), "repeat");
     saveSession();
   });
 
@@ -1210,7 +1217,7 @@ if (app) {
     const detail = (event as CustomEvent<{ volume: number }>).detail;
     currentVolume = detail.volume;
     currentMuted = detail.volume <= 0;
-    stream.showQueueNotification(currentMuted ? "Звук выключен" : `Громкость: ${Math.round(detail.volume * 100)}%`, currentMuted ? "volume_mute" : "volume");
+    stream.showQueueNotification(currentMuted ? t("muted") : t("volume", { value: Math.round(detail.volume * 100) }), currentMuted ? "volume_mute" : "volume");
     saveSession();
     void player.setVolume(detail.volume);
   });
@@ -1221,7 +1228,7 @@ if (app) {
     if (!detail.muted && detail.volume > 0) {
       currentVolume = detail.volume;
     }
-    stream.showQueueNotification(currentMuted ? "Звук выключен" : `Громкость: ${Math.round(currentVolume * 100)}%`, currentMuted ? "volume_mute" : "volume");
+    stream.showQueueNotification(currentMuted ? t("muted") : t("volume", { value: Math.round(currentVolume * 100) }), currentMuted ? "volume_mute" : "volume");
     saveSession();
     void player.setVolume(detail.muted ? 0 : currentVolume);
   });

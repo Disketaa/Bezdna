@@ -1,20 +1,21 @@
 import { Component } from "../core/component";
+import { t } from "../core/i18n";
 import { getCachedAvatarUrl, getCachedCoverUrl } from "../core/cover";
 import type { StreamFailureKind, Track } from "../core/ipc";
 import { renderTrackTitle } from "../core/track-format";
-import sendUrl from "../assets/send.svg?url";
+import sendUrl from "../assets/icons/send.svg?url";
 import "./author-avatar";
 import type { AuthorAvatar } from "./author-avatar";
 import "./track-row.css";
 
 const BADGE_LABELS: Record<StreamFailureKind, string> = {
-  unsupported_format: "Unsupported",
-  preview_only: "Preview only",
-  drm_protected: "DRM protected",
-  private_track: "Private",
-  region_restricted: "Region blocked",
-  third_party_playback_disabled: "Playback disabled",
-  network_failure: "Unavailable",
+  unsupported_format: t("unsupported"),
+  preview_only: t("previewOnly"),
+  drm_protected: t("drm"),
+  private_track: t("privateTrack"),
+  region_restricted: t("regionBlocked"),
+  third_party_playback_disabled: t("playbackDisabled"),
+  network_failure: t("unavailable"),
 };
 
 const template = document.createElement("template");
@@ -28,7 +29,7 @@ template.innerHTML = `
       <author-avatar class="track-row__avatar" hidden></author-avatar>
     </span>
   </button>
-  <button class="track-row__enqueue" type="button" aria-label="Добавить в очередь" title="Добавить в очередь">
+  <button class="track-row__enqueue" type="button" aria-label="${t("addQueue")}" title="${t("addQueue")}">
     <span class="track-row__enqueue-icon" aria-hidden="true"></span>
   </button>
 `;
@@ -105,7 +106,7 @@ export class TrackRow extends Component {
       detail: { track: this.track }, bubbles: true, composed: true, cancelable: true,
     }));
     if (this.enqueueEl) {
-      const message = added ? "Добавлено в очередь" : "Недоступно в режиме радио";
+      const message = t(added ? "addedQueue" : "radioUnavailable");
       this.enqueueEl.title = message;
       this.enqueueEl.setAttribute("aria-label", message);
     }
@@ -165,8 +166,8 @@ export class TrackRow extends Component {
     const unavailable = this.track?.playable === false;
     if (this.enqueueEl) {
       this.enqueueEl.disabled = unavailable;
-      this.enqueueEl.title = "Добавить в очередь";
-      this.enqueueEl.setAttribute("aria-label", "Добавить в очередь");
+      this.enqueueEl.title = t("addQueue");
+      this.enqueueEl.setAttribute("aria-label", t("addQueue"));
     }
     if (this.titleEl) {
       if (this.track) {
@@ -185,7 +186,7 @@ export class TrackRow extends Component {
     if (this.badgeEl) {
       if (unavailable) {
         const kind = this.track?.unavailable_kind;
-        this.badgeEl.textContent = kind ? BADGE_LABELS[kind] : "Unavailable";
+        this.badgeEl.textContent = kind ? BADGE_LABELS[kind] : t("unavailable");
         this.badgeEl.hidden = false;
       } else {
         this.badgeEl.textContent = "";
