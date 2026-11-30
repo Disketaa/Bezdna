@@ -301,6 +301,7 @@ if (app) {
     cover.removeAttribute("cover-loading");
     cover.setAttribute("alt", "");
     cover.setAttribute("genre", "");
+    cover.removeAttribute("year");
     cover.setAttribute("playing", "false");
     nowPlaying.removeAttribute("track-title");
     nowPlaying.removeAttribute("artist");
@@ -370,6 +371,8 @@ if (app) {
     meta.setAttribute("track-title", track.title);
     meta.setAttribute("author", track.artist);
     const initialGenre = track.genres?.[0] || t("music");
+    if (track.release_year) cover.setAttribute("year", String(track.release_year));
+    else cover.removeAttribute("year");
     cover.setAttribute("genre", initialGenre);
     meta.removeAttribute("year");
     meta.removeAttribute("tracks");
@@ -1040,11 +1043,12 @@ if (app) {
     const durationMs = currentTrack?.duration_ms ?? 0;
     if (deltaMs < 0 && lastPositionMs + deltaMs < 0) {
       const previous = stepQueuedSkip(queue, { index: queueIndex, history, seekToStart: false }, -1, false);
-      if (previous.index !== queueIndex && queue[previous.index]) {
+      const previousTrack = queue[previous.index];
+      if (previous.index !== queueIndex && previousTrack) {
         cancelQueuedSkip();
         if (currentTrack) submitCurrentListen(true, currentTrackFailed);
         history = previous.history;
-        const duration = queue[previous.index].duration_ms;
+        const duration = previousTrack.duration_ms;
         const position = Math.max(0, duration + lastPositionMs + deltaMs);
         playAtIndex(previous.index, false, 0, Math.min(position, Math.max(0, duration - 1)));
         return;
@@ -1052,10 +1056,11 @@ if (app) {
     }
     if (deltaMs > 0 && durationMs > 0 && lastPositionMs + deltaMs >= durationMs) {
       const next = nextIndex(false);
-      if (next >= 0 || (queue.length === 1 && queueIndex === 0)) {
+      const nextTrack = queue[next];
+      if (nextTrack || (queue.length === 1 && queueIndex === 0)) {
         cancelQueuedSkip();
         if (currentTrack) submitCurrentListen(false, currentTrackFailed);
-        const position = next >= 0 ? Math.min(lastPositionMs + deltaMs - durationMs, Math.max(0, queue[next].duration_ms - 1)) : 0;
+        const position = nextTrack ? Math.min(lastPositionMs + deltaMs - durationMs, Math.max(0, nextTrack.duration_ms - 1)) : 0;
         playAtIndex(next >= 0 ? next : queueIndex, next >= 0, 0, position);
         return;
       }

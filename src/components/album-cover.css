@@ -133,6 +133,7 @@ album-cover[playing="true"] .album-cover__vinyl {
   z-index: 3;
   border-radius: var(--radius-md);
   pointer-events: none;
+  opacity: 0.3;
   mix-blend-mode: color-dodge;
 }
 

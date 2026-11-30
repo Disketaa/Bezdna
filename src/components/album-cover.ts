@@ -244,7 +244,7 @@ function buildBandLayers(img: HTMLImageElement): BakedCover {
 }
 
 export class AlbumCover extends Component {
-  static observedAttributes = ["src", "alt", "playing", "genre", "cover-loading"];
+  static observedAttributes = ["src", "alt", "playing", "genre", "year", "cover-loading"];
 
   private frontArt: HTMLDivElement | null = null;
   private backArt: HTMLDivElement | null = null;
@@ -329,8 +329,8 @@ export class AlbumCover extends Component {
       this.vinylText.textContent = "";
       return;
     }
-    const upper = genre.toUpperCase();
-    const segment = `${upper}  ·  `;
+    const year = (this.getAttribute("year") ?? "").trim();
+    const segment = `${genre.toUpperCase()}${year ? `  ·  ${year}` : ""}  ·  `;
     const charWidth = 7;
     const circumference = 402;
     const repeats = Math.max(2, Math.floor(circumference / (segment.length * charWidth)));
@@ -349,7 +349,7 @@ export class AlbumCover extends Component {
       this.applySource();
     } else if (name === "playing") {
       this.applyPlaying();
-    } else if (name === "genre") {
+    } else if (name === "genre" || name === "year") {
       this.applyGenre();
     }
   }
