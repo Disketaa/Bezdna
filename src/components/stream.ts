@@ -1044,7 +1044,6 @@ export class Stream extends Component {
         remove.type = "button";
         remove.className = "stream__card-remove";
         remove.innerHTML = closeIcon;
-        remove.setAttribute("aria-label", t("removeFromQueue", { name: track.title }));
         remove.addEventListener("click", (event) => {
           event.stopPropagation();
           const currentIndex = Number(card.dataset.queueIndex);
@@ -1062,7 +1061,12 @@ export class Stream extends Component {
         });
         card.append(remove);
       }
-      card.querySelector<HTMLButtonElement>(".stream__card-remove")?.setAttribute("aria-label", t("removeFromQueue", { name: track.title }));
+      const remove = card.querySelector<HTMLButtonElement>(".stream__card-remove");
+      if (remove) {
+        const label = t("removeFromQueue", { name: track.title });
+        remove.setAttribute("aria-label", label);
+        remove.dataset.tooltip = t("removeFromQueueTooltip");
+      }
       nextMounted.set(key, card);
       return card;
     });
@@ -1082,6 +1086,7 @@ export class Stream extends Component {
       button.append(count);
       button.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 10L8 6L12 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>');
       button.setAttribute("aria-label", t("hiddenTracks", { count: hiddenUpcoming.length }));
+      button.dataset.tooltip = t("showQueue");
       button.addEventListener("click", () => this.setExpanded(true));
       overflow.append(button);
     }

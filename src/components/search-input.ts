@@ -10,8 +10,8 @@ template.innerHTML = `
   <div class="search-input__box reveal-outline">
     <span class="search-input__icon" aria-hidden="true"></span>
     <input class="search-input__field" type="text" placeholder="${t("search")}" aria-label="${t("searchTracks")}" />
-    <kbd class="search-input__shortcut" title="${t("searchShortcut")}">${t("searchKeys")}</kbd>
-    <button class="search-input__clear" type="button" aria-label="${t("clearSearch")}" hidden>
+    <kbd class="search-input__shortcut" data-tooltip="${t("searchShortcut")}">${t("searchKeys")}</kbd>
+    <button class="search-input__clear" type="button" aria-label="${t("clearSearch")}" data-tooltip="${t("clearSearch")}" hidden>
       ${closeIcon}
     </button>
   </div>

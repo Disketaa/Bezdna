@@ -47,7 +47,7 @@ export class RadialGenreSelector extends Component {
       btn.type = "button";
       btn.className = "radial-selector__node";
       btn.textContent = seed.label;
-      btn.title = seed.id;
+      btn.dataset.tooltip = seed.id;
       const angleDeg = (index * 360) / GENRE_SEEDS.length - 90;
       btn.style.setProperty("--angle", `${angleDeg}deg`);
       btn.addEventListener("click", () => {

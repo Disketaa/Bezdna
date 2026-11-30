@@ -37,7 +37,7 @@ template.innerHTML = `
         </div>
         <div class="explore-view__actions">
           <button type="button" class="explore-view__start reveal-outline">${t("startRadio")}</button>
-          <button type="button" class="explore-view__deep reveal-outline" title="${t("deepHint")}">${t("deepDiscovery")}</button>
+          <button type="button" class="explore-view__deep reveal-outline" data-tooltip="${t("deepHint")}">${t("deepDiscovery")}</button>
         </div>
       </div>
     </div>

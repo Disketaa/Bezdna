@@ -24,15 +24,15 @@ template.innerHTML = `
       <span class="titlebar__title" data-tauri-drag-region>MusicStreamer</span>
     </div>
     <div class="titlebar__controls">
-      <button class="titlebar__btn titlebar__btn--minimize" type="button" aria-label="${t("minimize")}" title="${t("minimize")}">
+      <button class="titlebar__btn titlebar__btn--minimize" type="button" aria-label="${t("minimize")}" data-tooltip="${t("minimize")}">
         <svg class="titlebar__icon" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round">
           <path d="M2 6h8" />
         </svg>
       </button>
-      <button class="titlebar__btn titlebar__btn--maximize" type="button" aria-label="${t("maximize")}" title="${t("maximize")}">
+      <button class="titlebar__btn titlebar__btn--maximize" type="button" aria-label="${t("maximize")}" data-tooltip="${t("maximize")}">
         ${MAXIMIZE_ICON}
       </button>
-      <button class="titlebar__btn titlebar__btn--close" type="button" aria-label="${t("close")}" title="${t("close")}">
+      <button class="titlebar__btn titlebar__btn--close" type="button" aria-label="${t("close")}" data-tooltip="${t("close")}">
         <svg class="titlebar__icon" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round">
           <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" />
         </svg>
@@ -116,7 +116,7 @@ export class WindowTitlebar extends Component {
     this.maximizeBtn.innerHTML = maximized ? RESTORE_ICON : MAXIMIZE_ICON;
     const label = t(maximized ? "restore" : "maximize");
     this.maximizeBtn.setAttribute("aria-label", label);
-    this.maximizeBtn.setAttribute("title", label);
+    this.maximizeBtn.dataset.tooltip = label;
   }
 }
 

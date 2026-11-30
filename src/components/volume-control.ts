@@ -3,6 +3,7 @@ import volumeMuteUrl from "../assets/icons/volume_mute.svg?url";
 import { Component } from "../core/component";
 import { t } from "../core/i18n";
 import { attachRange } from "../core/range";
+import { attachRangeTooltip } from "../core/tooltip";
 import "./icon-button";
 import "../styles/range.css";
 import "./volume-control.css";
@@ -10,7 +11,7 @@ import "./volume-control.css";
 const template = document.createElement("template");
 template.innerHTML = `
   <div class="volume">
-    <icon-button class="volume__button" ghost label="${t("mute")}"></icon-button>
+    <icon-button class="volume__button" ghost shortcut="M" label="${t("mute")}"></icon-button>
     <div class="range">
       <div class="range__track">
         <div class="range__fill"></div>
@@ -38,6 +39,7 @@ export class VolumeControl extends Component {
       this.button?.addEventListener("click", () => this.toggleMute());
       const range = this.querySelector<HTMLElement>(".range");
       if (range) {
+        attachRangeTooltip(range, (ratio) => `${Math.round(ratio * 100)}%`);
         attachRange(range, (ratio) => {
           this.muted = ratio <= 0;
           if (ratio > 0) this.lastNonZero = ratio;

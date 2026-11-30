@@ -17,14 +17,14 @@ import "./transport-controls.css";
 const template = document.createElement("template");
 template.innerHTML = `
   <div class="transport-row">
-    <icon-button class="transport-shuffle" ghost label="${t("shuffleQueue")}"></icon-button>
-    <icon-button class="transport-prev" ghost label="${t("previous")}"></icon-button>
+    <icon-button class="transport-shuffle" ghost shortcut="R" label="${t("shuffleQueue")}"></icon-button>
+    <icon-button class="transport-prev" ghost shortcut="←" label="${t("previous")}"></icon-button>
     <div class="transport-toggle-wrap">
       <span class="transport-toggle__glow ambient-glow" aria-hidden="true"></span>
-      <icon-button class="transport-toggle"></icon-button>
+      <icon-button class="transport-toggle" shortcut="Space"></icon-button>
     </div>
-    <icon-button class="transport-next" ghost label="${t("next")}"></icon-button>
-    <icon-button class="transport-repeat" ghost label="${t("repeat")}"></icon-button>
+    <icon-button class="transport-next" ghost shortcut="→" label="${t("next")}"></icon-button>
+    <icon-button class="transport-repeat" ghost shortcut="L" label="${t("repeat")}" label-active="${t("disableRepeat")}"></icon-button>
   </div>
 `;
 

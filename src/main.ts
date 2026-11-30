@@ -10,6 +10,7 @@ import globeUrl from "./assets/icons/globe.svg?url";
 import signalUrl from "./assets/icons/signal.svg?url";
 import settingsUrl from "./assets/icons/settings.svg?url";
 import "./styles/base.css";
+import "./core/tooltip";
 import { shuffleUpcoming } from "./core/shuffle-queue";
 import { t } from "./core/i18n";
 import { stepQueuedSkip } from "./core/queue-navigation";
@@ -286,7 +287,7 @@ if (app) {
     if (genreTimer !== null) window.clearTimeout(genreTimer);
     genreTimer = null;
     ++coverRequestId;
-    meta.setAttribute("title", t("noTrack"));
+    meta.setAttribute("track-title", t("noTrack"));
     meta.setAttribute("author", t("findTrack"));
     meta.removeAttribute("year");
     meta.removeAttribute("tracks");
@@ -296,7 +297,7 @@ if (app) {
     cover.setAttribute("alt", "");
     cover.setAttribute("genre", "");
     cover.setAttribute("playing", "false");
-    nowPlaying.removeAttribute("title");
+    nowPlaying.removeAttribute("track-title");
     nowPlaying.removeAttribute("artist");
     nowPlaying.removeAttribute("cover");
     nowPlaying.removeAttribute("cover-loading");
@@ -359,9 +360,9 @@ if (app) {
 
   const setNowPlaying = (track: Track): void => {
     stream.removeAttribute("data-empty");
-    nowPlaying.setAttribute("title", track.title);
+    nowPlaying.setAttribute("track-title", track.title);
     nowPlaying.setAttribute("artist", track.artist);
-    meta.setAttribute("title", track.title);
+    meta.setAttribute("track-title", track.title);
     meta.setAttribute("author", track.artist);
     const initialGenre = track.genres?.[0] || t("music");
     cover.setAttribute("genre", initialGenre);

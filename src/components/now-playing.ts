@@ -19,12 +19,12 @@ template.innerHTML = `
         <author-avatar class="now-playing__avatar" hidden></author-avatar>
       </div>
     </div>
-    <icon-button class="now-playing__like" ghost label="${t("like")}"></icon-button>
+    <icon-button class="now-playing__like" ghost shortcut="F" label="${t("like")}" label-active="${t("removeLike")}"></icon-button>
   </div>
 `;
 
 export class NowPlaying extends Component {
-  static observedAttributes = ["title", "artist", "cover", "cover-loading", "avatar"];
+  static observedAttributes = ["track-title", "artist", "cover", "cover-loading", "avatar"];
 
   private coverEl: HTMLDivElement | null = null;
   private titleEl: HTMLSpanElement | null = null;
@@ -65,12 +65,12 @@ export class NowPlaying extends Component {
 
   private apply(): void {
     const artist = this.getAttribute("artist") ?? "";
-    renderTrackTitle(this.titleEl, this.getAttribute("title") ?? "", artist);
+    renderTrackTitle(this.titleEl, this.getAttribute("track-title") ?? "", artist);
     if (this.artistEl) this.artistEl.textContent = artist;
     if (this.coverEl) {
       const src = this.getAttribute("cover");
       const loading = this.hasAttribute("cover-loading") && !src;
-      const hasTrack = Boolean(src || this.getAttribute("title") || artist);
+      const hasTrack = Boolean(src || this.getAttribute("track-title") || artist);
       this.coverEl.hidden = !hasTrack;
       this.coverEl.classList.toggle("cover-loading", loading);
       this.coverEl.style.backgroundImage = src ? `url("${src}")` : "";

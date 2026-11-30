@@ -422,7 +422,9 @@ export class SearchView extends Component {
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "search-view__history-remove";
-      remove.setAttribute("aria-label", t("removeQuery", { name: query }));
+      const removeLabel = t("removeQuery", { name: query });
+      remove.setAttribute("aria-label", removeLabel);
+      remove.dataset.tooltip = t("removeQueryTooltip");
       remove.innerHTML = '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>';
       remove.addEventListener("click", () => {
         this.history = this.history.filter((item) => item !== query);
@@ -546,6 +548,7 @@ export class SearchView extends Component {
     shuffle.setAttribute("ghost", "");
     shuffle.setAttribute("icon", shuffleUrl);
     shuffle.setAttribute("label", t("shuffleTracks"));
+    shuffle.setAttribute("label-active", t("disableShuffle"));
     shuffle.toggleAttribute("toggled", this.artistShuffle);
     shuffle.addEventListener("click", () => {
       this.artistShuffle = !this.artistShuffle;

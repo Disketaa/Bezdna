@@ -29,7 +29,7 @@ template.innerHTML = `
       <author-avatar class="track-row__avatar" hidden></author-avatar>
     </span>
   </button>
-  <button class="track-row__enqueue" type="button" aria-label="${t("addQueue")}" title="${t("addQueue")}">
+  <button class="track-row__enqueue" type="button" aria-label="${t("addQueue")}" data-tooltip="${t("addQueue")}">
     <span class="track-row__enqueue-icon" aria-hidden="true"></span>
   </button>
 `;
@@ -107,7 +107,7 @@ export class TrackRow extends Component {
     }));
     if (this.enqueueEl) {
       const message = t(added ? "addedQueue" : "radioUnavailable");
-      this.enqueueEl.title = message;
+      this.enqueueEl.dataset.tooltip = message;
       this.enqueueEl.setAttribute("aria-label", message);
     }
   }
@@ -166,7 +166,7 @@ export class TrackRow extends Component {
     const unavailable = this.track?.playable === false;
     if (this.enqueueEl) {
       this.enqueueEl.disabled = unavailable;
-      this.enqueueEl.title = t("addQueue");
+      this.enqueueEl.dataset.tooltip = t("addQueue");
       this.enqueueEl.setAttribute("aria-label", t("addQueue"));
     }
     if (this.titleEl) {
@@ -199,9 +199,9 @@ export class TrackRow extends Component {
       this.buttonEl.disabled = unavailable;
       this.buttonEl.setAttribute("aria-disabled", unavailable ? "true" : "false");
       if (unavailable && this.track?.unavailable_reason) {
-        this.buttonEl.title = this.track.unavailable_reason;
+        this.dataset.tooltip = this.track.unavailable_reason;
       } else {
-        this.buttonEl.removeAttribute("title");
+        delete this.dataset.tooltip;
       }
     }
   }

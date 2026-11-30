@@ -1,5 +1,6 @@
 import { Component } from "../core/component";
 import { attachRange } from "../core/range";
+import { attachRangeTooltip } from "../core/tooltip";
 import { isVisualVisible, subscribeVisualVisibility } from "../core/visual-visibility";
 import "../styles/range.css";
 import "./track-progress.css";
@@ -51,6 +52,7 @@ export class TrackProgress extends Component {
     this.total = this.querySelector<HTMLSpanElement>(".track-progress__time--total");
     this.range = this.querySelector<HTMLElement>(".range");
     if (this.range) {
+      attachRangeTooltip(this.range, (ratio) => formatTime(ratio * this.number("duration")));
       attachRange(
         this.range,
         (ratio) => {

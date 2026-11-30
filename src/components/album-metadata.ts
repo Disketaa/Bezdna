@@ -18,7 +18,7 @@ template.innerHTML = `
 `;
 
 export class AlbumMetadata extends Component {
-  static observedAttributes = ["title", "author", "year", "tracks"];
+  static observedAttributes = ["track-title", "author", "year", "tracks"];
 
   private titleEl: HTMLSpanElement | null = null;
   private titleGlowEl: HTMLSpanElement | null = null;
@@ -64,7 +64,7 @@ export class AlbumMetadata extends Component {
   }
 
   private applyText(): void {
-    const rawTitle = this.getAttribute("title") ?? "";
+    const rawTitle = this.getAttribute("track-title") ?? "";
     const author = this.getAttribute("author") ?? "";
     const title = formatTrackTitle(rawTitle, author);
     const info = this.composeInfo();

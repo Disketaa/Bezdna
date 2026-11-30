@@ -1,5 +1,6 @@
 import { getCoverAccentHex } from "../core/averagecolor";
 import { Component } from "../core/component";
+import { t } from "../core/i18n";
 import { getCachedAccentHex, getCachedAvatarUrl, getCachedCoverUrl } from "../core/cover";
 import type { AudioPeaks, Track } from "../core/ipc";
 import { applyAmbientGlow, DEFAULT_GLOW_ENVELOPE, GlowEnvelopeLoop } from "../core/peaks-envelope";
@@ -25,7 +26,7 @@ template.innerHTML = `
 `;
 
 export class MusicCard extends Component {
-  static observedAttributes = ["title", "author", "cover", "avatar", "active"];
+  static observedAttributes = ["track-title", "author", "cover", "avatar", "active"];
 
   track: Track | null = null;
 
@@ -108,7 +109,7 @@ export class MusicCard extends Component {
   }
 
   private apply(): void {
-    const rawTitle = this.track?.title ?? this.getAttribute("title") ?? "";
+    const rawTitle = this.track?.title ?? this.getAttribute("track-title") ?? "";
     const author = this.track?.artist ?? this.getAttribute("author") ?? "";
     const active = this.hasAttribute("active");
     const unavailable = this.track?.playable === false;
@@ -120,6 +121,8 @@ export class MusicCard extends Component {
       this.buttonEl.classList.toggle("music-card--active", active);
       this.buttonEl.classList.toggle("music-card--unavailable", unavailable);
       this.buttonEl.disabled = unavailable;
+      if (unavailable) delete this.buttonEl.dataset.tooltip;
+      else this.buttonEl.dataset.tooltip = t("playCard");
       this.buttonEl.setAttribute("aria-disabled", unavailable ? "true" : "false");
       if (active) {
         this.buttonEl.setAttribute("aria-current", "true");
@@ -127,9 +130,9 @@ export class MusicCard extends Component {
         this.buttonEl.removeAttribute("aria-current");
       }
       if (unavailable && this.track?.unavailable_reason) {
-        this.buttonEl.title = this.track.unavailable_reason;
+        this.dataset.tooltip = this.track.unavailable_reason;
       } else {
-        this.buttonEl.removeAttribute("title");
+        delete this.dataset.tooltip;
       }
     }
     if (!active) {
