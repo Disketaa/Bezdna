@@ -16,6 +16,8 @@ const EXIT_DURATION_MS = 240;
 const ENTER_STAGGER_MS = 35;
 const SLIDE_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 
+type QueueNotificationIcon = "shuffle" | "play" | "pause" | "trash" | "repeat" | "send" | "volume" | "volume_mute" | "heart" | "heart_filled" | "skip_next" | "skip_previous" | "profile";
+
 interface DragSession {
   pointerId: number;
   card: MusicCard;
@@ -42,6 +44,11 @@ export class Stream extends Component {
   private queueHeader: HTMLDivElement | null = null;
   private expanded = false;
   private clearConfirmTimer: number | null = null;
+  private queueNotificationTimer: number | null = null;
+  private queueNotificationSwapTimer: number | null = null;
+  private pendingQueueNotification: { message: string; icon: QueueNotificationIcon } | null = null;
+  private queueNotificationAddedCount = 0;
+  private layoutAnimations: Animation[] = [];
   private tracks: Track[] = [];
   private queueEntries: Array<{ track: Track; key: string }> = [];
   private nextQueueKey = 0;
@@ -79,7 +86,7 @@ export class Stream extends Component {
       const summary = document.createElement("button");
       summary.type = "button";
       summary.className = "stream__queue-summary";
-      summary.innerHTML = '<svg class="stream__queue-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 10L8 6L12 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg><span class="stream__queue-summary-text"></span>';
+      summary.innerHTML = '<span class="stream__queue-summary-icon"><svg class="stream__queue-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 10L8 6L12 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg><span class="stream__queue-notification-icon" aria-hidden="true"></span></span><span class="stream__queue-summary-content"><span class="stream__queue-summary-text"></span><span class="stream__queue-notification" role="status" aria-live="polite"></span></span>';
       summary.setAttribute("aria-expanded", "false");
       summary.setAttribute("aria-label", "Показать всю очередь");
       summary.addEventListener("click", () => this.toggleQueue());
@@ -160,6 +167,17 @@ export class Stream extends Component {
     document.removeEventListener("pointerdown", this.onOutsidePointerDown);
     if (this.clearConfirmTimer !== null) window.clearTimeout(this.clearConfirmTimer);
     this.clearConfirmTimer = null;
+    if (this.queueNotificationTimer !== null) window.clearTimeout(this.queueNotificationTimer);
+    this.queueNotificationTimer = null;
+    if (this.queueNotificationSwapTimer !== null) window.clearTimeout(this.queueNotificationSwapTimer);
+    this.queueNotificationSwapTimer = null;
+    this.pendingQueueNotification = null;
+    this.queueNotificationAddedCount = 0;
+    this.layoutAnimations.forEach((animation) => animation.cancel());
+    this.layoutAnimations = [];
+    this.queueHeader?.querySelector(".stream__queue-summary")?.classList.remove("stream__queue-summary--notifying", "stream__queue-summary--switching");
+    const notification = this.queueHeader?.querySelector(".stream__queue-notification");
+    if (notification) notification.textContent = "";
     this.queueHeader?.querySelector(".stream__queue-clear")?.classList.remove("stream__queue-clear--confirming");
     this.queueHeader?.querySelector(".stream__queue-clear")?.setAttribute("aria-label", "Очистить очередь");
     this.queueResizeObserver?.disconnect();
@@ -188,6 +206,62 @@ export class Stream extends Component {
   setPosition(positionMs: number): void {
     this.queuePositionMs = Number.isFinite(positionMs) ? Math.max(0, positionMs) : 0;
     this.syncQueueSummary();
+  }
+
+  showQueueNotification(message: string, icon: QueueNotificationIcon): void {
+    if (!this.queueHeader) return;
+    if (icon !== "send") this.queueNotificationAddedCount = 0;
+    const summary = this.queueHeader.querySelector<HTMLElement>(".stream__queue-summary");
+    const notification = this.queueHeader.querySelector<HTMLElement>(".stream__queue-notification");
+    if (!summary || !notification) return;
+    if (this.queueNotificationTimer !== null) window.clearTimeout(this.queueNotificationTimer);
+    const changed = notification.textContent !== message || summary.dataset.notificationIcon !== icon;
+    const updatingVolume = icon === "volume" && summary.dataset.notificationIcon === icon;
+    if (this.queueNotificationSwapTimer !== null) {
+      this.pendingQueueNotification = { message, icon };
+    } else if (changed && summary.classList.contains("stream__queue-summary--notifying") && !updatingVolume) {
+      this.pendingQueueNotification = { message, icon };
+      summary.classList.add("stream__queue-summary--switching");
+      this.queueNotificationSwapTimer = window.setTimeout(() => {
+        const pending = this.pendingQueueNotification;
+        this.pendingQueueNotification = null;
+        this.queueNotificationSwapTimer = null;
+        if (pending) {
+          notification.textContent = pending.message;
+          summary.dataset.notificationIcon = pending.icon;
+        }
+        summary.classList.remove("stream__queue-summary--switching");
+      }, this.prefersReducedMotion() ? 0 : 200);
+    } else {
+      if (notification.textContent !== message) notification.textContent = message;
+      summary.dataset.notificationIcon = icon;
+    }
+    const wasHidden = this.queueEl?.hidden;
+    this.queueNotificationTimer = window.setTimeout(() => {
+      summary.classList.remove("stream__queue-summary--notifying");
+      this.queueNotificationTimer = window.setTimeout(() => {
+        this.queueNotificationTimer = null;
+        this.queueNotificationAddedCount = 0;
+        notification.textContent = "";
+        if (this.tracks.length <= 1) this.syncQueue();
+      }, 200);
+    }, 3000);
+    if (this.tracks.length <= 1) this.syncQueue();
+    if (wasHidden) {
+      void summary.offsetWidth;
+      requestAnimationFrame(() => {
+        if (this.queueNotificationTimer !== null) summary.classList.add("stream__queue-summary--notifying");
+      });
+    } else {
+      summary.classList.add("stream__queue-summary--notifying");
+    }
+  }
+
+  notifyTracksAdded(count: number): void {
+    this.queueNotificationAddedCount += count;
+    const total = this.queueNotificationAddedCount;
+    const suffix = total % 10 === 1 && total % 100 !== 11 ? "трек" : total % 10 >= 2 && total % 10 <= 4 && (total % 100 < 12 || total % 100 > 14) ? "трека" : "треков";
+    this.showQueueNotification(`+${total} ${suffix}`, "send");
   }
 
   private syncQueueSummary(): void {
@@ -865,18 +939,37 @@ export class Stream extends Component {
       }
     }
     if (this.tracks.length <= 1) {
+      const layoutElements = Array.from(this.querySelectorAll<HTMLElement>(":scope > .stream__row, :scope > album-metadata"));
+      const oldPositions = layoutElements.map((element) => element.getBoundingClientRect().top);
+      this.layoutAnimations.forEach((animation) => animation.cancel());
+      this.layoutAnimations = [];
       syncScrollFade(this.queueEl, false);
-      this.queueHeader?.remove();
+      if (this.queueNotificationTimer === null) this.queueHeader?.remove();
       this.queueHeader?.classList.remove("stream__queue-header--expanded");
       this.expanded = false;
       this.queueEl.classList.remove("stream__queue--expanded");
       this.pendingVisualRects = null;
       this.pendingFromDrag = false;
-      this.queueEl.hidden = true;
-      this.queueEl.replaceChildren();
+      const notifying = this.queueNotificationTimer !== null;
+      this.queueEl.hidden = !notifying;
+      this.queueEl.toggleAttribute("data-notification-only", notifying);
+      if (!notifying || this.queueHeader?.parentElement !== this.queueEl || this.queueEl.children.length !== 1) {
+        this.queueEl.replaceChildren(...(notifying && this.queueHeader ? [this.queueHeader] : []));
+      }
       this.mountedCards.clear();
       this.lastSlots = [];
       this.lastActiveKey = null;
+      if (!this.prefersReducedMotion()) {
+        layoutElements.forEach((element, index) => {
+          const offset = oldPositions[index]! - element.getBoundingClientRect().top;
+          if (Math.abs(offset) > 0.5) {
+            this.layoutAnimations.push(element.animate(
+              [{ transform: `translateY(${offset}px)` }, { transform: "translateY(0)" }],
+              { duration: SLIDE_DURATION_MS, easing: SLIDE_EASING },
+            ));
+          }
+        });
+      }
       return;
     }
 
@@ -1001,6 +1094,8 @@ export class Stream extends Component {
       this.lastSlots = nextSlots;
       return;
     }
+
+    this.queueEl.removeAttribute("data-notification-only");
 
     this.mountedCards = nextMounted;
     this.lastSlots = nextSlots;

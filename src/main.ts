@@ -695,6 +695,7 @@ if (app) {
     queue.push(...tracks);
     prefetchedForIndex = -1;
     syncStreamQueue();
+    stream.notifyTracksAdded(tracks.length);
     saveSession();
   });
 
@@ -718,6 +719,7 @@ if (app) {
       history = [];
     }
     syncStreamQueue();
+    if (detail.queue) stream.showQueueNotification("Плейлист запущен", "profile");
     playTrackItem(detail.track);
   });
 
@@ -805,6 +807,7 @@ if (app) {
     void player.stop().catch(() => {});
     clearNowPlaying();
     syncStreamQueue();
+    stream.showQueueNotification("Очередь очищена", "trash");
     saveSession();
   });
 
@@ -910,6 +913,7 @@ if (app) {
     const liked = (event as CustomEvent<{ liked: boolean }>).detail.liked;
     if (currentTrack) {
       likedOverride.set(currentTrack.id, liked);
+      stream.showQueueNotification(liked ? "Трек понравился" : "Отметка снята", liked ? "heart_filled" : "heart");
     }
     if (liked) {
       sendTrackFeedback("like");
@@ -934,6 +938,7 @@ if (app) {
   transport.addEventListener("transport-toggle", (event) => {
     cancelQueuedSkip();
     const detail = (event as CustomEvent<{ playing: boolean }>).detail;
+    if (currentTrack) stream.showQueueNotification(detail.playing ? "Воспроизведение" : "Пауза", detail.playing ? "play" : "pause");
     if (detail.playing) {
       if (pendingRestorePlay && currentTrack && lastStatus === "idle") {
         resumeRestoredTrack();
@@ -961,6 +966,7 @@ if (app) {
   const togglePlayback = (): void => {
     cancelQueuedSkip();
     if (!currentTrack) return;
+    stream.showQueueNotification(isPlaying ? "Пауза" : "Воспроизведение", isPlaying ? "pause" : "play");
     if (isPlaying) {
       void player.pause();
     } else if (pendingRestorePlay && lastStatus === "idle") {
@@ -974,6 +980,7 @@ if (app) {
 
   const queueSkip = (dir: 1 | -1): void => {
     if (queue.length === 0) return;
+    stream.showQueueNotification(dir === 1 ? "Следующий трек" : "Предыдущий трек", dir === 1 ? "skip_next" : "skip_previous");
     pendingSkip = stepQueuedSkip(queue, pendingSkip ?? { index: queueIndex, history, seekToStart: false }, dir, repeat);
     renderStreamQueue(pendingSkip.index);
     if (skipTimer) window.clearTimeout(skipTimer);
@@ -1003,6 +1010,7 @@ if (app) {
     currentMuted = next <= 0;
     volume.setAttribute("volume", String(next));
     volume.toggleAttribute("muted", currentMuted);
+    stream.showQueueNotification(currentMuted ? "Звук выключен" : `Громкость: ${Math.round(next * 100)}%`, currentMuted ? "volume_mute" : "volume");
     saveSession();
     void player.setVolume(currentMuted ? 0 : currentVolume);
   };
@@ -1172,11 +1180,13 @@ if (app) {
     prefetchedForIndex = -1;
     prefetchNext();
     syncStreamQueue();
+    stream.showQueueNotification("Очередь перемешана", "shuffle");
     saveSession();
   });
 
   transport.addEventListener("transport-repeat", (event) => {
     repeat = (event as CustomEvent<{ active: boolean }>).detail.active;
+    stream.showQueueNotification(repeat ? "Повтор трека включён" : "Повтор трека выключен", "repeat");
     saveSession();
   });
 
@@ -1200,6 +1210,7 @@ if (app) {
     const detail = (event as CustomEvent<{ volume: number }>).detail;
     currentVolume = detail.volume;
     currentMuted = detail.volume <= 0;
+    stream.showQueueNotification(currentMuted ? "Звук выключен" : `Громкость: ${Math.round(detail.volume * 100)}%`, currentMuted ? "volume_mute" : "volume");
     saveSession();
     void player.setVolume(detail.volume);
   });
@@ -1210,6 +1221,7 @@ if (app) {
     if (!detail.muted && detail.volume > 0) {
       currentVolume = detail.volume;
     }
+    stream.showQueueNotification(currentMuted ? "Звук выключен" : `Громкость: ${Math.round(currentVolume * 100)}%`, currentMuted ? "volume_mute" : "volume");
     saveSession();
     void player.setVolume(detail.muted ? 0 : currentVolume);
   });

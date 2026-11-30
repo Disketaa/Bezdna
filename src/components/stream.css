@@ -41,7 +41,7 @@ stream-block[data-empty] > album-metadata {
   display: none;
 }
 
-stream-block:has(.stream__queue:not([hidden]))::before {
+stream-block::before {
   content: "";
   position: absolute;
   left: 0;
@@ -49,8 +49,13 @@ stream-block:has(.stream__queue:not([hidden]))::before {
   bottom: 0;
   height: max(calc(var(--space-16) * 2), calc(var(--queue-backdrop-height, var(--space-1)) + var(--space-8)));
   background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--color-canvas) 65%, transparent));
+  opacity: 0;
   pointer-events: none;
-  transition: height var(--motion-base) var(--ease-standard);
+  transition: height var(--motion-base) var(--ease-standard), opacity var(--motion-base) var(--ease-standard);
+}
+
+stream-block:has(.stream__queue:not([hidden]):not([data-notification-only]))::before {
+  opacity: 1;
 }
 
 stream-block:has(.stream__queue--expanded:not([hidden]))::before {
@@ -107,11 +112,133 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
   text-align: left;
 }
 
-.stream__queue-chevron {
+.stream__queue-summary-content {
+  display: grid;
+  min-width: 0;
+}
+
+.stream__queue-summary-text,
+.stream__queue-notification {
+  grid-area: 1 / 1;
+  transition:
+    opacity var(--motion-base) var(--ease-standard),
+    transform var(--motion-base) var(--ease-standard);
+}
+
+.stream__queue-notification {
+  color: color-mix(in srgb, var(--color-interaction) 75%, var(--color-primary));
+  text-shadow: 0 0 var(--space-2) color-mix(in srgb, var(--color-interaction) 70%, transparent);
+}
+
+.stream__queue-notification,
+.stream__queue-summary--notifying .stream__queue-summary-text {
+  opacity: 0;
+}
+
+.stream__queue-notification {
+  transform: translateY(var(--space-1));
+}
+
+.stream__queue-summary--notifying .stream__queue-summary-text {
+  transform: translateY(calc(-1 * var(--space-1)));
+}
+
+.stream__queue-summary--notifying .stream__queue-notification {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stream__queue-summary-text,
+  .stream__queue-notification,
+  .stream__queue-summary--notifying .stream__queue-summary-text,
+  .stream__queue-summary--notifying .stream__queue-notification {
+    transition: none;
+    transform: none;
+  }
+}
+
+.stream__queue-summary-icon {
+  display: grid;
   width: var(--space-4);
   height: var(--space-4);
   flex: none;
-  transition: transform var(--motion-fast) var(--ease-standard);
+}
+
+.stream__queue-chevron,
+.stream__queue-summary-icon::before,
+.stream__queue-notification-icon {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  transition: opacity var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-standard), translate var(--motion-base) var(--ease-standard);
+}
+
+.stream__queue-summary-icon::before {
+  content: "";
+  opacity: 0;
+  background-color: currentColor;
+  mask: url("../assets/note.svg") center / contain no-repeat;
+}
+
+.stream__queue-summary:disabled:not(.stream__queue-summary--notifying) .stream__queue-summary-icon::before {
+  opacity: 1;
+}
+
+.stream__queue[data-notification-only] .stream__queue-summary:disabled .stream__queue-summary-icon::before {
+  opacity: 0;
+}
+
+.stream__queue-summary--notifying .stream__queue-summary-icon::before {
+  translate: 0 calc(-1 * var(--space-1));
+}
+
+.stream__queue-notification-icon {
+  opacity: 0;
+  transform: translateY(var(--space-1));
+  background-color: color-mix(in srgb, var(--color-interaction) 75%, var(--color-primary));
+  filter: drop-shadow(0 0 var(--space-1) var(--color-interaction));
+}
+
+.stream__queue-summary[data-notification-icon="shuffle"] .stream__queue-notification-icon {
+  mask: url("../assets/shuffle.svg") center / contain no-repeat;
+}
+.stream__queue-summary[data-notification-icon="play"] .stream__queue-notification-icon { mask: url("../assets/play.svg") center / contain no-repeat; }
+.stream__queue-summary[data-notification-icon="profile"] .stream__queue-notification-icon { mask: url("../assets/profile.svg") center / contain no-repeat; }
+.stream__queue-summary[data-notification-icon="pause"] .stream__queue-notification-icon { mask: url("../assets/pause.svg") center / contain no-repeat; }
+.stream__queue-summary[data-notification-icon="trash"] .stream__queue-notification-icon { mask: url("../assets/trash.svg") center / contain no-repeat; }
+.stream__queue-summary[data-notification-icon="repeat"] .stream__queue-notification-icon { mask: url("../assets/repeat.svg") center / contain no-repeat; }
+.stream__queue-summary[data-notification-icon="send"] .stream__queue-notification-icon { mask: url("../assets/send.svg") center / contain no-repeat; }
+.stream__queue-summary[data-notification-icon="volume"] .stream__queue-notification-icon { mask: url("../assets/volume.svg") center / contain no-repeat; }
+.stream__queue-summary[data-notification-icon="volume_mute"] .stream__queue-notification-icon { mask: url("../assets/volume_mute.svg") center / contain no-repeat; }
+.stream__queue-summary[data-notification-icon="heart"] .stream__queue-notification-icon { mask: url("../assets/heart.svg") center / contain no-repeat; }
+.stream__queue-summary[data-notification-icon="heart_filled"] .stream__queue-notification-icon { mask: url("../assets/heart_filled.svg") center / contain no-repeat; }
+.stream__queue-summary[data-notification-icon="skip_next"] .stream__queue-notification-icon { mask: url("../assets/skip_next.svg") center / contain no-repeat; }
+.stream__queue-summary[data-notification-icon="skip_previous"] .stream__queue-notification-icon { mask: url("../assets/skip_previous.svg") center / contain no-repeat; }
+
+.stream__queue[data-notification-only] .stream__queue-header {
+  justify-content: center;
+}
+
+.stream__queue[data-notification-only] .stream__queue-clear,
+.stream__queue[data-notification-only] .stream__queue-summary-text {
+  display: none;
+}
+
+.stream__queue-summary--notifying .stream__queue-chevron {
+  opacity: 0;
+  translate: 0 calc(-1 * var(--space-1));
+}
+
+.stream__queue-summary--notifying .stream__queue-notification-icon {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.stream__queue-summary--notifying.stream__queue-summary--switching .stream__queue-notification,
+.stream__queue-summary--notifying.stream__queue-summary--switching .stream__queue-notification-icon {
+  opacity: 0;
+  transform: translateY(calc(-1 * var(--space-1)));
 }
 
 .stream__queue-summary[aria-expanded="true"] .stream__queue-chevron {
@@ -123,7 +250,28 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
 }
 
 .stream__queue-summary:disabled .stream__queue-chevron {
-  display: none;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stream__queue-chevron,
+  .stream__queue-summary-icon::before,
+  .stream__queue-notification-icon {
+    transition: none;
+  }
+  .stream__queue-summary--notifying .stream__queue-chevron {
+    translate: none;
+  }
+  .stream__queue-summary--notifying .stream__queue-summary-icon::before {
+    translate: none;
+  }
+  .stream__queue-notification-icon {
+    transform: none;
+  }
+  .stream__queue-summary--notifying.stream__queue-summary--switching .stream__queue-notification,
+  .stream__queue-summary--notifying.stream__queue-summary--switching .stream__queue-notification-icon {
+    transform: none;
+  }
 }
 
 .stream__queue-summary:not(:disabled):hover {
@@ -340,7 +488,7 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  stream-block:has(.stream__queue:not([hidden]))::before {
+  stream-block::before {
     transition: none;
   }
   .stream__queue-clear,
