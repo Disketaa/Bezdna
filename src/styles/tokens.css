@@ -54,6 +54,9 @@
   --radius-full: 999px;
   --progress-height: 4px;
   --progress-height-hover: 8px;
+  --progress-edge-inset: clamp(var(--space-2), 2vw, var(--space-6));
+  --progress-label-space: 7ch;
+  --queue-inline-inset: calc(var(--progress-edge-inset) + var(--progress-label-space) + var(--space-2));
   --volume-width: 96px;
   --now-playing-cover: 48px;
   --now-playing-width: 256px;

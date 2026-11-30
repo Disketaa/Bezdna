@@ -4,6 +4,8 @@ import "./music-card";
 import type { MusicCard } from "./music-card";
 import { closeIcon } from "./close-icon";
 import { virtualQueueRange } from "../core/virtual-queue";
+import { syncScrollFade } from "../core/scroll-fade";
+import "../styles/scroll-fade.css";
 import "./stream.css";
 
 const DEFAULT_VISIBLE_QUEUE_CARDS = 6;
@@ -26,6 +28,13 @@ interface DragSession {
   cards: MusicCard[];
   rects: DOMRect[];
   slotPitch: number;
+  expanded: boolean;
+  sourceIndex: number;
+  targetIndex: number;
+  pointerX: number;
+  pointerY: number;
+  ghost: HTMLDivElement | null;
+  scrollFrame: number | null;
 }
 
 export class Stream extends Component {
@@ -34,8 +43,12 @@ export class Stream extends Component {
   private expanded = false;
   private clearConfirmTimer: number | null = null;
   private tracks: Track[] = [];
+  private queueEntries: Array<{ track: Track; key: string }> = [];
+  private nextQueueKey = 0;
   private activeIndex = -1;
   private previousIndex = -1;
+  private queuePositionMs = 0;
+  private remainingDurationMs = 0;
   private playing = false;
   private visibleCardCount = DEFAULT_VISIBLE_QUEUE_CARDS;
   private queueResizeObserver: ResizeObserver | null = null;
@@ -69,7 +82,7 @@ export class Stream extends Component {
       summary.innerHTML = '<svg class="stream__queue-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 10L8 6L12 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg><span class="stream__queue-summary-text"></span>';
       summary.setAttribute("aria-expanded", "false");
       summary.setAttribute("aria-label", "Показать всю очередь");
-      summary.addEventListener("click", () => this.setExpanded(!this.expanded));
+      summary.addEventListener("click", () => this.toggleQueue());
       const clear = document.createElement("button");
       clear.type = "button";
       clear.className = "stream__queue-clear";
@@ -95,11 +108,13 @@ export class Stream extends Component {
       this.queueHeader.append(summary, clear);
       this.bindQueueEvents(this.queueEl);
       this.queueEl.addEventListener("scroll", () => {
+        if (this.queueEl) syncScrollFade(this.queueEl, this.expanded);
         if (!this.expanded || this.virtualFrame !== null) return;
         this.virtualFrame = requestAnimationFrame(() => {
           this.virtualFrame = null;
           const range = this.getVirtualRange();
           if (range.start !== this.virtualRange.start || range.end !== this.virtualRange.end) this.syncQueue();
+          if (this.drag?.expanded && this.drag.active) this.updateExpandedDrag();
         });
       }, { passive: true });
     }
@@ -108,16 +123,23 @@ export class Stream extends Component {
     if (!this.queueResizeObserver && typeof ResizeObserver !== "undefined") {
       this.queueResizeObserver = new ResizeObserver(() => {
         if (!this.queueEl || this.queueEl.hidden) return;
+        if (this.expanded) this.style.setProperty("--queue-expanded-height", `${this.queueEl.offsetHeight}px`);
+        syncScrollFade(this.queueEl, this.expanded);
         this.style.setProperty("--queue-backdrop-height", `${Math.ceil(this.queueEl.getBoundingClientRect().height)}px`);
         const style = getComputedStyle(this.queueEl);
-        const columns = style.gridTemplateColumns;
-        let count = columns && columns !== "none" ? columns.trim().split(/\s+/).length : 0;
-        if (this.queueEl.querySelector(":scope > .stream__queue-overflow")) {
-          const width = this.queueEl.clientWidth;
-          const gap = parseFloat(style.columnGap) || 0;
-          const cardWidth = (parseFloat(style.getPropertyValue("--space-16")) || 64) * 2;
-          count = width > 0 ? Math.max(1, Math.floor((width + gap) / (Math.min(width, cardWidth) + gap))) : 0;
+        const inset = this.queueEl.getBoundingClientRect().left - this.getBoundingClientRect().left;
+        const width = this.expanded
+          ? Math.max(0, this.queueEl.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0))
+          : Math.max(0, this.clientWidth - 2 * inset);
+        const gap = parseFloat(style.columnGap) || 0;
+        const cardWidth = (parseFloat(style.getPropertyValue("--space-16")) || 64) * 2;
+        const collapsedCount = width > 0 ? Math.max(1, Math.floor((width + gap) / (Math.min(width, cardWidth) + gap))) : 0;
+        if (collapsedCount > 1) {
+          const overflowWidth = parseFloat(style.getPropertyValue("--space-10")) || 40;
+          this.queueEl.style.setProperty("--queue-card-width", `${Math.max(0, (width - overflowWidth - gap * (collapsedCount - 1)) / (collapsedCount - 1))}px`);
         }
+        const columns = this.expanded ? getComputedStyle(this.queueEl).gridTemplateColumns : "";
+        const count = this.expanded && columns && columns !== "none" ? columns.trim().split(/\s+/).length : collapsedCount;
         if (count < 1) return;
         const columnsChanged = count !== this.visibleCardCount;
         this.visibleCardCount = count;
@@ -127,11 +149,13 @@ export class Stream extends Component {
         else this.syncQueue();
       });
       this.queueResizeObserver.observe(this.queueEl);
+      this.queueResizeObserver.observe(this);
     }
     this.syncQueue();
   }
 
   disconnectedCallback(): void {
+    if (this.drag?.expanded) this.onPointerEnd({ pointerId: this.drag.pointerId } as PointerEvent, true);
     window.removeEventListener("keydown", this.onQueueKeyDown);
     document.removeEventListener("pointerdown", this.onOutsidePointerDown);
     if (this.clearConfirmTimer !== null) window.clearTimeout(this.clearConfirmTimer);
@@ -145,24 +169,40 @@ export class Stream extends Component {
   }
 
   setQueue(tracks: Track[], activeIndex: number, previousIndex = -1): void {
+    if (this.drag?.expanded && this.drag.active) this.onPointerEnd({ pointerId: this.drag.pointerId } as PointerEvent, true);
+    if (activeIndex !== this.activeIndex || tracks[activeIndex]?.id !== this.tracks[this.activeIndex]?.id) this.queuePositionMs = 0;
     this.tracks = tracks;
+    this.syncQueueEntries();
     this.activeIndex = activeIndex;
     this.previousIndex = previousIndex;
-    const summary = this.queueHeader?.querySelector<HTMLElement>(".stream__queue-summary-text");
-    if (summary) {
-      const count = tracks.length;
-      const suffix = count % 10 === 1 && count % 100 !== 11 ? "трек" : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14) ? "трека" : "треков";
-      const seconds = Math.floor(tracks.reduce((sum, track) => sum + Math.max(0, Number.isFinite(track.duration_ms) ? track.duration_ms : 0), 0) / 1000);
-      const hours = Math.floor(seconds / 3600);
-      const minutes = Math.floor(seconds % 3600 / 60);
-      const duration = hours > 0 ? `${hours} ч ${minutes} мин` : `${minutes} мин`;
-      summary.textContent = `${count} ${suffix} \u2022 ${duration}`;
-    }
+    const start = activeIndex >= 0 && activeIndex < tracks.length ? activeIndex : 0;
+    this.remainingDurationMs = tracks.slice(start).reduce((sum, track) => sum + Math.max(0, Number.isFinite(track.duration_ms) ? track.duration_ms : 0), 0);
+    this.syncQueueSummary();
     if (this.drag?.active) {
       this.pendingSync = true;
       return;
     }
     this.syncQueue();
+  }
+
+  setPosition(positionMs: number): void {
+    this.queuePositionMs = Number.isFinite(positionMs) ? Math.max(0, positionMs) : 0;
+    this.syncQueueSummary();
+  }
+
+  private syncQueueSummary(): void {
+    const summary = this.queueHeader?.querySelector<HTMLElement>(".stream__queue-summary-text");
+    if (summary) {
+      const count = this.tracks.length;
+      const suffix = count % 10 === 1 && count % 100 !== 11 ? "трек" : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14) ? "трека" : "треков";
+      const currentDuration = Math.max(0, this.tracks[this.activeIndex]?.duration_ms || 0);
+      const remainingMinutes = Math.ceil(Math.max(0, this.remainingDurationMs - Math.min(this.queuePositionMs, currentDuration)) / 60000);
+      const hours = Math.floor(remainingMinutes / 60);
+      const minutes = remainingMinutes % 60;
+      const duration = hours > 0 ? `${hours} ч ${minutes} мин` : `${minutes} мин`;
+      const text = `${count} ${suffix} \u2022 ${duration}`;
+      if (summary.textContent !== text) summary.textContent = text;
+    }
   }
 
   private onQueueKeyDown = (event: KeyboardEvent): void => {
@@ -183,11 +223,24 @@ export class Stream extends Component {
     this.setExpanded(false);
   };
 
+  toggleQueue(): boolean {
+    if (!this.expanded && this.tracks.length <= this.visibleCardCount) return false;
+    this.setExpanded(!this.expanded);
+    return true;
+  }
+
+  scrollExpandedQueue(direction: -1 | 1): boolean {
+    if (!this.expanded || !this.queueEl || this.hidden) return false;
+    this.queueEl.scrollBy({ top: direction * 64, behavior: "instant" });
+    return true;
+  }
+
   private setExpanded(expanded: boolean): void {
     if (expanded && this.tracks.length <= this.visibleCardCount) return;
+    if (!expanded && this.drag?.expanded) this.onPointerEnd({ pointerId: this.drag.pointerId } as PointerEvent, true);
     if (expanded && !this.expanded && this.queueEl) {
       const margin = parseFloat(getComputedStyle(this.queueEl).marginTop) || 0;
-      this.style.setProperty("--queue-collapsed-height", `${Math.ceil(this.queueEl.getBoundingClientRect().height + margin)}px`);
+      this.style.setProperty("--queue-collapsed-height", `${this.queueEl.getBoundingClientRect().height + margin}px`);
     }
     this.expanded = expanded && this.tracks.length > 0;
     this.queueEl?.classList.toggle("stream__queue--expanded", this.expanded);
@@ -257,8 +310,9 @@ export class Stream extends Component {
   }
 
   private onPointerDown(event: PointerEvent): void {
-    if (this.expanded) return;
     if (event.button !== 0 || !this.queueEl || this.drag) return;
+    if ((event.target as Element).closest(".stream__card-remove")) return;
+    if (this.expanded && event.pointerType === "touch") return;
     const card = (event.target as HTMLElement).closest<MusicCard>("music-card");
     if (!card || !this.queueEl.contains(card)) return;
     const cards = Array.from(this.queueEl.querySelectorAll<MusicCard>(":scope > music-card"));
@@ -280,6 +334,13 @@ export class Stream extends Component {
       cards,
       rects: [],
       slotPitch: 0,
+      expanded: this.expanded,
+      sourceIndex: index,
+      targetIndex: index,
+      pointerX: event.clientX,
+      pointerY: event.clientY,
+      ghost: null,
+      scrollFrame: null,
     };
   }
 
@@ -289,12 +350,25 @@ export class Stream extends Component {
 
     const dx = event.clientX - drag.startX;
     const dy = event.clientY - drag.startY;
-    const index = Number(drag.card.dataset.queueIndex);
-    const activeSlot = drag.cards.findIndex((card) => Number(card.dataset.queueIndex) === this.activeIndex);
-    const movable = index !== this.activeIndex && index !== this.previousIndex && (activeSlot < 0 || drag.fromSlot > activeSlot);
-
+    if (drag.expanded) {
+      drag.pointerX = event.clientX;
+      drag.pointerY = event.clientY;
+      if (!drag.active) {
+        if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
+        drag.active = true;
+        const rect = drag.card.getBoundingClientRect();
+        drag.ghost = this.createGhost(drag.card, rect);
+        drag.ghost.classList.add("stream__queue-drag-preview");
+        drag.ghost.style.left = `${rect.left}px`;
+        drag.ghost.style.top = `${rect.top}px`;
+        document.body.append(drag.ghost);
+        this.queueEl.classList.add("stream__queue--dragging");
+        this.queueEl.setPointerCapture(event.pointerId);
+      }
+      this.updateExpandedDrag();
+      return;
+    }
     if (!drag.active) {
-      if (!movable && dy > -DRAG_THRESHOLD_PX) return;
       if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
       drag.active = true;
       drag.rects = drag.cards.map((c) => c.getBoundingClientRect());
@@ -313,9 +387,7 @@ export class Stream extends Component {
     const liftY = dy < 0 ? Math.max(-72, dy * 0.7) : Math.min(14, dy * 0.25);
     const nextRemoving = dy <= -REMOVE_THRESHOLD_PX;
     const scale = nextRemoving ? 0.96 : 1.03;
-    const firstMovableSlot = activeSlot >= 0 ? activeSlot + 1 : 0;
-    const minDx = ((drag.rects[firstMovableSlot]?.left ?? drag.rects[drag.fromSlot]?.left ?? 0) - (drag.rects[drag.fromSlot]?.left ?? 0));
-    drag.card.style.transform = `translate3d(${movable ? Math.max(dx, minDx) : 0}px, ${liftY}px, 0) scale(${scale})`;
+    drag.card.style.transform = `translate3d(${dx}px, ${liftY}px, 0) scale(${scale})`;
     drag.card.style.opacity = nextRemoving ? "0.68" : "";
     drag.card.classList.toggle("music-card--removing", nextRemoving);
     this.queueEl.classList.toggle("stream__queue--removing", nextRemoving);
@@ -325,9 +397,9 @@ export class Stream extends Component {
     const dragCenter = originRect.left + originRect.width * 0.5 + dx;
 
     let nextTarget = drag.fromSlot;
-    if (!nextRemoving && movable) {
+    if (!nextRemoving) {
       let bestDist = Infinity;
-      for (let i = firstMovableSlot; i < drag.rects.length; i += 1) {
+      for (let i = 0; i < drag.rects.length; i += 1) {
         const r = drag.rects[i]!;
         const center = r.left + r.width * 0.5;
         const dist = Math.abs(dragCenter - center);
@@ -363,6 +435,7 @@ export class Stream extends Component {
     const drag = this.drag;
     if (!drag || event.pointerId !== drag.pointerId) return;
     this.drag = null;
+    if (drag.scrollFrame !== null) cancelAnimationFrame(drag.scrollFrame);
 
     if (this.queueEl?.hasPointerCapture(event.pointerId)) {
       this.queueEl.releasePointerCapture(event.pointerId);
@@ -373,6 +446,25 @@ export class Stream extends Component {
         this.pendingSync = false;
         this.syncQueue();
       }
+      return;
+    }
+
+    if (drag.expanded) {
+      drag.ghost?.remove();
+      this.queueEl?.classList.remove("stream__queue--dragging", "stream__queue--removing");
+      this.queueEl?.querySelectorAll(".stream__drag-source, .stream__drag-target").forEach((card) => card.classList.remove("stream__drag-source", "stream__drag-target"));
+      this.queueEl?.querySelectorAll<HTMLElement>(":scope > music-card").forEach((card) => { card.style.transform = ""; });
+      this.suppressClick = true;
+      window.setTimeout(() => { this.suppressClick = false; }, 0);
+      this.pendingSync = false;
+      if (!cancelled && drag.removing) {
+        this.queueEntries.splice(drag.sourceIndex, 1);
+        this.dispatchEvent(new CustomEvent("queue-remove", { detail: { index: drag.sourceIndex, track: this.tracks[drag.sourceIndex] }, bubbles: true, composed: true }));
+      } else if (!cancelled && drag.targetIndex !== drag.sourceIndex) {
+        this.moveQueueEntry(drag.sourceIndex, drag.targetIndex);
+        this.dispatchEvent(new CustomEvent("queue-reorder", { detail: { fromIndex: drag.sourceIndex, toIndex: drag.targetIndex, fromSlot: drag.fromSlot, toSlot: drag.targetSlot }, bubbles: true, composed: true }));
+      }
+      this.syncQueue();
       return;
     }
 
@@ -392,14 +484,10 @@ export class Stream extends Component {
     const fromIndex = Number(drag.card.dataset.queueIndex);
     const targetCard = drag.cards[drag.targetSlot];
     const toIndex = targetCard ? Number(targetCard.dataset.queueIndex) : fromIndex;
-    const activeSlot = drag.cards.findIndex((card) => Number(card.dataset.queueIndex) === this.activeIndex);
-    const movable = Number.isInteger(fromIndex) && fromIndex !== this.activeIndex && fromIndex !== this.previousIndex && (activeSlot < 0 || drag.fromSlot > activeSlot);
     const didRemove = !cancelled && drag.removing && Number.isInteger(fromIndex);
     const didReorder =
       !cancelled &&
       !didRemove &&
-      movable &&
-      (activeSlot < 0 || drag.targetSlot > activeSlot) &&
       drag.targetSlot !== drag.fromSlot &&
       Number.isInteger(fromIndex) &&
       Number.isInteger(toIndex);
@@ -427,6 +515,7 @@ export class Stream extends Component {
       }
 
       const removedTrack = this.tracks[fromIndex];
+      this.queueEntries.splice(fromIndex, 1);
       this.pendingVisualRects = visualRects;
       this.pendingFromDrag = true;
       this.pendingSync = false;
@@ -463,6 +552,7 @@ export class Stream extends Component {
     }
 
     if (didReorder) {
+      this.moveQueueEntry(fromIndex, toIndex);
       this.pendingVisualRects = visualRects;
       this.pendingFromDrag = true;
       this.pendingSync = false;
@@ -552,17 +642,131 @@ export class Stream extends Component {
     return virtualQueueRange(this.tracks.length, this.visibleCardCount, this.virtualScrollTarget ?? this.queueEl?.scrollTop ?? 0, viewport, rowHeight, gap);
   }
 
+  private updateExpandedDrag(): void {
+    const drag = this.drag;
+    const queue = this.queueEl;
+    if (!drag?.expanded || !drag.active || !queue) return;
+    const bounds = queue.getBoundingClientRect();
+    const wasRemoving = drag.removing;
+    drag.removing = drag.pointerY < bounds.top - 24;
+    queue.classList.toggle("stream__queue--removing", drag.removing);
+    drag.ghost?.classList.toggle("music-card--removing", drag.removing);
+    if (drag.ghost) {
+      drag.ghost.style.transform = `translate3d(${drag.pointerX - drag.startX}px, ${drag.pointerY - drag.startY}px, 0)`;
+      drag.ghost.style.opacity = drag.removing ? "0.68" : "1";
+    }
+
+    if (drag.removing) {
+      if (drag.scrollFrame !== null) cancelAnimationFrame(drag.scrollFrame);
+      drag.scrollFrame = null;
+      if (!wasRemoving) {
+        queue.querySelectorAll<HTMLElement>(":scope > music-card").forEach((card) => { card.style.transform = ""; });
+      }
+      return;
+    }
+
+    let closest: MusicCard | null = null;
+    let distance = Infinity;
+    for (const card of queue.querySelectorAll<MusicCard>(":scope > music-card")) {
+      const left = bounds.left + card.offsetLeft;
+      const top = bounds.top + card.offsetTop - queue.scrollTop;
+      const index = Number(card.dataset.queueIndex);
+      card.classList.toggle("stream__drag-source", index === drag.sourceIndex);
+      card.classList.remove("stream__drag-target");
+      if (top + card.offsetHeight <= bounds.top || top >= bounds.bottom) continue;
+      const dx = drag.pointerX - (left + card.offsetWidth / 2);
+      const dy = drag.pointerY - (top + card.offsetHeight / 2);
+      const nextDistance = dx * dx + dy * dy;
+      if (nextDistance < distance) {
+        distance = nextDistance;
+        closest = card;
+      }
+    }
+    if (closest && !drag.removing) {
+      drag.targetIndex = Number(closest.dataset.queueIndex);
+      drag.targetSlot = Array.from(queue.querySelectorAll(":scope > music-card")).indexOf(closest);
+    }
+
+    const cards = Array.from(queue.querySelectorAll<MusicCard>(":scope > music-card"));
+    const positions = new Map(cards.map((card) => [Number(card.dataset.queueIndex), { left: card.offsetLeft, top: card.offsetTop }]));
+    for (const card of cards) {
+      const index = Number(card.dataset.queueIndex);
+      let destination = index;
+      if (drag.targetIndex > drag.sourceIndex && index > drag.sourceIndex && index <= drag.targetIndex) destination = index - 1;
+      else if (drag.targetIndex < drag.sourceIndex && index >= drag.targetIndex && index < drag.sourceIndex) destination = index + 1;
+      const from = positions.get(index);
+      const to = positions.get(destination);
+      card.style.transform = from && to && destination !== index
+        ? `translate3d(${to.left - from.left}px, ${to.top - from.top}px, 0)`
+        : "";
+    }
+
+    const edge = 36;
+    const scrollDirection = !drag.removing && drag.pointerY < bounds.top + edge ? -1
+      : !drag.removing && drag.pointerY > bounds.bottom - edge ? 1 : 0;
+    if (scrollDirection && drag.scrollFrame === null) {
+      drag.scrollFrame = requestAnimationFrame(() => {
+        drag.scrollFrame = null;
+        const before = queue.scrollTop;
+        queue.scrollTop += scrollDirection * 12;
+        if (queue.scrollTop !== before) this.updateExpandedDrag();
+      });
+    } else if (!scrollDirection && drag.scrollFrame !== null) {
+      cancelAnimationFrame(drag.scrollFrame);
+      drag.scrollFrame = null;
+    }
+  }
+
   private hasOverflowCard(): boolean {
     if (this.tracks.length <= this.visibleCardCount) return false;
     if (this.activeIndex < 0 || this.activeIndex >= this.tracks.length) return true;
     return this.tracks.length - this.activeIndex - 1 > Math.max(0, this.visibleCardCount - 2);
   }
 
+  private syncQueueEntries(): void {
+    if (this.queueEntries.length === this.tracks.length && this.queueEntries.every((entry, index) => entry.track === this.tracks[index])) return;
+    const byTrack = new Map<Track, Array<{ track: Track; key: string }>>();
+    const byId = new Map<string, Array<{ track: Track; key: string }>>();
+    for (const entry of this.queueEntries) {
+      const tracks = byTrack.get(entry.track) ?? [];
+      tracks.push(entry);
+      byTrack.set(entry.track, tracks);
+      const ids = byId.get(entry.track.id) ?? [];
+      ids.push(entry);
+      byId.set(entry.track.id, ids);
+    }
+    const used = new Set<string>();
+    const take = (entries: Array<{ track: Track; key: string }> | undefined) => {
+      while (entries?.length) {
+        const entry = entries.shift()!;
+        if (!used.has(entry.key)) return entry;
+      }
+      return undefined;
+    };
+    const matches = this.tracks.map((track) => {
+      const entry = take(byTrack.get(track));
+      if (entry) used.add(entry.key);
+      return entry;
+    });
+    this.queueEntries = this.tracks.map((track, index) => {
+      const entry = matches[index] ?? take(byId.get(track.id));
+      const key = entry?.key ?? `queue:${this.nextQueueKey++}`;
+      used.add(key);
+      return { track, key };
+    });
+  }
+
+  private moveQueueEntry(from: number, to: number): void {
+    const [entry] = this.queueEntries.splice(from, 1);
+    if (entry) this.queueEntries.splice(to, 0, entry);
+  }
+
   private computeVisibleSlots(): Array<{ index: number; key: string }> {
+    this.syncQueueEntries();
     if (this.expanded) {
       this.virtualRange = this.getVirtualRange();
       const { start, end } = this.virtualRange;
-      return this.tracks.slice(start, end).map((track, offset) => ({ index: start + offset, key: `expanded:${track.id}:${start + offset}` }));
+      return this.queueEntries.slice(start, end).map((entry, offset) => ({ index: start + offset, key: `expanded:${entry.key}` }));
     }
     const targetCount = this.hasOverflowCard()
       ? this.visibleCardCount - 1
@@ -606,22 +810,17 @@ export class Stream extends Component {
       }
     }
 
-    const occurrences = new Map<string, number>();
-    return indices.map((index) => {
-      const track = this.tracks[index]!;
-      const count = occurrences.get(track.id) ?? 0;
-      occurrences.set(track.id, count + 1);
-      return {
-        index,
-        key: count === 0 ? track.id : `${track.id}#${count}`,
-      };
-    });
+    return indices.map((index) => ({ index, key: this.queueEntries[index]!.key }));
   }
 
   private syncQueue(): void {
     if (!this.queueEl) return;
     const canExpand = this.tracks.length > this.visibleCardCount;
     const showOverflow = !this.expanded && this.hasOverflowCard();
+    this.queueEl.classList.toggle("stream__queue--fill", !this.expanded && this.tracks.length > 1 && !canExpand);
+    if (!this.expanded && this.tracks.length > 1 && !canExpand) {
+      this.queueEl.style.setProperty("--queue-fill-count", String(this.tracks.length));
+    }
     if (showOverflow) {
       this.queueEl.style.setProperty("--queue-overflow-columns", this.visibleCardCount > 1
         ? `repeat(${this.visibleCardCount - 1}, minmax(0, 1fr)) var(--space-10)`
@@ -665,7 +864,10 @@ export class Stream extends Component {
         summary.removeAttribute("aria-label");
       }
     }
-    if (this.tracks.length === 0) {
+    if (this.tracks.length <= 1) {
+      syncScrollFade(this.queueEl, false);
+      this.queueHeader?.remove();
+      this.queueHeader?.classList.remove("stream__queue-header--expanded");
       this.expanded = false;
       this.queueEl.classList.remove("stream__queue--expanded");
       this.pendingVisualRects = null;
@@ -743,21 +945,26 @@ export class Stream extends Component {
       card.dataset.queueIndex = String(index);
       card.setTrack(track);
       card.toggleAttribute("active", isActive);
+      card.toggleAttribute("data-queue-past", this.activeIndex >= 0 && index < this.activeIndex);
       card.setPlaying(this.playing && isActive);
-      if (this.expanded && !card.querySelector(".stream__expanded-remove")) {
+      if (!card.querySelector(".stream__card-remove")) {
         const remove = document.createElement("button");
         remove.type = "button";
-        remove.className = "stream__expanded-remove";
+        remove.className = "stream__card-remove";
         remove.innerHTML = closeIcon;
         remove.setAttribute("aria-label", `Удалить из очереди: ${track.title}`);
         remove.addEventListener("click", (event) => {
           event.stopPropagation();
           const currentIndex = Number(card.dataset.queueIndex);
           const currentTrack = this.tracks[currentIndex];
-          if (currentTrack) this.dispatchEvent(new CustomEvent("queue-remove", { detail: { index: currentIndex, track: currentTrack }, bubbles: true, composed: true }));
+          if (currentTrack) {
+            this.queueEntries.splice(currentIndex, 1);
+            this.dispatchEvent(new CustomEvent("queue-remove", { detail: { index: currentIndex, track: currentTrack }, bubbles: true, composed: true }));
+          }
         });
         card.append(remove);
       }
+      card.querySelector<HTMLButtonElement>(".stream__card-remove")?.setAttribute("aria-label", `Удалить из очереди: ${track.title}`);
       nextMounted.set(key, card);
       return card;
     });
@@ -781,11 +988,21 @@ export class Stream extends Component {
       overflow.append(button);
     }
 
+    const sameSlots = nextSlots.length === this.lastSlots.length && nextSlots.every((slot, index) => slot.key === this.lastSlots[index]?.key);
+    const nextOverflowCount = overflow?.querySelector(".stream__queue-overflow-button span")?.textContent;
+    if (!this.expanded && !wasHidden && !fromDrag && this.queueHeader?.parentElement === this.queueEl && sameSlots && nextActiveKey === prevActiveKey
+      && Boolean(oldOverflow) === Boolean(overflow) && oldOverflowCount === nextOverflowCount) {
+      this.lastSlots = nextSlots;
+      return;
+    }
+
     this.mountedCards = nextMounted;
     this.lastSlots = nextSlots;
     this.lastActiveKey = nextActiveKey;
 
     this.queueEl.hidden = false;
+    this.queueHeader?.classList.toggle("stream__queue-header--expanded", this.expanded);
+    if (this.expanded && this.queueHeader && this.queueHeader.parentElement !== this) this.append(this.queueHeader);
     const scrollTop = this.virtualScrollTarget ?? this.queueEl.scrollTop;
     const spacer = (height: number): HTMLDivElement => {
       const el = document.createElement("div");
@@ -795,7 +1012,7 @@ export class Stream extends Component {
       return el;
     };
     this.queueEl.replaceChildren(
-      ...(this.queueHeader ? [this.queueHeader] : []),
+      ...(!this.expanded && this.queueHeader ? [this.queueHeader] : []),
       ...(this.expanded && this.virtualRange.top > 0 ? [spacer(this.virtualRange.top)] : []),
       ...nextCards,
       ...(overflow ? [overflow] : []),
@@ -811,8 +1028,13 @@ export class Stream extends Component {
     }
     if (nextActiveKey) this.mountedCards.get(nextActiveKey)?.setPlaying(this.playing);
     if (this.expanded) this.queueEl.scrollTop = scrollTop;
+    if (this.expanded) this.style.setProperty("--queue-expanded-height", `${this.queueEl.offsetHeight}px`);
+    syncScrollFade(this.queueEl, this.expanded);
     this.virtualScrollTarget = null;
-    if (this.expanded) return;
+    if (this.expanded) {
+      if (this.drag?.expanded && this.drag.active) this.updateExpandedDrag();
+      return;
+    }
 
     const postRect = this.queueEl.getBoundingClientRect();
     if (reducedMotion || postRect.width <= 0) return;
@@ -863,8 +1085,8 @@ export class Stream extends Component {
       } else if (fromDrag) {
         card.animate(
           [
-            { transform: "translateY(8px)", opacity: 0 },
-            { transform: "translateY(0)", opacity: 1 },
+            { transform: "translateY(8px) scale(0.92)", opacity: 0 },
+            { transform: "translateY(0) scale(1)", opacity: 1 },
           ],
           { duration: SLIDE_DURATION_MS, easing: SLIDE_EASING },
         );
@@ -873,8 +1095,8 @@ export class Stream extends Component {
         enterOrder += 1;
         card.animate(
           [
-            { transform: "translateY(8px)", opacity: 0 },
-            { transform: "translateY(0)", opacity: 1 },
+            { transform: "translateY(8px) scale(0.92)", opacity: 0 },
+            { transform: "translateY(0) scale(1)", opacity: 1 },
           ],
           {
             duration: SLIDE_DURATION_MS,

@@ -28,11 +28,16 @@ export function stepQueuedSkip(
       index = next;
     }
   } else if (queue.length > 0) {
-    const previous = history.pop();
-    if (previous !== undefined && previous >= 0 && previous < queue.length) index = previous;
-    else if (index > 0) index -= 1;
-    else if (repeat) index = queue.length - 1;
-    else seekToStart = true;
+    let previous = index - 1;
+    while (previous >= 0 && queue[previous]?.playable === false) previous -= 1;
+    if (previous >= 0) {
+      index = previous;
+      if (history.at(-1) === previous) history.pop();
+    } else if (repeat) {
+      let lastPlayable = queue.length - 1;
+      while (lastPlayable >= 0 && queue[lastPlayable]?.playable === false) lastPlayable -= 1;
+      if (lastPlayable >= 0) index = lastPlayable;
+    } else seekToStart = true;
   }
   return { index, history, seekToStart };
 }

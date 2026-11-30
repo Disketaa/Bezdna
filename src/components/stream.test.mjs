@@ -31,6 +31,42 @@ test("does not expand a queue that fits in the available columns", () => {
   stream.visibleCardCount = 7;
   stream.setExpanded(true);
   assert.equal(stream.expanded, false);
+  assert.equal(stream.toggleQueue(), false);
+});
+
+test("queue toggle opens and closes an expandable queue", () => {
+  const stream = new Stream();
+  stream.tracks = Array.from({ length: 7 }, (_, id) => ({ id: String(id) }));
+  stream.setExpanded = (expanded) => { stream.expanded = expanded; };
+  assert.equal(stream.toggleQueue(), true);
+  assert.equal(stream.expanded, true);
+  assert.equal(stream.toggleQueue(), true);
+  assert.equal(stream.expanded, false);
+});
+
+test("queue summary shows remaining duration from the current position", () => {
+  const stream = new Stream();
+  const summary = { textContent: "" };
+  stream.queueHeader = { querySelector: () => summary };
+  const tracks = Array.from({ length: 3 }, (_, id) => ({ id: String(id), duration_ms: 600000 }));
+  stream.setQueue(tracks, 1, 0);
+  assert.match(summary.textContent, /20 мин/);
+  stream.setPosition(300000);
+  assert.match(summary.textContent, /15 мин/);
+  stream.setQueue(tracks, 2, 1);
+  assert.match(summary.textContent, /10 мин/);
+});
+
+test("duplicate queue entries retain their own keys when reordered", () => {
+  const stream = new Stream();
+  const duplicate = { id: "same" };
+  stream.tracks = [duplicate, duplicate, { id: "other" }];
+  stream.activeIndex = 0;
+  const before = stream.computeVisibleSlots().map((slot) => slot.key);
+  stream.moveQueueEntry(0, 1);
+  stream.tracks.splice(1, 0, stream.tracks.splice(0, 1)[0]);
+  const after = stream.computeVisibleSlots().map((slot) => slot.key);
+  assert.deepEqual(after, [before[1], before[0], before[2]]);
 });
 
 test("hides the overflow card when no upcoming tracks are hidden", () => {

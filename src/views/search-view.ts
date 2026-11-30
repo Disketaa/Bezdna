@@ -4,9 +4,11 @@ import pauseUrl from "../assets/pause.svg?url";
 import { Component } from "../core/component";
 import { listenSearch, player, type AudioPeaks, type SearchArtist, type SearchItem, type Track } from "../core/ipc";
 import { GlowEnvelopeLoop } from "../core/peaks-envelope";
+import { syncScrollFade } from "../core/scroll-fade";
 import { PauseSpectrum } from "../components/pause-spectrum";
 import sendUrl from "../assets/send.svg?url";
 import "../styles/reactive-outline.css";
+import "../styles/scroll-fade.css";
 import { getCachedAvatarUrl } from "../core/cover";
 import "../components/search-input";
 import type { SearchInput } from "../components/search-input";
@@ -289,14 +291,7 @@ export class SearchView extends Component {
   }
 
   private syncScrollbarRadius(): void {
-    if (!this.popupEl || !this.resultsEl || this.popupEl.hidden) {
-      this.resultsEl?.classList.remove("search-view__results--scrollable", "search-view__results--fade-top", "search-view__results--fade-bottom");
-      return;
-    }
-    const hasScrollbar = this.resultsEl.scrollHeight > this.resultsEl.clientHeight;
-    this.resultsEl.classList.toggle("search-view__results--scrollable", hasScrollbar);
-    this.resultsEl.classList.toggle("search-view__results--fade-top", hasScrollbar && this.resultsEl.scrollTop > 1);
-    this.resultsEl.classList.toggle("search-view__results--fade-bottom", hasScrollbar && this.resultsEl.scrollTop + this.resultsEl.clientHeight < this.resultsEl.scrollHeight - 1);
+    if (this.resultsEl) syncScrollFade(this.resultsEl, Boolean(this.popupEl && !this.popupEl.hidden));
   }
 
   private async runSearch(query: string): Promise<void> {

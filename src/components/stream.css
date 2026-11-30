@@ -54,7 +54,13 @@ stream-block:has(.stream__queue:not([hidden]))::before {
 }
 
 stream-block:has(.stream__queue--expanded:not([hidden]))::before {
+  z-index: 2;
   background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--color-canvas) 92%, transparent) 65%);
+}
+
+stream-block:has(.stream__queue--expanded:not([hidden])) > :is(.stream__row, album-metadata) {
+  position: relative;
+  z-index: 0;
 }
 
 stream-block:has(.stream__queue--expanded:not([hidden]))::after {
@@ -71,8 +77,8 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--space-16) * 2)), 1fr));
   gap: clamp(var(--space-1), min(1.2vw, 1.4vh), var(--space-3));
-  width: calc(100% + 2 * var(--stream-inline-padding) - 2 * var(--space-6));
-  margin-left: calc(var(--space-6) - var(--stream-inline-padding));
+  width: calc(100% + 2 * var(--stream-inline-padding) - 2 * var(--queue-inline-inset));
+  margin-left: calc(var(--queue-inline-inset) - var(--stream-inline-padding));
   margin-top: clamp(var(--space-1), 2vh, var(--space-6));
   touch-action: pan-y;
   user-select: none;
@@ -126,10 +132,12 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
 
 .stream__queue--expanded {
   --queue-expanded-card-height: var(--space-16);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--queue-card-width, calc(var(--space-16) * 2))), 1fr));
   position: absolute;
-  left: var(--space-6);
-  bottom: var(--space-4);
-  width: calc(100% - 2 * var(--space-6));
+  left: calc(var(--queue-inline-inset) - var(--space-4));
+  bottom: 0;
+  width: calc(100% - 2 * var(--queue-inline-inset) + 2 * var(--space-4));
+  padding: clamp(var(--space-1), min(1.2vw, 1.4vh), var(--space-3)) var(--space-4) var(--space-4);
   margin: 0;
   max-height: min(50vh, calc(var(--space-16) * 4 + var(--space-3) * 4 + var(--space-8)));
   overflow-y: auto;
@@ -140,6 +148,28 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
   height: var(--queue-expanded-card-height);
 }
 
+.stream__queue music-card[data-queue-past] .music-card {
+  --card-accent: var(--color-secondary);
+  background: color-mix(in srgb, var(--color-acrylic) 65%, var(--color-canvas));
+}
+
+.stream__queue music-card[data-queue-past] :is(.music-card__bg, author-avatar) {
+  filter: grayscale(0.85) brightness(0.8);
+}
+
+.stream__queue music-card[data-queue-past] :is(.music-card__title, .music-card__author-row) {
+  opacity: 1;
+}
+
+.stream__queue music-card[data-queue-past] :is(.music-card__title, .music-card__title .track-title-accent, .music-card__author) {
+  color: color-mix(in srgb, var(--color-secondary) 75%, var(--color-canvas));
+}
+
+.stream__queue--expanded::-webkit-scrollbar-track {
+  margin-top: clamp(var(--space-1), min(1.2vw, 1.4vh), var(--space-3));
+  margin-bottom: var(--space-4);
+}
+
 .stream__queue-spacer {
   grid-column: 1 / -1;
   pointer-events: none;
@@ -147,6 +177,11 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
 
 .stream__queue:has(> .stream__queue-overflow) {
   grid-template-columns: var(--queue-overflow-columns);
+}
+
+.stream__queue--fill {
+  justify-content: center;
+  grid-template-columns: repeat(var(--queue-fill-count), minmax(0, var(--queue-card-width, calc(var(--space-16) * 2))));
 }
 
 .stream__queue-overflow {
@@ -187,13 +222,16 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
   height: var(--space-4);
 }
 
-.stream__queue--expanded .stream__queue-header {
-  position: sticky;
-  top: 0;
+.stream__queue-header--expanded {
+  position: absolute;
+  grid-column: auto;
+  left: var(--queue-inline-inset);
+  right: var(--queue-inline-inset);
+  bottom: var(--queue-expanded-height, 0);
   z-index: 5;
 }
 
-.stream__expanded-remove {
+.stream__card-remove {
   position: absolute;
   top: var(--space-1);
   right: var(--space-1);
@@ -213,25 +251,40 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
   transition: opacity var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard);
 }
 
-.stream__expanded-remove:hover {
+.stream__card-remove:hover {
   color: var(--color-danger);
   background: var(--color-interaction-translucent);
 }
 
-.stream__expanded-remove svg {
+.stream__card-remove svg {
   width: var(--space-4);
   height: var(--space-4);
   pointer-events: none;
 }
 
-.stream__queue--expanded music-card:hover .stream__expanded-remove,
-.stream__queue--expanded music-card:focus-within .stream__expanded-remove {
+.stream__queue--expanded .stream__drag-source {
+  opacity: 0;
+}
+
+.stream__queue-ghost.stream__queue-drag-preview {
+  position: fixed;
+  z-index: 100;
+}
+
+.stream__queue-drag-preview .music-card {
+  height: 100%;
+  border-color: var(--color-interaction);
+  box-shadow: 0 var(--space-3) var(--space-6) color-mix(in srgb, var(--color-canvas) 75%, transparent);
+}
+
+.stream__queue music-card:hover .stream__card-remove,
+.stream__queue music-card:focus-within .stream__card-remove {
   opacity: 1;
   pointer-events: auto;
 }
 
 @media (hover: none) {
-  .stream__expanded-remove {
+  .stream__card-remove {
     opacity: 1;
     pointer-events: auto;
   }
@@ -316,7 +369,9 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
   box-shadow: 0 var(--space-3) var(--space-6) color-mix(in srgb, var(--color-canvas) 75%, transparent);
 }
 
-stream-block .music-card--removing .music-card {
+stream-block .music-card--removing .music-card,
+.stream__queue > music-card.music-card--dragging.music-card--removing .music-card,
+.stream__queue-drag-preview.music-card--removing .music-card {
   border-color: var(--color-danger);
   box-shadow: 0 var(--space-3) var(--space-6) color-mix(in srgb, var(--color-danger) 28%, transparent);
   transform-origin: center center;
@@ -343,7 +398,8 @@ stream-block .music-card--removing .music-card {
     transition: none;
   }
 
-  stream-block .music-card--removing .music-card {
+  stream-block .music-card--removing .music-card,
+  .stream__queue-drag-preview.music-card--removing .music-card {
     animation: none;
   }
 }

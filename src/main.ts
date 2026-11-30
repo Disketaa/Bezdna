@@ -10,7 +10,7 @@ import globeUrl from "./assets/globe.svg?url";
 import signalUrl from "./assets/signal.svg?url";
 import "./styles/base.css";
 import { shuffleUpcoming } from "./core/shuffle-queue";
-import { discardSkippedBetween, stepQueuedSkip } from "./core/queue-navigation";
+import { stepQueuedSkip } from "./core/queue-navigation";
 import "./styles/reveal-outline.css";
 import "./views/layout.css";
 import "./components/album-cover";
@@ -153,16 +153,18 @@ if (app) {
   let pendingRestoreSeekMs: number | null = null;
   let skipTimer = 0;
   let pendingSkip: { index: number; history: number[]; seekToStart: boolean } | null = null;
-  const renderStreamQueue = (index: number, trackHistory: number[]): void => {
-    const previousIndex = trackHistory.length > 0
-      ? (trackHistory[trackHistory.length - 1] ?? -1)
-      : index > 0 ? index - 1 : -1;
+  const renderStreamQueue = (index: number): void => {
+    let previousIndex = index - 1;
+    while (previousIndex >= 0 && queue[previousIndex]?.playable === false) previousIndex -= 1;
     stream.setQueue(queue, index, previousIndex);
   };
   const cancelQueuedSkip = (): void => {
     if (skipTimer) window.clearTimeout(skipTimer);
     skipTimer = 0;
-    if (pendingSkip) renderStreamQueue(queueIndex, history);
+    if (pendingSkip) {
+      renderStreamQueue(queueIndex);
+      stream.setPosition(lastPositionMs);
+    }
     pendingSkip = null;
   };
 
@@ -197,7 +199,7 @@ if (app) {
 
   const syncStreamQueue = (): void => {
     cancelQueuedSkip();
-    renderStreamQueue(queueIndex, history);
+    renderStreamQueue(queueIndex);
   };
 
   const sidebar = document.createElement("nav");
@@ -515,6 +517,7 @@ if (app) {
   const CROSSFADE_MIN_TRACK_MS = 5000;
   let crossfadeTriggeredForId: string | null = null;
   let activePlaySeq = 0;
+  let loggedPlaySeq = -1;
 
   const playTrackItem = (
     track: Track,
@@ -532,6 +535,7 @@ if (app) {
     playTickWallMs = null;
     setNowPlaying(track);
     lastPositionMs = initialPositionMs;
+    stream.setPosition(initialPositionMs);
     saveSession();
     searchView.setActiveTrackId(track.id);
     searchView.setPlaybackState(track, isPlaying, true);
@@ -730,27 +734,11 @@ if (app) {
     if (currentTrack) {
       submitCurrentListen(true, currentTrackFailed);
     }
-    if (history.length > 0 && history[history.length - 1] === detail.index) {
-      history.pop();
-      if (!isRadioQueue) {
-        const updated = discardSkippedBetween(queue, history, detail.index, queueIndex);
-        queue = updated.queue;
-        history = updated.history;
-        queueIndex = updated.current;
-        prefetchedForIndex = -1;
-      }
-      playAtIndex(detail.index, false);
-      return;
-    }
-    if (history.length === 0 && queueIndex > 0 && detail.index === queueIndex - 1) {
-      playAtIndex(detail.index, false);
-      return;
-    }
     playAtIndex(detail.index);
   });
 
   stream.addEventListener("queue-reorder", (event) => {
-    const { fromIndex, toIndex, fromSlot, toSlot } = (
+    const { fromIndex, toIndex } = (
       event as CustomEvent<{
         fromIndex: number;
         toIndex: number;
@@ -775,34 +763,12 @@ if (app) {
       return idx;
     };
 
-    const previousSlotWasPrev =
-      history.length > 0
-        ? (history[history.length - 1] ?? -1) !== queueIndex &&
-          history[history.length - 1] !== undefined &&
-          history[history.length - 1]! >= 0 &&
-          history[history.length - 1]! < queue.length
-        : queueIndex > 0;
-
     const [movedTrack] = queue.splice(fromIndex, 1);
     if (!movedTrack) return;
     queue.splice(toIndex, 0, movedTrack);
 
     queueIndex = remapIndex(queueIndex);
     history = history.map(remapIndex);
-
-    if (previousSlotWasPrev) {
-      if (fromSlot === 0 && toSlot > 0) {
-        if (history.length > 0 && history[history.length - 1] === toIndex) {
-          history.pop();
-        }
-      } else if (toSlot === 0 && fromSlot > 0) {
-        if (history.length > 0) {
-          history[history.length - 1] = toIndex;
-        } else {
-          history.push(toIndex);
-        }
-      }
-    }
 
     if (isRadioQueue && radioSnapshot) {
       const items = [...radioSnapshot.items];
@@ -1018,7 +984,7 @@ if (app) {
   const queueSkip = (dir: 1 | -1): void => {
     if (queue.length === 0) return;
     pendingSkip = stepQueuedSkip(queue, pendingSkip ?? { index: queueIndex, history, seekToStart: false }, dir, repeat);
-    renderStreamQueue(pendingSkip.index, pendingSkip.history);
+    renderStreamQueue(pendingSkip.index);
     if (skipTimer) window.clearTimeout(skipTimer);
     skipTimer = window.setTimeout(() => {
       const target = pendingSkip;
@@ -1031,8 +997,11 @@ if (app) {
         playAtIndex(target.index, false);
       } else if (target.seekToStart) {
         lastPositionMs = 0;
+        stream.setPosition(0);
         progress.setAttribute("position", "0");
         void player.seek(0);
+      } else {
+        stream.setPosition(lastPositionMs);
       }
     }, 250);
   };
@@ -1051,6 +1020,7 @@ if (app) {
     const durationMs = currentTrack?.duration_ms ?? 0;
     const next = Math.min(Math.max(lastPositionMs + deltaMs, 0), durationMs || 0);
     lastPositionMs = next;
+    stream.setPosition(next);
     if (durationMs > 0) {
       (progress as TrackProgress).seekTo(next / durationMs);
     }
@@ -1128,7 +1098,9 @@ if (app) {
       return;
     }
 
-    if (is("ArrowLeft") || key === "ArrowLeft" || keyCode === 37) {
+    if (is("KeyQ") && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+      if (!stream.hidden && stream.toggleQueue()) event.preventDefault();
+    } else if (is("ArrowLeft") || key === "ArrowLeft" || keyCode === 37) {
       event.preventDefault();
       transportPress("prev");
       queueSkip(-1);
@@ -1148,7 +1120,7 @@ if (app) {
       keyCode === 38
     ) {
       event.preventDefault();
-      adjustVolume(0.05);
+      if (!stream.scrollExpandedQueue(-1)) adjustVolume(0.05);
     } else if (
       is("KeyS", "ArrowDown") ||
       key === "s" ||
@@ -1157,7 +1129,7 @@ if (app) {
       keyCode === 40
     ) {
       event.preventDefault();
-      adjustVolume(-0.05);
+      if (!stream.scrollExpandedQueue(1)) adjustVolume(-0.05);
     } else if (is("KeyA") || key === "a" || key === "A" || keyCode === 65) {
       event.preventDefault();
       seekBy(-5000);
@@ -1193,6 +1165,7 @@ if (app) {
     clearNowPlaying();
   }
   syncStreamQueue();
+  stream.setPosition(lastPositionMs);
 
   transport.addEventListener("transport-shuffle", () => {
     if (isRadioQueue) return;
@@ -1216,6 +1189,7 @@ if (app) {
       playTickWallMs = performance.now();
     }
     lastPositionMs = detail.positionMs;
+    stream.setPosition(lastPositionMs);
     progress.setAttribute("position", String(Math.round(detail.positionMs / 1000)));
     saveSession();
     if (!(pendingRestorePlay && lastStatus === "idle")) {
@@ -1291,6 +1265,7 @@ if (app) {
     } else if (pendingRestoreSeekMs === null) {
       lastPositionMs = state.position_ms;
     }
+    if (!pendingSkip) stream.setPosition(lastPositionMs);
 
     if (
       (state.status === "playing" && Math.abs(lastPositionMs - lastSavedPositionMs) >= 1000) ||
@@ -1301,6 +1276,15 @@ if (app) {
 
     const loading = state.status === "loading";
     const playing = state.status === "playing";
+    if (playing && currentTrack && state.play_seq !== loggedPlaySeq) {
+      loggedPlaySeq = state.play_seq;
+      console.log("Now playing", {
+        track: { id: currentTrack.id, title: currentTrack.title, artist: currentTrack.artist },
+        queue: isRadioQueue ? radioSnapshot?.mode ?? { mode: "radio" } : { name: null, type: "queue" },
+        queueIndex,
+        tracks: queue.map(({ id, title, artist }) => ({ id, title, artist })),
+      });
+    }
     if (!loading) {
       isPlaying = playing;
     }

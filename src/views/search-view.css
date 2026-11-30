@@ -97,25 +97,6 @@ search-view {
   padding-inline: var(--space-2);
 }
 
-.search-view__results--fade-top,
-.search-view__results--fade-bottom {
-  mask-image: linear-gradient(
-    to bottom,
-    var(--search-fade-top, black),
-    black var(--space-4),
-    black calc(100% - var(--space-4)),
-    var(--search-fade-bottom, black)
-  );
-}
-
-.search-view__results--fade-top {
-  --search-fade-top: transparent;
-}
-
-.search-view__results--fade-bottom {
-  --search-fade-bottom: transparent;
-}
-
 .search-view__status:not(:empty) {
   padding: var(--space-2);
   color: var(--color-outline);

@@ -32,3 +32,11 @@ test("previous at the beginning seeks or wraps according to repeat", () => {
   assert.equal(stepQueuedSkip(queue, state, -1, false).seekToStart, true);
   assert.equal(stepQueuedSkip(queue, state, -1, true).index, 1);
 });
+
+test("previous follows queue order instead of playback history", () => {
+  const queue = Array.from({ length: 10 }, () => ({}));
+  const state = { index: 8, history: [1], seekToStart: false };
+  assert.equal(stepQueuedSkip(queue, state, -1, false).index, 7);
+  queue[7] = { playable: false };
+  assert.equal(stepQueuedSkip(queue, state, -1, false).index, 6);
+});
