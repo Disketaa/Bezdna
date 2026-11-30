@@ -1,4 +1,6 @@
 import shuffleUrl from "../assets/shuffle.svg?url";
+import playUrl from "../assets/play.svg?url";
+import pauseUrl from "../assets/pause.svg?url";
 import { Component } from "../core/component";
 import { listenSearch, player, type SearchArtist, type SearchItem, type Track } from "../core/ipc";
 import { getCachedAvatarUrl } from "../core/cover";
@@ -17,6 +19,7 @@ template.innerHTML = `
     <div class="search-view__popup" hidden>
       <div class="search-view__results">
         <div class="search-view__history" aria-label="Недавние запросы" hidden></div>
+        <div class="search-view__skeleton" aria-hidden="true"><span></span><div><span></span><span></span></div></div>
         <div class="search-view__status" role="status"></div>
         <div class="search-view__best"></div>
         <track-list class="search-view__best-track" animated></track-list>
@@ -79,11 +82,15 @@ export class SearchView extends Component {
   private tracks: Track[] = [];
   private best: SearchItem | null = null;
   private heroArtist: SearchArtist | null = null;
+  private activeArtistId: string | null = null;
+  private artistPlaying = false;
+  private artistPlaybackLoading = false;
   private sourceTracks: Record<string, Track[]> = {};
   private completed = 0;
   private yandexResolved = false;
   private renderedHeroKey = "";
   private history = loadSearchHistory();
+  private historyIndex = -1;
   private unlisten: (() => void) | null = null;
   private resizeObserver: ResizeObserver | null = null;
 
@@ -124,7 +131,16 @@ export class SearchView extends Component {
         this.list?.clearImmediately();
         this.bestTrackList?.clearImmediately();
         this.popularList?.clearImmediately();
-        this.setOpen(false);
+        this.renderBest();
+        if (this.inputEl?.getValue().trim()) {
+          this.viewEl?.classList.remove("search-view--history");
+          const history = this.querySelector<HTMLElement>(".search-view__history");
+          if (history) history.hidden = true;
+          this.setStatus("Загрузка...");
+          this.setOpen(true);
+        } else {
+          this.setOpen(false);
+        }
         void player.searchStream("", String(this.requestId)).catch(() => {});
       });
 
@@ -137,7 +153,17 @@ export class SearchView extends Component {
       });
 
       this.addEventListener("keydown", (event) => {
-        if (event.key === "Escape") {
+        if (this.open && this.viewEl?.classList.contains("search-view--history") && this.inputEl?.contains(event.target as Node)
+          && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+          event.preventDefault();
+          const direction = event.key === "ArrowDown" ? 1 : -1;
+          const index = this.historyIndex === -1 && direction === -1 ? 0 : this.historyIndex;
+          this.selectHistory((index + direction + this.history.length) % this.history.length);
+        } else if (this.open && event.key === "Enter" && this.inputEl?.contains(event.target as Node)
+          && this.viewEl?.classList.contains("search-view--history") && this.historyIndex >= 0) {
+          event.preventDefault();
+          this.inputEl.setQuery(this.history[this.historyIndex]!);
+        } else if (event.key === "Escape") {
           event.preventDefault();
           this.inputEl?.clear();
           this.inputEl?.blur();
@@ -190,6 +216,33 @@ export class SearchView extends Component {
     this.popularList?.setActiveTrackId(trackId);
   }
 
+  setPlaybackState(track: Track | null, playing: boolean, loading = false): void {
+    this.activeArtistId = track?.artist_id ?? null;
+    this.artistPlaying = playing;
+    this.artistPlaybackLoading = loading;
+    this.syncArtistPlayback();
+  }
+
+  private syncArtistPlayback(): void {
+    const hero = this.querySelector<HTMLElement>(".search-view__artist-hero");
+    const button = hero?.querySelector<HTMLElement>(".search-view__artist-play");
+    const playing = !!this.heroArtist && this.heroArtist.id === this.activeArtistId && this.artistPlaying;
+    hero?.classList.toggle("search-view__artist-hero--playing", !!this.heroArtist && this.heroArtist.id === this.activeArtistId && (playing || this.artistPlaybackLoading));
+    hero?.setAttribute("aria-label", `${playing ? "Пауза" : "Играть треки"}: ${this.heroArtist?.name ?? ""}`);
+    button?.setAttribute("icon", playing ? pauseUrl : playUrl);
+    button?.setAttribute("label", `${playing ? "Пауза" : "Играть"}: ${this.heroArtist?.name ?? ""}`);
+    button?.toggleAttribute("toggled", playing);
+  }
+
+  private toggleArtistPlayback(): void {
+    const isCurrent = this.heroArtist && this.heroArtist.id === this.activeArtistId;
+    if (isCurrent && this.artistPlaying) {
+      this.dispatchEvent(new CustomEvent("artist-playback-toggle", { bubbles: true }));
+    } else {
+      this.playArtistQueue(this.artistShuffle);
+    }
+  }
+
   markTrackUnavailable(trackId: string, reason: string): void {
     this.list?.markTrackUnavailable(trackId, reason);
     this.bestTrackList?.markTrackUnavailable(trackId, reason);
@@ -198,6 +251,7 @@ export class SearchView extends Component {
 
   private setOpen(open: boolean): void {
     this.open = open;
+    if (!open) this.selectHistory(-1);
     this.viewEl?.classList.toggle("search-view--open", this.open);
     if (this.popupEl) {
       this.popupEl.hidden = !this.open;
@@ -328,10 +382,13 @@ export class SearchView extends Component {
   private showHistory(): void {
     const container = this.querySelector<HTMLElement>(".search-view__history");
     if (!container) return;
+    this.historyIndex = -1;
     container.replaceChildren();
-    for (const query of this.history) {
+    for (const [index, query] of this.history.entries()) {
       const row = document.createElement("div");
       row.className = "search-view__history-row";
+      row.addEventListener("pointermove", () => this.selectHistory(index));
+      row.addEventListener("pointerleave", () => this.selectHistory(-1));
       const select = document.createElement("button");
       select.type = "button";
       select.className = "search-view__history-query";
@@ -354,6 +411,13 @@ export class SearchView extends Component {
     container.hidden = this.history.length === 0;
     this.viewEl?.classList.toggle("search-view--history", this.history.length > 0);
     this.setOpen(this.history.length > 0);
+  }
+
+  private selectHistory(index: number): void {
+    this.historyIndex = index;
+    this.querySelectorAll<HTMLElement>(".search-view__history-row").forEach((row, rowIndex) => {
+      row.classList.toggle("search-view__history-row--selected", rowIndex === index);
+    });
   }
 
   private syncLoading(): void {
@@ -391,11 +455,13 @@ export class SearchView extends Component {
   private renderBest(): void {
     const best = this.querySelector<HTMLElement>(".search-view__best");
     if (!best) return;
-    const key = this.heroArtist ? `${this.heroArtist.id}:${this.artistTrackMode}:${this.artistQueue().length}:${this.artistShuffle}:${this.artistLoading[this.artistTrackMode]}` : "";
+    const key = this.heroArtist ? `${this.heroArtist.id}:${this.artistTrackMode}:${this.artistShuffle}` : "";
     if (key === this.renderedHeroKey && (key === "" || best.firstElementChild)) return;
     this.renderedHeroKey = key;
     best.replaceChildren();
-    if (!this.heroArtist) return;
+    if (!this.heroArtist) {
+      return;
+    }
     const artist = this.heroArtist;
     const hero = document.createElement("section");
     hero.className = "search-view__artist-hero";
@@ -404,17 +470,20 @@ export class SearchView extends Component {
     hero.setAttribute("aria-label", `Играть треки: ${artist.name}`);
     hero.addEventListener("click", (event) => {
       if ((event.target as Element).closest("button, icon-button")) return;
-      this.playArtistQueue(this.artistShuffle);
+      this.toggleArtistPlayback();
     });
     hero.addEventListener("keydown", (event) => {
       if (event.target !== hero || (event.key !== "Enter" && event.key !== " ")) return;
       event.preventDefault();
       event.stopPropagation();
-      this.playArtistQueue(this.artistShuffle);
+      this.toggleArtistPlayback();
     });
     const reveal = document.createElement("span");
     reveal.className = "search-view__artist-reveal reveal-outline";
     reveal.setAttribute("aria-hidden", "true");
+    const ring = document.createElement("span");
+    ring.className = "search-view__artist-ring";
+    ring.setAttribute("aria-hidden", "true");
     const heroImage = this.artistAvatar(artist);
     const label = document.createElement("strong");
     label.className = "search-view__best-name";
@@ -438,11 +507,9 @@ export class SearchView extends Component {
       });
       mode.append(button);
     }
-    const queueCount = document.createElement("span");
-    queueCount.className = "search-view__queue-count";
-    queueCount.textContent = this.artistLoading[this.artistTrackMode]
-      ? ""
-      : `${this.artistQueue().length} треков в очереди`;
+    const play = document.createElement("icon-button");
+    play.className = "search-view__artist-play";
+    play.addEventListener("click", () => this.toggleArtistPlayback());
     const shuffle = document.createElement("icon-button");
     shuffle.className = "search-view__artist-shuffle";
     shuffle.setAttribute("ghost", "");
@@ -456,9 +523,10 @@ export class SearchView extends Component {
     });
     mode.append(shuffle);
     identity.append(label, mode);
-    toolbar.append(queueCount);
-    hero.append(reveal, heroImage, identity, toolbar);
+    toolbar.append(play);
+    hero.append(ring, reveal, heroImage, identity, toolbar);
     best.append(hero);
+    this.syncArtistPlayback();
   }
 
   private playArtistQueue(shuffle: boolean): void {
@@ -489,8 +557,7 @@ export class SearchView extends Component {
         .then((url) => {
           if (!url) return;
           avatar.setAttribute("src", url);
-          const hero = avatar.closest<HTMLElement>(".search-view__artist-hero");
-          hero?.style.setProperty("--artist-image", `url("${url}")`);
+          avatar.closest<HTMLElement>(".search-view__artist-hero")?.style.setProperty("--artist-image", `url("${url}")`);
         });
     }
     return avatar;

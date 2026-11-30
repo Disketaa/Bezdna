@@ -41,6 +41,10 @@ search-input {
   color: var(--color-secondary);
 }
 
+.search-input__field:focus-visible {
+  box-shadow: none;
+}
+
 .search-input__shortcut {
   flex: none;
   color: color-mix(in srgb, var(--color-primary) 52%, transparent);

@@ -1,3 +1,9 @@
+@property --artist-ring-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
 search-view {
   position: fixed;
   top: calc(var(--titlebar-height) + var(--space-2));
@@ -17,8 +23,8 @@ search-view {
   isolation: isolate;
   pointer-events: auto;
   border-radius: var(--radius-xl);
-  background: color-mix(in srgb, var(--color-interaction) 8%, color-mix(in srgb, var(--color-canvas) 24%, transparent));
-  outline: var(--border-width) solid var(--color-hairline);
+  background: color-mix(in srgb, var(--color-interaction) 12%, color-mix(in srgb, var(--color-canvas) 48%, transparent));
+  outline: var(--border-width) solid color-mix(in srgb, var(--color-interaction) 22%, var(--color-hairline));
   outline-offset: 0;
   --reveal-inset: calc(var(--border-width) * -1);
   --reveal-border-radius: calc(var(--radius-xl) + var(--border-width));
@@ -65,7 +71,7 @@ search-view {
 
 .search-view .search-input__box {
   border-radius: var(--radius-xl);
-  background: var(--color-surface-translucent);
+  background: transparent;
   --reveal-inset: calc(var(--border-width) * -1);
   --reveal-border-radius: calc(var(--radius-xl) + var(--border-width));
   --reveal-color: color-mix(in srgb, var(--color-interaction) 68%, var(--color-primary));
@@ -95,6 +101,51 @@ search-view {
   overflow-y: auto;
   scrollbar-gutter: stable both-edges;
   padding-inline: var(--space-2);
+}
+
+.search-view__skeleton {
+  display: none;
+  height: var(--space-16);
+  padding: var(--space-3);
+  gap: var(--space-3);
+  align-items: center;
+  border-radius: var(--radius-lg);
+  background: var(--color-acrylic);
+}
+
+.search-view--loading:not(:has(.search-view__artist-hero)) .search-view__skeleton {
+  display: flex;
+}
+
+.search-view__skeleton span {
+  height: var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--color-interaction-translucent);
+}
+
+.search-view__skeleton span:first-child {
+  display: block;
+}
+
+.search-view__skeleton > span {
+  flex: none;
+  width: var(--space-10);
+  height: var(--space-10);
+}
+
+.search-view__skeleton > div {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.search-view__skeleton > div span:first-child {
+  width: 35%;
+}
+
+.search-view__skeleton > div span:last-child {
+  width: 55%;
 }
 
 .search-view__results--fade-top,
@@ -138,7 +189,7 @@ search-view {
   border-radius: var(--radius-md);
 }
 
-.search-view__history-row:hover {
+.search-view__history-row--selected {
   background: var(--color-interaction-translucent);
 }
 
@@ -188,8 +239,8 @@ search-view {
 }
 
 @keyframes search-loading-breathe {
-  from { background-color: var(--color-surface-translucent); }
-  to { background-color: color-mix(in srgb, var(--color-interaction) 25%, var(--color-surface-translucent)); }
+  from { background-color: transparent; }
+  to { background-color: color-mix(in srgb, var(--color-interaction) 12%, transparent); }
 }
 
 .search-view__best {
@@ -296,30 +347,70 @@ search-view {
   box-shadow: inset 0 0 0 var(--border-width) var(--color-interaction-translucent);
 }
 
-.search-view__artist-hero::before,
-.search-view__artist-hero::after {
+.search-view__artist-hero--playing {
+  border-color: color-mix(in srgb, var(--color-interaction) 55%, var(--color-hairline));
+}
+
+.search-view__artist-hero--playing::after {
+  z-index: 2;
+  background: transparent;
+  animation: artist-inner-breathe 1.4s ease-in-out infinite alternate;
+}
+
+.search-view__artist-ring {
   position: absolute;
-  z-index: -1;
-  inset: calc(var(--space-4) * -1);
-  content: "";
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  padding: var(--border-width);
   pointer-events: none;
+  opacity: 0;
+  background: conic-gradient(
+    from var(--artist-ring-angle),
+    transparent 0deg,
+    color-mix(in srgb, var(--color-interaction) 85%, transparent) 70deg,
+    transparent 150deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(var(--color-primary) 0 0) content-box, linear-gradient(var(--color-primary) 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(var(--color-primary) 0 0) content-box, linear-gradient(var(--color-primary) 0 0);
+  mask-composite: exclude;
+  transition: opacity var(--motion-base) var(--ease-standard);
+}
+
+.search-view__artist-hero--playing .search-view__artist-ring {
+  opacity: 1;
+  animation: artist-ring-spin 2.4s linear infinite;
 }
 
 .search-view__artist-hero::before {
-  background-image: var(--artist-image);
-  background-position: center;
-  background-size: cover;
+  content: "";
+  position: absolute;
+  inset: calc(var(--space-4) * -1);
+  z-index: -1;
+  background: var(--artist-image) center / cover;
   filter: blur(var(--space-2)) brightness(1.05) saturate(1.15);
   opacity: 0.5;
+  pointer-events: none;
 }
 
 .search-view__artist-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   background: linear-gradient(110deg, color-mix(in srgb, var(--color-canvas) 68%, transparent), color-mix(in srgb, var(--color-interaction) 28%, transparent));
-  transition: background var(--motion-fast) var(--ease-standard);
+  pointer-events: none;
 }
 
-.search-view__artist-hero:hover::after {
-  background: linear-gradient(110deg, color-mix(in srgb, var(--color-canvas) 58%, transparent), color-mix(in srgb, var(--color-interaction) 34%, transparent));
+@keyframes artist-ring-spin {
+  to { --artist-ring-angle: 360deg; }
+}
+
+@keyframes artist-inner-breathe {
+  from { box-shadow: inset 0 0 var(--space-3) color-mix(in srgb, var(--color-interaction) 18%, transparent); }
+  to { box-shadow: inset 0 0 var(--space-6) color-mix(in srgb, var(--color-interaction) 45%, transparent); }
 }
 
 .search-view__artist-hero > author-avatar {
@@ -331,6 +422,8 @@ search-view {
 }
 
 .search-view__artist-identity {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
@@ -351,11 +444,30 @@ search-view {
 }
 
 .search-view__artist-toolbar {
+  position: relative;
+  z-index: 1;
+  isolation: isolate;
   display: flex;
   align-self: flex-end;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--space-2);
+}
+
+.search-view__artist-play .icon-button,
+.search-view__artist-play .icon-button:hover,
+.search-view__artist-play[toggled] .icon-button,
+.search-view__artist-play[toggled] .icon-button:hover {
+  background: transparent;
+}
+
+.search-view__artist-play .icon-button__icon,
+.search-view__artist-play[toggled] .icon-button__icon {
+  background: color-mix(in srgb, var(--color-interaction) 65%, var(--color-canvas));
+}
+
+.search-view__artist-hero:hover .search-view__artist-play .icon-button__icon {
+  background: var(--color-interaction);
 }
 
 .search-view__artist-modes {
@@ -374,11 +486,6 @@ search-view {
 .search-view__artist-shuffle .icon-button__icon {
   width: var(--space-4);
   height: var(--space-4);
-}
-
-.search-view__queue-count {
-  color: var(--color-primary);
-  font-size: var(--font-size-caption);
 }
 
 .search-view__artist-hero .search-view__filter:not([aria-pressed="true"]) {
@@ -400,6 +507,16 @@ search-view {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .search-view__artist-hero--playing {
+    border-color: color-mix(in srgb, var(--color-interaction) 55%, var(--color-hairline));
+  }
+  .search-view__artist-hero--playing::after {
+    animation: none;
+    box-shadow: inset 0 0 var(--space-6) color-mix(in srgb, var(--color-interaction) 45%, transparent);
+  }
+  .search-view__artist-hero--playing .search-view__artist-ring {
+    animation: none;
+  }
   .search-view--loading .search-input__box {
     animation: none;
   }

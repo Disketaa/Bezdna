@@ -293,6 +293,7 @@ if (app) {
     transport.toggleAttribute("error", false);
     transport.removeAttribute("error-message");
     searchView.setActiveTrackId(null);
+    searchView.setPlaybackState(null, false);
     exploreView.setCurrentTrackFeedbackVisible(false);
     resetTheme();
   };
@@ -525,6 +526,7 @@ if (app) {
     lastPositionMs = initialPositionMs;
     saveSession();
     searchView.setActiveTrackId(track.id);
+    searchView.setPlaybackState(track, false, true);
     prefetchedForIndex = -1;
     progress.setAttribute("position", String(Math.round(initialPositionMs / 1000)));
     progress.setAttribute("duration", String(Math.round(track.duration_ms / 1000)));
@@ -534,9 +536,11 @@ if (app) {
     transport.toggleAttribute("error", false);
     transport.removeAttribute("error-message");
     void player.playTrack(track.id, track.duration_ms, crossfadeMs, playSeq).catch((error) => {
+      if (playSeq !== activePlaySeq) return;
       const reason = String(error);
       console.error("playback failed", reason);
       currentTrackFailed = true;
+      searchView.setPlaybackState(track, false);
       progress.toggleAttribute("loading", false);
       transport.toggleAttribute("error", true);
       transport.setAttribute("error-message", reason);
@@ -987,6 +991,8 @@ if (app) {
     }
   };
 
+  searchView.addEventListener("artist-playback-toggle", togglePlayback);
+
   let skipTimer = 0;
   let skipDir: 1 | -1 = 1;
   const queueSkip = (dir: 1 | -1): void => {
@@ -1148,6 +1154,7 @@ if (app) {
     progress.setAttribute("duration", String(Math.round(currentTrack.duration_ms / 1000)));
     progress.setAttribute("position", String(Math.round(lastPositionMs / 1000)));
     searchView.setActiveTrackId(currentTrack.id);
+    searchView.setPlaybackState(currentTrack, false);
   } else {
     lastPositionMs = 0;
     lastSavedPositionMs = 0;
@@ -1257,6 +1264,7 @@ if (app) {
 
     const loading = state.status === "loading";
     const playing = state.status === "playing";
+    searchView.setPlaybackState(currentTrack, playing, loading);
     if (!loading) {
       isPlaying = playing;
     }

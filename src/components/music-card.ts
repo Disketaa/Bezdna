@@ -229,7 +229,7 @@ export class MusicCard extends Component {
   }
 
   private updateGlow(glow: number, reduced: boolean): void {
-    const visible = this.hasAttribute("active") && this.hasCover;
+    const visible = this.hasAttribute("active");
     applyAmbientGlow(this.glowEl, glow, visible, reduced);
   }
 

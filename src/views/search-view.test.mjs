@@ -1,0 +1,57 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { build } from "esbuild";
+
+globalThis.HTMLElement = class {};
+globalThis.customElements = { get: () => true };
+globalThis.document = { createElement: () => ({ innerHTML: "" }) };
+globalThis.localStorage = { getItem: () => null };
+
+const result = await build({
+  entryPoints: ["src/views/search-view.ts"], bundle: true, write: false, format: "esm", platform: "node",
+  plugins: [{
+    name: "stub-imports",
+    setup(build) {
+      build.onResolve({ filter: /^\.\.\/|^\.\/search-view\.css$/ }, (args) => ({ path: args.path, namespace: "stub" }));
+      build.onLoad({ filter: /.*/, namespace: "stub" }, ({ path }) => ({
+        contents: path.includes("component") && path.endsWith("/component")
+          ? "export class Component extends HTMLElement {}"
+          : path.includes("ipc") ? "export const player = {}; export const listenSearch = () => {};"
+          : path.includes("cover") ? "export const getCachedAvatarUrl = () => Promise.resolve(null);"
+          : path.includes("peaks-envelope") ? "export class GlowEnvelopeLoop { setPlaying() {} setPeaks() {} stop() {} emit() {} } export const applyAmbientGlow = () => {};"
+          : "export default '';",
+        loader: "js",
+      }));
+    },
+  }],
+});
+const { SearchView } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}`);
+
+test("artist glow follows loading and playback, not pause or failure", () => {
+  const view = new SearchView();
+  const classes = new Set();
+  const button = { setAttribute() {}, toggleAttribute() {} };
+  const hero = { classList: { toggle: (name, on) => on ? classes.add(name) : classes.delete(name) }, setAttribute() {}, querySelector: () => button };
+  view.querySelector = () => hero;
+  view.heroArtist = { id: "artist", name: "Artist" };
+  const track = { artist_id: "artist" };
+  for (const [playing, loading, expected] of [[false, true, true], [true, false, true], [false, false, false]]) {
+    view.setPlaybackState(track, playing, loading);
+    assert.equal(classes.has("search-view__artist-hero--playing"), expected);
+  }
+  view.setPlaybackState({ artist_id: "other" }, true, true);
+  assert.equal(classes.size, 0);
+  view.setPlaybackState(null, false);
+  assert.equal(classes.size, 0);
+});
+
+test("loading completion does not replace the artist hero", () => {
+  const view = new SearchView();
+  const best = { firstElementChild: {}, replaceChildren() { assert.fail("hero was replaced"); } };
+  view.querySelector = () => best;
+  view.heroArtist = { id: "artist" };
+  view.renderedHeroKey = `artist:${view.artistTrackMode}:${view.artistShuffle}`;
+  view.artistLoading[view.artistTrackMode] = false;
+  view.popular = [{ id: "track" }];
+  view.renderBest();
+});

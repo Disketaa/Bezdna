@@ -4,7 +4,7 @@ music-card {
   width: 100%;
   min-width: 0;
   z-index: 1;
-  contain: layout paint;
+  contain: layout;
 }
 
 music-card[active] {
@@ -12,7 +12,7 @@ music-card[active] {
 }
 
 .music-card__glow {
-  --glow-inset: 0;
+  --glow-inset: calc(var(--space-2) * -1);
   --glow-blur: var(--space-4);
   --glow-radius: var(--radius-md);
   --glow-fallback: color-mix(in srgb, var(--card-accent, var(--color-interaction)) 22%, transparent);
