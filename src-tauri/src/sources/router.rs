@@ -117,6 +117,7 @@ mod tests {
                 title: "title".into(),
                 artist: "artist".into(),
                 duration_ms: 1000,
+                release_year: None,
                 thumbnail_url: None,
                 avatar_url: None,
                 artist_id: None,

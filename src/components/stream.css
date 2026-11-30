@@ -9,13 +9,13 @@ stream-block {
   );
   display: grid;
   position: relative;
-  grid-template-rows: 1fr auto auto 1fr auto;
+  grid-template-rows: minmax(0, 1fr) auto auto minmax(0, 1fr) auto;
   width: 100%;
   min-width: 0;
   min-height: 100%;
   margin-inline: auto;
   padding:
-    clamp(var(--space-2), 4vh, calc(var(--space-12) + var(--space-4)))
+    var(--space-12)
     clamp(var(--space-3), 3vw, var(--space-8))
     var(--space-4);
 }

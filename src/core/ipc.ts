@@ -12,6 +12,7 @@ export interface Track {
   title: string;
   artist: string;
   duration_ms: number;
+  release_year?: number;
   thumbnail_url?: string;
   avatar_url?: string;
   artist_id?: string;

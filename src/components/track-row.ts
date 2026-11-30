@@ -140,6 +140,12 @@ export class TrackRow extends Component {
     if (this.titleEl) {
       if (this.track) {
         renderTrackTitle(this.titleEl, this.track.title, this.track.artist);
+        if (this.track.release_year) {
+          const year = document.createElement("span");
+          year.className = "track-row__year";
+          year.textContent = ` \u2022 ${this.track.release_year}`;
+          this.titleEl.appendChild(year);
+        }
       } else {
         this.titleEl.textContent = "";
       }

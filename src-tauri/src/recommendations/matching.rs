@@ -476,6 +476,7 @@ mod tests {
             title: title.to_string(),
             artist: artist.to_string(),
             duration_ms,
+            release_year: None,
             thumbnail_url: None,
             avatar_url: None,
             artist_id: None,
