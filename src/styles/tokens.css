@@ -93,8 +93,8 @@
   --color-danger: #f28b82;
   --color-focus: rgba(206, 186, 250, 0.4);
   --color-interaction-translucent: rgba(206, 186, 250, 0.12);
-  --noise-opacity: 0.035;
-  --noise-size: 180px;
+  --noise-opacity: 0.14;
+  --noise-size: 192px;
   --color-surface-translucent: rgba(32, 34, 50, 0.52);
   --blur-dock: 20px;
   --color-vinyl-base: rgb(8, 8, 14);

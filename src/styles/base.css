@@ -42,16 +42,21 @@ body::before {
   inset: calc(var(--noise-size) * -1);
   z-index: 10;
   pointer-events: none;
-  opacity: var(--noise-opacity);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='192' height='192'%3E%3Cg fill='white'%3E%3Ccircle cx='17' cy='23' r='.6'/%3E%3Ccircle cx='73' cy='12' r='.5'/%3E%3Ccircle cx='151' cy='37' r='.7'/%3E%3Ccircle cx='42' cy='68' r='.5'/%3E%3Ccircle cx='112' cy='81' r='.6'/%3E%3Ccircle cx='181' cy='104' r='.5'/%3E%3Ccircle cx='21' cy='132' r='.7'/%3E%3Ccircle cx='84' cy='159' r='.5'/%3E%3Ccircle cx='146' cy='144' r='.6'/%3E%3Ccircle cx='171' cy='181' r='.5'/%3E%3C/g%3E%3C/svg%3E");
   background-size: var(--noise-size);
-  will-change: transform;
-  animation: noise-shift 560ms steps(1) infinite;
+  animation: noise-shift 3s ease-in-out infinite;
   animation-play-state: paused;
 }
 
 body[data-playing="true"]::before {
   animation-play-state: running;
+}
+
+html[data-visual-hidden] *,
+html[data-visual-hidden] *::before,
+html[data-visual-hidden] *::after {
+  animation-play-state: paused !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -62,26 +67,26 @@ body[data-playing="true"]::before {
 
 @keyframes noise-shift {
   0%,
+  10%,
+  25%,
+  60%,
+  75%,
   100% {
+    opacity: 0;
+  }
+  10%,
+  25% {
     transform: translate3d(0, 0, 0);
   }
-  15% {
+  17% {
+    opacity: var(--noise-opacity);
+  }
+  60%,
+  75% {
     transform: translate3d(calc(var(--noise-size) * -0.37), calc(var(--noise-size) * -0.19), 0);
   }
-  30% {
-    transform: translate3d(calc(var(--noise-size) * 0.29), calc(var(--noise-size) * -0.43), 0);
-  }
-  45% {
-    transform: translate3d(calc(var(--noise-size) * -0.47), calc(var(--noise-size) * 0.23), 0);
-  }
-  60% {
-    transform: translate3d(calc(var(--noise-size) * 0.31), calc(var(--noise-size) * 0.37), 0);
-  }
-  75% {
-    transform: translate3d(calc(var(--noise-size) * -0.23), calc(var(--noise-size) * -0.41), 0);
-  }
-  90% {
-    transform: translate3d(calc(var(--noise-size) * 0.41), calc(var(--noise-size) * -0.13), 0);
+  67% {
+    opacity: var(--noise-opacity);
   }
 }
 

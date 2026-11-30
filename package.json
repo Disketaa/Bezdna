@@ -15,8 +15,6 @@
     "@fontsource/inter": "^5.3.0",
     "@tauri-apps/cli": "^2",
     "lightningcss": "^1.33.0",
-    "stream-chain": "^4.4.2",
-    "stream-json": "^3.9.0",
     "typescript": "^5",
     "vite": "^6"
   },

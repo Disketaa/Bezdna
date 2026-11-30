@@ -1,4 +1,5 @@
 import type { AudioPeaks } from "./ipc";
+import { isVisualVisible, subscribeVisualVisibility } from "./visual-visibility.ts";
 
 export interface BandEnvelopeConfig {
   attackTau: number;
@@ -162,6 +163,7 @@ export class GlowEnvelopeLoop {
   private lastTick = 0;
   private breathPhase: number;
   private playing = false;
+  private unlistenVisibility: (() => void) | undefined;
 
   constructor(
     private readonly onGlow: (glow: number, reducedMotion: boolean) => void,
@@ -173,9 +175,10 @@ export class GlowEnvelopeLoop {
 
   setPlaying(playing: boolean): void {
     this.playing = playing;
+    this.watchVisibility();
     if (!playing) {
       this.envelope.clearTargets();
-    } else if (!prefersReducedMotion() && !this.rafId) {
+    } else if (isVisualVisible() && !prefersReducedMotion() && !this.rafId) {
       this.lastTick = performance.now();
       this.rafId = requestAnimationFrame(this.tick);
     }
@@ -183,6 +186,8 @@ export class GlowEnvelopeLoop {
   }
 
   setPeaks(peaks: AudioPeaks): void {
+    this.watchVisibility();
+    if (!isVisualVisible()) return;
     if (prefersReducedMotion()) {
       this.envelope.clearTargets();
       return;
@@ -208,13 +213,35 @@ export class GlowEnvelopeLoop {
   }
 
   stop(): void {
+    this.unlistenVisibility?.();
+    this.unlistenVisibility = undefined;
+    this.cancelFrame();
+  }
+
+  private cancelFrame(): void {
     if (this.rafId) {
       cancelAnimationFrame(this.rafId);
       this.rafId = 0;
     }
   }
 
+  private watchVisibility(): void {
+    if (this.unlistenVisibility) return;
+    this.unlistenVisibility = subscribeVisualVisibility((visible) => {
+      if (!visible) {
+        this.cancelFrame();
+      } else if (isVisualVisible() && (this.playing || this.envelope.hasEnergy()) && !prefersReducedMotion() && !this.rafId) {
+        this.lastTick = performance.now();
+        this.rafId = requestAnimationFrame(this.tick);
+      }
+    });
+  }
+
   private tick = (now: number): void => {
+    if (!isVisualVisible()) {
+      this.rafId = 0;
+      return;
+    }
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTick) / 1000));
     this.lastTick = now;
 

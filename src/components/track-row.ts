@@ -75,7 +75,7 @@ export class TrackRow extends Component {
   }
 
   protected attributeChangedCallback(): void {
-    this.apply();
+    this.buttonEl?.classList.toggle("track-row__button--active", this.hasAttribute("active"));
   }
 
   setTrack(track: Track): void {

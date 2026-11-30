@@ -2,6 +2,7 @@ import { Component } from "../core/component";
 import { mixRgb, rgbToRgba, type CoverPalette, type Rgb } from "../core/averagecolor";
 import type { AudioPeaks } from "../core/ipc";
 import { AdaptivePeakEnvelope, type BandEnvelopeConfig } from "../core/peaks-envelope";
+import { isVisualVisible, subscribeVisualVisibility } from "../core/visual-visibility";
 import "./gradient-canvas.css";
 
 interface OrbStop {
@@ -124,6 +125,7 @@ export class GradientCanvas extends Component {
   private ctx: CanvasRenderingContext2D | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private rafId = 0;
+  private unlistenVisibility: (() => void) | null = null;
 
   private currentOrbs: OrbStop[] = cloneOrbs(DEFAULT_ORBS);
   private fromOrbs: OrbStop[] = cloneOrbs(DEFAULT_ORBS);
@@ -143,6 +145,16 @@ export class GradientCanvas extends Component {
   private envelope = new AdaptivePeakEnvelope();
 
   protected override render(): void {
+    if (!this.unlistenVisibility) {
+      this.unlistenVisibility = subscribeVisualVisibility((visible) => {
+        if (!visible && this.rafId) {
+          cancelAnimationFrame(this.rafId);
+          this.rafId = 0;
+        } else if (visible && (this.transitioning || this.playing || this.envelope.hasEnergy())) {
+          this.ensureLoop();
+        }
+      });
+    }
     if (!this.canvas) {
       const canvas = document.createElement("canvas");
       canvas.className = "gradient-canvas__surface";
@@ -166,6 +178,8 @@ export class GradientCanvas extends Component {
   }
 
   disconnectedCallback(): void {
+    this.unlistenVisibility?.();
+    this.unlistenVisibility = null;
     if (this.rafId) {
       cancelAnimationFrame(this.rafId);
       this.rafId = 0;
@@ -177,13 +191,6 @@ export class GradientCanvas extends Component {
 
   private lastDraw = 0;
   private lowFxBound = false;
-
-  private lowFx(): boolean {
-    return (
-      typeof localStorage !== "undefined" &&
-      localStorage.getItem("ui-lowfx") === "1"
-    );
-  }
 
   setPalette(palette: CoverPalette | null): void {
     const next = orbsFromPalette(palette);
@@ -241,26 +248,22 @@ export class GradientCanvas extends Component {
     if (!this.lowFxBound && typeof document !== "undefined") {
       this.lowFxBound = true;
       const resume = () => {
-        if (this.playing || this.envelope.hasEnergy()) this.ensureLoop();
+        if (this.transitioning || this.playing || this.envelope.hasEnergy()) this.ensureLoop();
       };
       document.addEventListener("visibilitychange", resume);
       window.addEventListener("focus", resume);
-      window.addEventListener("ui-lowfx-changed", () => {
-        this.resizeCanvas();
-        this.draw();
-      });
     }
-    if (this.rafId || !this.renderedOnce) return;
+    if (!isVisualVisible() || this.rafId || !this.renderedOnce) return;
     this.lastTick = performance.now();
     this.rafId = requestAnimationFrame(this.tick);
   }
 
   private tick = (now: number): void => {
-    if (document.hidden || !document.hasFocus()) {
+    if (!isVisualVisible()) {
       this.rafId = 0;
       return;
     }
-    if (this.lowFx() && now - this.lastDraw < 33) {
+    if (now - this.lastDraw < 33) {
       this.rafId = requestAnimationFrame(this.tick);
       return;
     }
@@ -307,7 +310,7 @@ export class GradientCanvas extends Component {
 
   private resizeCanvas(): void {
     if (!this.canvas) return;
-    const scale = this.lowFx() ? 0.5 : 1;
+    const scale = 0.5;
     const width = Math.max(1, Math.floor((this.clientWidth || window.innerWidth) * scale));
     const height = Math.max(1, Math.floor((this.clientHeight || window.innerHeight) * scale));
 
@@ -383,7 +386,15 @@ export class GradientCanvas extends Component {
       gradient.addColorStop(0.5, rgbToRgba(orbColor, orbAlpha * 0.44));
       gradient.addColorStop(1, rgbToRgba(orbColor, 0));
       ctx.fillStyle = gradient;
-      ctx.fillRect(0, 0, width, height);
+      // Outside the radius the transparent source is a no-op for screen blending.
+      // Round outward to avoid clipping pixels at a fractional gradient boundary.
+      const left = Math.max(0, Math.floor(cx - radius));
+      const top = Math.max(0, Math.floor(cy - radius));
+      const right = Math.min(width, Math.ceil(cx + radius));
+      const bottom = Math.min(height, Math.ceil(cy + radius));
+      if (right > left && bottom > top) {
+        ctx.fillRect(left, top, right - left, bottom - top);
+      }
     }
   }
 }

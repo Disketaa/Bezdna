@@ -179,6 +179,7 @@ pub fn run() {
             commands::window_toggle_maximize,
             commands::window_close,
             commands::window_is_maximized,
+            commands::window_is_minimized,
             commands::radio_start,
             commands::radio_snapshot,
             commands::radio_set_depth,

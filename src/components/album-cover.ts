@@ -6,6 +6,7 @@ import {
 } from "../core/averagecolor";
 import { Component } from "../core/component";
 import type { AudioPeaks } from "../core/ipc";
+import { isVisualVisible } from "../core/visual-visibility.ts";
 import {
   AdaptivePeakEnvelope,
   applyAmbientGlow,
@@ -354,6 +355,7 @@ export class AlbumCover extends Component {
   }
 
   setPeaks(peaks: AudioPeaks): void {
+    if (!isVisualVisible()) return;
     const reducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -369,6 +371,10 @@ export class AlbumCover extends Component {
   }
 
   private tickPeaks = (now: number): void => {
+    if (!isVisualVisible()) {
+      this.peaksRaf = 0;
+      return;
+    }
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrameTime) / 1000));
     this.lastFrameTime = now;
 
@@ -517,11 +523,21 @@ export class AlbumCover extends Component {
     if (reducedMotion) {
       this.spinRate = 0;
       this.spin?.pause();
-    } else if ((playing || this.spinRate > 0) && !this.peaksRaf) {
+    } else if (isVisualVisible() && (playing || this.spinRate > 0) && !this.peaksRaf) {
       this.lastFrameTime = performance.now();
       this.peaksRaf = requestAnimationFrame(this.tickPeaks);
     }
     this.updateGlow();
+  }
+
+  setVisualVisible(visible: boolean): void {
+    if (!visible) {
+      if (this.peaksRaf) cancelAnimationFrame(this.peaksRaf);
+      this.peaksRaf = 0;
+      this.spin?.pause();
+    } else {
+      this.applyPlaying();
+    }
   }
 
   private applySource(): void {

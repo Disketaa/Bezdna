@@ -426,6 +426,13 @@ pub fn window_is_maximized(window: tauri::WebviewWindow) -> Result<bool, AppErro
 }
 
 #[tauri::command]
+pub fn window_is_minimized(window: tauri::WebviewWindow) -> Result<bool, AppError> {
+    window
+        .is_minimized()
+        .map_err(|err| AppError::Audio(format!("minimize state: {err}")))
+}
+
+#[tauri::command]
 pub async fn radio_start(
     app: tauri::AppHandle,
     state: State<'_, AppState>,

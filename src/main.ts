@@ -38,6 +38,7 @@ import "./views/settings-view";
 import type { SettingsView } from "./views/settings-view";
 import { applyAccentColor, getAverageColor } from "./core/averagecolor";
 import { initRevealOutline } from "./core/reveal";
+import { isVisualVisible, watchVisualVisibility } from "./core/visual-visibility";
 import {
   createObjectUrlFromBytes,
   fetchCoverBytes,
@@ -51,6 +52,7 @@ import {
   player,
   type FeedbackType,
   type PlaybackStatus,
+  type PlayerState,
   type RadioMode,
   type RadioQueueSnapshot,
   type RadioTrackItem,
@@ -1208,11 +1210,31 @@ if (app) {
   });
 
   const unlistenPeaks = onPlayerPeaks((peaks) => {
+    if (!isVisualVisible()) return;
     cover.setPeaks(peaks);
     meta.setPeaks(peaks);
     stream.setPeaks(peaks);
     transport.setPeaks(peaks);
     gradientCanvas.setPeaks(peaks);
+  });
+
+  let visualState: PlayerState | null = null;
+  const renderPlayerState = (state: PlayerState): void => {
+    progress.setAttribute("position", String(Math.round(lastPositionMs / 1000)));
+    progress.toggleAttribute("loading", state.status === "loading");
+    progress.setAttribute("duration", String(Math.round(state.duration_ms / 1000)));
+    document.body.dataset.playing = isPlaying ? "true" : "false";
+    transport.toggleAttribute("playing", isPlaying);
+    cover.setAttribute("playing", isPlaying ? "true" : "false");
+    meta.setPlaying(isPlaying);
+    stream.setPlaying(isPlaying);
+    gradientCanvas.setPlaying(isPlaying);
+  };
+
+  const unlistenVisibility = watchVisualVisibility(document, (visible) => {
+    document.documentElement.toggleAttribute("data-visual-hidden", !visible);
+    cover.setVisualVisible(visible);
+    if (visible && visualState) renderPlayerState(visualState);
   });
 
   const unlistenState = onPlayerState((state) => {
@@ -1221,14 +1243,10 @@ if (app) {
       const seekTarget = pendingRestoreSeekMs;
       pendingRestoreSeekMs = null;
       lastPositionMs = seekTarget;
-      progress.setAttribute("position", String(Math.round(seekTarget / 1000)));
       void player.seek(seekTarget);
     } else if (pendingRestoreSeekMs === null) {
       lastPositionMs = state.position_ms;
-      progress.setAttribute("position", String(Math.round(state.position_ms / 1000)));
     }
-    progress.toggleAttribute("loading", state.status === "loading");
-    progress.setAttribute("duration", String(Math.round(state.duration_ms / 1000)));
 
     if (
       (state.status === "playing" && Math.abs(lastPositionMs - lastSavedPositionMs) >= 1000) ||
@@ -1262,14 +1280,8 @@ if (app) {
       flushListeningTime();
     }
 
-    if (!loading) {
-      document.body.dataset.playing = playing ? "true" : "false";
-      transport.toggleAttribute("playing", playing);
-      cover.setAttribute("playing", playing ? "true" : "false");
-      meta.setPlaying(playing);
-      stream.setPlaying(playing);
-      gradientCanvas.setPlaying(playing);
-    }
+    visualState = state;
+    if (isVisualVisible()) renderPlayerState(state);
     if (playing && lastStatus !== "playing") {
       prefetchNext();
     }
@@ -1313,6 +1325,7 @@ if (app) {
     window.removeEventListener("beforeunload", onBeforeUnload);
     window.removeEventListener("keydown", onKeyDown, true);
     unlistenReveal();
+    unlistenVisibility();
     unlistenRadio();
     unlistenPeaks();
     unlistenState();

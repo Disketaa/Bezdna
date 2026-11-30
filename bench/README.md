@@ -21,6 +21,32 @@ history and may disable shuffle. The WebView profile persists between runs, and
 the test may require a running service and authentication. Do not expose the
 debugging port to external connections.
 
+### Minimized playback CPU (Windows)
+Launch the debug application as above, authenticate if necessary, and start a
+track long enough to play throughout the run. Keep exactly one MusicStreamer
+process running, with its window visible (not minimized). In another PowerShell:
+
+```powershell
+Get-Process music-streamer
+node bench/ui/minimized-benchmark.mjs <PID> 10
+```
+
+The optional final argument is seconds per phase (3-300, default 10). Node.js
+must provide global `fetch` and `WebSocket`; PowerShell, CIM and WebView2 CDP
+on localhost:9222 are required. The benchmark checks that playback is marked
+active before and after each phase, minimizes the native Tauri window, and
+restores its original normal/maximized state even on errors or Ctrl+C. It does
+not start or pause playback. Avoid interacting with the player during the run.
+The JSON report on stdout contains separate visible, minimized and restored
+intervals and CPU averages for the backend, WebView and total. No results files
+are created. The existing process-tree sampler collects CPU independently of
+WebView timers or animation frames; percentages are normalized by logical CPU
+count, and samples crossing phase boundaries are apportioned by time. The
+playback flag is not proof of audible output or uninterrupted audio; window
+restoration cannot be guaranteed after forced termination or system failure.
+The script waits for the sampler to finish after the phases; sampler startup and
+window transitions add time beyond the requested phase durations.
+
 ## CPU
 ```powershell
 .\bench\cpu\cpu-sample.ps1 -ProcessId <PID> -DurationSeconds 30 -OutputPath bench/results/<new-cpu-file>.jsonl
@@ -44,9 +70,7 @@ may be empty on localized Windows installations.
 ## UI Trace
 ```powershell
 python bench/trace/analyze.py bench/results/<trace-file>.json
-node bench/streaming/analyze-trace.mjs bench/results/<trace-file>.json
 ```
 
-Both tools analyze Chrome trace JSON. The Node.js analyzer requires the project's
-installed dependencies. Their test files are `bench/trace/test_analyze.py` and
-`bench/streaming/analyze-trace.test.mjs`.
+The Python tool analyzes Chrome trace JSON. Its test file is
+`bench/trace/test_analyze.py`.

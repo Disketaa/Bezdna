@@ -1,5 +1,6 @@
 import { Component } from "../core/component";
 import { attachRange } from "../core/range";
+import { isVisualVisible, subscribeVisualVisibility } from "../core/visual-visibility";
 import "../styles/range.css";
 import "./track-progress.css";
 
@@ -29,8 +30,20 @@ export class TrackProgress extends Component {
   private raf = 0;
   private last = 0;
   private seeking = false;
+  private unlistenVisibility: (() => void) | null = null;
 
   protected override render(): void {
+    if (!this.unlistenVisibility) {
+      this.unlistenVisibility = subscribeVisualVisibility((visible) => {
+        if (!visible) {
+          if (this.raf) cancelAnimationFrame(this.raf);
+          this.raf = 0;
+          this.last = 0;
+        } else if (!this.raf && (this.seeking || this.shown !== this.target)) {
+          this.raf = requestAnimationFrame(this.tick);
+        }
+      });
+    }
     const fragment = template.content.cloneNode(true) as DocumentFragment;
     this.appendChild(fragment);
     this.fill = this.querySelector<HTMLDivElement>(".range__fill");
@@ -62,6 +75,8 @@ export class TrackProgress extends Component {
   }
 
   disconnectedCallback(): void {
+    this.unlistenVisibility?.();
+    this.unlistenVisibility = null;
     if (this.raf) {
       cancelAnimationFrame(this.raf);
       this.raf = 0;
@@ -86,7 +101,9 @@ export class TrackProgress extends Component {
     this.duration = duration;
     this.shown = position;
     this.target = position;
-    if (this.current) this.current.textContent = formatTime(position);
+    if (this.current && this.current.textContent !== formatTime(position)) {
+      this.current.textContent = formatTime(position);
+    }
     this.paint();
   }
 
@@ -95,16 +112,22 @@ export class TrackProgress extends Component {
     const position = loading ? 0 : this.number("position");
     const duration = this.number("duration");
     this.duration = duration;
-    if (this.current) this.current.textContent = formatTime(position);
-    if (this.total) this.total.textContent = formatTime(duration);
+    const currentTime = formatTime(position);
+    const totalTime = formatTime(duration);
+    if (this.current && this.current.textContent !== currentTime) this.current.textContent = currentTime;
+    if (this.total && this.total.textContent !== totalTime) this.total.textContent = totalTime;
+    let painted = false;
     if (!this.seeking) {
       this.target = position;
       if (loading || Math.abs(this.target - this.shown) > 2 || this.shown === 0) {
         this.shown = this.target;
         this.paint();
+        painted = true;
       }
     }
-    if (!this.raf) this.raf = requestAnimationFrame(this.tick);
+    if (isVisualVisible() && !this.raf && (!painted || this.seeking)) {
+      this.raf = requestAnimationFrame(this.tick);
+    }
   }
 
   seekTo(ratio: number): void {
@@ -112,11 +135,17 @@ export class TrackProgress extends Component {
     this.target = clamped * this.duration;
     this.seeking = true;
     this.last = 0;
-    if (this.current) this.current.textContent = formatTime(this.target);
-    if (!this.raf) this.raf = requestAnimationFrame(this.tick);
+    const currentTime = formatTime(this.target);
+    if (this.current && this.current.textContent !== currentTime) this.current.textContent = currentTime;
+    if (isVisualVisible() && !this.raf) this.raf = requestAnimationFrame(this.tick);
   }
 
   private tick = (now: number): void => {
+    if (!isVisualVisible()) {
+      this.raf = 0;
+      this.last = 0;
+      return;
+    }
     if (!this.last) this.last = now;
     const dt = Math.min((now - this.last) / 1000, 0.1);
     this.last = now;
