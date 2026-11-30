@@ -23,12 +23,8 @@ template.innerHTML = `
     </div>
     <icon-button class="transport-next" ghost label="Next"></icon-button>
     <icon-button class="transport-repeat" ghost label="Repeat"></icon-button>
-    <icon-button class="transport-snapshot" ghost label="Snapshot"></icon-button>
   </div>
 `;
-
-const snapshotIcon =
-  "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='12' cy='12' r='7' fill='%23e11d48'/></svg>";
 
 export class TransportControls extends Component {
   static observedAttributes = ["playing"];
@@ -39,7 +35,6 @@ export class TransportControls extends Component {
   private next: HTMLElement | null = null;
   private shuffle: HTMLElement | null = null;
   private repeat: HTMLElement | null = null;
-  private snapshot: HTMLElement | null = null;
   private playing = false;
   private glowLoop = new GlowEnvelopeLoop(
     (glow, reduced) => applyAmbientGlow(this.glowEl, glow, this.playing, reduced),
@@ -55,8 +50,6 @@ export class TransportControls extends Component {
     this.next = this.querySelector<HTMLElement>(".transport-next");
     this.shuffle = this.querySelector<HTMLElement>(".transport-shuffle");
     this.repeat = this.querySelector<HTMLElement>(".transport-repeat");
-    this.snapshot = this.querySelector<HTMLElement>(".transport-snapshot");
-    this.snapshot?.setAttribute("icon", snapshotIcon);
     this.prev?.setAttribute("icon", prevUrl);
     this.next?.setAttribute("icon", nextUrl);
     this.shuffle?.setAttribute("icon", shuffleUrl);
@@ -67,7 +60,6 @@ export class TransportControls extends Component {
     this.next?.addEventListener("click", () => this.dispatch("transport-next"));
     this.shuffle?.addEventListener("click", () => this.toggleFlag(this.shuffle, "transport-shuffle"));
     this.repeat?.addEventListener("click", () => this.toggleFlag(this.repeat, "transport-repeat"));
-    this.snapshot?.addEventListener("click", () => this.dispatch("transport-snapshot"));
     this.sync();
   }
 

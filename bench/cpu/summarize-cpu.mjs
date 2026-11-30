@@ -1,4 +1,4 @@
-// Usage: node bench/streaming/summarize-cpu.mjs cpu.jsonl START_UTC END_UTC
+// Usage: node bench/cpu/summarize-cpu.mjs cpu.jsonl START_UTC END_UTC
 import { readFileSync } from "node:fs";
 
 const [, , path, start, end] = process.argv;

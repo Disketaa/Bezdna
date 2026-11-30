@@ -39,34 +39,6 @@ pub struct AppState {
     pub search_config: config::SearchConfig,
 }
 
-#[tauri::command]
-fn mark_diagnostic() -> Result<(), String> {
-    use std::io::Write;
-    let path = std::env::var_os("MUSICSTREAMER_DIAG_MARKERS")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from("bench/results/markers.jsonl"));
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis();
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .map_err(|err| err.to_string())?;
-    file.write_all(format!("{{\"timestamp_unix_ms\":{ts}}}\n").as_bytes())
-        .map_err(|err| err.to_string())
-}
-
-#[tauri::command]
-fn snapshot_diagnostic(state: tauri::State<'_, AppState>) -> Result<(), String> {
-    state.engine.send(audio::EngineCommand::Snapshot);
-    Ok(())
-}
-
 pub fn run() {
     let _logging = LoggingGuard::init();
 
@@ -185,8 +157,6 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            mark_diagnostic,
-            snapshot_diagnostic,
             auth::yandex_auth_start,
             auth::yandex_auth_status,
             auth::yandex_auth_open_browser,

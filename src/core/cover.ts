@@ -13,7 +13,7 @@ const pendingAvatarUrlCache = new Map<string, Promise<string | null>>();
 const accentHexCache = new Map<string, string>();
 const pendingAccentCache = new Map<string, Promise<string | null>>();
 
-export function sniffImageMime(head: Uint8Array): string {
+function sniffImageMime(head: Uint8Array): string {
   if (head[0] === 0xff && head[1] === 0xd8) return "image/jpeg";
   if (head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) {
     return "image/png";

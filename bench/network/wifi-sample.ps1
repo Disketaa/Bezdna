@@ -1,3 +1,4 @@
+# Appends samples until stopped with Ctrl+C.
 param([string]$OutputPath = "$PSScriptRoot/../results/wifi.jsonl")
 
 $outputDirectory = Split-Path -Parent $OutputPath

@@ -1,3 +1,4 @@
+# Samples the application process tree; OutputPath is overwritten if provided.
 param(
     [Parameter(Mandatory = $true)]
     [ValidateRange(1, 2147483647)]

@@ -1,0 +1,48 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { GlowEnvelopeLoop, prefersReducedMotion } from "./peaks-envelope.ts";
+
+test("reuses the current window's media query while reading its live matches", () => {
+  const keys = ["window", "requestAnimationFrame", "cancelAnimationFrame"];
+  const originals = new Map(keys.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  const query = { matches: false };
+  let calls = 0;
+  let frame;
+  globalThis.window = { matchMedia(value) {
+    assert.equal(value, "(prefers-reduced-motion: reduce)");
+    calls++;
+    return query;
+  } };
+  globalThis.requestAnimationFrame = (callback) => { frame = callback; return 1; };
+  globalThis.cancelAnimationFrame = () => { frame = undefined; };
+
+  try {
+    const emitted = [];
+    const loop = new GlowEnvelopeLoop((glow, reduced) => emitted.push([glow, reduced]));
+    loop.setPlaying(true);
+    assert.ok(frame);
+    frame(performance.now() + 16);
+    assert.equal(calls, 1);
+    assert.equal(emitted.at(-1)[1], false);
+
+    query.matches = true;
+    frame(performance.now() + 32);
+    assert.deepEqual(emitted.at(-1), [0, true]);
+    assert.equal(calls, 1);
+
+    delete globalThis.window;
+    assert.equal(prefersReducedMotion(), false);
+    const replacement = { matches: false };
+    globalThis.window = { matchMedia() { calls++; return replacement; } };
+    assert.equal(prefersReducedMotion(), false);
+    replacement.matches = true;
+    assert.equal(prefersReducedMotion(), true);
+    assert.equal(calls, 2);
+    loop.stop();
+  } finally {
+    for (const [key, descriptor] of originals) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete globalThis[key];
+    }
+  }
+});

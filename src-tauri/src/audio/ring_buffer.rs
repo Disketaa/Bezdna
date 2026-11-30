@@ -44,13 +44,6 @@ struct RingState {
     closed: bool,
 }
 
-struct CaptureState {
-    rolling: Vec<f32>,
-    active: bool,
-    recorded: Vec<f32>,
-    requested: bool,
-}
-
 pub struct PcmRing {
     state: Mutex<RingState>,
     space_cv: Condvar,
@@ -66,11 +59,9 @@ pub struct PcmRing {
     tape_mode: AtomicU8,
     fade_out_ms: AtomicU32,
     seek_fade_in_ms: AtomicU32,
-    underrun_started_ms: AtomicU64,
     prebuffer_ms: AtomicU32,
     prebuffer_since_ms: AtomicU64,
     seek_fill_ms: AtomicU32,
-    capture: Mutex<CaptureState>,
     loudness_settings: Arc<AtomicLoudnessSettings>,
     measured_lufs_bits: AtomicU32,
     max_true_peak_dbtp_bits: AtomicU32,
@@ -122,16 +113,9 @@ impl PcmRing {
             tape_mode: AtomicU8::new(TAPE_NORMAL),
             fade_out_ms: AtomicU32::new(0),
             seek_fade_in_ms: AtomicU32::new(0),
-            underrun_started_ms: AtomicU64::new(0),
             prebuffer_ms: AtomicU32::new(0),
             prebuffer_since_ms: AtomicU64::new(0),
             seek_fill_ms: AtomicU32::new(0),
-            capture: Mutex::new(CaptureState {
-                rolling: Vec::new(),
-                active: false,
-                recorded: Vec::new(),
-                requested: false,
-            }),
             loudness_settings,
             measured_lufs_bits: AtomicU32::new(f32::NAN.to_bits()),
             max_true_peak_dbtp_bits: AtomicU32::new(f32::NAN.to_bits()),
@@ -196,54 +180,6 @@ impl PcmRing {
         let mut guard = self.state.lock().expect("pcm ring lock");
         while !guard.closed && !guard.eof && guard.buf.len() < target_samples {
             guard = self.data_cv.wait(guard).expect("pcm ring lock");
-        }
-    }
-
-    /// Request a snapshot: the next 5 s of output plus the previous 5 s are
-    /// written to a WAV file in `bench/results` (or `MUSICSTREAMER_DIAG_SNAPSHOT_DIR`).
-    pub fn request_snapshot(&self) {
-        if let Ok(mut capture) = self.capture.lock() {
-            capture.requested = true;
-        }
-    }
-
-    fn capture_push(&self, samples: &[f32]) {
-        let mut capture = match self.capture.lock() {
-            Ok(guard) => guard,
-            Err(_) => return,
-        };
-        if capture.requested {
-            capture.requested = false;
-            // Write the previous ~5 s immediately so a snapshot is produced even
-            // if playback stops right after the button press.
-            let data = std::mem::take(&mut capture.rolling);
-            capture.active = false;
-            let rate = self.sample_rate.get();
-            let channels = self.channels.get();
-            drop(capture);
-            if !data.is_empty() {
-                std::thread::spawn(move || write_snapshot(&data, rate, channels));
-            }
-            return;
-        }
-        if capture.active {
-            capture.recorded.extend_from_slice(samples);
-            let need = self.sample_rate.get() as usize * self.channels.get() as usize * 5;
-            if capture.recorded.len() >= need {
-                let data = std::mem::take(&mut capture.recorded);
-                capture.active = false;
-                let rate = self.sample_rate.get();
-                let channels = self.channels.get();
-                drop(capture);
-                std::thread::spawn(move || write_snapshot(&data, rate, channels));
-            }
-        } else {
-            capture.rolling.extend_from_slice(samples);
-            let cap = self.sample_rate.get() as usize * self.channels.get() as usize * 5;
-            if capture.rolling.len() > cap {
-                let excess = capture.rolling.len() - cap;
-                capture.rolling.drain(0..excess);
-            }
         }
     }
 
@@ -315,13 +251,6 @@ impl PcmRing {
         self.state.lock().expect("pcm ring lock").buf.len()
     }
 
-    pub(super) fn diagnostic_buffer(&self) -> Option<(usize, usize)> {
-        self.state
-            .try_lock()
-            .ok()
-            .map(|state| (state.buf.len(), state.capacity))
-    }
-
     #[inline]
     pub fn peaks(&self) -> u32 {
         self.peaks.load(Ordering::Relaxed)
@@ -371,9 +300,6 @@ impl PcmRing {
                 }
             }
             self.space_cv.notify_one();
-        }
-        if n > 0 {
-            self.capture_push(&out[..n]);
         }
         (n, guard.eof && guard.buf.is_empty())
     }
@@ -520,12 +446,7 @@ impl RingOutputSource {
             self.ring.set_peaks(self.analyzer.packed());
             self.cursor = 1;
             if self.in_underrun {
-                let start = self.ring.underrun_started_ms.swap(0, Ordering::AcqRel);
                 self.in_underrun = false;
-                if start > 0 {
-                    super::diagnostics::diagnostic!({"event": "underrun_end",
-                        "duration_ms": now_ms().saturating_sub(start)});
-                }
             }
             self.ring.buffering.store(false, Ordering::Relaxed);
             self.ring.played_samples.fetch_add(1, Ordering::Relaxed);
@@ -539,9 +460,6 @@ impl RingOutputSource {
 
         if !self.in_underrun {
             self.in_underrun = true;
-            self.ring
-                .underrun_started_ms
-                .store(now_ms(), Ordering::Release);
             self.ring.set_peaks(0);
             self.ring.underruns.fetch_add(1, Ordering::Relaxed);
             self.ring.buffering.store(true, Ordering::Relaxed);
@@ -887,53 +805,4 @@ mod tests {
         // After fade-out completes, iterator ends
         assert_eq!(src.next(), None);
     }
-}
-
-fn write_snapshot(samples: &[f32], rate: u32, channels: u16) {
-    use std::io::Write;
-    let dir = std::env::var_os("MUSICSTREAMER_DIAG_SNAPSHOT_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from("bench/results"));
-    let _ = std::fs::create_dir_all(&dir);
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis();
-    let path = dir.join(format!("snapshot-{ts}.wav"));
-    let mut file = match std::fs::File::create(&path) {
-        Ok(file) => file,
-        Err(_) => return,
-    };
-    let data_len = (samples.len() * 2) as u32;
-    let mut header = Vec::with_capacity(44);
-    header.extend_from_slice(b"RIFF");
-    header.extend_from_slice(&(36 + data_len).to_le_bytes());
-    header.extend_from_slice(b"WAVEfmt ");
-    header.extend_from_slice(&16u32.to_le_bytes());
-    header.extend_from_slice(&1u16.to_le_bytes());
-    header.extend_from_slice(&channels.to_le_bytes());
-    header.extend_from_slice(&rate.to_le_bytes());
-    header.extend_from_slice(&(rate * channels as u32 * 2).to_le_bytes());
-    header.extend_from_slice(&(channels * 2).to_le_bytes());
-    header.extend_from_slice(&16u16.to_le_bytes());
-    header.extend_from_slice(b"data");
-    header.extend_from_slice(&data_len.to_le_bytes());
-    if file.write_all(&header).is_err() {
-        return;
-    }
-    for sample in samples {
-        let value = (sample.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
-        if file.write_all(&value.to_le_bytes()).is_err() {
-            return;
-        }
-    }
-    // Spectrogram next to the WAV, same as slice-markers.ps1.
-    let png = path.with_extension("png");
-    let _ = std::process::Command::new("ffmpeg")
-        .args(["-hide_banner", "-y", "-i"])
-        .arg(&path)
-        .arg("-lavfi")
-        .arg("showspectrumpic=s=1024x512:legend=1")
-        .arg(&png)
-        .status();
 }

@@ -960,15 +960,6 @@ if (app) {
     playNext(true, true);
   });
 
-  transport.addEventListener("transport-snapshot", () => {
-    const invoke = (window as unknown as { __TAURI__?: { core?: { invoke?: (cmd: string) => Promise<unknown> } } })
-      .__TAURI__?.core?.invoke;
-    if (invoke) {
-      void invoke("mark_diagnostic").catch(() => undefined);
-      void invoke("snapshot_diagnostic").catch(() => undefined);
-    }
-  });
-
   const isInteractiveTarget = (target: EventTarget | null): boolean => {
     if (!(target instanceof HTMLElement)) return false;
     const tag = target.tagName;

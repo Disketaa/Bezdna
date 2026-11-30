@@ -22,11 +22,16 @@ export const DEFAULT_GLOW_ENVELOPE: BandEnvelopeConfigs = [
   { attackTau: 0.016, fastDecayTau: 0.075, slowDecayTau: 0.32, minInterval: 0.09, maxInterval: 0.5 },
 ];
 
+let mediaWindow: Window | undefined;
+let reducedMotionQuery: MediaQueryList;
+
 export function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
+  if (typeof window === "undefined") return false;
+  if (mediaWindow !== window) {
+    reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    mediaWindow = window;
+  }
+  return reducedMotionQuery.matches;
 }
 
 export class AdaptivePeakEnvelope {

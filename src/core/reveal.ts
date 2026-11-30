@@ -42,7 +42,10 @@ export function initRevealOutline(): () => void {
         activeState.set(el, true);
         el.style.setProperty("--reveal-x", `${(pointerX - rect.left).toFixed(1)}px`);
         el.style.setProperty("--reveal-y", `${(pointerY - rect.top).toFixed(1)}px`);
-        el.style.setProperty("--reveal-opacity", "1");
+        if (el.style.getPropertyValue("--reveal-opacity") !== "1" ||
+            el.style.getPropertyPriority("--reveal-opacity") !== "") {
+          el.style.setProperty("--reveal-opacity", "1");
+        }
       } else if (activeState.get(el)) {
         activeState.set(el, false);
         el.style.setProperty("--reveal-opacity", "0");

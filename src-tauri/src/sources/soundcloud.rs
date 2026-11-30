@@ -53,7 +53,6 @@ struct CachedStream {
 struct TranscodingEntry {
     index: usize,
     endpoint: String,
-    raw_protocol: String,
     normalized_protocol: String,
     preset: String,
     preset_base: String,
@@ -1037,7 +1036,6 @@ fn analyze_transcodings(
         entries.push(TranscodingEntry {
             index: idx,
             endpoint,
-            raw_protocol: raw_protocol.clone(),
             normalized_protocol: normalized_protocol.clone(),
             preset: preset.clone(),
             preset_base,

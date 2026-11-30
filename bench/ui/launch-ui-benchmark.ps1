@@ -1,3 +1,4 @@
+# Launch the debug application with an isolated WebView debugging profile.
 param(
     [string]$Executable = "$PSScriptRoot/../../src-tauri/target/debug/music-streamer.exe",
     [string]$WebViewData = "$env:TEMP/kilo/music-streamer-benchmark-webview"

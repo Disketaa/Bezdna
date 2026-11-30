@@ -79,7 +79,6 @@ pub enum EngineCommand {
     },
     Pause,
     Resume,
-    Snapshot,
     Seek {
         position_ms: u64,
     },
@@ -311,9 +310,6 @@ struct EngineState {
     audio_config: AudioConfig,
     refresher: Option<http_reader::UrlRefresher>,
     current_track_id: Arc<std::sync::Mutex<String>>,
-    stall_pos: u64,
-    stall_since: Instant,
-    stall_reported: bool,
 }
 
 impl EngineState {
@@ -347,9 +343,6 @@ impl EngineState {
             audio_config,
             refresher,
             current_track_id,
-            stall_pos: 0,
-            stall_since: Instant::now(),
-            stall_reported: false,
         }
     }
 
@@ -404,28 +397,6 @@ impl EngineState {
             play_seq: self.play_seq,
         };
         self.last_emit = Instant::now();
-        if let Some(sender) = diagnostics::sender() {
-            if let Some(session) = &self.session {
-                if let Some((buffered, capacity)) = session.ring.diagnostic_buffer() {
-                    diagnostics::emit(
-                        sender,
-                        serde_json::json!({
-                            "event": "pcm_snapshot", "play_seq": self.play_seq,
-                            "status": match self.status {
-                                PlaybackStatus::Idle => "idle",
-                                PlaybackStatus::Loading => "loading",
-                                PlaybackStatus::Playing => "playing",
-                                PlaybackStatus::Paused => "paused",
-                                PlaybackStatus::Ended => "ended",
-                                PlaybackStatus::Error(_) => "error",
-                            },
-                            "position_ms": state.position_ms, "buffered_samples": buffered,
-                            "capacity_samples": capacity, "underrun_episodes": session.ring.underruns()
-                        }),
-                    );
-                }
-            }
-        }
         state_fn(state);
     }
 
@@ -600,11 +571,6 @@ impl EngineState {
                 self.play_seq = play_seq;
                 self.start_playback(prefetched, crossfade_ms, state_fn);
             }
-            EngineCommand::Snapshot => {
-                if let Some(session) = &self.session {
-                    session.ring.request_snapshot();
-                }
-            }
             EngineCommand::Pause => {
                 if self.player.is_some() && self.status == PlaybackStatus::Playing {
                     self.stop_fading_out();
@@ -687,26 +653,6 @@ impl EngineState {
     }
 
     fn tick(&mut self, state_fn: &StateFn) {
-        if self.status == PlaybackStatus::Playing {
-            if let Some(session) = &self.session {
-                let pos = session.ring.played_ms();
-                let buffered = session.ring.buffered_samples();
-                if pos != self.stall_pos {
-                    self.stall_pos = pos;
-                    self.stall_since = Instant::now();
-                    self.stall_reported = false;
-                } else if buffered > 0
-                    && !self.stall_reported
-                    && self.stall_since.elapsed() >= Duration::from_millis(1500)
-                {
-                    self.stall_reported = true;
-                    diagnostics::diagnostic!({"event": "output_stall",
-                        "position_ms": pos, "buffered_samples": buffered,
-                        "duration_ms": self.stall_since.elapsed().as_millis() as u64});
-                }
-            }
-        }
-
         if self.fading_out.as_ref().is_some_and(|f| f.player.empty()) {
             self.stop_fading_out();
         }
