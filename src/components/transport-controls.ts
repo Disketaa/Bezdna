@@ -16,7 +16,7 @@ import "./transport-controls.css";
 const template = document.createElement("template");
 template.innerHTML = `
   <div class="transport-row">
-    <icon-button class="transport-shuffle" ghost label="Shuffle"></icon-button>
+    <icon-button class="transport-shuffle" ghost label="Перемешать очередь (R)"></icon-button>
     <icon-button class="transport-prev" ghost label="Previous"></icon-button>
     <div class="transport-toggle-wrap">
       <span class="transport-toggle__glow ambient-glow" aria-hidden="true"></span>
@@ -60,7 +60,10 @@ export class TransportControls extends Component {
     this.toggle?.addEventListener("click", () => this.togglePlayback());
     this.prev?.addEventListener("click", () => this.dispatch("transport-prev"));
     this.next?.addEventListener("click", () => this.dispatch("transport-next"));
-    this.shuffle?.addEventListener("click", () => this.toggleFlag(this.shuffle, "transport-shuffle"));
+    this.shuffle?.addEventListener("click", () => {
+      if (this.shuffle) animatePress(this.shuffle);
+      this.dispatch("transport-shuffle");
+    });
     this.repeat?.addEventListener("click", () => this.toggleFlag(this.repeat, "transport-repeat"));
     this.sync();
   }

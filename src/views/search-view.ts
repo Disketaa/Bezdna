@@ -5,6 +5,7 @@ import { Component } from "../core/component";
 import { listenSearch, player, type AudioPeaks, type SearchArtist, type SearchItem, type Track } from "../core/ipc";
 import { GlowEnvelopeLoop } from "../core/peaks-envelope";
 import { PauseSpectrum } from "../components/pause-spectrum";
+import sendUrl from "../assets/send.svg?url";
 import "../styles/reactive-outline.css";
 import { getCachedAvatarUrl } from "../core/cover";
 import "../components/search-input";
@@ -477,6 +478,8 @@ export class SearchView extends Component {
     const heading = this.querySelector<HTMLElement>(".search-view__track-heading");
     if (heading) heading.textContent = !loadingArtist && visibleTracks.length && this.heroArtist ? "По названию" : "";
     this.renderBest();
+    const enqueueButton = this.querySelector<HTMLButtonElement>(".search-view__artist-enqueue .icon-button");
+    if (enqueueButton) enqueueButton.disabled = loadingArtist || this.artistQueue().length === 0;
     requestAnimationFrame(() => this.syncScrollbarRadius());
   }
 
@@ -498,6 +501,10 @@ export class SearchView extends Component {
     hero.setAttribute("aria-label", `Играть треки: ${artist.name}`);
     hero.addEventListener("click", (event) => {
       if ((event.target as Element).closest("button, icon-button")) return;
+      if (event.altKey) {
+        this.enqueueArtistQueue();
+        return;
+      }
       this.toggleArtistPlayback();
     });
     hero.addEventListener("keydown", (event) => {
@@ -549,7 +556,13 @@ export class SearchView extends Component {
       shuffle.toggleAttribute("toggled", this.artistShuffle);
       this.saveArtistPreferences();
     });
-    mode.append(shuffle);
+    const enqueue = document.createElement("icon-button");
+    enqueue.className = "search-view__artist-enqueue";
+    enqueue.setAttribute("ghost", "");
+    enqueue.setAttribute("icon", sendUrl);
+    enqueue.setAttribute("label", "Добавить треки в очередь");
+    enqueue.addEventListener("click", () => this.enqueueArtistQueue());
+    mode.append(shuffle, enqueue);
     identity.append(label, mode);
     toolbar.append(play);
     hero.append(ring, reveal, heroImage, identity, toolbar);
@@ -558,6 +571,12 @@ export class SearchView extends Component {
   }
 
   private playArtistQueue(shuffle: boolean): void {
+    const queue = this.selectedArtistQueue(shuffle);
+    const track = queue[0];
+    if (track) this.dispatchEvent(new CustomEvent("track-select", { detail: { track, queue }, bubbles: true }));
+  }
+
+  private selectedArtistQueue(shuffle: boolean): Track[] {
     const queue = [...this.artistQueue()];
     if (shuffle) {
       for (let i = queue.length - 1; i > 0; i -= 1) {
@@ -565,8 +584,17 @@ export class SearchView extends Component {
         [queue[i], queue[j]] = [queue[j]!, queue[i]!];
       }
     }
-    const track = queue[0];
-    if (track) this.dispatchEvent(new CustomEvent("track-select", { detail: { track, queue }, bubbles: true }));
+    return queue;
+  }
+
+  private enqueueArtistQueue(): void {
+    if (this.artistLoading[this.artistTrackMode]) return;
+    const tracks = this.selectedArtistQueue(this.artistShuffle);
+    if (!tracks.length) return;
+    const added = this.dispatchEvent(new CustomEvent("track-enqueue", {
+      detail: { tracks }, bubbles: true, composed: true, cancelable: true,
+    }));
+    this.querySelector(".search-view__artist-enqueue")?.setAttribute("label", added ? "Треки добавлены в очередь" : "Недоступно в режиме радио");
   }
 
   private saveArtistPreferences(): void {

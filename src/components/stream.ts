@@ -126,8 +126,7 @@ export class Stream extends Component {
     const fromSlot = cards.indexOf(card);
     if (fromSlot < 0) return;
     const index = Number(card.dataset.queueIndex);
-    const activeSlot = cards.findIndex((item) => Number(item.dataset.queueIndex) === this.activeIndex);
-    if (!Number.isInteger(index) || index === this.activeIndex || index === this.previousIndex || (activeSlot >= 0 && fromSlot <= activeSlot)) return;
+    if (!Number.isInteger(index)) return;
 
     this.drag = {
       pointerId: event.pointerId,
@@ -150,8 +149,12 @@ export class Stream extends Component {
 
     const dx = event.clientX - drag.startX;
     const dy = event.clientY - drag.startY;
+    const index = Number(drag.card.dataset.queueIndex);
+    const activeSlot = drag.cards.findIndex((card) => Number(card.dataset.queueIndex) === this.activeIndex);
+    const movable = index !== this.activeIndex && index !== this.previousIndex && (activeSlot < 0 || drag.fromSlot > activeSlot);
 
     if (!drag.active) {
+      if (!movable && dy > -DRAG_THRESHOLD_PX) return;
       if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
       drag.active = true;
       drag.rects = drag.cards.map((c) => c.getBoundingClientRect());
@@ -170,10 +173,9 @@ export class Stream extends Component {
     const liftY = dy < 0 ? Math.max(-72, dy * 0.7) : Math.min(14, dy * 0.25);
     const nextRemoving = dy <= -REMOVE_THRESHOLD_PX;
     const scale = nextRemoving ? 0.96 : 1.03;
-    const activeSlot = drag.cards.findIndex((card) => Number(card.dataset.queueIndex) === this.activeIndex);
     const firstMovableSlot = activeSlot >= 0 ? activeSlot + 1 : 0;
     const minDx = ((drag.rects[firstMovableSlot]?.left ?? drag.rects[drag.fromSlot]?.left ?? 0) - (drag.rects[drag.fromSlot]?.left ?? 0));
-    drag.card.style.transform = `translate3d(${Math.max(dx, minDx)}px, ${liftY}px, 0) scale(${scale})`;
+    drag.card.style.transform = `translate3d(${movable ? Math.max(dx, minDx) : 0}px, ${liftY}px, 0) scale(${scale})`;
     drag.card.style.opacity = nextRemoving ? "0.68" : "";
     drag.card.classList.toggle("music-card--removing", nextRemoving);
     this.queueEl.classList.toggle("stream__queue--removing", nextRemoving);
@@ -183,7 +185,7 @@ export class Stream extends Component {
     const dragCenter = originRect.left + originRect.width * 0.5 + dx;
 
     let nextTarget = drag.fromSlot;
-    if (!nextRemoving) {
+    if (!nextRemoving && movable) {
       let bestDist = Infinity;
       for (let i = firstMovableSlot; i < drag.rects.length; i += 1) {
         const r = drag.rects[i]!;
@@ -252,7 +254,7 @@ export class Stream extends Component {
     const toIndex = targetCard ? Number(targetCard.dataset.queueIndex) : fromIndex;
     const activeSlot = drag.cards.findIndex((card) => Number(card.dataset.queueIndex) === this.activeIndex);
     const movable = Number.isInteger(fromIndex) && fromIndex !== this.activeIndex && fromIndex !== this.previousIndex && (activeSlot < 0 || drag.fromSlot > activeSlot);
-    const didRemove = !cancelled && drag.removing && movable;
+    const didRemove = !cancelled && drag.removing && Number.isInteger(fromIndex);
     const didReorder =
       !cancelled &&
       !didRemove &&
@@ -420,18 +422,18 @@ export class Stream extends Component {
       this.previousIndex < this.tracks.length &&
       this.previousIndex !== this.activeIndex;
 
-    if (hasValidPrev) {
-      pushIfNew(this.previousIndex);
-    }
-
     if (hasValidActive) {
+      const futureCount = this.tracks.length - this.activeIndex - 1;
+      const previousSlots = Math.max(0, targetCount - 1 - futureCount);
+      const previousIndices: number[] = [];
+      if (hasValidPrev) previousIndices.push(this.previousIndex);
+      for (let i = this.activeIndex - 1; i >= 0 && previousIndices.length < previousSlots; i -= 1) {
+        if (!previousIndices.includes(i)) previousIndices.push(i);
+      }
+      previousIndices.reverse().forEach(pushIfNew);
       pushIfNew(this.activeIndex);
-      for (
-        let step = 1;
-        step < this.tracks.length && indices.length < targetCount;
-        step += 1
-      ) {
-        pushIfNew((this.activeIndex + step) % this.tracks.length);
+      for (let i = this.activeIndex + 1; i < this.tracks.length && indices.length < targetCount; i += 1) {
+        pushIfNew(i);
       }
     } else {
       for (

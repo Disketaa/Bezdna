@@ -2,6 +2,7 @@ import { Component } from "../core/component";
 import { getCachedAvatarUrl, getCachedCoverUrl } from "../core/cover";
 import type { StreamFailureKind, Track } from "../core/ipc";
 import { renderTrackTitle } from "../core/track-format";
+import sendUrl from "../assets/send.svg?url";
 import "./author-avatar";
 import type { AuthorAvatar } from "./author-avatar";
 import "./track-row.css";
@@ -27,6 +28,9 @@ template.innerHTML = `
       <author-avatar class="track-row__avatar" hidden></author-avatar>
     </span>
   </button>
+  <button class="track-row__enqueue" type="button" aria-label="Добавить в очередь" title="Добавить в очередь">
+    <span class="track-row__enqueue-icon" aria-hidden="true"></span>
+  </button>
 `;
 
 export class TrackRow extends Component {
@@ -40,6 +44,7 @@ export class TrackRow extends Component {
   private badgeEl: HTMLSpanElement | null = null;
   private artistEl: HTMLSpanElement | null = null;
   private avatarEl: AuthorAvatar | null = null;
+  private enqueueEl: HTMLButtonElement | null = null;
   private rendered = false;
   private coverRequestId = 0;
   private avatarRequestId = 0;
@@ -57,7 +62,16 @@ export class TrackRow extends Component {
       this.badgeEl = this.querySelector<HTMLSpanElement>(".track-row__badge");
       this.artistEl = this.querySelector<HTMLSpanElement>(".track-row__artist");
       this.avatarEl = this.querySelector<AuthorAvatar>(".track-row__avatar");
-      this.buttonEl?.addEventListener("click", () => {
+      this.enqueueEl = this.querySelector<HTMLButtonElement>(".track-row__enqueue");
+      const enqueueIcon = this.querySelector<HTMLElement>(".track-row__enqueue-icon");
+      if (enqueueIcon) enqueueIcon.style.maskImage = `url("${sendUrl}")`;
+      this.enqueueEl?.addEventListener("click", () => this.enqueue());
+      this.buttonEl?.addEventListener("click", (event) => {
+        if (event.altKey && this.closest("search-view")) {
+          event.preventDefault();
+          this.enqueue();
+          return;
+        }
         if (this.track && this.track.playable !== false) {
           this.dispatchEvent(
             new CustomEvent("track-select", {
@@ -83,6 +97,18 @@ export class TrackRow extends Component {
     this.apply();
     this.applyCover();
     this.applyAvatar();
+  }
+
+  private enqueue(): void {
+    if (!this.track || this.track.playable === false) return;
+    const added = this.dispatchEvent(new CustomEvent("track-enqueue", {
+      detail: { track: this.track }, bubbles: true, composed: true, cancelable: true,
+    }));
+    if (this.enqueueEl) {
+      const message = added ? "Добавлено в очередь" : "Недоступно в режиме радио";
+      this.enqueueEl.title = message;
+      this.enqueueEl.setAttribute("aria-label", message);
+    }
   }
 
   private applyCover(): void {
@@ -137,6 +163,11 @@ export class TrackRow extends Component {
 
   private apply(): void {
     const unavailable = this.track?.playable === false;
+    if (this.enqueueEl) {
+      this.enqueueEl.disabled = unavailable;
+      this.enqueueEl.title = "Добавить в очередь";
+      this.enqueueEl.setAttribute("aria-label", "Добавить в очередь");
+    }
     if (this.titleEl) {
       if (this.track) {
         renderTrackTitle(this.titleEl, this.track.title, this.track.artist);

@@ -35,6 +35,11 @@ stream-block > album-metadata {
   max-width: var(--content-width);
 }
 
+stream-block[data-empty] > .stream__row,
+stream-block[data-empty] > album-metadata {
+  display: none;
+}
+
 .stream__queue {
   position: relative;
   grid-row: 5;

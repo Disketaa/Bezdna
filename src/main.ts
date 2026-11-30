@@ -9,6 +9,8 @@ import "@fontsource/inter/cyrillic-700.css";
 import globeUrl from "./assets/globe.svg?url";
 import signalUrl from "./assets/signal.svg?url";
 import "./styles/base.css";
+import { shuffleUpcoming } from "./core/shuffle-queue";
+import { discardSkippedBetween } from "./core/queue-navigation";
 import "./styles/reveal-outline.css";
 import "./views/layout.css";
 import "./components/album-cover";
@@ -68,7 +70,6 @@ interface SavedSession {
   queueIndex: number;
   history: number[];
   positionMs: number;
-  shuffle: boolean;
   repeat: boolean;
   activeTab: TabId;
   volume: number;
@@ -98,7 +99,6 @@ function loadSavedSession(): SavedSession | null {
         typeof parsed.positionMs === "number" && Number.isFinite(parsed.positionMs)
           ? Math.max(0, parsed.positionMs)
           : 0,
-      shuffle: Boolean(parsed.shuffle),
       repeat: Boolean(parsed.repeat),
       activeTab: tab,
       volume:
@@ -129,6 +129,7 @@ if (app) {
   cover.setAttribute("alt", "");
   const meta = document.createElement("album-metadata") as AlbumMetadata;
   const stream = document.createElement("stream-block") as Stream;
+  stream.setAttribute("data-empty", "");
   const row = document.createElement("div");
   row.className = "stream__row";
   row.append(cover);
@@ -140,7 +141,6 @@ if (app) {
   let queue: Track[] = saved?.queue ?? [];
   let queueIndex = saved?.queueIndex ?? -1;
   let history: number[] = saved?.history ?? [];
-  let shuffle = saved?.shuffle ?? false;
   let repeat = saved?.repeat ?? false;
   let currentVolume = saved?.volume ?? 0.7;
   let currentMuted = saved?.muted ?? false;
@@ -170,7 +170,6 @@ if (app) {
         queueIndex,
         history: history.slice(-100),
         positionMs: lastPositionMs,
-        shuffle,
         repeat,
         activeTab,
         volume: currentVolume,
@@ -257,7 +256,6 @@ if (app) {
   const titlebar = document.createElement("window-titlebar");
   layout.append(sidebar, main);
   app.replaceChildren(gradientCanvas, titlebar, layout, searchView, dock);
-  transport.querySelector(".transport-shuffle")?.toggleAttribute("toggled", shuffle);
   transport.querySelector(".transport-repeat")?.toggleAttribute("toggled", repeat);
 
   let coverRequestId = 0;
@@ -269,6 +267,7 @@ if (app) {
   };
 
   const clearNowPlaying = (): void => {
+    stream.setAttribute("data-empty", "");
     ++coverRequestId;
     meta.setAttribute("title", "No track playing");
     meta.setAttribute("author", "Search a track or start radio");
@@ -342,6 +341,7 @@ if (app) {
   };
 
   const setNowPlaying = (track: Track): void => {
+    stream.removeAttribute("data-empty");
     nowPlaying.setAttribute("title", track.title);
     nowPlaying.setAttribute("artist", track.artist);
     meta.setAttribute("title", track.title);
@@ -453,12 +453,7 @@ if (app) {
   const prefetchNext = (): void => {
     if (queue.length <= 1 || queueIndex < 0) return;
     if (prefetchedForIndex === queueIndex) return;
-    const candidate =
-      !shuffle && queueIndex + 1 < queue.length
-        ? queue[queueIndex + 1]
-        : repeat && queueIndex + 1 >= queue.length
-          ? queue[0]
-          : undefined;
+    const candidate = repeat ? queue[queueIndex] : queue[queueIndex + 1];
     if (!candidate) return;
     if (candidate.playable === false) {
       if (isRadioQueue) {
@@ -578,13 +573,6 @@ if (app) {
       .map((t, i) => (t.playable !== false ? i : -1))
       .filter((i) => i >= 0);
     if (playableIndices.length === 0) return -1;
-    if (shuffle && playableIndices.length > 1) {
-      const others = playableIndices.filter((i) => i !== queueIndex);
-      if (others.length > 0) {
-        return others[Math.floor(Math.random() * others.length)] ?? -1;
-      }
-      return playableIndices[0] ?? -1;
-    }
     for (let i = queueIndex + 1; i < queue.length; i += 1) {
       if (queue[i]?.playable !== false) return i;
     }
@@ -595,11 +583,12 @@ if (app) {
   };
 
   const playNext = (wrap: boolean, intentionalSkip = false): void => {
+    const idx = nextIndex(wrap);
+    if (idx < 0) return;
     if (intentionalSkip && currentTrack) {
       submitCurrentListen(true, currentTrackFailed);
     }
-    const idx = nextIndex(wrap);
-    if (idx >= 0) playAtIndex(idx);
+    playAtIndex(idx);
   };
 
   const playPrev = (): void => {
@@ -700,6 +689,19 @@ if (app) {
       .catch((err) => console.error("feedback error", err));
   };
 
+  searchView.addEventListener("track-enqueue", (event) => {
+    const detail = (event as CustomEvent<{ track?: Track; tracks?: Track[] }>).detail;
+    const tracks = (detail.tracks ?? (detail.track ? [detail.track] : [])).filter((track) => track.playable !== false);
+    if (!tracks.length || isRadioQueue) {
+      event.preventDefault();
+      return;
+    }
+    queue.push(...tracks);
+    prefetchedForIndex = -1;
+    syncStreamQueue();
+    saveSession();
+  });
+
   searchView.addEventListener("track-select", (event) => {
     const detail = (event as CustomEvent<{ track: Track; queue?: Track[] }>).detail;
     if (detail.track.playable === false) return;
@@ -737,6 +739,13 @@ if (app) {
     }
     if (history.length > 0 && history[history.length - 1] === detail.index) {
       history.pop();
+      if (!isRadioQueue) {
+        const updated = discardSkippedBetween(queue, history, detail.index, queueIndex);
+        queue = updated.queue;
+        history = updated.history;
+        queueIndex = updated.current;
+        prefetchedForIndex = -1;
+      }
       playAtIndex(detail.index, false);
       return;
     }
@@ -963,7 +972,7 @@ if (app) {
   });
 
   transport.addEventListener("transport-next", () => {
-    playNext(true, true);
+    playNext(false, true);
   });
 
   const isInteractiveTarget = (target: EventTarget | null): boolean => {
@@ -1001,7 +1010,7 @@ if (app) {
     skipTimer = window.setTimeout(() => {
       skipTimer = 0;
       if (skipDir === 1) {
-        playNext(true, true);
+        playNext(false, true);
       } else {
         playPrev();
       }
@@ -1139,6 +1148,9 @@ if (app) {
       event.preventDefault();
       animatePress(likeButton());
       likeButton()?.click();
+    } else if (is("KeyR") && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+      event.preventDefault();
+      transport.querySelector<HTMLElement>(".transport-shuffle")?.click();
     } else if (is("KeyL") || key === "l" || key === "L" || keyCode === 76) {
       event.preventDefault();
       animatePress(transport.querySelector<HTMLElement>(".transport-repeat"));
@@ -1162,8 +1174,12 @@ if (app) {
   }
   syncStreamQueue();
 
-  transport.addEventListener("transport-shuffle", (event) => {
-    shuffle = (event as CustomEvent<{ active: boolean }>).detail.active;
+  transport.addEventListener("transport-shuffle", () => {
+    if (isRadioQueue) return;
+    ({ queue, history } = shuffleUpcoming(queue, queueIndex, history));
+    prefetchedForIndex = -1;
+    prefetchNext();
+    syncStreamQueue();
     saveSession();
   });
 

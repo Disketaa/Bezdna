@@ -74,3 +74,16 @@ test("artist pause remains visible while the next track loads", () => {
   assert.equal(attributes.get("label"), "Играть: Artist");
   assert.equal(attributes.has("toggled"), false);
 });
+
+test("artist queue uses the selected loaded tracks", () => {
+  const view = new SearchView();
+  view.artistTrackMode = "recent";
+  view.popular = [{ id: "popular" }];
+  view.recent = [{ id: "recent" }, { id: "blocked", playable: false }];
+  assert.deepEqual(view.selectedArtistQueue(false).map((track) => track.id), ["recent"]);
+  view.artistLoading.recent = true;
+  let dispatched = false;
+  view.dispatchEvent = () => { dispatched = true; return true; };
+  view.enqueueArtistQueue();
+  assert.equal(dispatched, false);
+});

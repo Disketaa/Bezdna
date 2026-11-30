@@ -1,5 +1,6 @@
 track-row {
   display: block;
+  position: relative;
   content-visibility: auto;
   contain-intrinsic-size: auto var(--space-12);
 }
@@ -79,6 +80,75 @@ track-row {
   overflow: hidden;
   text-overflow: ellipsis;
   transition: color var(--motion-fast) var(--ease-standard);
+}
+
+.track-row__enqueue {
+  display: none;
+}
+
+search-view .track-row__enqueue {
+  position: absolute;
+  right: var(--space-2);
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: var(--space-6);
+  height: var(--space-6);
+  padding: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-secondary);
+  opacity: 0;
+  pointer-events: none;
+  cursor: pointer;
+  transition: opacity var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard);
+}
+
+search-view .track-row__author {
+  transition: margin-right var(--motion-fast) var(--ease-standard);
+}
+
+search-view track-row:hover .track-row__author,
+search-view track-row:focus-within .track-row__author {
+  margin-right: var(--space-8);
+}
+
+search-view track-row:hover .track-row__enqueue:not(:disabled),
+search-view track-row:focus-within .track-row__enqueue:not(:disabled) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+search-view .track-row__enqueue:hover {
+  color: var(--color-primary);
+  background: var(--color-interaction-translucent);
+}
+
+.track-row__enqueue-icon {
+  width: var(--space-4);
+  height: var(--space-4);
+  background: currentColor;
+  mask: center / contain no-repeat;
+}
+
+@media (hover: none) {
+  search-view .track-row__author {
+    margin-right: var(--space-8);
+  }
+
+  search-view .track-row__enqueue:not(:disabled) {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  search-view .track-row__author,
+  search-view .track-row__enqueue {
+    transition: none;
+  }
 }
 
 .track-row__year {
