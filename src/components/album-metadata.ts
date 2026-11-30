@@ -2,6 +2,7 @@ import { Component } from "../core/component";
 import type { AudioPeaks } from "../core/ipc";
 import { DEFAULT_GLOW_ENVELOPE, GlowEnvelopeLoop } from "../core/peaks-envelope";
 import { formatTrackTitle, renderTrackTitle } from "../core/track-format";
+import { attachMarquee } from "../core/marquee";
 import "./album-metadata.css";
 
 const template = document.createElement("template");
@@ -9,10 +10,12 @@ template.innerHTML = `
   <div class="album-metadata">
     <div class="album-metadata__row">
       <div class="album-metadata__line">
-        <span class="album-metadata__glow-text album-metadata__title-glow" aria-hidden="true"></span>
-        <span class="album-metadata__title"></span>
+        <span class="album-metadata__title-content">
+          <span class="album-metadata__glow-text album-metadata__title-glow" aria-hidden="true"></span>
+          <span class="album-metadata__title"></span>
+        </span>
       </div>
-      <span class="album-metadata__info"></span>
+      <span class="album-metadata__info-viewport"><span class="album-metadata__info"></span></span>
     </div>
   </div>
 `;
@@ -23,6 +26,7 @@ export class AlbumMetadata extends Component {
   private titleEl: HTMLSpanElement | null = null;
   private titleGlowEl: HTMLSpanElement | null = null;
   private infoEl: HTMLSpanElement | null = null;
+  private marquees: ReturnType<typeof attachMarquee>[] = [];
 
   private glowLoop = new GlowEnvelopeLoop(
     (glow, reduced) => this.updateGlow(glow, reduced),
@@ -38,12 +42,20 @@ export class AlbumMetadata extends Component {
       this.titleGlowEl = this.querySelector<HTMLSpanElement>(".album-metadata__title-glow");
       this.infoEl = this.querySelector<HTMLSpanElement>(".album-metadata__info");
     }
+    if (!this.marquees.length) {
+      const titleContent = this.querySelector<HTMLElement>(".album-metadata__title-content");
+      for (const content of [titleContent, this.infoEl]) {
+        if (content?.parentElement) this.marquees.push(attachMarquee(content.parentElement, content));
+      }
+    }
     this.applyText();
     this.glowLoop.emit();
   }
 
   disconnectedCallback(): void {
     this.glowLoop.stop();
+    this.marquees.forEach((marquee) => marquee.stop());
+    this.marquees = [];
   }
 
   protected attributeChangedCallback(): void {
@@ -71,6 +83,7 @@ export class AlbumMetadata extends Component {
     renderTrackTitle(this.titleEl, rawTitle, author);
     if (this.titleGlowEl) this.titleGlowEl.textContent = title;
     if (this.infoEl) this.infoEl.textContent = info;
+    this.marquees.forEach((marquee) => marquee.update());
   }
 
   private composeInfo(): string {

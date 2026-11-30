@@ -3,6 +3,7 @@ import heartFilledUrl from "../assets/icons/heart_filled.svg?url";
 import { Component } from "../core/component";
 import { t } from "../core/i18n";
 import { renderTrackTitle } from "../core/track-format";
+import { attachMarquee } from "../core/marquee";
 import "./author-avatar";
 import type { AuthorAvatar } from "./author-avatar";
 import "./icon-button";
@@ -13,9 +14,9 @@ template.innerHTML = `
   <div class="now-playing">
     <div class="now-playing__cover reveal-outline"></div>
     <div class="now-playing__meta">
-      <span class="now-playing__title"></span>
+      <span class="now-playing__marquee"><span class="now-playing__title"></span></span>
       <div class="now-playing__artist-row">
-        <span class="now-playing__artist"></span>
+        <span class="now-playing__marquee"><span class="now-playing__artist"></span></span>
         <author-avatar class="now-playing__avatar" hidden></author-avatar>
       </div>
     </div>
@@ -31,6 +32,7 @@ export class NowPlaying extends Component {
   private avatarEl: AuthorAvatar | null = null;
   private artistEl: HTMLSpanElement | null = null;
   private likeEl: HTMLElement | null = null;
+  private marquees: ReturnType<typeof attachMarquee>[] = [];
 
   protected override render(): void {
     const fragment = template.content.cloneNode(true) as DocumentFragment;
@@ -39,6 +41,9 @@ export class NowPlaying extends Component {
     this.titleEl = this.querySelector<HTMLSpanElement>(".now-playing__title");
     this.avatarEl = this.querySelector<AuthorAvatar>(".now-playing__avatar");
     this.artistEl = this.querySelector<HTMLSpanElement>(".now-playing__artist");
+    for (const content of [this.titleEl, this.artistEl]) {
+      if (content?.parentElement) this.marquees.push(attachMarquee(content.parentElement, content));
+    }
     this.likeEl = this.querySelector<HTMLElement>(".now-playing__like");
     this.likeEl?.setAttribute("icon", heartUrl);
     this.likeEl?.setAttribute("icon-active", heartFilledUrl);
@@ -59,6 +64,11 @@ export class NowPlaying extends Component {
     this.apply();
   }
 
+  disconnectedCallback(): void {
+    this.marquees.forEach((marquee) => marquee.stop());
+    this.marquees = [];
+  }
+
   setLiked(liked: boolean): void {
     this.likeEl?.toggleAttribute("toggled", liked);
   }
@@ -67,6 +77,7 @@ export class NowPlaying extends Component {
     const artist = this.getAttribute("artist") ?? "";
     renderTrackTitle(this.titleEl, this.getAttribute("track-title") ?? "", artist);
     if (this.artistEl) this.artistEl.textContent = artist;
+    this.marquees.forEach((marquee) => marquee.update());
     if (this.coverEl) {
       const src = this.getAttribute("cover");
       const loading = this.hasAttribute("cover-loading") && !src;

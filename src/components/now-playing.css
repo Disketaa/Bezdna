@@ -39,12 +39,31 @@ now-playing {
   min-width: 0;
 }
 
+.now-playing__marquee {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.now-playing__marquee.marquee--overflow {
+  mask-image: linear-gradient(to right, transparent, black var(--space-2), black calc(100% - var(--space-2)), transparent);
+}
+
+.now-playing__marquee.marquee--overflow > span {
+  padding-inline: var(--space-2);
+}
+
+.now-playing__title,
+.now-playing__artist {
+  display: block;
+  width: max-content;
+  white-space: nowrap;
+}
+
 .now-playing__title {
   font-size: var(--font-size-body);
   color: var(--color-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .now-playing__artist-row {
@@ -57,9 +76,6 @@ now-playing {
 .now-playing__artist {
   font-size: var(--font-size-caption);
   color: var(--color-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .now-playing__like {
