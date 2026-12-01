@@ -37,6 +37,18 @@ window-titlebar {
   flex-shrink: 0;
 }
 
+.titlebar__title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+}
+
+.titlebar__version {
+  font-size: var(--font-size-micro);
+  font-weight: 700;
+  color: var(--color-outline);
+}
+
 .titlebar__controls {
   display: flex;
   align-items: stretch;

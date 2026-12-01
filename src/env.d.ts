@@ -15,6 +15,8 @@ declare module "*.svg?raw" {
   export default svg;
 }
 
+declare const __APP_VERSION__: string;
+
 interface ImportMeta {
   readonly hot?: {
     dispose(callback: () => void): void;

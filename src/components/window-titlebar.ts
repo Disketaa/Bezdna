@@ -16,12 +16,22 @@ const RESTORE_ICON = `
   </svg>
 `;
 
+function formatDisplayVersion(raw: string): string {
+  const parts = raw.trim().split(".");
+  if (parts.length === 3 && parts[2] === "0") {
+    return `${parts[0]}.${parts[1]}`;
+  }
+  return raw;
+}
+
+const APP_VERSION = formatDisplayVersion(__APP_VERSION__);
+
 const template = document.createElement("template");
 template.innerHTML = `
   <header class="titlebar" data-tauri-drag-region>
     <div class="titlebar__brand" data-tauri-drag-region>
       <img class="titlebar__logo" src="/favicon.png" alt="" aria-hidden="true" data-tauri-drag-region />
-      <span class="titlebar__title" data-tauri-drag-region>Bezdna</span>
+      <span class="titlebar__title" data-tauri-drag-region>Bezdna <span class="titlebar__version" data-tauri-drag-region>${APP_VERSION}</span></span>
     </div>
     <div class="titlebar__controls">
       <button class="titlebar__btn titlebar__btn--minimize" type="button" aria-label="${t("minimize")}" data-tooltip="${t("minimize")}">
