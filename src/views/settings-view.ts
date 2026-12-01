@@ -13,10 +13,12 @@ import "../styles/scroll-fade.css";
 import "../styles/glint.css";
 import "../styles/confirmation.css";
 import "../styles/surface-button.css";
-import { renderSettingsFields, renderSettingsHeading, settingsSections } from "./settings-fields";
+import { renderSettingsFields, renderSettingsRow, settingsSections } from "./settings-fields";
 import { matchesSettingsSearch } from "./settings-search";
 import { getAppearanceSettings, saveAppearanceSettings } from "../core/appearance-settings";
 import { createConfirmation } from "../core/confirmation";
+import { attachMarquee } from "../core/marquee";
+import "../styles/author-list.css";
 import { chevronUp } from "../components/chevron";
 
 const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
@@ -34,23 +36,11 @@ template.innerHTML = `
   <div class="settings-view reveal-outline">
     ${renderSettingsFields()}
 
-    <div class="settings-view__section" data-section="services" data-search-keys="services">
-      ${renderSettingsHeading("services", "services")}
-      <div class="settings-view__section-body" id="settings-section-services"><div class="settings-view__section-content">
       <div class="settings-view__services-group">
-      <button type="button" class="settings-view__toggle-row settings-view__language settings-view__services-toggle" aria-expanded="true" aria-controls="settings-main-services" data-tooltip="${t("collapseSection")}" data-tooltip-persist data-tooltip-anchor=".settings-view__switch-chevron">
-        <span class="settings-view__label">${t("services")}</span>
-        ${chevronUp("settings-view__switch-chevron")}
-      </button>
+      ${renderSettingsRow({ tag: "button", className: "settings-view__services-toggle", attributes: `type="button" aria-expanded="true" aria-controls="settings-main-services" data-tooltip="${t("collapseSection")}" data-tooltip-persist data-tooltip-anchor=".settings-view__switch-chevron"`, title: t("services"), hint: `<span class="settings-view__hint marquee-viewport settings-view__marquee"><span>${t("servicesHint")}</span></span>`, control: chevronUp("settings-view__switch-chevron") })}
       <div class="settings-view__section-body" id="settings-main-services"><div class="settings-view__section-content">
       <div class="settings-view__field settings-view__entry" data-enabled-by="main-services" data-search-keys="services yandexMusic">
-      <button type="button" id="yandex-action" class="settings-view__toggle-row settings-view__language settings-view__service" disabled>
-        <span class="settings-view__toggle-copy">
-          <span class="settings-view__label" data-text="${t("yandexMusic")}">${t("yandexMusic")}</span>
-          <span class="settings-view__hint" id="yandex-status" role="status">${t("checking")}</span>
-        </span>
-        <span class="settings-view__language-value settings-view__confirmation-value"><span class="confirmation-label">${t("connect")}</span><span class="confirmation-prompt" aria-hidden="true">${t("confirmDisconnect")}</span></span>
-      </button>
+      ${renderSettingsRow({ tag: "button", className: "settings-view__service", attributes: 'type="button" id="yandex-action" disabled', title: t("yandexMusic"), hint: `<span class="settings-view__hint marquee-viewport settings-view__marquee" role="status"><span id="yandex-status">${t("checking")}</span></span>`, control: `<span class="settings-view__language-value settings-view__confirmation-value"><span class="confirmation-label">${t("connect")}</span><span class="confirmation-prompt" aria-hidden="true">${t("confirmDisconnect")}</span></span>` })}
       <div id="yandex-code" class="settings-view__field" hidden>
         <div class="settings-view__yandex-instruction">
           <span class="settings-view__hint">${t("enterCode")}</span>
@@ -64,28 +54,15 @@ template.innerHTML = `
       </div>
       </div>
       <div class="settings-view__field settings-view__entry" data-enabled-by="main-services" data-search-keys="services token tokenOptional">
-        <button type="button" id="listenbrainz-action" class="settings-view__toggle-row settings-view__language settings-view__service" disabled>
-          <span class="settings-view__toggle-copy">
-            <span class="settings-view__label" data-text="Listen Brainz">Listen Brainz</span>
-            <span class="settings-view__hint" id="listenbrainz-hint" role="status">${t("checking")}</span>
-          </span>
-          <span class="settings-view__language-value settings-view__confirmation-value"><span class="confirmation-label">${t("connect")}</span><span class="confirmation-prompt" aria-hidden="true">${t("confirmDisconnect")}</span></span>
-        </button>
+        ${renderSettingsRow({ tag: "button", className: "settings-view__service", attributes: 'type="button" id="listenbrainz-action" disabled', title: "Listen Brainz", hint: `<span class="settings-view__hint marquee-viewport settings-view__marquee" role="status"><span id="listenbrainz-hint">${t("checking")}</span></span>`, control: `<span class="settings-view__language-value settings-view__confirmation-value"><span class="confirmation-label">${t("connect")}</span><span class="confirmation-prompt" aria-hidden="true">${t("confirmDisconnect")}</span></span>` })}
       </div>
       </div></div></div>
-      <div class="settings-view__field settings-view__entry" data-search-keys="profile">
-        <span class="settings-view__label">${t("profile")}</span>
-        <span class="settings-view__stats"></span>
-      </div>
-      </div></div>
-    </div>
     <div class="settings-view__empty" role="status" hidden>${t("noSettingsFound")}</div>
   </div>
 `;
 
 export class SettingsView extends Component {
   private hintEl: HTMLSpanElement | null = null;
-  private statsEl: HTMLSpanElement | null = null;
 
   private audioSettings: AudioSettings = { ...DEFAULT_AUDIO_SETTINGS };
   private appearanceSettings = getAppearanceSettings();
@@ -97,14 +74,19 @@ export class SettingsView extends Component {
   private confirmationResets: Array<() => void> = [];
   private scrollObserver: ResizeObserver | null = null;
   private sectionSetters = new Map<string, (expanded: boolean) => void>();
-  private collapsedSections: string[] = [];
+  private collapsedSections: string[] = ["appearance", "audio"];
   private lastSearchQuery: string | null = null;
   private servicesGroupExpanded = true;
   private setServicesExpanded: ((expanded: boolean) => void) | null = null;
+  private marquees: ReturnType<typeof attachMarquee>[] = [];
 
   override connectedCallback(): void {
     super.connectedCallback();
     this.classList.add("scroll-container", "scroll-container--inset");
+    for (const viewport of this.querySelectorAll<HTMLElement>(".settings-view__marquee")) {
+      const content = viewport.firstElementChild;
+      if (content instanceof HTMLElement) this.marquees.push(attachMarquee(viewport, content));
+    }
     this.addEventListener("scroll", this.syncScrollFade, { passive: true });
     this.scrollObserver = new ResizeObserver(this.syncScrollFade);
     this.scrollObserver.observe(this);
@@ -117,6 +99,8 @@ export class SettingsView extends Component {
   disconnectedCallback(): void {
     this.yandexRequest++;
     this.confirmationResets.forEach((reset) => reset());
+    this.marquees.forEach((marquee) => marquee.stop());
+    this.marquees = [];
     clearTimeout(this.yandexTimer);
     this.removeEventListener("scroll", this.syncScrollFade);
     this.scrollObserver?.disconnect();
@@ -134,8 +118,11 @@ export class SettingsView extends Component {
     if (servicesGroup) this.querySelector<HTMLElement>('[data-section="language"] .settings-view__section-content')?.append(servicesGroup);
 
     try {
-      const saved: unknown = JSON.parse(localStorage.getItem(COLLAPSED_SECTIONS_KEY) ?? "[]");
-      if (Array.isArray(saved)) this.collapsedSections = saved.filter((value): value is string => typeof value === "string");
+      const raw = localStorage.getItem(COLLAPSED_SECTIONS_KEY);
+      if (raw !== null) {
+        const saved: unknown = JSON.parse(raw);
+        if (Array.isArray(saved)) this.collapsedSections = saved.filter((value): value is string => typeof value === "string");
+      }
     } catch {
       // Storage may be unavailable or contain invalid data.
     }
@@ -224,7 +211,6 @@ export class SettingsView extends Component {
     }
 
     this.hintEl = this.querySelector<HTMLSpanElement>("#listenbrainz-hint");
-    this.statsEl = this.querySelector<HTMLSpanElement>(".settings-view__stats");
 
     for (const section of settingsSections) {
       for (const field of section.fields) {
@@ -526,9 +512,6 @@ export class SettingsView extends Component {
         if (value) value.textContent = label;
         action.setAttribute("aria-label", `Listen Brainz: ${label}`);
       }
-    }
-    if (this.statsEl) {
-      this.statsEl.textContent = t("stats", { liked: snap.liked_tracks, disliked: snap.disliked_tracks, artists: snap.known_artists, plays: snap.listening_events, days: snap.cooldown_days });
     }
   }
 }

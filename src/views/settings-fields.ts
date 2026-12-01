@@ -76,38 +76,50 @@ export function renderSettingsHeading(title: TextKey, icon: SettingsIcon): strin
   return `<h2 class="settings-view__title"><button type="button" class="settings-view__section-toggle" aria-expanded="true" aria-controls="settings-section-${icon}" data-tooltip="${t("collapseSection")}" data-tooltip-persist><span class="settings-view__title-icon settings-view__title-icon--${icon}" aria-hidden="true"></span><span>${t(title)}</span>${chevronUp("settings-view__chevron")}</button></h2>`;
 }
 
+export function renderSettingsRow(options: {
+  tag: "button" | "label";
+  className?: string;
+  attributes: string;
+  title: string;
+  hint: string;
+  control: string;
+}): string {
+  return `<${options.tag} class="settings-view__toggle-row ${options.tag === "button" ? "settings-view__language" : ""} ${options.className ?? ""}" ${options.attributes}>
+    <span class="settings-view__toggle-copy">
+      <span class="settings-view__label marquee-viewport settings-view__marquee" data-text="${options.title}"><span>${options.title}</span></span>
+      ${options.hint}
+    </span>
+    ${options.control}
+  </${options.tag}>`;
+}
+
 export function renderSettingsFields(): string {
   return settingsSections.map((section) => `
     <div class="settings-view__section" data-section="${section.icon}" data-search-keys="${section.title}">
       ${renderSettingsHeading(section.title, section.icon)}
       <div class="settings-view__section-body" id="settings-section-${section.icon}"><div class="settings-view__section-content">
       ${section.fields.map((field) => {
-        if (field.type === "language") return `
-          <button type="button" id="${field.id}" class="settings-view__toggle-row settings-view__entry settings-view__language" data-search-keys="${field.label} ${field.options.map((option) => option.label).join(" ")}">
-            <span class="settings-view__toggle-copy">
-              <span class="settings-view__label">${t(field.label)}</span>
-              <span class="settings-view__hint settings-view__language-current"></span>
-            </span>
-            <span class="settings-view__language-value">${t("switchLanguage")}</span>
-          </button>`;
-        if (field.type === "toggle" || field.type === "appearance-toggle") return `
-          <label class="settings-view__toggle-row settings-view__entry" data-enabled-by="${field.enabledBy ?? ""}" data-search-keys="${field.label} ${field.hint}" data-tooltip="${t("enable")}" data-tooltip-persist data-tooltip-anchor=".settings-view__switch-control">
-            <div class="settings-view__toggle-copy">
-              <span class="settings-view__label" data-text="${t(field.label)}">${t(field.label)}</span>
-              <span class="settings-view__hint">${t(field.hint)}</span>
-            </div>
-            <span class="settings-view__switch-control">
-              <input id="${field.id}" class="settings-view__switch" type="checkbox" data-${field.type === "toggle" ? "audio" : "appearance"}-key="${field.key}" />
-              ${field.type === "appearance-toggle" && section.fields.some((item) => "enabledBy" in item && item.enabledBy === field.key)
-                ? chevronUp("settings-view__switch-chevron")
-                : '<span class="settings-view__disc" aria-hidden="true"></span>'}
-            </span>
-          </label>`;
+        if (field.type === "language") return renderSettingsRow({
+          tag: "button",
+          className: "settings-view__entry",
+          attributes: `type="button" id="${field.id}" data-search-keys="${field.label} ${field.options.map((option) => option.label).join(" ")}"`,
+          title: t(field.label),
+          hint: '<span class="settings-view__hint marquee-viewport settings-view__marquee"><span class="settings-view__language-current"></span></span>',
+          control: `<span class="settings-view__language-value">${t("switchLanguage")}</span>`,
+        });
+        if (field.type === "toggle" || field.type === "appearance-toggle") return renderSettingsRow({
+          tag: "label",
+          className: "settings-view__entry",
+          attributes: `data-enabled-by="${field.enabledBy ?? ""}" data-search-keys="${field.label} ${field.hint}" data-tooltip="${t("enable")}" data-tooltip-persist data-tooltip-anchor=".settings-view__switch-control"`,
+          title: t(field.label),
+          hint: `<span class="settings-view__hint marquee-viewport settings-view__marquee"><span>${t(field.hint)}</span></span>`,
+          control: `<span class="settings-view__switch-control"><input id="${field.id}" class="settings-view__switch" type="checkbox" data-${field.type === "toggle" ? "audio" : "appearance"}-key="${field.key}" />${field.type === "appearance-toggle" && section.fields.some((item) => "enabledBy" in item && item.enabledBy === field.key) ? chevronUp("settings-view__switch-chevron") : '<span class="settings-view__disc" aria-hidden="true"></span>'}</span>`,
+        });
         return `
           <div class="settings-view__field settings-view__entry" data-enabled-by="${field.enabledBy ?? ""}" data-search-keys="${field.label} ${field.hint ?? ""} ${field.options.flatMap((option) => [option.literal ? "" : option.label, option.caption ?? ""]).join(" ")}">
             <div class="settings-view__toggle-copy">
-              <span class="settings-view__label">${t(field.label)}</span>
-              ${field.hint ? `<span class="settings-view__hint">${t(field.hint)}</span>` : ""}
+              <span class="settings-view__label marquee-viewport settings-view__marquee"><span>${t(field.label)}</span></span>
+              ${field.hint ? `<span class="settings-view__hint marquee-viewport settings-view__marquee"><span>${t(field.hint)}</span></span>` : ""}
             </div>
             <div class="settings-view__segmented" role="group" aria-label="${t(field.label)}">
               ${field.options.map((option) => `
