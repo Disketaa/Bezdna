@@ -21,6 +21,7 @@ export const updateChangelog: Record<Language, UpdateChangelog> = {
       "Добавление треков из поиска вставляет их сразу после текущего трека (с перемешиванием при активном <hl>Shuffle</hl>).",
     ],
     fixed: [
+      "Передача <hl>OAuth-ключей</hl> Яндекс Музыки в релизные сборки.",
       "Убрано обрезание свечения (<hl>glow</hl>) у длинных и коротких названий треков.",
       "Плавное смещение карточек при удалении треков из непереполненной очереди.",
     ],
@@ -38,6 +39,7 @@ export const updateChangelog: Record<Language, UpdateChangelog> = {
       "Adding tracks from search inserts them next in queue (shuffling with upcoming tracks when <hl>Shuffle</hl> is enabled).",
     ],
     fixed: [
+      "Included Yandex Music <hl>OAuth credentials</hl> in release builds.",
       "Fixed <hl>glow</hl> clipping on the current track title.",
       "Smooth card shifting when removing tracks from non-overflowing queues.",
     ],

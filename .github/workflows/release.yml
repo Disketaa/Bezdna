@@ -43,6 +43,9 @@ jobs:
         run: npm ci
 
       - name: Build Tauri app
+        env:
+          YANDEX_OAUTH_CLIENT_ID: ${{ secrets.YANDEX_OAUTH_CLIENT_ID }}
+          YANDEX_OAUTH_CLIENT_SECRET: ${{ secrets.YANDEX_OAUTH_CLIENT_SECRET }}
         run: npm run tauri -- build
 
       - name: Generate release notes
