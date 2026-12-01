@@ -448,6 +448,13 @@ pub fn window_is_minimized(window: tauri::WebviewWindow) -> Result<bool, AppErro
 }
 
 #[tauri::command]
+pub fn window_set_title(window: tauri::WebviewWindow, title: String) -> Result<(), AppError> {
+    window
+        .set_title(&title)
+        .map_err(|err| AppError::Audio(format!("set title: {err}")))
+}
+
+#[tauri::command]
 pub async fn radio_start(
     app: tauri::AppHandle,
     state: State<'_, AppState>,

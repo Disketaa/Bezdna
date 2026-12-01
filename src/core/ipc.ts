@@ -321,6 +321,7 @@ export const windowControls = {
   toggleMaximize: () => invoke<boolean>("window_toggle_maximize"),
   close: () => invoke<void>("window_close"),
   isMaximized: () => invoke<boolean>("window_is_maximized"),
+  setTitle: (title: string) => invoke<void>("window_set_title", { title }),
 };
 
 export function onPlayerState(
