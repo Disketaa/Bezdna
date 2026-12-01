@@ -117,6 +117,12 @@ export class ChangelogModal extends Component {
       img.className = "changelog-modal__hero-img";
       img.src = screenshotUrl;
       img.alt = this.content.screenshotTitle ?? t("changelogTitle");
+      if (!img.complete) {
+        hero.classList.add("cover-loading");
+        const done = (): void => hero.classList.remove("cover-loading");
+        img.addEventListener("load", done, { once: true });
+        img.addEventListener("error", done, { once: true });
+      }
       hero.appendChild(img);
     }
 

@@ -10,6 +10,7 @@ import "../styles/scroll-fade.css";
 import "./stream.css";
 
 const DEFAULT_VISIBLE_QUEUE_CARDS = 6;
+const QUEUE_HIDDEN_KEY = "bezdna:queueHidden";
 const DRAG_THRESHOLD_PX = 6;
 const REMOVE_THRESHOLD_PX = 48;
 const SLIDE_DURATION_MS = 320;
@@ -44,11 +45,29 @@ export class Stream extends Component {
   private queueEl: HTMLDivElement | null = null;
   private queueHeader: HTMLDivElement | null = null;
   private expanded = false;
+  private userQueueHidden = Stream.loadQueueHidden();
+  private singleQueueRevealed = false;
+
+  private static loadQueueHidden(): boolean {
+    try {
+      return localStorage.getItem(QUEUE_HIDDEN_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+
+  private saveQueueHidden(): void {
+    try {
+      localStorage.setItem(QUEUE_HIDDEN_KEY, this.userQueueHidden ? "1" : "0");
+    } catch {
+      // Ignore storage failures.
+    }
+  }
   private clearConfirmTimer: number | null = null;
   private queueNotificationTimer: number | null = null;
   private queueNotificationSwapTimer: number | null = null;
   private pendingQueueNotification: { message: string; icon: QueueNotificationIcon } | null = null;
-  private queueNotificationTotal: { kind: "added" | "seek"; value: number } | null = null;
+  private queueNotificationTotal: { kind: "added" | "removed" | "seek"; value: number } | null = null;
   private layoutAnimations: Animation[] = [];
   private tracks: Track[] = [];
   private queueEntries: Array<{ track: Track; key: string }> = [];
@@ -90,7 +109,13 @@ export class Stream extends Component {
       summary.innerHTML = '<span class="stream__queue-summary-icon"><svg class="stream__queue-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 10L8 6L12 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg><span class="stream__queue-notification-icon" aria-hidden="true"></span></span><span class="stream__queue-summary-content"><span class="stream__queue-summary-text"></span><span class="stream__queue-notification" role="status" aria-live="polite"></span></span>';
       summary.setAttribute("aria-expanded", "false");
       summary.setAttribute("aria-label", t("showQueue"));
-      summary.addEventListener("click", () => this.toggleQueue());
+      summary.addEventListener("click", () => {
+        if (this.isQueueBodyHidden()) {
+          this.toggleQueueHidden();
+        } else {
+          this.toggleQueue();
+        }
+      });
       const clear = document.createElement("button");
       clear.type = "button";
       clear.className = "stream__queue-clear";
@@ -101,6 +126,7 @@ export class Stream extends Component {
         this.clearConfirmTimer = null;
         clear.classList.remove("stream__queue-clear--confirming");
         clear.setAttribute("aria-label", t("clearQueue"));
+        if (this.tracks.length === 1) clear.dataset.tooltip = t("clearQueue");
       };
       clear.addEventListener("blur", resetClear);
       clear.addEventListener("click", () => {
@@ -111,9 +137,19 @@ export class Stream extends Component {
         }
         clear.classList.add("stream__queue-clear--confirming");
         clear.setAttribute("aria-label", t("confirmClearQueue"));
+        if (this.tracks.length === 1) clear.dataset.tooltip = t("confirmClearQueue");
         this.clearConfirmTimer = window.setTimeout(resetClear, 5000);
       });
-      this.queueHeader.append(summary, clear);
+      const hide = document.createElement("button");
+      hide.type = "button";
+      hide.className = "stream__queue-hide";
+      hide.innerHTML = '<svg class="stream__queue-hide-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>';
+      hide.setAttribute("aria-label", t("hideQueue"));
+      hide.setAttribute("aria-pressed", "false");
+      hide.dataset.tooltip = t("hideQueue");
+      hide.dataset.shortcut = "Alt Q";
+      hide.addEventListener("click", () => this.toggleQueueHidden());
+      this.queueHeader.append(hide, summary, clear);
       this.bindQueueEvents(this.queueEl);
       this.queueEl.addEventListener("scroll", () => {
         if (this.queueEl) syncScrollFade(this.queueEl, this.expanded);
@@ -191,6 +227,7 @@ export class Stream extends Component {
     if (this.drag?.expanded && this.drag.active) this.onPointerEnd({ pointerId: this.drag.pointerId } as PointerEvent, true);
     if (activeIndex !== this.activeIndex || tracks[activeIndex]?.id !== this.tracks[this.activeIndex]?.id) this.queuePositionMs = 0;
     this.tracks = tracks;
+    if (tracks.length !== 1) this.singleQueueRevealed = false;
     this.syncQueueEntries();
     this.activeIndex = activeIndex;
     this.previousIndex = previousIndex;
@@ -244,10 +281,10 @@ export class Stream extends Component {
         this.queueNotificationTimer = null;
         this.queueNotificationTotal = null;
         notification.textContent = "";
-        if (this.tracks.length <= 1) this.syncQueue();
+        if (this.tracks.length === 0) this.syncQueue();
       }, 200);
     }, 3000);
-    if (this.tracks.length <= 1) this.syncQueue();
+    if (this.tracks.length === 0) this.syncQueue();
     if (wasHidden) {
       void summary.offsetWidth;
       requestAnimationFrame(() => {
@@ -262,15 +299,21 @@ export class Stream extends Component {
     this.accumulateQueueNotification("added", count);
   }
 
+  notifyTracksRemoved(count = 1): void {
+    this.accumulateQueueNotification("removed", count);
+  }
+
   notifySeek(deltaMs: number, positionMs: number): void {
     if (Math.abs(deltaMs) < 500) return;
     this.accumulateQueueNotification("seek", deltaMs, positionMs);
   }
 
-  private accumulateQueueNotification(kind: "added" | "seek", value: number, positionMs = 0): void {
+  private accumulateQueueNotification(kind: "added" | "removed" | "seek", value: number, positionMs = 0): void {
     const total = (this.queueNotificationTotal?.kind === kind ? this.queueNotificationTotal.value : 0) + value;
     if (kind === "added") {
       this.showQueueNotification(`+${trackCount(total)}`, "send");
+    } else if (kind === "removed") {
+      this.showQueueNotification(`-${trackCount(total)}`, "trash");
     } else {
       const seconds = Math.round(Math.abs(total) / 1000);
       const position = Math.floor(Math.max(0, positionMs) / 1000);
@@ -312,8 +355,40 @@ export class Stream extends Component {
     this.setExpanded(false);
   };
 
+  private isQueueBodyHidden(): boolean {
+    return this.userQueueHidden || (this.tracks.length === 1 && !this.singleQueueRevealed);
+  }
+
+  toggleQueueHidden(): boolean {
+    if (this.tracks.length === 0) return false;
+    const nextHidden = !this.isQueueBodyHidden();
+    if (this.tracks.length === 1) {
+      this.singleQueueRevealed = !nextHidden;
+      this.userQueueHidden = false;
+    } else {
+      this.userQueueHidden = nextHidden;
+    }
+    this.saveQueueHidden();
+    if (nextHidden && this.expanded) {
+      this.setExpanded(false);
+    } else {
+      this.syncQueue();
+    }
+    return true;
+  }
+
   toggleQueue(): boolean {
-    if (!this.expanded && this.tracks.length <= this.visibleCardCount) return false;
+    if (this.tracks.length === 0) return false;
+    if (this.isQueueBodyHidden()) {
+      this.userQueueHidden = false;
+      this.saveQueueHidden();
+      if (this.tracks.length === 1) this.singleQueueRevealed = true;
+      this.syncQueue();
+      return true;
+    }
+    if (!this.expanded && this.tracks.length <= this.visibleCardCount) {
+      return this.toggleQueueHidden();
+    }
     this.setExpanded(!this.expanded);
     return true;
   }
@@ -338,8 +413,13 @@ export class Stream extends Component {
     this.expanded = expanded && this.tracks.length > 0;
     this.queueEl?.classList.toggle("stream__queue--expanded", this.expanded);
     const summary = this.queueHeader?.querySelector<HTMLButtonElement>(".stream__queue-summary");
-    summary?.setAttribute("aria-expanded", String(this.expanded));
-    summary?.setAttribute("aria-label", t(this.expanded ? "collapseQueue" : "showQueue"));
+    if (summary) {
+      summary.setAttribute("aria-expanded", String(this.expanded));
+      const label = t(this.expanded ? "collapseQueue" : "showQueue");
+      summary.setAttribute("aria-label", label);
+      summary.dataset.tooltip = label;
+      summary.dataset.shortcut = "Q";
+    }
     if (this.expanded && this.activeIndex >= 0 && this.queueEl) {
       const style = getComputedStyle(this.queueEl);
       const rowHeight = parseFloat(style.getPropertyValue("--queue-expanded-card-height")) || 64;
@@ -910,15 +990,6 @@ export class Stream extends Component {
     if (!this.queueEl) return;
     const canExpand = this.tracks.length > this.visibleCardCount;
     const showOverflow = !this.expanded && this.hasOverflowCard();
-    this.queueEl.classList.toggle("stream__queue--fill", !this.expanded && this.tracks.length > 1 && !canExpand);
-    if (!this.expanded && this.tracks.length > 1 && !canExpand) {
-      this.queueEl.style.setProperty("--queue-fill-count", String(this.tracks.length));
-    }
-    if (showOverflow) {
-      this.queueEl.style.setProperty("--queue-overflow-columns", this.visibleCardCount > 1
-        ? `repeat(${this.visibleCardCount - 1}, minmax(0, 1fr)) var(--space-10)`
-        : "minmax(0, 1fr)");
-    }
     const oldOverflow = this.queueEl.querySelector<HTMLElement>(":scope > .stream__queue-overflow");
     const oldOverflowCount = oldOverflow?.querySelector(".stream__queue-overflow-button span")?.textContent;
     if (oldOverflow && !showOverflow && !this.prefersReducedMotion()) {
@@ -946,34 +1017,70 @@ export class Stream extends Component {
       this.virtualScrollTarget = null;
       this.queueEl.classList.remove("stream__queue--expanded");
     }
+    const bodyHidden = this.isQueueBodyHidden();
     const summary = this.queueHeader?.querySelector<HTMLButtonElement>(".stream__queue-summary");
     if (summary) {
-      summary.disabled = !canExpand;
-      if (canExpand) {
+      summary.disabled = !bodyHidden && !canExpand;
+      if (bodyHidden) {
+        const label = t("revealQueue");
+        summary.setAttribute("aria-expanded", "false");
+        summary.setAttribute("aria-label", label);
+        summary.dataset.tooltip = label;
+        summary.dataset.shortcut = "Alt Q";
+      } else if (canExpand) {
+        const label = t(this.expanded ? "collapseQueue" : "showQueue");
         summary.setAttribute("aria-expanded", String(this.expanded));
-        summary.setAttribute("aria-label", t(this.expanded ? "collapseQueue" : "showQueue"));
+        summary.setAttribute("aria-label", label);
+        summary.dataset.tooltip = label;
+        summary.dataset.shortcut = "Q";
       } else {
         summary.removeAttribute("aria-expanded");
         summary.removeAttribute("aria-label");
+        delete summary.dataset.tooltip;
+        delete summary.dataset.shortcut;
       }
     }
-    if (this.tracks.length <= 1) {
+    const hideBtn = this.queueHeader?.querySelector<HTMLButtonElement>(".stream__queue-hide");
+    if (hideBtn) {
+      const label = t(bodyHidden ? "revealQueue" : "hideQueue");
+      hideBtn.setAttribute("aria-pressed", String(bodyHidden));
+      hideBtn.setAttribute("aria-label", label);
+      hideBtn.dataset.tooltip = label;
+    }
+    const isSingle = this.tracks.length === 1;
+    this.queueEl.toggleAttribute("data-single-track", isSingle);
+    const clearBtn = this.queueHeader?.querySelector<HTMLButtonElement>(".stream__queue-clear");
+    if (clearBtn) {
+      if (isSingle) {
+        clearBtn.dataset.tooltip = t(clearBtn.classList.contains("stream__queue-clear--confirming") ? "confirmClearQueue" : "clearQueue");
+      } else {
+        delete clearBtn.dataset.tooltip;
+      }
+    }
+    if (this.tracks.length === 0 || bodyHidden) {
       const layoutElements = Array.from(this.querySelectorAll<HTMLElement>(":scope > .stream__row, :scope > album-metadata"));
       const oldPositions = layoutElements.map((element) => element.getBoundingClientRect().top);
       this.layoutAnimations.forEach((animation) => animation.cancel());
       this.layoutAnimations = [];
       syncScrollFade(this.queueEl, false);
-      if (this.queueNotificationTimer === null) this.queueHeader?.remove();
+      const isEmpty = this.tracks.length === 0;
+      const notifying = isEmpty && this.queueNotificationTimer !== null;
+      const showHeaderOnly = !isEmpty || notifying;
+      if (!showHeaderOnly) this.queueHeader?.remove();
       this.queueHeader?.classList.remove("stream__queue-header--expanded");
       this.expanded = false;
       this.queueEl.classList.remove("stream__queue--expanded");
+      this.queueEl.classList.toggle("stream__queue--fill", !isEmpty && !canExpand);
+      if (!isEmpty && !canExpand) {
+        this.queueEl.style.setProperty("--queue-fill-count", String(this.tracks.length));
+      }
       this.pendingVisualRects = null;
       this.pendingFromDrag = false;
-      const notifying = this.queueNotificationTimer !== null;
-      this.queueEl.hidden = !notifying;
+      this.queueEl.hidden = !showHeaderOnly;
       this.queueEl.toggleAttribute("data-notification-only", notifying);
-      if (!notifying || this.queueHeader?.parentElement !== this.queueEl || this.queueEl.children.length !== 1) {
-        this.queueEl.replaceChildren(...(notifying && this.queueHeader ? [this.queueHeader] : []));
+      this.queueEl.toggleAttribute("data-queue-hidden", !isEmpty && bodyHidden);
+      if (!showHeaderOnly || this.queueHeader?.parentElement !== this.queueEl || this.queueEl.children.length !== 1) {
+        this.queueEl.replaceChildren(...(showHeaderOnly && this.queueHeader ? [this.queueHeader] : []));
       }
       this.mountedCards.clear();
       this.lastSlots = [];
@@ -1120,6 +1227,17 @@ export class Stream extends Component {
     }
 
     this.queueEl.removeAttribute("data-notification-only");
+    this.queueEl.removeAttribute("data-queue-hidden");
+    const useFill = !this.expanded && this.tracks.length > 0 && !canExpand;
+    this.queueEl.classList.toggle("stream__queue--fill", useFill);
+    if (useFill) {
+      this.queueEl.style.setProperty("--queue-fill-count", String(this.tracks.length));
+    }
+    if (showOverflow) {
+      this.queueEl.style.setProperty("--queue-overflow-columns", this.visibleCardCount > 1
+        ? `repeat(${this.visibleCardCount - 1}, minmax(0, 1fr)) var(--space-10)`
+        : "minmax(0, 1fr)");
+    }
 
     this.mountedCards = nextMounted;
     this.lastSlots = nextSlots;

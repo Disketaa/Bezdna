@@ -20,6 +20,11 @@ album-metadata {
 .album-metadata__line {
   position: relative;
   max-width: 100%;
+  padding-block: var(--space-3);
+  margin-block: calc(var(--space-3) * -1);
+}
+
+.album-metadata__line.marquee--overflow {
   overflow: hidden;
 }
 

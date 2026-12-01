@@ -16,7 +16,8 @@
   overflow: hidden;
 }
 
-.changelog-modal__hero:empty {
+.changelog-modal__hero:empty,
+.changelog-modal__hero.cover-loading {
   aspect-ratio: 16 / 4;
 }
 

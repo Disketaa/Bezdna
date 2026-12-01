@@ -588,10 +588,10 @@ export class SearchView extends Component {
 
   private enqueueArtistQueue(): void {
     if (this.artistLoading[this.artistTrackMode]) return;
-    const tracks = this.selectedArtistQueue(this.artistShuffle);
+    const tracks = this.artistQueue();
     if (!tracks.length) return;
     const added = this.dispatchEvent(new CustomEvent("track-enqueue", {
-      detail: { tracks }, bubbles: true, composed: true, cancelable: true,
+      detail: { tracks, shuffle: this.artistShuffle }, bubbles: true, composed: true, cancelable: true,
     }));
     this.querySelector(".search-view__artist-enqueue")?.setAttribute("label", t(added ? "tracksAdded" : "radioUnavailable"));
   }

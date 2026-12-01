@@ -55,7 +55,7 @@ export function createModalButton(options: ModalButtonOptions): HTMLButtonElemen
 }
 
 export class ModalDialog extends Component {
-  static observedAttributes = ["open", "heading", "subtitle", "icon"];
+  static observedAttributes = ["open", "heading", "subtitle", "icon", "loading"];
 
   private iconEl: HTMLSpanElement | null = null;
   private titleEl: HTMLHeadingElement | null = null;
@@ -178,6 +178,7 @@ export class ModalDialog extends Component {
     }
 
     this.syncHeader();
+    this.syncLoadingState();
     this.syncOpenState();
   }
 
@@ -185,6 +186,8 @@ export class ModalDialog extends Component {
     if (!this.isConnected) return;
     if (name === "heading" || name === "subtitle" || name === "icon") {
       this.syncHeader();
+    } else if (name === "loading") {
+      this.syncLoadingState();
     } else if (name === "open") {
       this.syncOpenState();
     }
@@ -197,7 +200,16 @@ export class ModalDialog extends Component {
 
   open(): void {
     if (this.hasAttribute("open")) return;
+    void this.offsetWidth;
     this.setAttribute("open", "");
+  }
+
+  setLoading(loading: boolean): void {
+    this.toggleAttribute("loading", loading);
+  }
+
+  private syncLoadingState(): void {
+    this.panelEl?.classList.toggle("cover-loading", this.hasAttribute("loading"));
   }
 
   close(): void {

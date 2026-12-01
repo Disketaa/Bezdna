@@ -737,14 +737,21 @@ if (app) {
   };
 
   searchView.addEventListener("track-enqueue", (event) => {
-    const detail = (event as CustomEvent<{ track?: Track; tracks?: Track[] }>).detail;
+    const detail = (event as CustomEvent<{ track?: Track; tracks?: Track[]; shuffle?: boolean }>).detail;
     const tracks = (detail.tracks ?? (detail.track ? [detail.track] : [])).filter((track) => track.playable !== false);
     if (!tracks.length || isRadioQueue) {
       event.preventDefault();
       return;
     }
-    queue.push(...tracks);
+
+    const insertAt = queueIndex >= 0 ? Math.min(queueIndex + 1, queue.length) : 0;
+    history = history.map((index) => (index >= insertAt ? index + tracks.length : index));
+    queue.splice(insertAt, 0, ...tracks);
+    if (detail.shuffle) {
+      ({ queue, history } = shuffleUpcoming(queue, queueIndex, history));
+    }
     prefetchedForIndex = -1;
+    prefetchNext();
     syncStreamQueue();
     stream.notifyTracksAdded(tracks.length);
     saveSession();
@@ -903,6 +910,7 @@ if (app) {
       clearNowPlaying();
       saveSession();
       syncStreamQueue();
+      stream.notifyTracksRemoved(1);
       return;
     }
 
@@ -910,6 +918,7 @@ if (app) {
       const nextIdx = Math.min(index, queue.length - 1);
       prefetchedForIndex = -1;
       playAtIndex(nextIdx, false);
+      stream.notifyTracksRemoved(1);
       return;
     }
 
@@ -921,6 +930,7 @@ if (app) {
     prefetchNext();
     saveSession();
     syncStreamQueue();
+    stream.notifyTracksRemoved(1);
   });
 
   exploreView.addEventListener("radio-start", (event) => {
@@ -1182,6 +1192,20 @@ if (app) {
         transportPress("toggle");
         togglePlayback();
       }
+      return;
+    }
+
+    if (
+      !isEditingTarget(event.target) &&
+      !isEditingTarget(document.activeElement) &&
+      is("KeyQ") &&
+      !event.repeat &&
+      event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey
+    ) {
+      if (!stream.hidden && stream.toggleQueueHidden()) event.preventDefault();
       return;
     }
 

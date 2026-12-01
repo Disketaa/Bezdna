@@ -10,26 +10,36 @@ export interface UpdateChangelog {
 
 export const updateChangelog: Record<Language, UpdateChangelog> = {
   ru: {
-    title: "Автообновление",
+    title: "Улучшения очереди",
     added: [
-      "<hl>Автообновление</hl> приложения с фоновой проверкой новых версий и прогрессом загрузки.",
+      "Сворачивание очереди до заголовка кнопкой-шевроном и горячей клавишей <hl>Alt+Q</hl> (и <hl>Q</hl> для компактной очереди) с сохранением состояния.",
+      "Суммирующая красная нотификация при удалении треков из очереди (<hl>-1 трек</hl>).",
+      "Градиентный индикатор загрузки (<hl>shimmer</hl>) и плавная анимация первого открытия модальных окон.",
     ],
-    changed: [],
+    changed: [
+      "Очередь из одного трека теперь отображается свёрнутой с центрированной разметкой и компактной кнопкой очистки.",
+      "Добавление треков из поиска вставляет их сразу после текущего трека (с перемешиванием при активном <hl>Shuffle</hl>).",
+    ],
     fixed: [
-      "Симметричные отступы <hl>скроллбара</hl> и выравнивание контента в модальных окнах.",
-      "Горячие клавиши <hl>Enter / Space</hl> для подтверждения основного действия в модалках.",
+      "Убрано обрезание свечения (<hl>glow</hl>) у длинных и коротких названий треков.",
+      "Плавное смещение карточек при удалении треков из непереполненной очереди.",
     ],
     removed: [],
   },
   en: {
-    title: "Auto-Updater",
+    title: "Queue Improvements",
     added: [
-      "In-app <hl>auto-update</hl> modal with background version checks and download progress.",
+      "Collapsible queue header with chevron button and <hl>Alt+Q</hl> shortcut (plus <hl>Q</hl> for compact queues), persisted across sessions.",
+      "Accumulating red queue notification when removing tracks (<hl>-1 track</hl>).",
+      "Gradient <hl>shimmer</hl> loading state and smooth first-open animation for modal dialogs.",
     ],
-    changed: [],
+    changed: [
+      "Single-track queues now appear collapsed by default with centered layout and compact clear icon.",
+      "Adding tracks from search inserts them next in queue (shuffling with upcoming tracks when <hl>Shuffle</hl> is enabled).",
+    ],
     fixed: [
-      "Symmetric <hl>scrollbar</hl> spacing and content alignment in modal dialogs.",
-      "<hl>Enter / Space</hl> shortcuts for confirming the primary modal action.",
+      "Fixed <hl>glow</hl> clipping on the current track title.",
+      "Smooth card shifting when removing tracks from non-overflowing queues.",
     ],
     removed: [],
   },
