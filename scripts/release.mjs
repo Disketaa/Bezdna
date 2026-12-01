@@ -84,6 +84,61 @@ function updateCargoLock(relPath, nextVersion) {
   return updated !== raw;
 }
 
+function validateReleaseAssets() {
+  const errors = [];
+  const changelogPath = join(root, "update", "changelog.ts");
+  if (!existsSync(changelogPath)) {
+    errors.push("update/changelog.ts is missing.");
+  } else {
+    const raw = readFileSync(changelogPath, "utf8");
+    for (const locale of ["en", "ru"]) {
+      const localeMatch = new RegExp(`\\b${locale}\\s*:\\s*\\{([\\s\\S]*?)\\n  \\},`).exec(raw);
+      const titleMatch = localeMatch ? /title\s*:\s*"([^"]*)"/.exec(localeMatch[1]) : null;
+      const title = titleMatch ? titleMatch[1] : "";
+      if (title.includes("&")) {
+        errors.push(`update/changelog.ts (${locale}.title) contains "&": "${title}". Use a clean title without "&".`);
+      }
+    }
+  }
+
+  const lastTagRes = spawnSync("git", ["describe", "--tags", "--abbrev=0"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  if (lastTagRes.status === 0) {
+    const lastTag = lastTagRes.stdout.trim();
+    const diffRes = spawnSync("git", ["diff", "--name-only", `${lastTag}..HEAD`], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    const statusRes = spawnSync("git", ["status", "--porcelain", "--", "update/"], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    const changed = new Set([
+      ...(diffRes.stdout || "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean),
+      ...(statusRes.stdout || "").split(/\r?\n/).map((s) => s.slice(3).trim()).filter(Boolean),
+    ]);
+
+    if (!changed.has("update/changelog.ts")) {
+      errors.push(`update/changelog.ts has not been updated since ${lastTag}.`);
+    }
+    const hasUpdatedImage = Array.from(changed).some((file) =>
+      /^update\/.*\.(png|jpe?g|webp)$/i.test(file),
+    );
+    if (!hasUpdatedImage) {
+      errors.push(`No image in update/ has been updated since ${lastTag}.`);
+    }
+  }
+
+  if (errors.length > 0) {
+    console.error(`Release blocked:\n- ${errors.join("\n- ")}`);
+    process.exit(1);
+  }
+}
+
+validateReleaseAssets();
+
 const pkgPath = join(root, "package.json");
 const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
 const currentVersion = pkg.version;
