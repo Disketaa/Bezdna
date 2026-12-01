@@ -16,9 +16,7 @@ use bezdna_lib::recommendations::types::{
     ProviderPopularity, ProviderRecordingMeta, ProviderRecordingSim, ProviderTagRecording,
     ProviderTagSim, RecommendationProvider,
 };
-use bezdna_lib::recommendations::{
-    FeedbackType, PopularityTier, RadioMode, RecommendationEngine,
-};
+use bezdna_lib::recommendations::{FeedbackType, PopularityTier, RadioMode, RecommendationEngine};
 use bezdna_lib::sources::{MusicSource, StreamInfo, Track};
 
 const GENRES: [&str; 8] = [

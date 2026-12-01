@@ -103,7 +103,10 @@ search-view .track-row__enqueue {
   opacity: 0;
   pointer-events: none;
   cursor: pointer;
-  transition: opacity var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard);
+  transition:
+    opacity var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    background var(--motion-fast) var(--ease-standard);
 }
 
 search-view .track-row__author {

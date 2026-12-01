@@ -36,7 +36,8 @@ modal-dialog[open] {
   background: var(--color-surface-translucent);
   backdrop-filter: blur(var(--blur-dock)) saturate(1.15);
   border: var(--border-width) solid var(--color-hairline);
-  box-shadow: 0 var(--space-6) var(--space-16) color-mix(in srgb, var(--color-vinyl-base) 75%, transparent);
+  box-shadow: 0 var(--space-6) var(--space-16)
+    color-mix(in srgb, var(--color-vinyl-base) 75%, transparent);
   transform: translateY(var(--space-2));
   transition: transform var(--motion-base) var(--ease-out);
 }

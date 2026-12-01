@@ -36,7 +36,13 @@ album-metadata {
 
 .album-metadata__line.marquee--overflow,
 .album-metadata__info-viewport.marquee--overflow {
-  mask-image: linear-gradient(to right, transparent, black var(--space-2), black calc(100% - var(--space-2)), transparent);
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black var(--space-2),
+    black calc(100% - var(--space-2)),
+    transparent
+  );
 }
 
 .album-metadata__line.marquee--overflow > .album-metadata__title-content,

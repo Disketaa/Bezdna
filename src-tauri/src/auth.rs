@@ -153,11 +153,18 @@ async fn run_flow(generation: u64, db: Database) {
     }
 }
 
-fn oauth_var(runtime: Result<String, std::env::VarError>, embedded: Option<&'static str>) -> Option<String> {
+fn oauth_var(
+    runtime: Result<String, std::env::VarError>,
+    embedded: Option<&'static str>,
+) -> Option<String> {
     runtime
         .ok()
         .filter(|value| !value.trim().is_empty())
-        .or_else(|| embedded.filter(|value| !value.trim().is_empty()).map(str::to_owned))
+        .or_else(|| {
+            embedded
+                .filter(|value| !value.trim().is_empty())
+                .map(str::to_owned)
+        })
 }
 
 async fn device_flow(generation: u64, db: Database) -> Result<(), &'static str> {

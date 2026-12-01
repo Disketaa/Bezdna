@@ -174,9 +174,9 @@ fn optimized_10_tracks_validation() {
 
         // Simulate playback + check ring underruns while background segments buffer.
         std::thread::sleep(Duration::from_millis(500));
-        let ring = bezdna_lib::audio::ring_buffer::RingOutputSource::new(
-            std::sync::Arc::clone(&session.ring),
-        );
+        let ring = bezdna_lib::audio::ring_buffer::RingOutputSource::new(std::sync::Arc::clone(
+            &session.ring,
+        ));
         let mut src = ring;
         for _ in 0..88_200 {
             if src.next().is_none() {

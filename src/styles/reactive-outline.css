@@ -12,10 +12,19 @@
   padding: var(--border-width);
   pointer-events: none;
   opacity: 0;
-  background: conic-gradient(from var(--reactive-ring-angle), transparent, color-mix(in srgb, var(--color-interaction) var(--artist-glow-strength, 12%), transparent), transparent 45%);
-  -webkit-mask: linear-gradient(var(--color-primary) 0 0) content-box, linear-gradient(var(--color-primary) 0 0);
+  background: conic-gradient(
+    from var(--reactive-ring-angle),
+    transparent,
+    color-mix(in srgb, var(--color-interaction) var(--artist-glow-strength, 12%), transparent),
+    transparent 45%
+  );
+  -webkit-mask:
+    linear-gradient(var(--color-primary) 0 0) content-box,
+    linear-gradient(var(--color-primary) 0 0);
   -webkit-mask-composite: xor;
-  mask: linear-gradient(var(--color-primary) 0 0) content-box, linear-gradient(var(--color-primary) 0 0);
+  mask:
+    linear-gradient(var(--color-primary) 0 0) content-box,
+    linear-gradient(var(--color-primary) 0 0);
   mask-composite: exclude;
   transition: opacity var(--motion-base) var(--ease-standard);
 }
@@ -26,7 +35,9 @@
 }
 
 @keyframes reactive-outline-spin {
-  to { --reactive-ring-angle: 360deg; }
+  to {
+    --reactive-ring-angle: 360deg;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

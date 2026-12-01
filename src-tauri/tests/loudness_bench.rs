@@ -11,12 +11,12 @@
 use std::num::{NonZeroU16, NonZeroU32};
 use std::time::Instant;
 
-use ebur128::{EbuR128, Mode};
 use bezdna_lib::audio::loudness::{
     compute_normalization_gain_db, db_to_linear, linear_to_db, AtomicLoudnessSettings,
     AudioSettings, LoudnessAnalyzer, StaticGainProcessor,
 };
 use bezdna_lib::audio::ring_buffer::{PcmRing, RingOutputSource};
+use ebur128::{EbuR128, Mode};
 
 const SR: u32 = 48_000;
 const CH: u16 = 2;
@@ -361,11 +361,8 @@ fn diagnose_dxst_bpill_panorama() {
         Box::new(hls.reader_from_segment(0))
     } else {
         Box::new(
-            bezdna_lib::audio::http_reader::HttpRangeReader::new(
-                info.url.clone(),
-                pool.clone(),
-            )
-            .expect("http reader"),
+            bezdna_lib::audio::http_reader::HttpRangeReader::new(info.url.clone(), pool.clone())
+                .expect("http reader"),
         )
     };
 

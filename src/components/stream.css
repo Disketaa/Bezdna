@@ -3,7 +3,10 @@ stream-block {
   --album-size: clamp(
     var(--album-min-size),
     min(
-      calc(100vh - var(--titlebar-height) - var(--dock-height) - min(var(--stream-chrome-height), calc(var(--space-16) + var(--space-8) + 28vh))),
+      calc(
+        100vh - var(--titlebar-height) - var(--dock-height) -
+          min(var(--stream-chrome-height), calc(var(--space-16) + var(--space-8) + 28vh))
+      ),
       calc((100vw - var(--sidebar-width)) * 0.52)
     ),
     var(--album-max-size)
@@ -15,10 +18,7 @@ stream-block {
   min-width: 0;
   min-height: 100%;
   margin-inline: auto;
-  padding:
-    var(--space-12)
-    var(--stream-inline-padding)
-    var(--space-4);
+  padding: var(--space-12) var(--stream-inline-padding) var(--space-4);
 }
 
 .stream__row {
@@ -47,16 +47,23 @@ stream-block::before {
   left: 0;
   right: 0;
   bottom: 0;
-  height: max(calc(var(--space-16) * 2), calc(var(--queue-backdrop-height, var(--space-1)) + var(--space-8)));
-  background: linear-gradient(to bottom,
+  height: max(
+    calc(var(--space-16) * 2),
+    calc(var(--queue-backdrop-height, var(--space-1)) + var(--space-8))
+  );
+  background: linear-gradient(
+    to bottom,
     transparent,
     color-mix(in srgb, var(--color-canvas) 4%, transparent) 15%,
     color-mix(in srgb, var(--color-canvas) 16%, transparent) 30%,
     color-mix(in srgb, var(--color-canvas) 40%, transparent) 50%,
-    color-mix(in srgb, var(--color-canvas) 65%, transparent) 100%);
+    color-mix(in srgb, var(--color-canvas) 65%, transparent) 100%
+  );
   opacity: 0;
   pointer-events: none;
-  transition: height var(--motion-base) var(--ease-standard), opacity var(--motion-base) var(--ease-standard);
+  transition:
+    height var(--motion-base) var(--ease-standard),
+    opacity var(--motion-base) var(--ease-standard);
 }
 
 stream-block:has(.stream__queue:not([hidden]):not([data-notification-only]))::before {
@@ -65,12 +72,14 @@ stream-block:has(.stream__queue:not([hidden]):not([data-notification-only]))::be
 
 stream-block:has(.stream__queue--expanded:not([hidden]))::before {
   z-index: 2;
-  background: linear-gradient(to bottom,
+  background: linear-gradient(
+    to bottom,
     transparent,
     color-mix(in srgb, var(--color-canvas) 6%, transparent) 13%,
     color-mix(in srgb, var(--color-canvas) 24%, transparent) 26%,
     color-mix(in srgb, var(--color-canvas) 58%, transparent) 43%,
-    color-mix(in srgb, var(--color-canvas) 92%, transparent) 65%);
+    color-mix(in srgb, var(--color-canvas) 92%, transparent) 65%
+  );
 }
 
 stream-block:has(.stream__queue--expanded:not([hidden])) > :is(.stream__row, album-metadata) {
@@ -186,7 +195,10 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
   grid-area: 1 / 1;
   width: 100%;
   height: 100%;
-  transition: opacity var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-standard), translate var(--motion-base) var(--ease-standard);
+  transition:
+    opacity var(--motion-base) var(--ease-standard),
+    transform var(--motion-base) var(--ease-standard),
+    translate var(--motion-base) var(--ease-standard);
 }
 
 .stream__queue-summary-icon::before {
@@ -196,11 +208,14 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
   mask: url("../assets/icons/note.svg") center / contain no-repeat;
 }
 
-.stream__queue-summary:disabled:not(.stream__queue-summary--notifying) .stream__queue-summary-icon::before {
+.stream__queue-summary:disabled:not(.stream__queue-summary--notifying)
+  .stream__queue-summary-icon::before {
   opacity: 1;
 }
 
-.stream__queue[data-notification-only] .stream__queue-summary:disabled .stream__queue-summary-icon::before {
+.stream__queue[data-notification-only]
+  .stream__queue-summary:disabled
+  .stream__queue-summary-icon::before {
   opacity: 0;
 }
 
@@ -218,18 +233,42 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
 .stream__queue-summary[data-notification-icon="shuffle"] .stream__queue-notification-icon {
   mask: url("../assets/icons/shuffle.svg") center / contain no-repeat;
 }
-.stream__queue-summary[data-notification-icon="play"] .stream__queue-notification-icon { mask: url("../assets/icons/play.svg") center / contain no-repeat; }
-.stream__queue-summary[data-notification-icon="profile"] .stream__queue-notification-icon { mask: url("../assets/icons/profile.svg") center / contain no-repeat; }
-.stream__queue-summary[data-notification-icon="pause"] .stream__queue-notification-icon { mask: url("../assets/icons/pause.svg") center / contain no-repeat; }
-.stream__queue-summary[data-notification-icon="trash"] .stream__queue-notification-icon { mask: url("../assets/icons/trash.svg") center / contain no-repeat; }
-.stream__queue-summary[data-notification-icon="repeat"] .stream__queue-notification-icon { mask: url("../assets/icons/repeat.svg") center / contain no-repeat; }
-.stream__queue-summary[data-notification-icon="send"] .stream__queue-notification-icon { mask: url("../assets/icons/send.svg") center / contain no-repeat; }
-.stream__queue-summary[data-notification-icon="volume"] .stream__queue-notification-icon { mask: url("../assets/icons/volume.svg") center / contain no-repeat; }
-.stream__queue-summary[data-notification-icon="volume_mute"] .stream__queue-notification-icon { mask: url("../assets/icons/volume_mute.svg") center / contain no-repeat; }
-.stream__queue-summary[data-notification-icon="heart"] .stream__queue-notification-icon { mask: url("../assets/icons/heart.svg") center / contain no-repeat; }
-.stream__queue-summary[data-notification-icon="heart_filled"] .stream__queue-notification-icon { mask: url("../assets/icons/heart_filled.svg") center / contain no-repeat; }
-.stream__queue-summary[data-notification-icon="skip_next"] .stream__queue-notification-icon { mask: url("../assets/icons/skip_next.svg") center / contain no-repeat; }
-.stream__queue-summary[data-notification-icon="skip_previous"] .stream__queue-notification-icon { mask: url("../assets/icons/skip_previous.svg") center / contain no-repeat; }
+.stream__queue-summary[data-notification-icon="play"] .stream__queue-notification-icon {
+  mask: url("../assets/icons/play.svg") center / contain no-repeat;
+}
+.stream__queue-summary[data-notification-icon="profile"] .stream__queue-notification-icon {
+  mask: url("../assets/icons/profile.svg") center / contain no-repeat;
+}
+.stream__queue-summary[data-notification-icon="pause"] .stream__queue-notification-icon {
+  mask: url("../assets/icons/pause.svg") center / contain no-repeat;
+}
+.stream__queue-summary[data-notification-icon="trash"] .stream__queue-notification-icon {
+  mask: url("../assets/icons/trash.svg") center / contain no-repeat;
+}
+.stream__queue-summary[data-notification-icon="repeat"] .stream__queue-notification-icon {
+  mask: url("../assets/icons/repeat.svg") center / contain no-repeat;
+}
+.stream__queue-summary[data-notification-icon="send"] .stream__queue-notification-icon {
+  mask: url("../assets/icons/send.svg") center / contain no-repeat;
+}
+.stream__queue-summary[data-notification-icon="volume"] .stream__queue-notification-icon {
+  mask: url("../assets/icons/volume.svg") center / contain no-repeat;
+}
+.stream__queue-summary[data-notification-icon="volume_mute"] .stream__queue-notification-icon {
+  mask: url("../assets/icons/volume_mute.svg") center / contain no-repeat;
+}
+.stream__queue-summary[data-notification-icon="heart"] .stream__queue-notification-icon {
+  mask: url("../assets/icons/heart.svg") center / contain no-repeat;
+}
+.stream__queue-summary[data-notification-icon="heart_filled"] .stream__queue-notification-icon {
+  mask: url("../assets/icons/heart_filled.svg") center / contain no-repeat;
+}
+.stream__queue-summary[data-notification-icon="skip_next"] .stream__queue-notification-icon {
+  mask: url("../assets/icons/skip_next.svg") center / contain no-repeat;
+}
+.stream__queue-summary[data-notification-icon="skip_previous"] .stream__queue-notification-icon {
+  mask: url("../assets/icons/skip_previous.svg") center / contain no-repeat;
+}
 
 .stream__queue-summary[data-notification-icon="trash"] .stream__queue-notification {
   color: var(--color-danger);
@@ -273,7 +312,9 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
   background: transparent;
   color: var(--color-secondary);
   cursor: pointer;
-  transition: color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard);
+  transition:
+    color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard);
 }
 
 .stream__queue-hide:hover {
@@ -302,7 +343,8 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
 }
 
 .stream__queue-summary--notifying.stream__queue-summary--switching .stream__queue-notification,
-.stream__queue-summary--notifying.stream__queue-summary--switching .stream__queue-notification-icon {
+.stream__queue-summary--notifying.stream__queue-summary--switching
+  .stream__queue-notification-icon {
   opacity: 0;
   transform: translateY(calc(-1 * var(--space-1)));
 }
@@ -335,7 +377,8 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
     transform: none;
   }
   .stream__queue-summary--notifying.stream__queue-summary--switching .stream__queue-notification,
-  .stream__queue-summary--notifying.stream__queue-summary--switching .stream__queue-notification-icon {
+  .stream__queue-summary--notifying.stream__queue-summary--switching
+    .stream__queue-notification-icon {
     transform: none;
   }
 }
@@ -346,7 +389,10 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
 
 .stream__queue--expanded {
   --queue-expanded-card-height: var(--space-16);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--queue-card-width, calc(var(--space-16) * 2))), 1fr));
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(min(100%, var(--queue-card-width, calc(var(--space-16) * 2))), 1fr)
+  );
   position: absolute;
   left: calc(var(--queue-inline-inset) - var(--space-4));
   bottom: 0;
@@ -393,7 +439,9 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
   opacity: 1;
 }
 
-.stream__queue music-card[data-queue-past] :is(.music-card__title, .music-card__title .track-title-accent, .music-card__author) {
+.stream__queue
+  music-card[data-queue-past]
+  :is(.music-card__title, .music-card__title .track-title-accent, .music-card__author) {
   color: color-mix(in srgb, var(--color-secondary) 75%, var(--color-canvas));
 }
 
@@ -413,7 +461,10 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
 
 .stream__queue--fill {
   justify-content: center;
-  grid-template-columns: repeat(var(--queue-fill-count), minmax(0, var(--queue-card-width, calc(var(--space-16) * 2))));
+  grid-template-columns: repeat(
+    var(--queue-fill-count),
+    minmax(0, var(--queue-card-width, calc(var(--space-16) * 2)))
+  );
 }
 
 .stream__queue-overflow {
@@ -480,7 +531,10 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
-  transition: opacity var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard);
+  transition:
+    opacity var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    background var(--motion-fast) var(--ease-standard);
 }
 
 .stream__card-remove:hover {
@@ -506,7 +560,8 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
 .stream__queue-drag-preview .music-card {
   height: 100%;
   border-color: var(--color-interaction);
-  box-shadow: 0 var(--space-3) var(--space-6) color-mix(in srgb, var(--color-canvas) 75%, transparent);
+  box-shadow: 0 var(--space-3) var(--space-6)
+    color-mix(in srgb, var(--color-canvas) 75%, transparent);
 }
 
 .stream__queue music-card:hover .stream__card-remove,
@@ -623,14 +678,16 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
 
 .stream__queue > music-card.music-card--dragging .music-card {
   border-color: var(--color-interaction);
-  box-shadow: 0 var(--space-3) var(--space-6) color-mix(in srgb, var(--color-canvas) 75%, transparent);
+  box-shadow: 0 var(--space-3) var(--space-6)
+    color-mix(in srgb, var(--color-canvas) 75%, transparent);
 }
 
 stream-block .music-card--removing .music-card,
 .stream__queue > music-card.music-card--dragging.music-card--removing .music-card,
 .stream__queue-drag-preview.music-card--removing .music-card {
   border-color: var(--color-danger);
-  box-shadow: 0 var(--space-3) var(--space-6) color-mix(in srgb, var(--color-danger) 28%, transparent);
+  box-shadow: 0 var(--space-3) var(--space-6)
+    color-mix(in srgb, var(--color-danger) 28%, transparent);
   transform-origin: center center;
   animation: card-remove-wiggle 360ms cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite alternate;
 }

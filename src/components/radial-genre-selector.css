@@ -73,9 +73,7 @@ radial-genre-selector {
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transform: translate(-50%, -50%)
-    rotate(var(--angle, 0deg))
-    translate(var(--radial-orbit))
+  transform: translate(-50%, -50%) rotate(var(--angle, 0deg)) translate(var(--radial-orbit))
     rotate(calc(var(--angle, 0deg) * -1));
   transition:
     background var(--motion-base) var(--ease-standard),

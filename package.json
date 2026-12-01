@@ -5,10 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/check-tokens.mjs && vite",
-    "build": "tsc --noEmit && node scripts/check-translations.mjs && node scripts/check-tooltips.mjs && node scripts/check-tokens.mjs && node scripts/check-comments.mjs && vite build",
+    "build": "tsc --noEmit && node scripts/check-translations.mjs && node scripts/check-tooltips.mjs && node scripts/check-tokens.mjs && node scripts/check-comments.mjs && node scripts/format.mjs --check && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lint:css": "node scripts/check-tokens.mjs",
+    "format": "node scripts/format.mjs",
+    "format:check": "node scripts/format.mjs --check",
     "tauri": "tauri",
     "release": "node scripts/release.mjs",
     "release:major": "node scripts/release.mjs --major"
@@ -17,6 +19,7 @@
     "@fontsource/inter": "^5.3.0",
     "@tauri-apps/cli": "^2",
     "lightningcss": "^1.33.0",
+    "prettier": "^3.10.1",
     "typescript": "^5",
     "vite": "^6"
   },

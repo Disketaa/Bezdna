@@ -42,7 +42,8 @@ search-view {
   --reveal-border-radius: calc(var(--radius-lg) + var(--border-width));
   background: var(--color-surface-translucent);
   outline-color: var(--color-outline);
-  box-shadow: 0 var(--space-4) var(--space-10) color-mix(in srgb, var(--color-canvas) 65%, transparent);
+  box-shadow: 0 var(--space-4) var(--space-10)
+    color-mix(in srgb, var(--color-canvas) 65%, transparent);
 }
 
 .search-view--open:focus-within {
@@ -175,8 +176,12 @@ search-view {
 }
 
 @keyframes search-loading-breathe {
-  from { background-color: transparent; }
-  to { background-color: color-mix(in srgb, var(--color-interaction) 12%, transparent); }
+  from {
+    background-color: transparent;
+  }
+  to {
+    background-color: color-mix(in srgb, var(--color-interaction) 12%, transparent);
+  }
 }
 
 .search-view__best {
@@ -274,11 +279,13 @@ search-view {
   border: var(--border-width) solid var(--color-hairline);
   border-radius: var(--radius-lg);
   background: var(--color-acrylic);
-  transition: border-color var(--motion-fast) var(--ease-standard),
+  transition:
+    border-color var(--motion-fast) var(--ease-standard),
     box-shadow var(--motion-fast) var(--ease-standard);
 }
 
-.search-view__best-track:has(track-row:not(.track-list__row--leaving)) + .search-view__popular:has(track-row:not(.track-list__row--leaving)) {
+.search-view__best-track:has(track-row:not(.track-list__row--leaving))
+  + .search-view__popular:has(track-row:not(.track-list__row--leaving)) {
   margin-top: var(--space-2);
 }
 
@@ -294,7 +301,8 @@ search-view {
 .search-view__artist-hero--playing::after {
   z-index: 2;
   background: transparent;
-  box-shadow: inset 0 0 var(--space-6) color-mix(in srgb, var(--color-interaction) var(--artist-inner-strength, 24%), transparent);
+  box-shadow: inset 0 0 var(--space-6)
+    color-mix(in srgb, var(--color-interaction) var(--artist-inner-strength, 24%), transparent);
 }
 
 .search-view__artist-hero::before {
@@ -317,7 +325,11 @@ search-view {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(110deg, color-mix(in srgb, var(--color-canvas) 68%, transparent), color-mix(in srgb, var(--color-interaction) 28%, transparent));
+  background: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--color-canvas) 68%, transparent),
+    color-mix(in srgb, var(--color-interaction) 28%, transparent)
+  );
   pointer-events: none;
 }
 
@@ -415,8 +427,6 @@ search-view {
   border-color: color-mix(in srgb, var(--color-primary) 45%, transparent);
 }
 
-
-
 @keyframes search-popover-in {
   from {
     opacity: 0;
@@ -433,7 +443,8 @@ search-view {
     border-color: color-mix(in srgb, var(--color-interaction) 55%, var(--color-hairline));
   }
   .search-view__artist-hero--playing::after {
-    box-shadow: inset 0 0 var(--space-6) color-mix(in srgb, var(--color-interaction) 60%, transparent);
+    box-shadow: inset 0 0 var(--space-6)
+      color-mix(in srgb, var(--color-interaction) 60%, transparent);
   }
   .search-view--loading .search-input__box {
     animation: none;

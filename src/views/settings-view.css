@@ -63,7 +63,9 @@ settings-view {
   position: relative;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
+  transition:
+    background var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard);
 }
 
 .settings-view__switch::after {
@@ -75,7 +77,9 @@ settings-view {
   height: var(--space-4);
   border-radius: var(--radius-full);
   background: var(--color-secondary);
-  transition: transform var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard);
+  transition:
+    transform var(--motion-fast) var(--ease-standard),
+    background var(--motion-fast) var(--ease-standard);
 }
 
 .settings-view__switch:checked {
@@ -151,7 +155,10 @@ settings-view {
   font-size: var(--font-size-body);
   font-weight: 500;
   cursor: pointer;
-  transition: border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard);
+  transition:
+    border-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    background var(--motion-fast) var(--ease-standard);
 }
 
 .settings-view__seg-btn.is-active {

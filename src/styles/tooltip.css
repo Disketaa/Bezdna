@@ -10,7 +10,11 @@
   padding: var(--space-2) var(--space-3);
   border: var(--border-width) solid var(--color-outline);
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, color-mix(in srgb, var(--color-acrylic) 85%, var(--color-interaction)) 85%, transparent);
+  background: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--color-acrylic) 85%, var(--color-interaction)) 85%,
+    transparent
+  );
   color: color-mix(in srgb, var(--color-interaction) 70%, var(--color-primary));
   font-size: var(--font-size-caption);
   line-height: 1.4;
@@ -18,7 +22,9 @@
   pointer-events: none;
   opacity: 0;
   transform: translate(-50%, var(--space-1));
-  transition: opacity 150ms ease, transform 150ms ease;
+  transition:
+    opacity 150ms ease,
+    transform 150ms ease;
 }
 
 .tooltip--visible {
@@ -36,5 +42,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tooltip { transition: none; }
+  .tooltip {
+    transition: none;
+  }
 }

@@ -1329,7 +1329,8 @@ fn parse_track(value: &Value) -> Option<Track> {
         title,
         artist,
         duration_ms,
-        release_year: value["release_date"].as_str()
+        release_year: value["release_date"]
+            .as_str()
             .and_then(|date| date.get(..4))
             .and_then(|year| year.parse::<u16>().ok())
             .filter(|year| (1000..=9999).contains(year)),

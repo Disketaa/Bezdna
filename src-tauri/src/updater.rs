@@ -393,8 +393,14 @@ mod tests {
         assert!(is_allowed_download_url(
             "https://objects.githubusercontent.com/github-production-release-asset-2e65be/bezdna.exe"
         ));
-        assert!(!is_allowed_download_url("http://github.com/Disketaa/Bezdna/releases/download/v0.2/bezdna.exe"));
-        assert!(!is_allowed_download_url("https://github.com/other/repo/releases/download/v0.2/bezdna.exe"));
-        assert!(!is_allowed_download_url("https://evil.example.com/bezdna.exe"));
+        assert!(!is_allowed_download_url(
+            "http://github.com/Disketaa/Bezdna/releases/download/v0.2/bezdna.exe"
+        ));
+        assert!(!is_allowed_download_url(
+            "https://github.com/other/repo/releases/download/v0.2/bezdna.exe"
+        ));
+        assert!(!is_allowed_download_url(
+            "https://evil.example.com/bezdna.exe"
+        ));
     }
 }

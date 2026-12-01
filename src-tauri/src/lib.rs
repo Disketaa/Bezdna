@@ -73,7 +73,9 @@ pub fn run() {
                 let _ = handle.emit("player:state", state);
             });
             let peaks_fn: audio::PeaksFn = Arc::new(move |peaks| {
-                if !WINDOW_MINIMIZED.load(Ordering::Relaxed) { let _ = peaks_handle.emit("player:peaks", peaks); }
+                if !WINDOW_MINIMIZED.load(Ordering::Relaxed) {
+                    let _ = peaks_handle.emit("player:peaks", peaks);
+                }
             });
             let proxy = config.proxy();
             let pool = HttpPool::new(proxy.as_deref()).unwrap_or_else(|err| {

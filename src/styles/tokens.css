@@ -56,7 +56,9 @@
   --progress-height-hover: 8px;
   --progress-edge-inset: clamp(var(--space-2), 2vw, var(--space-6));
   --progress-label-space: 7ch;
-  --queue-inline-inset: calc(var(--progress-edge-inset) + var(--progress-label-space) + var(--space-2));
+  --queue-inline-inset: calc(
+    var(--progress-edge-inset) + var(--progress-label-space) + var(--space-2)
+  );
   --volume-width: 96px;
   --now-playing-cover: 48px;
   --now-playing-width: 256px;
@@ -66,7 +68,10 @@
   --focus-width: 2px;
   --scrollbar-size: 6px;
   --reveal-radius: 128px;
-  --cursor-remove: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='9' fill='%23f28b82' stroke='%230e0f18' stroke-width='1.5'/%3E%3Cpath d='M15 9L9 15M15 15L9 9' stroke='%230e0f18' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 12 12, not-allowed;
+  --cursor-remove:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='9' fill='%23f28b82' stroke='%230e0f18' stroke-width='1.5'/%3E%3Cpath d='M15 9L9 15M15 15L9 9' stroke='%230e0f18' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E")
+      12 12,
+    not-allowed;
 
   --album-min-size: 32px;
   --album-max-size: 352px;

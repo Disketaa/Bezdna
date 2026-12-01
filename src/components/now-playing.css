@@ -48,7 +48,13 @@ now-playing {
 }
 
 .now-playing__marquee.marquee--overflow {
-  mask-image: linear-gradient(to right, transparent, black var(--space-2), black calc(100% - var(--space-2)), transparent);
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black var(--space-2),
+    black calc(100% - var(--space-2)),
+    transparent
+  );
 }
 
 .now-playing__marquee.marquee--overflow > span {

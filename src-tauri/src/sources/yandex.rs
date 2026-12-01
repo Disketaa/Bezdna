@@ -143,7 +143,10 @@ fn parse_track(value: &Value) -> Option<Track> {
         title: title.into(),
         artist,
         duration_ms: value["durationMs"].as_u64().unwrap_or(0),
-        release_year: value["albums"].as_array().into_iter().flatten()
+        release_year: value["albums"]
+            .as_array()
+            .into_iter()
+            .flatten()
             .filter_map(|album| album["year"].as_u64())
             .find(|year| (1000..=9999).contains(year))
             .map(|year| year as u16),
@@ -789,7 +792,8 @@ mod tests {
     #[test]
     fn parses_track_release_year_when_available() {
         let track = parse_track(&json!({"id":123,"title":"Song","available":true,
-            "albums":[{"year":2021}]})).unwrap();
+            "albums":[{"year":2021}]}))
+        .unwrap();
         assert_eq!(track.release_year, Some(2021));
         let missing = parse_track(&json!({"id":123,"title":"Song","available":true})).unwrap();
         assert_eq!(missing.release_year, None);
