@@ -48,7 +48,6 @@ function findHeroImage() {
 }
 
 const en = parseLocale(raw, "en");
-const ru = parseLocale(raw, "ru");
 const lines = [];
 
 const heroImage = findHeroImage();
@@ -83,16 +82,6 @@ pushLocaleSections(en, {
   fixed: "Fixed",
   removed: "Removed",
 });
-
-if (ru) {
-  lines.push("---", "");
-  pushLocaleSections(ru, {
-    added: "Добавлено",
-    changed: "Изменено",
-    fixed: "Исправлено",
-    removed: "Удалено",
-  });
-}
 
 const output = lines.join("\n").trimEnd() + "\n";
 writeFileSync(join(root, outFile), output, "utf8");

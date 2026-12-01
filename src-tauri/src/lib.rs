@@ -10,6 +10,7 @@ pub mod logging;
 pub mod queue;
 pub mod recommendations;
 pub mod sources;
+pub mod updater;
 
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
@@ -40,6 +41,7 @@ pub struct AppState {
 }
 
 pub fn run() {
+    updater::cleanup_old_executable();
     let _logging = LoggingGuard::init();
 
     let config = config::Config::load();
@@ -195,7 +197,10 @@ pub fn run() {
             commands::recommendation_settings_get,
             commands::recommendation_set_token,
             commands::audio_settings_get,
-            commands::audio_settings_set
+            commands::audio_settings_set,
+            updater::updater_check,
+            updater::updater_install,
+            updater::updater_cancel
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

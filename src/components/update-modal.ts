@@ -24,6 +24,7 @@ export class UpdateModal extends Component {
   private timerId: number | null = null;
   private rafId: number | null = null;
   private onInstallHandler: (() => void) | null = null;
+  private onCancelHandler: (() => void) | null = null;
 
   protected override render(): void {
     if (!this.dialog) {
@@ -31,6 +32,9 @@ export class UpdateModal extends Component {
       this.dialog.setAttribute("size", "sm");
       this.dialog.setAttribute("icon", downloadUrl);
       this.dialog.addEventListener("modal-close", () => {
+        if (this.state === "downloading") {
+          this.onCancelHandler?.();
+        }
         this.clearSimulation();
         this.removeAttribute("open");
         this.dispatchEvent(new CustomEvent("modal-close", { bubbles: true }));
@@ -57,17 +61,44 @@ export class UpdateModal extends Component {
   }
 
   close(): void {
+    if (this.state === "downloading") {
+      this.onCancelHandler?.();
+    }
     this.clearSimulation();
     this.removeAttribute("open");
   }
 
-  showAvailable(release: UpdateReleaseInfo, onInstall?: () => void): void {
+  showAvailable(
+    release: UpdateReleaseInfo,
+    onInstall?: () => void,
+    onCancel?: () => void,
+  ): void {
     this.clearSimulation();
     this.progress = 0;
     this.errorMessage = "";
     this.onInstallHandler = onInstall ?? null;
+    this.onCancelHandler = onCancel ?? null;
     this.setState("available", { release });
     this.open();
+  }
+
+  setDownloadProgress(downloadedBytes: number, totalBytes: number, percent: number): void {
+    this.progress = Math.max(0, Math.min(100, percent));
+    if (!this.dialog) return;
+    const fill = this.dialog.querySelector<HTMLElement>(".update-modal__progress-fill");
+    const stats = this.dialog.querySelector<HTMLElement>(".update-modal__progress-stats");
+    if (fill) {
+      fill.style.width = `${this.progress}%`;
+    }
+    if (stats) {
+      const totalMb = totalBytes > 0 ? totalBytes / (1024 * 1024) : (this.release?.sizeMb ?? 0);
+      const downloadedMb = downloadedBytes / (1024 * 1024);
+      stats.textContent = t("updateProgressStats", {
+        downloaded: downloadedMb.toFixed(1),
+        total: totalMb.toFixed(1),
+        percent: this.progress,
+      });
+    }
   }
 
   setState(

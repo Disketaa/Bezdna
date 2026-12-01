@@ -155,6 +155,7 @@ export interface IpcEventMap {
   "player:state": PlayerState;
   "player:peaks": AudioPeaks;
   "radio:updated": RadioQueueSnapshot;
+  "updater:progress": UpdateProgress;
 }
 
 async function invoke<T>(
@@ -340,4 +341,31 @@ export function onRadioUpdated(
   handler: (snapshot: RadioQueueSnapshot) => void,
 ): () => void {
   return listen("radio:updated", handler);
+}
+
+export interface UpdateInfo {
+  version: string;
+  downloadUrl: string;
+  sizeBytes: number;
+  sizeMb: number;
+  date: string;
+}
+
+export interface UpdateProgress {
+  stage: "downloading" | "installing";
+  downloadedBytes: number;
+  totalBytes: number;
+  percent: number;
+}
+
+export const updater = {
+  check: () => invoke<UpdateInfo | null>("updater_check"),
+  install: (downloadUrl: string) => invoke<void>("updater_install", { downloadUrl }),
+  cancel: () => invoke<void>("updater_cancel"),
+};
+
+export function onUpdateProgress(
+  handler: (progress: UpdateProgress) => void,
+): () => void {
+  return listen("updater:progress", handler);
 }

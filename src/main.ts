@@ -35,6 +35,7 @@ import { animatePress } from "./core/press";
 import "./components/gradient-canvas";
 import type { GradientCanvas } from "./components/gradient-canvas";
 import "./components/window-titlebar";
+import { checkForUpdates } from "./core/updater";
 import "./views/search-view";
 import type { SearchView } from "./views/search-view";
 import "./views/explore-view";
@@ -1271,6 +1272,9 @@ if (app) {
     }
   };
   window.addEventListener("keydown", onKeyDown, true);
+  window.setTimeout(() => {
+    void checkForUpdates();
+  }, 2500);
   window.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !event.defaultPrevented && document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();

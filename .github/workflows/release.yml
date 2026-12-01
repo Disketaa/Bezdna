@@ -53,6 +53,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$env:RELEASE_TAG" "src-tauri/target/release/bezdna.exe" `
+          gh release create "$env:RELEASE_TAG" "src-tauri/target/release/Bezdna.exe" `
             --title "Bezdna $env:RELEASE_TAG" `
             --notes-file RELEASE_NOTES.md
