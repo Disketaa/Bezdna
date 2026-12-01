@@ -80,3 +80,11 @@ Run `scripts/release.mjs` via npm:
    (`window-titlebar.ts`, `changelog-modal.ts`, and `listenbrainz.rs` read the version automatically from these manifests.)
 3. Runs `npm run tauri -- build` (unless `--no-build` is passed).
 4. Creates an annotated git tag on `HEAD`: `v<major>.<minor>` (e.g. `v0.2`, `v1.0`).
+
+## 5. Publish GitHub Release
+
+Push the commit and tag to trigger `.github/workflows/release.yml`, which builds `bezdna.exe` and creates the GitHub Release with notes and image from `update/`:
+
+```bash
+git push origin main --follow-tags
+```
