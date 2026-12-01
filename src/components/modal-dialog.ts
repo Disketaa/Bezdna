@@ -100,8 +100,11 @@ export class ModalDialog extends Component {
 
     if (event.key === "Enter" || event.code === "Space") {
       event.preventDefault();
+      const primary = this.footerContainer?.querySelector<HTMLButtonElement>(".modal-dialog__btn--primary");
       if (target instanceof HTMLButtonElement && this.panelEl?.contains(target)) {
         target.click();
+      } else if (primary) {
+        if (!primary.disabled) primary.click();
       } else {
         this.close();
       }
