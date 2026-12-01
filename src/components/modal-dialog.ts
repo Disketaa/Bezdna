@@ -26,7 +26,13 @@ template.innerHTML = `
       <div class="modal-dialog__heading">
         <span class="modal-dialog__icon mask-icon" aria-hidden="true"></span>
         <span class="modal-dialog__subtitle"></span>
-        <h2 class="modal-dialog__title"></h2>
+        <div class="modal-dialog__titles">
+          <h2 class="modal-dialog__title"></h2>
+          <div class="modal-dialog__meta">
+            <span class="modal-dialog__badge"></span>
+            <span class="modal-dialog__badge-meta"></span>
+          </div>
+        </div>
       </div>
       <button class="modal-dialog__close" type="button">
         ${closeIcon}
@@ -55,11 +61,14 @@ export function createModalButton(options: ModalButtonOptions): HTMLButtonElemen
 }
 
 export class ModalDialog extends Component {
-  static observedAttributes = ["open", "heading", "subtitle", "icon", "loading"];
+  static observedAttributes = ["open", "heading", "subtitle", "badge", "badge-meta", "icon", "loading"];
 
   private iconEl: HTMLSpanElement | null = null;
   private titleEl: HTMLHeadingElement | null = null;
   private subtitleEl: HTMLSpanElement | null = null;
+  private metaEl: HTMLDivElement | null = null;
+  private badgeEl: HTMLSpanElement | null = null;
+  private badgeMetaEl: HTMLSpanElement | null = null;
   private closeBtn: HTMLButtonElement | null = null;
   private panelEl: HTMLElement | null = null;
   private bodyContainer: HTMLDivElement | null = null;
@@ -141,6 +150,9 @@ export class ModalDialog extends Component {
       this.iconEl = this.querySelector<HTMLSpanElement>(".modal-dialog__icon");
       this.titleEl = this.querySelector<HTMLHeadingElement>(".modal-dialog__title");
       this.subtitleEl = this.querySelector<HTMLSpanElement>(".modal-dialog__subtitle");
+      this.metaEl = this.querySelector<HTMLDivElement>(".modal-dialog__meta");
+      this.badgeEl = this.querySelector<HTMLSpanElement>(".modal-dialog__badge");
+      this.badgeMetaEl = this.querySelector<HTMLSpanElement>(".modal-dialog__badge-meta");
       this.closeBtn = this.querySelector<HTMLButtonElement>(".modal-dialog__close");
       this.bodyContainer = this.querySelector<HTMLDivElement>(".modal-dialog__body");
       this.footerContainer = this.querySelector<HTMLElement>(".modal-dialog__footer");
@@ -178,7 +190,7 @@ export class ModalDialog extends Component {
 
   protected attributeChangedCallback(name: string): void {
     if (!this.isConnected) return;
-    if (name === "heading" || name === "subtitle" || name === "icon") {
+    if (name === "heading" || name === "subtitle" || name === "badge" || name === "badge-meta" || name === "icon") {
       this.syncHeader();
     } else if (name === "loading") {
       this.syncLoadingState();
@@ -235,6 +247,19 @@ export class ModalDialog extends Component {
       const subtitle = this.getAttribute("subtitle") ?? "";
       this.subtitleEl.textContent = subtitle;
       this.subtitleEl.hidden = !subtitle;
+    }
+    if (this.badgeEl) {
+      const badge = this.getAttribute("badge") ?? "";
+      this.badgeEl.textContent = badge;
+      this.badgeEl.hidden = !badge;
+    }
+    if (this.badgeMetaEl) {
+      const badgeMeta = this.getAttribute("badge-meta") ?? "";
+      this.badgeMetaEl.textContent = badgeMeta;
+      this.badgeMetaEl.hidden = !badgeMeta;
+    }
+    if (this.metaEl) {
+      this.metaEl.hidden = !this.getAttribute("badge") && !this.getAttribute("badge-meta");
     }
     if (this.closeBtn) {
       const label = t("close");

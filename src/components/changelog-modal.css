@@ -30,6 +30,10 @@
   height: auto;
 }
 
+.changelog-modal__hero.cover-loading .changelog-modal__hero-img {
+  opacity: 0;
+}
+
 .changelog-modal__sections {
   display: flex;
   flex-direction: column;

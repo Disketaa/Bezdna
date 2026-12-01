@@ -115,11 +115,11 @@ template.innerHTML = `
 
     <div class="settings-view__section">
       <label class="settings-view__label" for="listenbrainz-token">${t("token")}</label>
-      <div class="settings-view__row">
+      <form id="listenbrainz-form" class="settings-view__row">
         <input id="listenbrainz-token" class="settings-view__input" type="password" autocomplete="off" placeholder="${t("tokenPlaceholder")}" />
-        <button type="button" id="listenbrainz-save" class="settings-view__save">${t("save")}</button>
+        <button type="submit" id="listenbrainz-save" class="settings-view__save">${t("save")}</button>
         <button type="button" id="listenbrainz-clear" class="settings-view__clear">${t("clear")}</button>
-      </div>
+      </form>
       <span class="settings-view__hint" id="listenbrainz-hint"></span>
     </div>
 
@@ -132,7 +132,6 @@ template.innerHTML = `
 
 export class SettingsView extends Component {
   private inputEl: HTMLInputElement | null = null;
-  private saveBtn: HTMLButtonElement | null = null;
   private clearBtn: HTMLButtonElement | null = null;
   private hintEl: HTMLSpanElement | null = null;
   private statsEl: HTMLSpanElement | null = null;
@@ -170,7 +169,6 @@ export class SettingsView extends Component {
     }
 
     this.inputEl = this.querySelector<HTMLInputElement>("#listenbrainz-token");
-    this.saveBtn = this.querySelector<HTMLButtonElement>("#listenbrainz-save");
     this.clearBtn = this.querySelector<HTMLButtonElement>("#listenbrainz-clear");
     this.hintEl = this.querySelector<HTMLSpanElement>("#listenbrainz-hint");
     this.statsEl = this.querySelector<HTMLSpanElement>(".settings-view__stats");
@@ -216,7 +214,8 @@ export class SettingsView extends Component {
       });
     }
 
-    this.saveBtn?.addEventListener("click", () => {
+    this.querySelector<HTMLFormElement>("#listenbrainz-form")?.addEventListener("submit", (event) => {
+      event.preventDefault();
       const value = this.inputEl?.value.trim() ?? "";
       if (!value) return;
       void this.saveToken(value);

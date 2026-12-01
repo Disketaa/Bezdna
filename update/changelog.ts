@@ -10,36 +10,34 @@ export interface UpdateChangelog {
 
 export const updateChangelog: Record<Language, UpdateChangelog> = {
   ru: {
-    title: "Авторы, история версий и полировка",
+    title: "История обновлений и надёжность",
     added: [
-      "Кликабельные авторы в плеере и поиске с эффектом <hl>глинта</hl>, плавным наведением и автодокруткой при ховере.",
-      "Переключатель прошлых версий в окне изменений с загрузкой из <hl>GitHub Releases</hl>, подсветкой непрочитанных, хоткеями <hl>A / D</hl> и плавным перелистыванием.",
+      "В окне изменений отображаются <hl>номер версии и дата выпуска</hl>.",
     ],
     changed: [
-      "Единый степовый скролл по <hl>W / S</hl> в модальных окнах и раскрытой очереди.",
-      "Адаптивное сокращение кнопок <hl>Топ / Нов</hl> в карточке артиста при узком окне.",
+      "История версий загружается на выбранном языке и <hl>кэшируется</hl> для повторного просмотра.",
+      "Плавнее загрузка изображений и переходы между выпусками; обновлён внешний вид поиска.",
+      "Токен ListenBrainz можно сохранить нажатием <hl>Enter</hl>.",
     ],
     fixed: [
-      "Синхронизация статуса воспроизведения, кнопки паузы и сикбара после обновления страницы (<hl>F5</hl>).",
-      "Исправлено наложение свечения обложки на название трека и двойная рамка фокуса у авторов.",
-      "Убрана мерцающая анимация свечения заголовка трека и улучшены отступы в модальных окнах.",
+      "Проверка обновлений использует <hl>резервный способ</hl> при недоступности GitHub API.",
+      "История версий может загружаться из кэша или тегов при недоступности GitHub API.",
     ],
     removed: [],
   },
   en: {
-    title: "Clickable Authors and Version History",
+    title: "Update History and Reliability",
     added: [
-      "Clickable authors in the player and search results with a wave <hl>glint</hl>, smooth hover, and marquee nudge-into-view.",
-      "Version history switcher in What's New loaded from <hl>GitHub Releases</hl> with unread <hl>inner glow</hl>, <hl>A / D</hl> shortcuts, and smooth page transitions.",
+      "The What's New window now shows the <hl>version number and release date</hl>.",
     ],
     changed: [
-      "Unified stepped <hl>W / S</hl> keyboard scrolling across modals and the expanded queue.",
-      "Adaptive compact <hl>Top / New</hl> mode buttons in narrow search artist hero layouts.",
+      "Version history loads in the selected language and is <hl>cached</hl> for later viewing.",
+      "Smoother image loading and release transitions, with a refreshed search appearance.",
+      "Save the ListenBrainz token by pressing <hl>Enter</hl>.",
     ],
     fixed: [
-      "Fixed playback status, pause button, and seekbar sync after page reload (<hl>F5</hl>).",
-      "Fixed album cover glow overlapping the track title and duplicate focus outlines on author links.",
-      "Replaced track title glow animation with a clean static glow and improved modal body spacing.",
+      "Update checks use a <hl>fallback</hl> when the GitHub API is unavailable.",
+      "Version history can load from cache or tags when the GitHub API is unavailable.",
     ],
     removed: [],
   },

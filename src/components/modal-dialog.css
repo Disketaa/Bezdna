@@ -82,9 +82,17 @@ modal-dialog[open] .modal-dialog__panel {
 }
 
 .modal-dialog__icon {
+  flex-shrink: 0;
   width: var(--space-5);
   height: var(--space-5);
   color: var(--color-interaction);
+}
+
+.modal-dialog__titles {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
 }
 
 .modal-dialog__title {
@@ -99,6 +107,29 @@ modal-dialog[open] .modal-dialog__panel {
   font-weight: 700;
   color: var(--color-primary);
   line-height: 1.1;
+}
+
+.modal-dialog__meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.modal-dialog__meta[hidden] {
+  display: none;
+}
+
+.modal-dialog__badge {
+  flex-shrink: 0;
+  font-weight: 600;
+  color: var(--color-interaction);
+}
+
+.modal-dialog__badge-meta {
+  color: var(--color-secondary);
 }
 
 .modal-dialog__close {
@@ -190,4 +221,16 @@ modal-dialog[open] .modal-dialog__panel {
   border-color: var(--color-interaction);
   background: var(--color-interaction);
   filter: brightness(var(--hover-brightness));
+}
+
+.modal-dialog__btn:disabled,
+.modal-dialog__btn:disabled:hover {
+  opacity: 0.5;
+  cursor: not-allowed;
+  filter: none;
+}
+
+.modal-dialog__btn:not(.modal-dialog__btn--primary):disabled:hover {
+  border-color: var(--color-hairline);
+  background: var(--color-acrylic);
 }

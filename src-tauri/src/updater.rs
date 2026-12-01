@@ -12,6 +12,7 @@ use tauri::{AppHandle, Emitter, State};
 use crate::AppState;
 
 const RELEASES_LATEST_URL: &str = "https://api.github.com/repos/Disketaa/Bezdna/releases/latest";
+const RELEASES_WEB_LATEST_URL: &str = "https://github.com/Disketaa/Bezdna/releases/latest";
 const USER_AGENT: &str = concat!("Bezdna/", env!("CARGO_PKG_VERSION"));
 
 static CANCEL_REQUESTED: AtomicBool = AtomicBool::new(false);
@@ -122,6 +123,60 @@ pub fn cleanup_old_executable() {
     }
 }
 
+async fn fetch_latest_release_via_web(client: &Client) -> Result<Option<GitHubRelease>, String> {
+    let response = client
+        .get(RELEASES_WEB_LATEST_URL)
+        .send()
+        .await
+        .map_err(|err| format!("web update check failed: {err}"))?;
+
+    if response.status().as_u16() == 404 {
+        return Ok(None);
+    }
+    if !response.status().is_success() {
+        return Err(format!(
+            "github web releases returned {}",
+            response.status()
+        ));
+    }
+
+    let path = response.url().path();
+    let Some(tag_name) = path
+        .split("/releases/tag/")
+        .nth(1)
+        .map(|s| s.trim_end_matches('/'))
+    else {
+        return Ok(None);
+    };
+    if tag_name.is_empty() || !is_newer_version(tag_name, env!("CARGO_PKG_VERSION")) {
+        return Ok(None);
+    }
+
+    let download_url =
+        format!("https://github.com/Disketaa/Bezdna/releases/download/{tag_name}/Bezdna.exe");
+    let head = client
+        .head(&download_url)
+        .send()
+        .await
+        .map_err(|err| format!("asset head failed: {err}"))?;
+    if !head.status().is_success() {
+        return Ok(None);
+    }
+
+    let size = head.content_length().unwrap_or(0);
+    Ok(Some(GitHubRelease {
+        tag_name: tag_name.to_string(),
+        draft: false,
+        prerelease: false,
+        published_at: None,
+        assets: vec![GitHubAsset {
+            name: "Bezdna.exe".to_string(),
+            size,
+            browser_download_url: download_url,
+        }],
+    }))
+}
+
 #[tauri::command]
 pub async fn updater_check(state: State<'_, AppState>) -> Result<Option<UpdateInfo>, String> {
     let client = Client::builder()
@@ -139,20 +194,21 @@ pub async fn updater_check(state: State<'_, AppState>) -> Result<Option<UpdateIn
                 .get(RELEASES_LATEST_URL)
                 .header("Accept", "application/vnd.github+json")
                 .send()
-                .await
-                .map_err(|err| format!("update check failed: {err}"))?;
+                .await;
 
-            if response.status().as_u16() == 404 {
-                return Ok::<Option<GitHubRelease>, String>(None);
+            match response {
+                Ok(resp) if resp.status().as_u16() == 404 => {
+                    Ok::<Option<GitHubRelease>, String>(None)
+                }
+                Ok(resp) if resp.status().is_success() => {
+                    let parsed = resp
+                        .json::<GitHubRelease>()
+                        .await
+                        .map_err(|err| format!("invalid release json: {err}"))?;
+                    Ok(Some(parsed))
+                }
+                _ => fetch_latest_release_via_web(&client).await,
             }
-            if !response.status().is_success() {
-                return Err(format!("github releases returned {}", response.status()));
-            }
-            let parsed = response
-                .json::<GitHubRelease>()
-                .await
-                .map_err(|err| format!("invalid release json: {err}"))?;
-            Ok(Some(parsed))
         })
         .await
         .map_err(|err| format!("updater task failed: {err}"))??;

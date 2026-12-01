@@ -35,6 +35,7 @@ search-input {
   font-family: var(--font-family);
   font-size: var(--font-size-body);
   outline: none;
+  transition: color var(--motion-base) var(--ease-standard);
 }
 
 .search-input__field::placeholder {

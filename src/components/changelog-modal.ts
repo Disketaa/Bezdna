@@ -13,13 +13,88 @@ import "./changelog-modal.css";
 
 interface ChangelogRelease {
   version: string;
+  publishedAt?: string;
   screenshotUrl?: string;
   entries: Partial<Record<"ru" | "en", UpdateChangelog>>;
 }
 
 const GITHUB_RELEASES_URL = "https://api.github.com/repos/Disketaa/Bezdna/releases?per_page=15";
+const GITHUB_RAW_BASE = "https://raw.githubusercontent.com/Disketaa/Bezdna";
+const RELEASES_CACHE_KEY = "bezdna_changelog_releases_v2";
+const RELEASES_CACHE_TTL_MS = 15 * 60 * 1000;
+const REVEAL_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 let cachedRemoteReleases: ChangelogRelease[] | null = null;
+let cachedLocalPublishedAt: string | undefined;
 let remoteFetchPromise: Promise<ChangelogRelease[]> | null = null;
+
+interface CachedReleasesPayload {
+  fetchedAt: number;
+  localPublishedAt?: string;
+  releases: ChangelogRelease[];
+}
+
+function readCachedReleases(): CachedReleasesPayload | null {
+  try {
+    const raw = localStorage.getItem(RELEASES_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedReleasesPayload>;
+    if (typeof parsed.fetchedAt !== "number" || !Array.isArray(parsed.releases)) return null;
+    return {
+      fetchedAt: parsed.fetchedAt,
+      localPublishedAt: typeof parsed.localPublishedAt === "string" ? parsed.localPublishedAt : undefined,
+      releases: parsed.releases,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedReleases(releases: ChangelogRelease[], localPublishedAt?: string): void {
+  try {
+    const payload: CachedReleasesPayload = {
+      fetchedAt: Date.now(),
+      localPublishedAt,
+      releases,
+    };
+    localStorage.setItem(RELEASES_CACHE_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function prefersReducedMotion(): boolean {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function animateRiseIn(
+  el: HTMLElement | null | undefined,
+  offsetY = 6,
+  duration = 220,
+  delay = 0,
+): void {
+  if (!el || prefersReducedMotion()) return;
+  el.animate(
+    [
+      { opacity: 0, transform: `translateY(${offsetY}px)` },
+      { opacity: 1, transform: "translateY(0)" },
+    ],
+    { duration, delay, easing: REVEAL_EASING, fill: "backwards" },
+  );
+}
+
+function animateHeightFrom(
+  el: HTMLElement | null | undefined,
+  prevHeight: number,
+  duration = 220,
+): Animation | null {
+  if (!el || prevHeight <= 0 || prefersReducedMotion()) return null;
+  const nextHeight = el.getBoundingClientRect().height;
+  if (Math.abs(nextHeight - prevHeight) < 2) return null;
+  return el.animate(
+    [{ height: `${prevHeight}px` }, { height: `${nextHeight}px` }],
+    { duration, easing: REVEAL_EASING },
+  );
+}
 
 export interface ChangelogSection {
   title: string;
@@ -97,9 +172,26 @@ function compareVersions(a: string, b: string): number {
 function getLocalRelease(): ChangelogRelease {
   return {
     version: APP_VERSION,
+    publishedAt: cachedLocalPublishedAt,
     screenshotUrl: DEFAULT_SCREENSHOT_URL,
     entries: updateChangelog,
   };
+}
+
+function formatReleaseDate(iso?: string): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const locale = getLanguage() === "ru" ? "ru-RU" : "en-US";
+  return new Intl.DateTimeFormat(locale, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  })
+    .format(date)
+    .replace(/\s*г\.,?/, "");
 }
 
 function parseReleaseBody(body: string, fallbackTitle: string): { screenshotUrl?: string; entry: UpdateChangelog } {
@@ -142,8 +234,176 @@ function parseReleaseBody(body: string, fallbackTitle: string): { screenshotUrl?
   return { screenshotUrl, entry: { title, ...entry } };
 }
 
+function parseUpdateChangelogSource(source: string): Partial<Record<"ru" | "en", UpdateChangelog>> | null {
+  const declIdx = source.search(/\bupdateChangelog\b/);
+  if (declIdx === -1) return null;
+  const eqIdx = source.indexOf("=", declIdx);
+  if (eqIdx === -1) return null;
+  const start = source.indexOf("{", eqIdx);
+  if (start === -1) return null;
+
+  let pos = start;
+  const len = source.length;
+
+  const skipWs = (): void => {
+    while (pos < len) {
+      const ch = source[pos];
+      if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r") {
+        pos++;
+      } else if (ch === "/" && source[pos + 1] === "/") {
+        pos += 2;
+        while (pos < len && source[pos] !== "\n") pos++;
+      } else if (ch === "/" && source[pos + 1] === "*") {
+        pos += 2;
+        while (pos < len && !(source[pos] === "*" && source[pos + 1] === "/")) pos++;
+        pos += 2;
+      } else {
+        break;
+      }
+    }
+  };
+
+  const readString = (): string => {
+    const quote = source[pos++];
+    let out = "";
+    while (pos < len) {
+      const ch = source[pos++];
+      if (ch === quote) return out;
+      if (ch === "\\") {
+        const next = source[pos++];
+        if (next === "n") out += "\n";
+        else if (next === "r") out += "\r";
+        else if (next === "t") out += "\t";
+        else if (next !== undefined) out += next;
+      } else {
+        out += ch;
+      }
+    }
+    return out;
+  };
+
+  const readValue = (): unknown => {
+    skipWs();
+    const ch = source[pos];
+    if (ch === '"' || ch === "'" || ch === "`") return readString();
+    if (ch === "[") {
+      pos++;
+      const arr: unknown[] = [];
+      while (pos < len) {
+        skipWs();
+        if (source[pos] === "]") {
+          pos++;
+          return arr;
+        }
+        arr.push(readValue());
+        skipWs();
+        if (source[pos] === ",") pos++;
+      }
+      return arr;
+    }
+    if (ch === "{") {
+      pos++;
+      const obj: Record<string, unknown> = {};
+      while (pos < len) {
+        skipWs();
+        if (source[pos] === "}") {
+          pos++;
+          return obj;
+        }
+        let key = "";
+        if (source[pos] === '"' || source[pos] === "'") {
+          key = readString();
+        } else {
+          const keyStart = pos;
+          while (pos < len && /[\w$-]/.test(source[pos] ?? "")) pos++;
+          key = source.slice(keyStart, pos);
+        }
+        skipWs();
+        if (source[pos] !== ":") return obj;
+        pos++;
+        obj[key] = readValue();
+        skipWs();
+        if (source[pos] === ",") pos++;
+      }
+      return obj;
+    }
+    return undefined;
+  };
+
+  const parsed = readValue();
+  if (!parsed || typeof parsed !== "object") return null;
+  const record = parsed as Record<string, unknown>;
+  const result: Partial<Record<"ru" | "en", UpdateChangelog>> = {};
+  for (const lang of ["ru", "en"] as const) {
+    const raw = record[lang];
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as Record<string, unknown>;
+    const toStrings = (val: unknown): string[] | undefined =>
+      Array.isArray(val) ? val.filter((x): x is string => typeof x === "string") : undefined;
+    result[lang] = {
+      title: typeof item.title === "string" ? item.title : undefined,
+      added: toStrings(item.added),
+      changed: toStrings(item.changed),
+      fixed: toStrings(item.fixed),
+      removed: toStrings(item.removed),
+    };
+  }
+  return result.ru || result.en ? result : null;
+}
+
+async function fetchTagChangelog(
+  rawTag: string,
+  signal: AbortSignal,
+): Promise<Partial<Record<"ru" | "en", UpdateChangelog>> | null> {
+  try {
+    const url = `${GITHUB_RAW_BASE}/${encodeURIComponent(rawTag)}/update/changelog.ts`;
+    const response = await fetch(url, { signal });
+    if (!response.ok) return null;
+    const text = await response.text();
+    return parseUpdateChangelogSource(text);
+  } catch {
+    return null;
+  }
+}
+
+function getFallbackTagVersions(current: string): string[] {
+  const parts = current.split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const major = parts[0] ?? 0;
+  const minor = parts[1] ?? 0;
+  const versions: string[] = [];
+  for (let m = minor - 1; m >= 1 && versions.length < 8; m--) {
+    versions.push(`${major}.${m}`);
+  }
+  return versions;
+}
+
+async function fetchFallbackTagReleases(signal: AbortSignal): Promise<ChangelogRelease[]> {
+  const versions = getFallbackTagVersions(APP_VERSION);
+  const results = await Promise.all(
+    versions.map(async (version): Promise<ChangelogRelease | null> => {
+      const rawTag = `v${version}`;
+      const entries = await fetchTagChangelog(rawTag, signal);
+      if (!entries) return null;
+      return {
+        version,
+        screenshotUrl: `${GITHUB_RAW_BASE}/${encodeURIComponent(rawTag)}/update/image.png`,
+        entries,
+      };
+    }),
+  );
+  return results
+    .filter((item): item is ChangelogRelease => item !== null)
+    .sort((a, b) => compareVersions(a.version, b.version));
+}
+
 async function fetchRemoteReleases(): Promise<ChangelogRelease[]> {
   if (cachedRemoteReleases) return cachedRemoteReleases;
+  const diskCache = readCachedReleases();
+  if (diskCache && Date.now() - diskCache.fetchedAt < RELEASES_CACHE_TTL_MS) {
+    cachedLocalPublishedAt = diskCache.localPublishedAt;
+    cachedRemoteReleases = diskCache.releases;
+    return diskCache.releases;
+  }
   if (remoteFetchPromise) return remoteFetchPromise;
 
   remoteFetchPromise = (async () => {
@@ -154,30 +414,78 @@ async function fetchRemoteReleases(): Promise<ChangelogRelease[]> {
         headers: { Accept: "application/vnd.github+json" },
         signal: controller.signal,
       });
-      if (!response.ok) return [];
+      if (!response.ok) {
+        if (diskCache) {
+          cachedLocalPublishedAt = diskCache.localPublishedAt;
+          cachedRemoteReleases = diskCache.releases;
+          return diskCache.releases;
+        }
+        const fallback = await fetchFallbackTagReleases(controller.signal);
+        if (fallback.length) {
+          cachedRemoteReleases = fallback;
+        }
+        return fallback;
+      }
       const data: unknown = await response.json();
-      if (!Array.isArray(data)) return [];
-      const parsed: ChangelogRelease[] = [];
+      if (!Array.isArray(data)) return diskCache?.releases ?? [];
+
+      const candidates: Array<{
+        rawTag: string;
+        version: string;
+        publishedAt?: string;
+        body: string;
+        name: string;
+      }> = [];
+
       for (const item of data) {
         if (!item || typeof item !== "object") continue;
         const rec = item as Record<string, unknown>;
         if (rec.draft === true || rec.prerelease === true) continue;
         const rawTag = typeof rec.tag_name === "string" ? rec.tag_name.trim() : "";
         const version = formatDisplayVersion(rawTag.replace(/^v/i, ""));
-        if (!version || compareVersions(version, APP_VERSION) >= 0) continue;
+        if (!version) continue;
+        const publishedAt =
+          typeof rec.published_at === "string"
+            ? rec.published_at
+            : typeof rec.created_at === "string"
+              ? rec.created_at
+              : undefined;
+        const cmp = compareVersions(version, APP_VERSION);
+        if (cmp === 0 && publishedAt) {
+          cachedLocalPublishedAt = publishedAt;
+          continue;
+        }
+        if (cmp >= 0) continue;
         const body = typeof rec.body === "string" ? rec.body : "";
         const name = typeof rec.name === "string" ? rec.name.replace(/^v?\d[\d.]*\s*[-—:]?\s*/i, "").trim() : "";
-        const { screenshotUrl, entry } = parseReleaseBody(body, name || `v${version}`);
-        parsed.push({
-          version,
-          screenshotUrl,
-          entries: { en: entry, ru: entry },
-        });
+        candidates.push({ rawTag, version, publishedAt, body, name });
       }
+
+      const parsed = await Promise.all(
+        candidates.map(async ({ rawTag, version, publishedAt, body, name }): Promise<ChangelogRelease> => {
+          const { screenshotUrl: bodyScreenshot, entry } = parseReleaseBody(body, name || `v${version}`);
+          const tagEntries = await fetchTagChangelog(rawTag, controller.signal);
+          const screenshotUrl =
+            bodyScreenshot ?? `${GITHUB_RAW_BASE}/${encodeURIComponent(rawTag)}/update/image.png`;
+          return {
+            version,
+            publishedAt,
+            screenshotUrl,
+            entries: tagEntries ?? { en: entry, ru: entry },
+          };
+        }),
+      );
+
       parsed.sort((a, b) => compareVersions(a.version, b.version));
       cachedRemoteReleases = parsed;
+      writeCachedReleases(parsed, cachedLocalPublishedAt);
       return parsed;
     } catch {
+      if (diskCache) {
+        cachedLocalPublishedAt = diskCache.localPublishedAt;
+        cachedRemoteReleases = diskCache.releases;
+        return diskCache.releases;
+      }
       return [];
     } finally {
       window.clearTimeout(timer);
@@ -244,7 +552,7 @@ export class ChangelogModal extends Component {
   }
 
   setReleases(releases: ChangelogRelease[]): void {
-    const activeVersion = this.releases[this.releaseIndex]?.version;
+    const activeVersion = this.hasAttribute("open") ? this.releases[this.releaseIndex]?.version : undefined;
     this.releases = releases.length ? releases : [getLocalRelease()];
     const keptIndex = activeVersion ? this.releases.findIndex((item) => item.version === activeVersion) : -1;
     this.releaseIndex = keptIndex >= 0 ? keptIndex : this.releases.length - 1;
@@ -306,6 +614,18 @@ export class ChangelogModal extends Component {
     const entry = release?.entries[getLanguage()] ?? release?.entries.en ?? {};
     this.dialog.setAttribute("icon", bellUrl);
     this.dialog.setAttribute("heading", entry.title || t("changelogTitle"));
+    if (release) {
+      this.dialog.setAttribute("badge", formatDisplayVersion(release.version));
+      const dateLabel = formatReleaseDate(release.publishedAt);
+      if (dateLabel) {
+        this.dialog.setAttribute("badge-meta", `• ${dateLabel}`);
+      } else {
+        this.dialog.removeAttribute("badge-meta");
+      }
+    } else {
+      this.dialog.removeAttribute("badge");
+      this.dialog.removeAttribute("badge-meta");
+    }
 
     const hero = document.createElement("div");
     hero.className = "changelog-modal__hero";
@@ -318,9 +638,16 @@ export class ChangelogModal extends Component {
       img.alt = this.content.screenshotTitle ?? t("changelogTitle");
       if (!img.complete) {
         hero.classList.add("cover-loading");
-        const done = (): void => hero.classList.remove("cover-loading");
-        img.addEventListener("load", done, { once: true });
-        img.addEventListener("error", done, { once: true });
+        const finishLoad = (loaded: boolean): void => {
+          const prevHeroHeight = hero.isConnected ? hero.getBoundingClientRect().height : 0;
+          hero.classList.remove("cover-loading");
+          if (loaded) {
+            animateHeightFrom(hero, prevHeroHeight, 240);
+            animateRiseIn(img, 8, 240);
+          }
+        };
+        img.addEventListener("load", () => finishLoad(true), { once: true });
+        img.addEventListener("error", () => finishLoad(false), { once: true });
       }
       hero.appendChild(img);
     }
@@ -383,53 +710,33 @@ export class ChangelogModal extends Component {
     page.append(hero, sectionsContainer);
     const dir = this.transitionDir;
     this.transitionDir = 0;
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const body = this.dialog.querySelector<HTMLElement>(".modal-dialog__body");
-    const prevHeight = dir !== 0 && body && !reducedMotion ? body.getBoundingClientRect().height : 0;
+    const prevHeight = dir !== 0 && body && !prefersReducedMotion() ? body.getBoundingClientRect().height : 0;
     this.bodyAnimation?.cancel();
     this.bodyAnimation = null;
     this.dialog.setBody(page);
     if (body) body.scrollTop = 0;
-    if (!reducedMotion) {
-      const easing = "cubic-bezier(0.22, 1, 0.36, 1)";
-      const headerTitle = this.dialog.querySelector<HTMLElement>(".modal-dialog__title");
-      headerTitle?.animate(
-        [
-          { opacity: 0, transform: "translateY(6px)" },
-          { opacity: 1, transform: "translateY(0)" },
-        ],
-        { duration: 220, easing },
-      );
+    if (!prefersReducedMotion()) {
+      animateRiseIn(this.dialog.querySelector<HTMLElement>(".modal-dialog__title"), 6, 220);
+      animateRiseIn(this.dialog.querySelector<HTMLElement>(".modal-dialog__meta"), 6, 220, 35);
       if (dir !== 0) {
-        if (body && prevHeight > 0) {
-          const nextHeight = body.getBoundingClientRect().height;
-          if (Math.abs(nextHeight - prevHeight) >= 2) {
-            const anim = body.animate(
-              [{ height: `${prevHeight}px` }, { height: `${nextHeight}px` }],
-              { duration: 220, easing },
-            );
-            this.bodyAnimation = anim;
-            anim.addEventListener("finish", () => {
-              if (this.bodyAnimation === anim) this.bodyAnimation = null;
-            }, { once: true });
-          }
+        const anim = animateHeightFrom(body, prevHeight, 220);
+        if (anim) {
+          this.bodyAnimation = anim;
+          anim.addEventListener("finish", () => {
+            if (this.bodyAnimation === anim) this.bodyAnimation = null;
+          }, { once: true });
         }
         page.animate(
           [
             { opacity: 0, transform: `translateX(${dir * 24}px)` },
             { opacity: 1, transform: "translateX(0)" },
           ],
-          { duration: 220, easing },
+          { duration: 220, easing: REVEAL_EASING },
         );
       }
       Array.from(sectionsContainer.children).forEach((section, index) => {
-        (section as HTMLElement).animate(
-          [
-            { opacity: 0, transform: "translateY(8px)" },
-            { opacity: 1, transform: "translateY(0)" },
-          ],
-          { duration: 240, delay: index * 35, easing, fill: "backwards" },
-        );
+        animateRiseIn(section as HTMLElement, 8, 240, index * 35);
       });
     }
     if ((this.releases.length > 1 || this.loadingRemote) && release) {
@@ -530,6 +837,8 @@ export class ChangelogModal extends Component {
     if (!this.dialog) return;
     if (this.hasAttribute("open")) {
       this.dialog.open();
+      const body = this.dialog.querySelector<HTMLElement>(".modal-dialog__body");
+      if (body) body.scrollTop = 0;
     } else {
       this.dialog.close();
     }
@@ -545,6 +854,13 @@ export function openChangelogModal(lastSeen?: string | null): ChangelogModal {
   if (!modal) {
     modal = document.createElement("changelog-modal") as ChangelogModal;
     document.body.appendChild(modal);
+  }
+  if (!cachedRemoteReleases) {
+    const diskCache = readCachedReleases();
+    if (diskCache && Date.now() - diskCache.fetchedAt < RELEASES_CACHE_TTL_MS) {
+      cachedLocalPublishedAt = diskCache.localPublishedAt;
+      cachedRemoteReleases = diskCache.releases;
+    }
   }
   modal.setReleases(getReleasesSince(cachedRemoteReleases ?? [], lastSeen));
   modal.setLoadingRemote(!cachedRemoteReleases);

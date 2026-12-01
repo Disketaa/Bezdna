@@ -84,6 +84,10 @@ search-view {
   --reveal-color: color-mix(in srgb, var(--color-interaction) 68%, var(--color-primary));
 }
 
+.search-view:not(:focus-within, .search-view--open) .search-input__field {
+  color: var(--color-secondary);
+}
+
 .search-view--open .search-input__box {
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
 
