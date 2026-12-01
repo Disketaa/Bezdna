@@ -20,7 +20,7 @@ const template = document.createElement("template");
 template.innerHTML = `
   <header class="titlebar" data-tauri-drag-region>
     <div class="titlebar__brand" data-tauri-drag-region>
-      <span class="titlebar__dot" aria-hidden="true"></span>
+      <img class="titlebar__logo" src="/favicon.png" alt="" aria-hidden="true" data-tauri-drag-region />
       <span class="titlebar__title" data-tauri-drag-region>Bezdna</span>
     </div>
     <div class="titlebar__controls">

@@ -1,4 +1,4 @@
-use std::sync::atomic::Ordering;
+﻿use std::sync::atomic::Ordering;
 
 use serde::Serialize;
 use tauri::{Emitter, State};
@@ -396,6 +396,17 @@ pub fn window_minimize(window: tauri::WebviewWindow) -> Result<(), AppError> {
 
 #[tauri::command]
 pub fn window_toggle_maximize(window: tauri::WebviewWindow) -> Result<bool, AppError> {
+    if window
+        .is_fullscreen()
+        .map_err(|err| AppError::Audio(format!("fullscreen state: {err}")))?
+    {
+        window
+            .set_fullscreen(false)
+            .map_err(|err| AppError::Audio(format!("set fullscreen: {err}")))?;
+        return window
+            .is_maximized()
+            .map_err(|err| AppError::Audio(format!("maximize state: {err}")));
+    }
     let maximized = window
         .is_maximized()
         .map_err(|err| AppError::Audio(format!("maximize state: {err}")))?;
@@ -420,9 +431,13 @@ pub fn window_close(window: tauri::WebviewWindow) -> Result<(), AppError> {
 
 #[tauri::command]
 pub fn window_is_maximized(window: tauri::WebviewWindow) -> Result<bool, AppError> {
-    window
+    let maximized = window
         .is_maximized()
-        .map_err(|err| AppError::Audio(format!("maximize state: {err}")))
+        .map_err(|err| AppError::Audio(format!("maximize state: {err}")))?;
+    let fullscreen = window
+        .is_fullscreen()
+        .map_err(|err| AppError::Audio(format!("fullscreen state: {err}")))?;
+    Ok(maximized || fullscreen)
 }
 
 #[tauri::command]

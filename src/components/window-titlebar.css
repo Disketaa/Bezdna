@@ -29,13 +29,12 @@ window-titlebar {
   letter-spacing: 0.02em;
 }
 
-.titlebar__dot {
-  width: var(--space-2);
-  height: var(--space-2);
-  border-radius: var(--radius-full);
-  background: var(--color-interaction);
-  opacity: 0.85;
+.titlebar__logo {
+  width: var(--space-4);
+  height: var(--space-4);
+  object-fit: contain;
   pointer-events: none;
+  flex-shrink: 0;
 }
 
 .titlebar__controls {

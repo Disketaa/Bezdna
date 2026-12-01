@@ -1095,7 +1095,12 @@ if (app) {
     }
     if (event.key === "F11" && !event.repeat) {
       event.preventDefault();
-      void player.toggleFullscreen().catch(() => {
+      void player
+        .toggleFullscreen()
+        .then(() => {
+          window.dispatchEvent(new Event("resize"));
+        })
+        .catch(() => {
         if (document.fullscreenElement) {
           void document.exitFullscreen().catch(() => {});
         } else {
