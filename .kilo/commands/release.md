@@ -43,7 +43,7 @@ node scripts/check-translations.mjs
 node scripts/check-tokens.mjs
 ```
 
-Commit `update/changelog.ts` (and `update/title.png` if changed) before running the release command.
+Check `git status` and commit **all** pending changes (including `update/changelog.ts` and `update/*.png` if changed) so the working tree is clean before bumping or creating the release tag.
 
 ## 4. Bump version, build, and tag
 
