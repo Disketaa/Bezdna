@@ -127,7 +127,7 @@ function validateReleaseAssets() {
       /^update\/.*\.(png|jpe?g|webp)$/i.test(file),
     );
     if (!hasUpdatedImage) {
-      errors.push(`No image in update/ has been updated since ${lastTag}. Hint: update the hero image (e.g. update/image.png) and commit it.`);
+      errors.push(`No image in update/ has been updated since ${lastTag}. Hint: ask the user to provide/update the hero image (e.g. update/image.png) and commit it before releasing.`);
     }
   }
 
