@@ -36,6 +36,8 @@ import "./components/gradient-canvas";
 import type { GradientCanvas } from "./components/gradient-canvas";
 import "./components/window-titlebar";
 import { checkForUpdates } from "./core/updater";
+import { APP_VERSION } from "./core/version";
+import { openChangelogModal } from "./components/changelog-modal";
 import "./views/search-view";
 import type { SearchView } from "./views/search-view";
 import "./views/explore-view";
@@ -744,11 +746,18 @@ if (app) {
       return;
     }
 
+    const wasEmpty = queue.length === 0 && !currentTrack;
     const insertAt = queueIndex >= 0 ? Math.min(queueIndex + 1, queue.length) : 0;
     history = history.map((index) => (index >= insertAt ? index + tracks.length : index));
     queue.splice(insertAt, 0, ...tracks);
     if (detail.shuffle) {
       ({ queue, history } = shuffleUpcoming(queue, queueIndex, history));
+    }
+    if (wasEmpty) {
+      prefetchedForIndex = -1;
+      playAtIndex(0, false);
+      stream.notifyTracksAdded(tracks.length);
+      return;
     }
     prefetchedForIndex = -1;
     prefetchNext();
@@ -1277,6 +1286,7 @@ if (app) {
         togglePlayback();
       }
     } else if (is("KeyF") || key === "f" || key === "F" || keyCode === 70) {
+      if (!currentTrack) return;
       event.preventDefault();
       animatePress(likeButton());
       likeButton()?.click();
@@ -1296,6 +1306,19 @@ if (app) {
     }
   };
   window.addEventListener("keydown", onKeyDown, true);
+  try {
+    const lastSeenKey = "bezdna:lastSeenVersion";
+    const lastSeen = localStorage.getItem(lastSeenKey);
+    const hasExistingProfile = lastSeen !== null || localStorage.length > 0;
+    if (lastSeen !== APP_VERSION) {
+      localStorage.setItem(lastSeenKey, APP_VERSION);
+      if (hasExistingProfile) {
+        requestAnimationFrame(() => openChangelogModal());
+      }
+    }
+  } catch {
+    // Ignore storage failures.
+  }
   window.setTimeout(() => {
     void checkForUpdates();
   }, 2500);

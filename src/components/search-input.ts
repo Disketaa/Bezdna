@@ -7,10 +7,9 @@ import { closeIcon } from "./close-icon";
 
 const template = document.createElement("template");
 template.innerHTML = `
-  <div class="search-input__box reveal-outline">
+  <div class="search-input__box reveal-outline" data-tooltip="${t("searchTracks")}" data-shortcut="${t("searchKeys")}">
     <span class="search-input__icon" aria-hidden="true"></span>
     <input class="search-input__field" type="text" placeholder="${t("search")}" aria-label="${t("searchTracks")}" />
-    <kbd class="search-input__shortcut" data-tooltip="${t("searchShortcut")}">${t("searchKeys")}</kbd>
     <button class="search-input__clear" type="button" aria-label="${t("clearSearch")}" data-tooltip="${t("clearSearch")}" hidden>
       ${closeIcon}
     </button>
@@ -18,10 +17,10 @@ template.innerHTML = `
 `;
 
 export class SearchInput extends Component {
+  static observedAttributes = ["open"];
   private boxEl: HTMLDivElement | null = null;
   private iconEl: HTMLSpanElement | null = null;
   private input: HTMLInputElement | null = null;
-  private shortcutEl: HTMLElement | null = null;
   private clearBtn: HTMLButtonElement | null = null;
   private timer = 0;
   private requestId = 0;
@@ -35,7 +34,6 @@ export class SearchInput extends Component {
     this.boxEl = this.querySelector<HTMLDivElement>(".search-input__box");
     this.iconEl = this.querySelector<HTMLSpanElement>(".search-input__icon");
     this.input = this.querySelector<HTMLInputElement>(".search-input__field");
-    this.shortcutEl = this.querySelector<HTMLElement>(".search-input__shortcut");
     this.clearBtn = this.querySelector<HTMLButtonElement>(".search-input__clear");
 
     if (this.iconEl) {
@@ -54,6 +52,22 @@ export class SearchInput extends Component {
       this.focus();
     });
     this.syncActions();
+    this.syncTooltip();
+  }
+
+  protected attributeChangedCallback(): void {
+    this.syncTooltip();
+  }
+
+  private syncTooltip(): void {
+    if (!this.boxEl) return;
+    if (this.hasAttribute("open")) {
+      delete this.boxEl.dataset.tooltip;
+      delete this.boxEl.dataset.shortcut;
+    } else {
+      this.boxEl.dataset.tooltip = t("searchTracks");
+      this.boxEl.dataset.shortcut = t("searchKeys");
+    }
   }
 
   getValue(): string {
@@ -98,9 +112,6 @@ export class SearchInput extends Component {
     const hasValue = (this.input?.value ?? "").length > 0;
     if (this.clearBtn) {
       this.clearBtn.hidden = !hasValue;
-    }
-    if (this.shortcutEl) {
-      this.shortcutEl.hidden = hasValue;
     }
   }
 

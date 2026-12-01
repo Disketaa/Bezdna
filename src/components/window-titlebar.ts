@@ -2,8 +2,7 @@ import { Component } from "../core/component";
 import { t } from "../core/i18n";
 import { windowControls } from "../core/ipc";
 import { APP_VERSION } from "../core/version";
-import type { ChangelogModal } from "./changelog-modal";
-import "./changelog-modal";
+import { openChangelogModal } from "./changelog-modal";
 import "./window-titlebar.css";
 
 const MAXIMIZE_ICON = `
@@ -46,7 +45,6 @@ template.innerHTML = `
 
 export class WindowTitlebar extends Component {
   private maximizeBtn: HTMLButtonElement | null = null;
-  private changelogModal: ChangelogModal | null = null;
   private resizeRaf = 0;
 
   private readonly onResize = (): void => {
@@ -106,16 +104,10 @@ export class WindowTitlebar extends Component {
       cancelAnimationFrame(this.resizeRaf);
       this.resizeRaf = 0;
     }
-    this.changelogModal?.remove();
-    this.changelogModal = null;
   }
 
   private openChangelog(): void {
-    if (!this.changelogModal) {
-      this.changelogModal = document.createElement("changelog-modal") as ChangelogModal;
-      document.body.appendChild(this.changelogModal);
-    }
-    this.changelogModal.open();
+    openChangelogModal();
   }
 
   private async syncMaximized(): Promise<void> {

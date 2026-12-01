@@ -17,13 +17,13 @@ search-view {
   isolation: isolate;
   pointer-events: auto;
   border-radius: var(--radius-xl);
-  background: color-mix(in srgb, var(--color-interaction) 12%, color-mix(in srgb, var(--color-canvas) 48%, transparent));
-  outline: var(--border-width) solid color-mix(in srgb, var(--color-interaction) 22%, var(--color-hairline));
+  background: color-mix(in srgb, var(--color-surface-translucent) 28%, transparent);
+  outline: var(--border-width) solid transparent;
   outline-offset: 0;
   --reveal-inset: calc(var(--border-width) * -1);
   --reveal-border-radius: calc(var(--radius-xl) + var(--border-width));
   --reveal-z: 4;
-  --reveal-color: color-mix(in srgb, var(--color-interaction) 68%, var(--color-primary));
+  --reveal-color: transparent;
   transition:
     border-radius var(--motion-base) var(--ease-out),
     outline-color var(--motion-fast) var(--ease-standard),
@@ -31,12 +31,8 @@ search-view {
     box-shadow var(--motion-base) var(--ease-out);
 }
 
-.search-view:hover {
-  background: color-mix(in srgb, var(--color-surface-translucent) 65%, transparent);
-  outline-color: var(--color-outline);
-}
-
-.search-view:focus-within {
+.search-view:is(:focus-within, .search-view--open) {
+  --reveal-color: color-mix(in srgb, var(--color-interaction) 68%, var(--color-primary));
   outline-color: var(--color-hairline);
   background: var(--color-surface-translucent);
 }
@@ -60,7 +56,13 @@ search-view {
   z-index: -1;
   border-radius: inherit;
   backdrop-filter: blur(var(--blur-dock)) saturate(1.15);
+  opacity: 0;
+  transition: opacity var(--motion-base) var(--ease-standard);
   pointer-events: none;
+}
+
+.search-view:is(:focus-within, .search-view--open)::before {
+  opacity: 1;
 }
 
 .search-view .search-input__box {
@@ -68,6 +70,10 @@ search-view {
   background: transparent;
   --reveal-inset: calc(var(--border-width) * -1);
   --reveal-border-radius: calc(var(--radius-xl) + var(--border-width));
+  --reveal-color: color-mix(in srgb, var(--color-interaction) 28%, transparent);
+}
+
+.search-view:is(:focus-within, .search-view--open) .search-input__box {
   --reveal-color: color-mix(in srgb, var(--color-interaction) 68%, var(--color-primary));
 }
 

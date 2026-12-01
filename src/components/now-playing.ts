@@ -78,14 +78,15 @@ export class NowPlaying extends Component {
     renderTrackTitle(this.titleEl, this.getAttribute("track-title") ?? "", artist);
     if (this.artistEl) this.artistEl.textContent = artist;
     this.marquees.forEach((marquee) => marquee.update());
+    const src = this.getAttribute("cover");
+    const hasTrack = Boolean(src || this.getAttribute("track-title") || artist);
     if (this.coverEl) {
-      const src = this.getAttribute("cover");
       const loading = this.hasAttribute("cover-loading") && !src;
-      const hasTrack = Boolean(src || this.getAttribute("track-title") || artist);
       this.coverEl.hidden = !hasTrack;
       this.coverEl.classList.toggle("cover-loading", loading);
       this.coverEl.style.backgroundImage = src ? `url("${src}")` : "";
     }
+    if (this.likeEl) this.likeEl.hidden = !hasTrack;
     this.avatarEl?.setSrc(this.getAttribute("avatar"));
   }
 }

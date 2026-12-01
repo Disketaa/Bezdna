@@ -28,7 +28,8 @@ now-playing {
   --reveal-color: color-mix(in srgb, var(--color-interaction) 68%, var(--color-primary));
 }
 
-.now-playing__cover[hidden] {
+.now-playing__cover[hidden],
+.now-playing__like[hidden] {
   display: none;
 }
 

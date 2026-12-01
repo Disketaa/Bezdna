@@ -191,3 +191,13 @@ export class ChangelogModal extends Component {
 if (!customElements.get("changelog-modal")) {
   customElements.define("changelog-modal", ChangelogModal);
 }
+
+export function openChangelogModal(): ChangelogModal {
+  let modal = document.querySelector<ChangelogModal>("changelog-modal");
+  if (!modal) {
+    modal = document.createElement("changelog-modal") as ChangelogModal;
+    document.body.appendChild(modal);
+  }
+  modal.open();
+  return modal;
+}

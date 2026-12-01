@@ -347,7 +347,6 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
 .stream__queue--expanded {
   --queue-expanded-card-height: var(--space-16);
   grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--queue-card-width, calc(var(--space-16) * 2))), 1fr));
-  grid-auto-rows: var(--queue-expanded-card-height);
   position: absolute;
   left: calc(var(--queue-inline-inset) - var(--space-4));
   bottom: 0;
@@ -365,6 +364,15 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
 
 .stream__queue--expanded music-card:not([active]) {
   contain: layout style paint;
+}
+
+.stream__queue--scrolling music-card {
+  pointer-events: none;
+}
+
+.stream__queue--scrolling .music-card__glow,
+.stream__queue--scrolling .music-card__inner-glow {
+  display: none;
 }
 
 .stream__queue .music-card:focus-visible {

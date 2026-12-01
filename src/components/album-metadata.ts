@@ -27,6 +27,7 @@ export class AlbumMetadata extends Component {
   private titleGlowEl: HTMLSpanElement | null = null;
   private infoEl: HTMLSpanElement | null = null;
   private marquees: ReturnType<typeof attachMarquee>[] = [];
+  private smoothedGlow = 0;
 
   private glowLoop = new GlowEnvelopeLoop(
     (glow, reduced) => this.updateGlow(glow, reduced),
@@ -72,7 +73,12 @@ export class AlbumMetadata extends Component {
 
   private updateGlow(glow: number, reduced: boolean): void {
     if (!this.titleGlowEl) return;
-    this.titleGlowEl.style.opacity = reduced ? "0.22" : (0.16 + glow * 0.68).toFixed(3);
+    if (reduced) {
+      this.titleGlowEl.style.opacity = "0.22";
+      return;
+    }
+    this.smoothedGlow += (glow - this.smoothedGlow) * 0.14;
+    this.titleGlowEl.style.opacity = (0.16 + this.smoothedGlow * 0.44).toFixed(3);
   }
 
   private applyText(): void {

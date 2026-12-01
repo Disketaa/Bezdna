@@ -285,6 +285,7 @@ export class SearchView extends Component {
     this.artistGlow.setPlaying(open && !!this.heroArtist && this.heroArtist.id === this.activeArtistId && this.artistPlaying);
     if (!open) this.selectHistory(-1);
     this.viewEl?.classList.toggle("search-view--open", this.open);
+    this.inputEl?.toggleAttribute("open", this.open);
     if (this.popupEl) {
       this.popupEl.hidden = !this.open;
       this.syncScrollbarRadius();

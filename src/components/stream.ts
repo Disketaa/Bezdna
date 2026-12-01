@@ -80,6 +80,7 @@ export class Stream extends Component {
   private visibleCardCount = DEFAULT_VISIBLE_QUEUE_CARDS;
   private queueResizeObserver: ResizeObserver | null = null;
   private virtualFrame: number | null = null;
+  private scrollIdleTimer: number | null = null;
   private expandedBatchFrame: number | null = null;
   private expandedBatchGen = 0;
   private virtualScrollTarget: number | null = null;
@@ -154,7 +155,17 @@ export class Stream extends Component {
       this.queueHeader.append(hide, summary, clear);
       this.bindQueueEvents(this.queueEl);
       this.queueEl.addEventListener("scroll", () => {
-        if (this.queueEl) syncScrollFade(this.queueEl, this.expanded);
+        if (this.queueEl) {
+          syncScrollFade(this.queueEl, this.expanded);
+          if (this.expanded) {
+            this.queueEl.classList.add("stream__queue--scrolling");
+            if (this.scrollIdleTimer !== null) window.clearTimeout(this.scrollIdleTimer);
+            this.scrollIdleTimer = window.setTimeout(() => {
+              this.scrollIdleTimer = null;
+              this.queueEl?.classList.remove("stream__queue--scrolling");
+            }, 120);
+          }
+        }
         if (!this.expanded || this.expandedBatchFrame !== null || this.virtualFrame !== null) return;
         this.virtualFrame = requestAnimationFrame(() => {
           this.virtualFrame = null;
@@ -228,6 +239,9 @@ export class Stream extends Component {
     this.queueResizeObserver = null;
     if (this.virtualFrame !== null) cancelAnimationFrame(this.virtualFrame);
     this.virtualFrame = null;
+    if (this.scrollIdleTimer !== null) window.clearTimeout(this.scrollIdleTimer);
+    this.scrollIdleTimer = null;
+    this.queueEl?.classList.remove("stream__queue--scrolling");
     if (this.expandedBatchFrame !== null) cancelAnimationFrame(this.expandedBatchFrame);
     this.expandedBatchFrame = null;
     this.expandedBatchGen += 1;
