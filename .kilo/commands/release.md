@@ -1,5 +1,5 @@
 ---
-description: Prepare changelog and run a Bezdna release build with automatic version bump and git tag
+description: Prepare changelog and publish a Bezdna release with CI build
 ---
 
 # Release Workflow
@@ -38,9 +38,7 @@ Before bumping or building, update `update/changelog.ts`. Old updates are **not*
 Verify TypeScript, translations, CSS tokens, and Vite build before releasing:
 
 ```bash
-npm run typecheck
-node scripts/check-translations.mjs
-node scripts/check-tokens.mjs
+npm run build
 ```
 
 Check `git status` and commit **all** pending changes (including `update/changelog.ts` and `update/*.png` if changed) so the working tree is clean before bumping or creating the release tag.
@@ -49,28 +47,25 @@ Check `git status` and commit **all** pending changes (including `update/changel
 - **No Conventional Commits prefixes**: never use `feat:`, `fix:`, `chore:`, `docs:`, `perf:`, etc. Write plain, direct titles (e.g. `Add queue collapse shortcut`, `Bump version to 0.6`).
 - **Single-line only (no description/body)**: commit messages must be a single concise subject line without any multi-line body.
 
-## 4. Bump version, build, and tag
+## 4. Bump version and tag
 
 Run `scripts/release.mjs` via npm:
 
 - **Regular (minor) release** (`0.1` → `0.2` → `0.3`...):
   ```bash
-  npm run release
+  npm run release -- --no-build
   ```
 - **Global changes (major) release** (`0.x` → `1.0`, `1.x` → `2.0`...):
   ```bash
-  npm run release:major
-  # or: npm run release -- --major / --global / -m
+  npm run release:major -- --no-build
+  # or: npm run release -- --major --no-build
   ```
 - **Preview without modifying files**:
   ```bash
   node scripts/release.mjs --dry-run
   node scripts/release.mjs --major --dry-run
   ```
-- **Bump version and tag without running `tauri build`**:
-  ```bash
-  npm run release -- --no-build
-  ```
+Do not run a local Tauri release build by default. GitHub Actions performs the full build after the tag is pushed; build failures will be detected there rather than before the push.
 
 ### What `scripts/release.mjs` does
 
@@ -82,8 +77,10 @@ Run `scripts/release.mjs` via npm:
    - `src-tauri/Cargo.toml`
    - `src-tauri/Cargo.lock`
    (`window-titlebar.ts`, `changelog-modal.ts`, and `listenbrainz.rs` read the version automatically from these manifests.)
-3. Runs `npm run tauri -- build` (unless `--no-build` is passed).
-4. Creates an annotated git tag on `HEAD`: `v<major>.<minor>` (e.g. `v0.2`, `v1.0`).
+3. Skips `npm run tauri -- build` when called with `--no-build`.
+4. Creates an annotated git tag on the current `HEAD`: `v<major>.<minor>` (e.g. `v0.2`, `v1.0`).
+
+The script creates the tag before the version changes are committed. Before pushing, commit the five version files with a single-line message such as `Bump version to 0.8`, then delete the newly created local tag and recreate the annotated tag on that version commit. Never delete or replace a tag that already existed before this release or has been pushed. Verify that the tag points to the version commit and that the working tree is clean.
 
 ## 5. Publish GitHub Release
 
