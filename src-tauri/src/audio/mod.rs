@@ -103,6 +103,7 @@ pub struct PrefetchSlot {
 }
 
 impl PrefetchSlot {
+    #[allow(clippy::too_many_arguments)]
     pub fn new() -> Arc<Self> {
         Arc::new(Self::default())
     }
@@ -155,6 +156,7 @@ pub struct AudioEngine {
 }
 
 impl AudioEngine {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         state_fn: StateFn,
         peaks_fn: PeaksFn,
@@ -205,6 +207,7 @@ impl AudioEngine {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_engine(
     rx: Receiver<EngineCommand>,
     state_fn: StateFn,

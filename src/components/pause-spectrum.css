@@ -32,11 +32,11 @@
 
 .pause-spectrum__bar--left,
 .pause-spectrum__bar--right {
-  background: currentColor;
+  background: currentcolor;
 }
 
 .pause-spectrum__bar--bg {
-  background: color-mix(in srgb, currentColor 55%, transparent);
+  background: color-mix(in srgb, currentcolor 55%, transparent);
 }
 
 @media (prefers-reduced-motion: reduce) {

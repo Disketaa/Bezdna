@@ -47,6 +47,7 @@ modal-dialog[open] {
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
+
   --reveal-inset: 0;
   --reveal-z: 4;
   --reveal-color: color-mix(in srgb, var(--color-interaction) 68%, var(--color-primary));
@@ -134,8 +135,7 @@ modal-dialog[open] .modal-dialog__panel {
   gap: var(--space-4);
   margin-inline: calc((var(--space-5) - var(--scrollbar-size)) / 2);
   padding: var(--space-4) calc((var(--space-5) - var(--scrollbar-size)) / 2) var(--space-5);
-  overflow-x: hidden;
-  overflow-y: auto;
+  overflow: hidden auto;
   scrollbar-gutter: stable both-edges;
   min-height: 0;
 }
@@ -166,7 +166,9 @@ modal-dialog[open] .modal-dialog__panel {
   font-size: var(--font-size-body);
   font-weight: 500;
   cursor: pointer;
+
   --reveal-inset: calc(var(--border-width) * -1);
+
   transition:
     background-color var(--motion-fast) var(--ease-standard),
     border-color var(--motion-fast) var(--ease-standard),

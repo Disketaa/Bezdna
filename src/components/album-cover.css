@@ -91,6 +91,7 @@ album-cover[playing="true"] .album-cover__vinyl {
   height: var(--album-size);
   z-index: 1;
   border-radius: var(--radius-md);
+
   --reveal-inset: calc(var(--border-width) * -1);
   --reveal-border-radius: calc(var(--radius-md) + var(--border-width));
   --reveal-z: 4;

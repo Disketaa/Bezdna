@@ -89,9 +89,7 @@ fn parse_track(value: &Value) -> Option<Track> {
         Value::Number(n) => n.to_string(),
         _ => return None,
     };
-    if track_id(&format!("ym:{id}")).is_none() {
-        return None;
-    }
+    track_id(&format!("ym:{id}"))?;
     let title = value["title"].as_str()?.trim();
     if title.is_empty() {
         return None;

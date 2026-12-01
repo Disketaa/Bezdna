@@ -26,6 +26,7 @@ track-list[animated] .track-list__row--leaving {
     opacity: 0;
     transform: translateY(var(--space-2));
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
@@ -37,6 +38,7 @@ track-list[animated] .track-list__row--leaving {
     opacity: 1;
     transform: translateY(0);
   }
+
   to {
     opacity: 0;
     transform: translateY(calc(var(--space-1) * -1));

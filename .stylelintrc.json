@@ -1,0 +1,19 @@
+{
+  "extends": ["stylelint-config-standard"],
+  "rules": {
+    "selector-class-pattern": null,
+    "no-descending-specificity": null,
+    "selector-type-no-unknown": [true, { "ignore": ["custom-elements"], "ignoreTypes": ["hl"] }],
+    "property-no-vendor-prefix": [
+      true,
+      {
+        "ignoreProperties": [
+          "-webkit-mask",
+          "-webkit-mask-composite",
+          "-webkit-user-select",
+          "-webkit-backdrop-filter"
+        ]
+      }
+    ]
+  }
+}

@@ -33,6 +33,7 @@ transport-controls {
   --glow-radius: 50%;
   --glow-blur: var(--space-4);
   --glow-fallback: var(--color-interaction);
+
   transition: opacity var(--motion-base) var(--ease-standard);
 }
 

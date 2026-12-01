@@ -291,11 +291,10 @@ async fn run_install(
                     .map_err(|err| format!("failed to write update file: {err}"))?;
                 downloaded_bytes += chunk.len() as u64;
 
-                let percent = if total_bytes > 0 {
-                    ((downloaded_bytes.saturating_mul(100)) / total_bytes).min(100) as u8
-                } else {
-                    0
-                };
+                let percent = downloaded_bytes
+                    .saturating_mul(100)
+                    .checked_div(total_bytes)
+                    .map_or(0, |p| p.min(100) as u8);
 
                 if percent != last_percent || last_emit.elapsed() >= Duration::from_millis(50) {
                     last_percent = percent;

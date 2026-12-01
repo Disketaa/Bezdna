@@ -119,6 +119,7 @@
   0% {
     transform: translateX(-110%);
   }
+
   100% {
     transform: translateX(300%);
   }

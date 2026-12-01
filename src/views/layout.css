@@ -41,7 +41,7 @@
   flex: none;
   width: var(--space-4);
   height: var(--space-4);
-  background: currentColor;
+  background: currentcolor;
   -webkit-mask: center / contain no-repeat;
   mask: center / contain no-repeat;
   transition: background-color var(--motion-base) var(--ease-standard);
@@ -73,8 +73,7 @@
 .main {
   height: 100%;
   min-width: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
+  overflow: hidden auto;
   padding-top: var(--titlebar-height);
   padding-bottom: var(--dock-height);
 }

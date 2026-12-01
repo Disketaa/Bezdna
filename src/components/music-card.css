@@ -24,18 +24,21 @@ music-card:not([active]) .music-card__glow {
     var(--card-accent, var(--color-interaction)) 22%,
     transparent
   );
+
   transition: opacity var(--motion-base) var(--ease-standard);
 }
 
 .music-card {
   position: relative;
   z-index: 1;
+
   --reveal-inset: calc(var(--border-width) * -1);
   --reveal-color: color-mix(
     in srgb,
     var(--card-accent, var(--color-interaction)) 65%,
     var(--color-primary)
   );
+
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -183,6 +186,7 @@ music-card:not([active]) .music-card__glow {
   gap: clamp(calc(var(--space-1) * 0.5), 0.5vw, var(--space-1));
   max-width: 100%;
   min-width: 0;
+
   --avatar-size: clamp(var(--space-3), min(2vh, 1.6vw), var(--space-4));
 }
 

@@ -23,6 +23,7 @@ now-playing {
   border-radius: var(--radius-md);
   outline: var(--border-width) solid var(--color-outline);
   outline-offset: 0;
+
   --reveal-inset: calc(var(--border-width) * -1);
   --reveal-border-radius: calc(var(--radius-md) + var(--border-width));
   --reveal-color: color-mix(in srgb, var(--color-interaction) 68%, var(--color-primary));

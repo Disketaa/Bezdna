@@ -118,6 +118,7 @@ pub struct SearchAlbum {
 
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)]
 pub enum SearchItem {
     Track(Track),
     Artist(SearchArtist),

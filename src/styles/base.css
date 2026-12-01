@@ -1,4 +1,4 @@
-@import "./tokens.css";
+@import url("./tokens.css");
 
 *,
 *::before,
@@ -95,7 +95,7 @@ hl,
 
 .mask-icon {
   flex-shrink: 0;
-  background-color: currentColor;
+  background-color: currentcolor;
   -webkit-mask: center / contain no-repeat;
   mask: center / contain no-repeat;
 }
@@ -160,6 +160,7 @@ hl,
   from {
     background-position: 0% 0;
   }
+
   to {
     background-position: 100% 0;
   }

@@ -132,7 +132,7 @@ search-view .track-row__enqueue:hover {
 .track-row__enqueue-icon {
   width: var(--space-4);
   height: var(--space-4);
-  background: currentColor;
+  background: currentcolor;
   mask: center / contain no-repeat;
 }
 

@@ -40,7 +40,7 @@ scraper = "0.20"
 url = "2"
 urlencoding = "2"
 unicode-normalization = "0.1"
-rusqlite = { version = "0.40.2", features = ["bundled"] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
 
 [profile.dev.package."*"]
 opt-level = 1
