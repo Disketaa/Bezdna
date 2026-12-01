@@ -10,7 +10,7 @@ Build the debug application and ensure the WebView profile's parent directory
 exists. Launch the application in one PowerShell window and the test in another:
 
 ```powershell
-.\bench\ui\launch-ui-benchmark.ps1 -WebViewData "$env:TEMP\kilo\music-streamer-benchmark-webview"
+.\bench\ui\launch-ui-benchmark.ps1 -WebViewData "$env:TEMP\kilo\bezdna-benchmark-webview"
 node bench/ui/ui-benchmark.mjs
 ```
 
@@ -23,11 +23,11 @@ debugging port to external connections.
 
 ### Minimized playback CPU (Windows)
 Launch the debug application as above, authenticate if necessary, and start a
-track long enough to play throughout the run. Keep exactly one MusicStreamer
+track long enough to play throughout the run. Keep exactly one Bezdna
 process running, with its window visible (not minimized). In another PowerShell:
 
 ```powershell
-Get-Process music-streamer
+Get-Process bezdna
 node bench/ui/minimized-benchmark.mjs <PID> 10
 ```
 
@@ -53,7 +53,7 @@ window transitions add time beyond the requested phase durations.
 node bench/cpu/summarize-cpu.mjs bench/results/<cpu-file>.jsonl 2026-11-29T00:00:00Z 2026-11-29T00:01:00Z
 ```
 
-Substitute the running `music-streamer` PID, actual paths and a UTC interval.
+Substitute the running `bezdna` PID, actual paths and a UTC interval.
 The sampler measures the application and its WebView child processes, writes
 JSONL and **overwrites** `OutputPath`. The summary is printed to stdout;
 percentages are normalized by the number of logical processors.

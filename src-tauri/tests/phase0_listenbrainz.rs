@@ -5,14 +5,14 @@
 
 use std::time::{Duration, Instant};
 
-use music_streamer_lib::config::Config;
-use music_streamer_lib::http_pool::HttpPool;
-use music_streamer_lib::recommendations::matching::score_track_match;
-use music_streamer_lib::sources::soundcloud::SoundCloudSource;
-use music_streamer_lib::sources::MusicSource;
+use bezdna_lib::config::Config;
+use bezdna_lib::http_pool::HttpPool;
+use bezdna_lib::recommendations::matching::score_track_match;
+use bezdna_lib::sources::soundcloud::SoundCloudSource;
+use bezdna_lib::sources::MusicSource;
 use serde_json::Value;
 
-const UA: &str = "MusicStreamer/0.1.0 (https://github.com/music-streamer)";
+const UA: &str = "Bezdna/0.1.0 (https://github.com/Disketaa/Bezdna)";
 
 const PHASE0_GENRES: [&str; 8] = [
     "breakcore",

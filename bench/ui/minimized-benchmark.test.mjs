@@ -47,7 +47,7 @@ test("rejects initially minimized window without changing it", async () => {
 
 test("weights overlapping process samples and rejects missing coverage", () => {
   const phase = { startedAt: "2026-01-01T00:00:00.500Z", endedAt: "2026-01-01T00:00:01.500Z" };
-  const row = (time, backend, webview) => ({ type: "sample", timestamp_utc: `2026-01-01T00:00:0${time}.000Z`, interval_seconds: 1, root_present: true, cpu_percent: backend + webview, processes: [{ name: "music-streamer.exe", cpu_percent: backend }, { name: "msedgewebview2.exe", cpu_percent: webview }] });
+  const row = (time, backend, webview) => ({ type: "sample", timestamp_utc: `2026-01-01T00:00:0${time}.000Z`, interval_seconds: 1, root_present: true, cpu_percent: backend + webview, processes: [{ name: "bezdna.exe", cpu_percent: backend }, { name: "msedgewebview2.exe", cpu_percent: webview }] });
   const rows = [row(1, 2, 4), row(2, 4, 6)];
   const result = summarize(rows, phase);
   assert.equal(result.coveredSeconds, 1);

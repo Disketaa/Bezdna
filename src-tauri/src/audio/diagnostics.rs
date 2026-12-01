@@ -22,7 +22,7 @@ pub(super) fn safe_track_id(id: &str) -> Option<&str> {
 pub(super) fn sender() -> Option<&'static SyncSender<serde_json::Value>> {
     SENDER
         .get_or_init(|| {
-            let path = std::env::var_os("MUSICSTREAMER_DIAGNOSTICS_JSONL")?;
+            let path = std::env::var_os("BEZDNA_DIAGNOSTICS_JSONL")?;
             if path.is_empty() {
                 return None;
             }

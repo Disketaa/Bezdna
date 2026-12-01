@@ -1,5 +1,5 @@
 [package]
-name = "music-streamer"
+name = "bezdna"
 version = "0.1.0"
 description = "Personal desktop music aggregator"
 authors = ["you"]
@@ -7,7 +7,7 @@ edition = "2021"
 rust-version = "1.77"
 
 [lib]
-name = "music_streamer_lib"
+name = "bezdna_lib"
 crate-type = ["lib", "cdylib", "staticlib"]
 
 [build-dependencies]
@@ -41,7 +41,7 @@ rusqlite = { version = "0.40.2", features = ["bundled"] }
 [profile.dev.package."*"]
 opt-level = 1
 
-[profile.dev.package.music-streamer]
+[profile.dev.package.bezdna]
 debug = "line-tables-only"
 
 [profile.release]

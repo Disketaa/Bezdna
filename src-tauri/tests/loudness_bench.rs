@@ -12,11 +12,11 @@ use std::num::{NonZeroU16, NonZeroU32};
 use std::time::Instant;
 
 use ebur128::{EbuR128, Mode};
-use music_streamer_lib::audio::loudness::{
+use bezdna_lib::audio::loudness::{
     compute_normalization_gain_db, db_to_linear, linear_to_db, AtomicLoudnessSettings,
     AudioSettings, LoudnessAnalyzer, StaticGainProcessor,
 };
-use music_streamer_lib::audio::ring_buffer::{PcmRing, RingOutputSource};
+use bezdna_lib::audio::ring_buffer::{PcmRing, RingOutputSource};
 
 const SR: u32 = 48_000;
 const CH: u16 = 2;
@@ -324,13 +324,13 @@ fn ring_pipeline_streaming_and_underruns() {
 #[test]
 #[ignore]
 fn diagnose_dxst_bpill_panorama() {
-    use music_streamer_lib::audio::hls_reader::HlsSession;
-    use music_streamer_lib::audio::is_hls_url;
-    use music_streamer_lib::audio::symphonia_source::SymphoniaSource;
-    use music_streamer_lib::config::Config;
-    use music_streamer_lib::http_pool::HttpPool;
-    use music_streamer_lib::sources::soundcloud::SoundCloudSource;
-    use music_streamer_lib::sources::MusicSource;
+    use bezdna_lib::audio::hls_reader::HlsSession;
+    use bezdna_lib::audio::is_hls_url;
+    use bezdna_lib::audio::symphonia_source::SymphoniaSource;
+    use bezdna_lib::config::Config;
+    use bezdna_lib::http_pool::HttpPool;
+    use bezdna_lib::sources::soundcloud::SoundCloudSource;
+    use bezdna_lib::sources::MusicSource;
     use rodio::Source;
 
     let config = Config::load();
@@ -361,7 +361,7 @@ fn diagnose_dxst_bpill_panorama() {
         Box::new(hls.reader_from_segment(0))
     } else {
         Box::new(
-            music_streamer_lib::audio::http_reader::HttpRangeReader::new(
+            bezdna_lib::audio::http_reader::HttpRangeReader::new(
                 info.url.clone(),
                 pool.clone(),
             )

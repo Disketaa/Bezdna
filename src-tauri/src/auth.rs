@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 use tokio::time::Instant;
 
-const SERVICE: &str = "music-streamer";
+const SERVICE: &str = "bezdna";
 const ACCOUNT: &str = "yandex-music";
 
 #[derive(Clone, Serialize)]
@@ -153,15 +153,24 @@ async fn run_flow(generation: u64, db: Database) {
     }
 }
 
+fn oauth_var(runtime: Result<String, std::env::VarError>, embedded: Option<&'static str>) -> Option<String> {
+    runtime
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| embedded.filter(|value| !value.trim().is_empty()).map(str::to_owned))
+}
+
 async fn device_flow(generation: u64, db: Database) -> Result<(), &'static str> {
-    let client_id = std::env::var("YANDEX_OAUTH_CLIENT_ID")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .ok_or("Set YANDEX_OAUTH_CLIENT_ID to configure Yandex sign-in")?;
-    let client_secret = std::env::var("YANDEX_OAUTH_CLIENT_SECRET")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .ok_or("Set YANDEX_OAUTH_CLIENT_SECRET to configure Yandex sign-in")?;
+    let client_id = oauth_var(
+        std::env::var("YANDEX_OAUTH_CLIENT_ID"),
+        option_env!("YANDEX_OAUTH_CLIENT_ID"),
+    )
+    .ok_or("Set YANDEX_OAUTH_CLIENT_ID to configure Yandex sign-in")?;
+    let client_secret = oauth_var(
+        std::env::var("YANDEX_OAUTH_CLIENT_SECRET"),
+        option_env!("YANDEX_OAUTH_CLIENT_SECRET"),
+    )
+    .ok_or("Set YANDEX_OAUTH_CLIENT_SECRET to configure Yandex sign-in")?;
     let client = reqwest::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(15))

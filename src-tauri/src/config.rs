@@ -257,7 +257,7 @@ impl Default for RadioConfig {
 
 impl Config {
     pub fn project_dirs() -> Option<ProjectDirs> {
-        ProjectDirs::from("com", "MusicStreamer", "MusicStreamer")
+        ProjectDirs::from("com", "Bezdna", "Bezdna")
     }
 
     pub fn config_path() -> Option<PathBuf> {
@@ -265,7 +265,7 @@ impl Config {
     }
 
     pub fn db_path() -> Option<PathBuf> {
-        Self::project_dirs().map(|dirs| dirs.data_local_dir().join("musicstreamer.db"))
+        Self::project_dirs().map(|dirs| dirs.data_local_dir().join("bezdna.db"))
     }
 
     pub fn load() -> Self {
@@ -306,7 +306,7 @@ impl Config {
     }
 
     pub fn proxy(&self) -> Option<String> {
-        std::env::var("MUSICSTREAMER_PROXY")
+        std::env::var("BEZDNA_PROXY")
             .ok()
             .or_else(|| std::env::var("YTDLP_PROXY").ok())
             .or_else(|| self.sources.proxy.clone())
@@ -314,7 +314,7 @@ impl Config {
     }
 
     pub fn listenbrainz_token(&self) -> Option<String> {
-        std::env::var("MUSICSTREAMER_LISTENBRAINZ_TOKEN")
+        std::env::var("BEZDNA_LISTENBRAINZ_TOKEN")
             .ok()
             .or_else(|| std::env::var("LISTENBRAINZ_TOKEN").ok())
             .or_else(|| self.listenbrainz.user_token.clone())

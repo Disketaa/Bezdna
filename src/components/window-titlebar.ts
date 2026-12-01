@@ -21,7 +21,7 @@ template.innerHTML = `
   <header class="titlebar" data-tauri-drag-region>
     <div class="titlebar__brand" data-tauri-drag-region>
       <span class="titlebar__dot" aria-hidden="true"></span>
-      <span class="titlebar__title" data-tauri-drag-region>MusicStreamer</span>
+      <span class="titlebar__title" data-tauri-drag-region>Bezdna</span>
     </div>
     <div class="titlebar__controls">
       <button class="titlebar__btn titlebar__btn--minimize" type="button" aria-label="${t("minimize")}" data-tooltip="${t("minimize")}">

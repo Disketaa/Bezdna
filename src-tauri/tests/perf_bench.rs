@@ -5,17 +5,17 @@
 
 use std::time::{Duration, Instant};
 
-use music_streamer_lib::audio::hls_reader::HlsSession;
-use music_streamer_lib::audio::{is_hls_url, start_decoder_session};
-use music_streamer_lib::config::Config;
-use music_streamer_lib::http_pool::HttpPool;
-use music_streamer_lib::sources::soundcloud::SoundCloudSource;
-use music_streamer_lib::sources::{MusicSource, Track};
+use bezdna_lib::audio::hls_reader::HlsSession;
+use bezdna_lib::audio::{is_hls_url, start_decoder_session};
+use bezdna_lib::config::Config;
+use bezdna_lib::http_pool::HttpPool;
+use bezdna_lib::sources::soundcloud::SoundCloudSource;
+use bezdna_lib::sources::{MusicSource, Track};
 
 #[test]
 #[ignore]
 fn diagnose_zombie_apocalypse() {
-    use music_streamer_lib::audio::ring_buffer::RingOutputSource;
+    use bezdna_lib::audio::ring_buffer::RingOutputSource;
     use rodio::Source;
 
     let _ = tracing_subscriber::fmt()
@@ -23,7 +23,7 @@ fn diagnose_zombie_apocalypse() {
         .try_init();
     let config = Config::load();
     let pool = HttpPool::new(config.proxy().as_deref()).expect("http pool");
-    let source = music_streamer_lib::sources::yandex::YandexSource::new().expect("yandex source");
+    let source = bezdna_lib::sources::yandex::YandexSource::new().expect("yandex source");
     let tracks = pool
         .runtime()
         .block_on(source.search("Серега Пират Зомби Апокалипсис", 10))
@@ -84,7 +84,7 @@ fn diagnose_zombie_apocalypse() {
 #[ignore]
 fn optimized_10_tracks_validation() {
     let _ = tracing_subscriber::fmt()
-        .with_env_filter("info,music_streamer_lib=info")
+        .with_env_filter("info,bezdna_lib=info")
         .with_target(false)
         .try_init();
 
@@ -174,7 +174,7 @@ fn optimized_10_tracks_validation() {
 
         // Simulate playback + check ring underruns while background segments buffer.
         std::thread::sleep(Duration::from_millis(500));
-        let ring = music_streamer_lib::audio::ring_buffer::RingOutputSource::new(
+        let ring = bezdna_lib::audio::ring_buffer::RingOutputSource::new(
             std::sync::Arc::clone(&session.ring),
         );
         let mut src = ring;

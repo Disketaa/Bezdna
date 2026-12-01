@@ -18,7 +18,7 @@ use crate::recommendations::types::{
     RecommendationProvider,
 };
 
-const USER_AGENT: &str = "MusicStreamer/0.1.0 (https://github.com/music-streamer)";
+const USER_AGENT: &str = "Bezdna/0.1.0 (https://github.com/Disketaa/Bezdna)";
 const LABS_SIMILAR_ARTISTS_ALGO: &str =
     "session_based_days_1800_session_300_contribution_3_threshold_10_limit_100_filter_True_skip_30";
 const LABS_SIMILAR_RECORDINGS_ALGO: &str =

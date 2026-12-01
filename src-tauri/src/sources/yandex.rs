@@ -35,7 +35,7 @@ impl YandexSource {
     }
 
     fn token() -> Result<String, AppError> {
-        let token = keyring::Entry::new("music-streamer", "yandex-music")
+        let token = keyring::Entry::new("bezdna", "yandex-music")
             .and_then(|entry| entry.get_password())
             .map_err(|_| AppError::Source("Yandex Music token unavailable in keyring".into()))?;
         if token.trim().is_empty() {

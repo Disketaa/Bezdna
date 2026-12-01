@@ -12,12 +12,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use music_streamer_lib::audio::ring_buffer::RingOutputSource;
-use music_streamer_lib::audio::start_decoder_session;
-use music_streamer_lib::config::Config;
-use music_streamer_lib::http_pool::HttpPool;
-use music_streamer_lib::sources::yandex::YandexSource;
-use music_streamer_lib::sources::MusicSource;
+use bezdna_lib::audio::ring_buffer::RingOutputSource;
+use bezdna_lib::audio::start_decoder_session;
+use bezdna_lib::config::Config;
+use bezdna_lib::http_pool::HttpPool;
+use bezdna_lib::sources::yandex::YandexSource;
+use bezdna_lib::sources::MusicSource;
 use rodio::Source;
 
 #[derive(Clone)]
@@ -80,7 +80,7 @@ fn seek_stress_counts_symphonia_warnings() {
             .runtime()
             .block_on(source.resolve(&track.id))
             .expect("resolve");
-        let hls = info.mime == "audio/mpegurl" || music_streamer_lib::audio::is_hls_url(&info.url);
+        let hls = info.mime == "audio/mpegurl" || bezdna_lib::audio::is_hls_url(&info.url);
         let (mut session, duration_ms) =
             start_decoder_session(pool.clone(), info.url, hls, None, track.duration_ms)
                 .expect("decoder session");

@@ -7,19 +7,19 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use async_trait::async_trait;
-use music_streamer_lib::config::Config;
-use music_streamer_lib::db::Database;
-use music_streamer_lib::error::AppError;
-use music_streamer_lib::http_pool::HttpPool;
-use music_streamer_lib::recommendations::types::{
+use bezdna_lib::config::Config;
+use bezdna_lib::db::Database;
+use bezdna_lib::error::AppError;
+use bezdna_lib::http_pool::HttpPool;
+use bezdna_lib::recommendations::types::{
     canonical_track_key, LbRadioMode, ProviderArtistRadioItem, ProviderArtistSim,
     ProviderPopularity, ProviderRecordingMeta, ProviderRecordingSim, ProviderTagRecording,
     ProviderTagSim, RecommendationProvider,
 };
-use music_streamer_lib::recommendations::{
+use bezdna_lib::recommendations::{
     FeedbackType, PopularityTier, RadioMode, RecommendationEngine,
 };
-use music_streamer_lib::sources::{MusicSource, StreamInfo, Track};
+use bezdna_lib::sources::{MusicSource, StreamInfo, Track};
 
 const GENRES: [&str; 8] = [
     "Breakcore",

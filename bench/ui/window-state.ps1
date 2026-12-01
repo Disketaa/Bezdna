@@ -15,7 +15,7 @@ public static class BenchWindow {
 }
 '@
 $process = Get-Process -Id $ProcessId -ErrorAction Stop
-if ($process.ProcessName -ne 'music-streamer' -or $process.MainWindowHandle -eq [IntPtr]::Zero) { throw 'Player window unavailable' }
+if ($process.ProcessName -ne 'bezdna' -or $process.MainWindowHandle -eq [IntPtr]::Zero) { throw 'Player window unavailable' }
 $handle = $process.MainWindowHandle
 if (-not [BenchWindow]::IsWindowVisible($handle)) { throw 'Player window is hidden' }
 if ($Action -ne 'inspect') {
@@ -33,4 +33,4 @@ if ($Action -ne 'inspect') {
     } while (-not $ok -and [DateTime]::UtcNow -lt $deadline)
     if (-not $ok) { throw 'Window state change timed out' }
 }
-@{ minimized = [BenchWindow]::IsIconic($handle); maximized = [BenchWindow]::IsZoomed($handle); playerCount = @(Get-Process -Name 'music-streamer' -ErrorAction SilentlyContinue).Count } | ConvertTo-Json -Compress
+@{ minimized = [BenchWindow]::IsIconic($handle); maximized = [BenchWindow]::IsZoomed($handle); playerCount = @(Get-Process -Name 'bezdna' -ErrorAction SilentlyContinue).Count } | ConvertTo-Json -Compress

@@ -8,9 +8,9 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use music_streamer_lib::config::Config;
-use music_streamer_lib::http_pool::HttpPool;
-use music_streamer_lib::sources::{yandex::YandexSource, MusicSource};
+use bezdna_lib::config::Config;
+use bezdna_lib::http_pool::HttpPool;
+use bezdna_lib::sources::{yandex::YandexSource, MusicSource};
 use serde_json::{json, Value};
 
 const CHUNK: u64 = 1024 * 1024;
@@ -78,7 +78,7 @@ fn yandex_streaming_diagnostic() {
             tokio::time::sleep(Duration::from_secs(3)).await;
             let Ok(stream) = stream else { failures += 1; continue };
 
-            let temp_path = std::env::temp_dir().join(format!("music-streamer-diagnostic-{}.tmp", uuid::Uuid::new_v4()));
+            let temp_path = std::env::temp_dir().join(format!("bezdna-diagnostic-{}.tmp", uuid::Uuid::new_v4()));
             let mut output = match OpenOptions::new().write(true).create_new(true).open(&temp_path) {
                 Ok(file) => file,
                 Err(_) => {

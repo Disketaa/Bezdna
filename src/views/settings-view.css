@@ -246,6 +246,12 @@ settings-view {
   color: var(--color-secondary);
 }
 
+.settings-view__save:disabled,
+.settings-view__clear:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .settings-view__hint,
 .settings-view__stats {
   font-size: var(--font-size-caption);

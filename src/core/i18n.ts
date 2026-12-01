@@ -2,7 +2,7 @@ import { translations } from "../assets/translations";
 
 export type Language = keyof typeof translations;
 type TranslationKey = keyof typeof translations.en;
-const LANGUAGE_KEY = "music-streamer:language";
+const LANGUAGE_KEY = "bezdna:language";
 
 export function getLanguage(): Language {
   try {

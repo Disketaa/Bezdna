@@ -20,7 +20,7 @@ for (const row of rows) {
   seconds += overlap;
   samples.push(row.cpu_percent);
   for (const process of row.processes) {
-    const group = process.name === "music-streamer.exe" ? "backend" : "webview";
+    const group = process.name === "bezdna.exe" ? "backend" : "webview";
     totals.set(group, (totals.get(group) ?? 0) + process.cpu_percent * overlap);
   }
 }

@@ -1,5 +1,5 @@
-# MusicStreamer configuration (copy to config.toml in the app config dir).
-# Location (Windows): %APPDATA%\MusicStreamer\MusicStreamer\config\config.toml
+# Bezdna configuration (copy to config.toml in the app config dir).
+# Location (Windows): %APPDATA%\Bezdna\Bezdna\config\config.toml
 # Secrets (Last.fm API key) are read from the LASTFM_API_KEY env var first,
 # then from `lastfm.api_key` below. Never commit a real key.
 

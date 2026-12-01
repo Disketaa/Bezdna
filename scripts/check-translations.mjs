@@ -6,7 +6,7 @@ const root = process.cwd();
 const errors = [];
 const displayAttributes = new Set(["aria-label", "title", "placeholder", "label"]);
 const displayProperties = new Set(["textContent", "innerText", "title", "placeholder"]);
-const allowedText = new Set(["MusicStreamer"]);
+const allowedText = new Set(["Bezdna"]);
 const hasWords = (text) => /[a-zа-яё]/i.test(text) && !allowedText.has(text.trim());
 
 function report(file, source, node, text) {

@@ -64,7 +64,7 @@ import {
   type Track,
 } from "./core/ipc";
 
-const SESSION_KEY = "music-streamer:session";
+const SESSION_KEY = "bezdna:session";
 type TabId = "explore" | "stream" | "settings";
 
 interface SavedSession {

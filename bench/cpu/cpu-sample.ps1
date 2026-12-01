@@ -13,8 +13,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Get-Process -Id $ProcessId -ErrorAction Stop
-if ($root.ProcessName -ne 'music-streamer') {
-    throw "PID $ProcessId is not music-streamer."
+if ($root.ProcessName -ne 'bezdna') {
+    throw "PID $ProcessId is not bezdna."
 }
 $rootStart = $root.StartTime.ToUniversalTime()
 $logicalProcessors = [Environment]::ProcessorCount
@@ -41,7 +41,7 @@ function Write-Record($record) {
 function Get-TreeSample {
     $snapshot = @(Get-CimInstance Win32_Process)
     $rootEntry = $snapshot | Where-Object { $_.ProcessId -eq $ProcessId } | Select-Object -First 1
-    $rootPresent = $null -ne $rootEntry -and $rootEntry.Name -eq 'music-streamer.exe' -and
+    $rootPresent = $null -ne $rootEntry -and $rootEntry.Name -eq 'bezdna.exe' -and
         [Math]::Abs(($rootEntry.CreationDate.ToUniversalTime() - $rootStart).TotalMilliseconds) -lt 1
     $tree = @{}
     if ($rootPresent) {

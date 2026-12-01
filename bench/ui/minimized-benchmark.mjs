@@ -50,7 +50,7 @@ export function summarize(rows, phase) {
     covered += overlap; samples++;
     total += row.cpu_percent * overlap;
     for (const process of row.processes) {
-      if (process.name === "music-streamer.exe") backend += process.cpu_percent * overlap;
+      if (process.name === "bezdna.exe") backend += process.cpu_percent * overlap;
       else if (process.name === "msedgewebview2.exe") webview += process.cpu_percent * overlap;
     }
   }
