@@ -6,9 +6,9 @@ const LANGUAGE_KEY = "bezdna:language";
 
 export function getLanguage(): Language {
   try {
-    return localStorage.getItem(LANGUAGE_KEY) === "en" ? "en" : "ru";
+    return localStorage.getItem(LANGUAGE_KEY) === "ru" ? "ru" : "en";
   } catch {
-    return "ru";
+    return "en";
   }
 }
 

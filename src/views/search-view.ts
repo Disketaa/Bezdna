@@ -30,7 +30,7 @@ template.innerHTML = `
         <div class="search-view__best"></div>
         <track-list class="search-view__best-track" animated></track-list>
         <track-list class="search-view__popular" animated></track-list>
-        <div class="search-view__track-heading"></div>
+        <div class="section-divider search-view__track-heading"></div>
         <track-list class="search-view__tracks" animated></track-list>
       </div>
     </div>

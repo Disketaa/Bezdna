@@ -21,4 +21,8 @@ interface ImportMeta {
   readonly hot?: {
     dispose(callback: () => void): void;
   };
+  readonly glob: <T = unknown>(
+    pattern: string,
+    options?: { eager?: boolean; import?: string },
+  ) => Record<string, T>;
 }

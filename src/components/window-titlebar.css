@@ -18,15 +18,36 @@ window-titlebar {
 }
 
 .titlebar__brand {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: var(--space-2);
   height: 100%;
-  padding-left: var(--space-4);
+  padding-inline: var(--space-4);
+  border: none;
+  border-top-left-radius: var(--radius-sm);
+  background: transparent;
   color: var(--color-secondary);
+  font-family: var(--font-family);
   font-size: var(--font-size-caption);
   font-weight: 500;
   letter-spacing: 0.02em;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
+}
+
+body[data-maximized="true"] .titlebar__brand {
+  border-top-left-radius: 0;
+}
+
+.titlebar__brand:hover {
+  background: var(--color-interaction-translucent);
+  color: var(--color-primary);
+}
+
+.titlebar__brand:active {
+  background: color-mix(in srgb, var(--color-interaction) 20%, transparent);
 }
 
 .titlebar__logo {

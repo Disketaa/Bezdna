@@ -1,6 +1,9 @@
 import { Component } from "../core/component";
 import { t } from "../core/i18n";
 import { windowControls } from "../core/ipc";
+import { APP_VERSION } from "../core/version";
+import type { ChangelogModal } from "./changelog-modal";
+import "./changelog-modal";
 import "./window-titlebar.css";
 
 const MAXIMIZE_ICON = `
@@ -16,23 +19,13 @@ const RESTORE_ICON = `
   </svg>
 `;
 
-function formatDisplayVersion(raw: string): string {
-  const parts = raw.trim().split(".");
-  if (parts.length === 3 && parts[2] === "0") {
-    return `${parts[0]}.${parts[1]}`;
-  }
-  return raw;
-}
-
-const APP_VERSION = formatDisplayVersion(__APP_VERSION__);
-
 const template = document.createElement("template");
 template.innerHTML = `
   <header class="titlebar" data-tauri-drag-region>
-    <div class="titlebar__brand" data-tauri-drag-region>
-      <img class="titlebar__logo" src="/favicon.png" alt="" aria-hidden="true" data-tauri-drag-region />
-      <span class="titlebar__title" data-tauri-drag-region>Bezdna <span class="titlebar__version" data-tauri-drag-region>${APP_VERSION}</span></span>
-    </div>
+    <button class="titlebar__brand" type="button" aria-label="${t("changelogTitle")}" data-tooltip="${t("changelogTitle")}">
+      <img class="titlebar__logo" src="/favicon.png" alt="" aria-hidden="true" />
+      <span class="titlebar__title">Bezdna <span class="titlebar__version">${APP_VERSION}</span></span>
+    </button>
     <div class="titlebar__controls">
       <button class="titlebar__btn titlebar__btn--minimize" type="button" aria-label="${t("minimize")}" data-tooltip="${t("minimize")}">
         <svg class="titlebar__icon" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round">
@@ -53,6 +46,7 @@ template.innerHTML = `
 
 export class WindowTitlebar extends Component {
   private maximizeBtn: HTMLButtonElement | null = null;
+  private changelogModal: ChangelogModal | null = null;
   private resizeRaf = 0;
 
   private readonly onResize = (): void => {
@@ -67,6 +61,10 @@ export class WindowTitlebar extends Component {
     if (!this.querySelector(".titlebar")) {
       this.appendChild(template.content.cloneNode(true));
       this.maximizeBtn = this.querySelector<HTMLButtonElement>(".titlebar__btn--maximize");
+
+      this.querySelector<HTMLButtonElement>(".titlebar__brand")?.addEventListener("click", () => {
+        this.openChangelog();
+      });
 
       this.querySelector<HTMLButtonElement>(".titlebar__btn--minimize")?.addEventListener(
         "click",
@@ -90,7 +88,7 @@ export class WindowTitlebar extends Component {
       );
 
       this.querySelector<HTMLElement>(".titlebar")?.addEventListener("dblclick", (event) => {
-        if ((event.target as HTMLElement).closest(".titlebar__controls")) return;
+        if ((event.target as HTMLElement).closest(".titlebar__controls, .titlebar__brand")) return;
         void windowControls
           .toggleMaximize()
           .then((maximized) => this.applyMaximized(maximized))
@@ -108,6 +106,16 @@ export class WindowTitlebar extends Component {
       cancelAnimationFrame(this.resizeRaf);
       this.resizeRaf = 0;
     }
+    this.changelogModal?.remove();
+    this.changelogModal = null;
+  }
+
+  private openChangelog(): void {
+    if (!this.changelogModal) {
+      this.changelogModal = document.createElement("changelog-modal") as ChangelogModal;
+      document.body.appendChild(this.changelogModal);
+    }
+    this.changelogModal.open();
   }
 
   private async syncMaximized(): Promise<void> {

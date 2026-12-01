@@ -120,14 +120,39 @@ if (updateCargoLock("src-tauri/Cargo.lock", nextVersion)) {
 
 console.log(`${dryRun ? "Would update" : "Updated"}: ${updatedFiles.join(", ")}`);
 
-if (dryRun || noBuild) {
+const tagName = `v${formatShortVersion(nextVersion)}`;
+
+if (dryRun) {
+  console.log(`Would create git tag: ${tagName} on HEAD`);
   process.exit(0);
 }
 
-const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
-const result = spawnSync(npmCmd, ["run", "tauri", "--", "build"], {
+if (!noBuild) {
+  const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
+  const result = spawnSync(npmCmd, ["run", "tauri", "--", "build"], {
+    cwd: root,
+    stdio: "inherit",
+  });
+  if ((result.status ?? 1) !== 0) {
+    process.exit(result.status ?? 1);
+  }
+}
+
+const existingTag = spawnSync("git", ["rev-parse", "-q", "--verify", `refs/tags/${tagName}`], {
+  cwd: root,
+  stdio: "ignore",
+});
+if (existingTag.status === 0) {
+  console.error(`Git tag ${tagName} already exists.`);
+  process.exit(1);
+}
+
+const tagResult = spawnSync("git", ["tag", "-a", tagName, "-m", `Release ${formatShortVersion(nextVersion)}`], {
   cwd: root,
   stdio: "inherit",
 });
+if ((tagResult.status ?? 1) !== 0) {
+  process.exit(tagResult.status ?? 1);
+}
 
-process.exit(result.status ?? 1);
+console.log(`Created git tag ${tagName} on HEAD`);

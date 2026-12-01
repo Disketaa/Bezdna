@@ -86,6 +86,45 @@ html[data-visual-hidden] *::after {
   color: var(--color-interaction);
 }
 
+hl,
+.highlight {
+  color: color-mix(in srgb, var(--color-primary) 55%, var(--color-secondary));
+  font-weight: 600;
+}
+
+.section-divider:not(:empty) {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  color: var(--color-secondary);
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0;
+}
+
+.section-divider:not(:empty)::before,
+.section-divider:not(:empty)::after {
+  content: "";
+  flex: 1;
+  height: var(--border-width);
+  background: color-mix(in srgb, var(--color-interaction) 40%, transparent);
+}
+
+.section-divider--left:not(:empty) {
+  color: var(--color-interaction);
+}
+
+.section-divider--danger:not(:empty) {
+  color: var(--color-danger);
+}
+
+.section-divider--left:not(:empty)::before,
+.section-divider--left:not(:empty)::after {
+  display: none;
+}
+
 .cover-loading {
   position: relative;
 }

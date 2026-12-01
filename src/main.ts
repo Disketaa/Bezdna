@@ -55,6 +55,7 @@ import {
   onPlayerState,
   onRadioUpdated,
   player,
+  windowControls,
   type FeedbackType,
   type PlaybackStatus,
   type PlayerState,
@@ -287,7 +288,17 @@ if (app) {
     gradientCanvas.setPalette(null);
   };
 
+  const syncWindowTitle = (track: Track | null): void => {
+    const title = track
+      ? track.artist
+        ? `${track.artist} — ${track.title}`
+        : track.title
+      : "Bezdna";
+    void windowControls.setTitle(title).catch(() => {});
+  };
+
   const clearNowPlaying = (): void => {
+    syncWindowTitle(null);
     stream.setAttribute("data-empty", "");
     if (genreTimer !== null) window.clearTimeout(genreTimer);
     genreTimer = null;
@@ -365,6 +376,7 @@ if (app) {
   };
 
   const setNowPlaying = (track: Track): void => {
+    syncWindowTitle(track);
     stream.removeAttribute("data-empty");
     nowPlaying.setAttribute("track-title", track.title);
     nowPlaying.setAttribute("artist", track.artist);
@@ -1083,6 +1095,7 @@ if (app) {
 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (
+      !document.querySelector("modal-dialog[open]") &&
       (event.ctrlKey || event.metaKey) &&
       !event.altKey &&
       (event.code === "KeyK" || event.key.toLowerCase() === "k" || event.keyCode === 75) &&
@@ -1134,6 +1147,8 @@ if (app) {
       queueSkip(-1);
       return;
     }
+
+    if (document.querySelector("modal-dialog[open]")) return;
 
     if (is("Space") || key === " " || keyCode === 32) {
       const target = event.target;

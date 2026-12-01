@@ -28,9 +28,9 @@ function hide(): void {
 
 function update(): void {
   if (!active?.isConnected) return hide();
-  const text = active.dataset.tooltip;
-  if (!text) return hide();
+  const text = active.dataset.tooltip ?? "";
   const shortcut = active.dataset.shortcut;
+  if (!text && !shortcut) return hide();
   const suffix = shortcut ? `(${shortcut})` : "";
   const label = suffix && text.trimEnd().toLocaleLowerCase().endsWith(suffix.toLocaleLowerCase())
     ? text.trimEnd().slice(0, -suffix.length).trimEnd()
@@ -41,7 +41,7 @@ function update(): void {
   }
   if (content !== nextContent) {
     content = nextContent;
-    tooltip.replaceChildren(document.createTextNode(label));
+    tooltip.replaceChildren(...(label ? [document.createTextNode(label)] : []));
     if (shortcut) {
       for (const name of shortcut.split("|").map((part) => part.trim()).filter(Boolean)) {
         const key = document.createElement("kbd");
@@ -76,7 +76,7 @@ function show(target: HTMLElement, immediate = false): void {
 
 document.addEventListener("pointerover", (event) => {
   if (event.pointerType === "touch" || !(event.target instanceof Element)) return;
-  const target = event.target.closest<HTMLElement>("[data-tooltip]");
+  const target = event.target.closest<HTMLElement>("[data-tooltip], [data-shortcut]");
   if (target && target !== active) show(target);
 });
 document.addEventListener("pointerout", (event) => {
@@ -84,7 +84,7 @@ document.addEventListener("pointerout", (event) => {
 });
 document.addEventListener("focusin", (event) => {
   if (!(event.target instanceof Element)) return;
-  const target = event.target.closest<HTMLElement>("[data-tooltip]");
+  const target = event.target.closest<HTMLElement>("[data-tooltip], [data-shortcut]");
   if (target) show(target, true);
 });
 document.addEventListener("focusout", (event) => {
