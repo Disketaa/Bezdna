@@ -5,7 +5,7 @@ import "./music-card";
 import type { MusicCard } from "./music-card";
 import { closeIcon } from "./close-icon";
 import { virtualQueueRange } from "../core/virtual-queue";
-import { syncScrollFade } from "../core/scroll-fade";
+import { stepScroll, syncScrollFade } from "../core/scroll-fade";
 import "../styles/scroll-fade.css";
 import "./stream.css";
 
@@ -423,8 +423,7 @@ export class Stream extends Component {
 
   scrollExpandedQueue(direction: -1 | 1): boolean {
     if (!this.expanded || !this.queueEl || this.hidden) return false;
-    this.queueEl.scrollBy({ top: direction * 64, behavior: "instant" });
-    return true;
+    return stepScroll(this.queueEl, direction);
   }
 
   private setExpanded(expanded: boolean): void {

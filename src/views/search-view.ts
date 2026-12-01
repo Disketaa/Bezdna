@@ -195,7 +195,10 @@ export class SearchView extends Component {
       });
 
       if (this.resultsEl && typeof ResizeObserver !== "undefined") {
-        this.resizeObserver = new ResizeObserver(() => this.syncScrollbarRadius());
+        this.resizeObserver = new ResizeObserver(() => {
+          this.syncScrollbarRadius();
+          this.syncArtistModeLabels();
+        });
         this.resizeObserver.observe(this.resultsEl);
       }
       this.resultsEl?.addEventListener("scroll", () => this.syncScrollbarRadius(), { passive: true });
@@ -217,6 +220,13 @@ export class SearchView extends Component {
     if (this.tracks.length > 0 && this.inputEl?.getValue().trim()) {
       this.setOpen(true);
     }
+  }
+
+  search(query: string): void {
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    this.setOpen(true);
+    this.inputEl?.setQuery(trimmed);
   }
 
   private artistQueue(): Track[] {
@@ -528,11 +538,16 @@ export class SearchView extends Component {
     toolbar.className = "search-view__artist-toolbar";
     const mode = document.createElement("div");
     mode.className = "search-view__artist-modes";
-    for (const [id, text] of [["popular", t("topTracks")], ["recent", t("recentTracks")]] as const) {
+    for (const [id, text, shortText] of [
+      ["popular", t("topTracks"), t("topTracksShort")],
+      ["recent", t("recentTracks"), t("recentTracksShort")],
+    ] as const) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "search-view__filter";
       button.textContent = text;
+      button.dataset.fullText = text;
+      button.dataset.shortText = shortText;
       button.setAttribute("aria-pressed", String(this.artistTrackMode === id));
       button.addEventListener("click", () => {
         this.artistTrackMode = id;
@@ -585,6 +600,28 @@ export class SearchView extends Component {
       }
     }
     return queue;
+    const hero = this.querySelector<HTMLElement>(".search-view__artist-hero");
+    if (hero) requestAnimationFrame(() => this.syncArtistModeLabels());
+  }
+
+  private syncArtistModeLabels(): void {
+    const hero = this.querySelector<HTMLElement>(".search-view__artist-hero");
+    if (!hero) return;
+    const buttons = Array.from(hero.querySelectorAll<HTMLButtonElement>(".search-view__artist-modes .search-view__filter"));
+    if (buttons.length < 2) return;
+    for (const button of buttons) {
+      if (button.dataset.fullText) button.textContent = button.dataset.fullText;
+    }
+    const mode = hero.querySelector<HTMLElement>(".search-view__artist-modes");
+    const nameEl = hero.querySelector<HTMLElement>(".search-view__best-name");
+    const overflow =
+      Boolean(mode && mode.scrollWidth > mode.clientWidth + 1) ||
+      Boolean(nameEl && nameEl.scrollWidth > nameEl.clientWidth + 1);
+    if (overflow) {
+      for (const button of buttons) {
+        if (button.dataset.shortText) button.textContent = button.dataset.shortText;
+      }
+    }
   }
 
   private enqueueArtistQueue(): void {

@@ -1,9 +1,12 @@
+import { renderAuthorList } from "../core/author-list";
 import { Component } from "../core/component";
 import { t } from "../core/i18n";
 import { getCachedAvatarUrl, getCachedCoverUrl } from "../core/cover";
 import type { StreamFailureKind, Track } from "../core/ipc";
+import { attachMarquee } from "../core/marquee";
 import { renderTrackTitle } from "../core/track-format";
 import sendUrl from "../assets/icons/send.svg?url";
+import "../styles/author-list.css";
 import "./author-avatar";
 import type { AuthorAvatar } from "./author-avatar";
 import "./track-row.css";
@@ -20,15 +23,17 @@ const BADGE_LABELS: Record<StreamFailureKind, string> = {
 
 const template = document.createElement("template");
 template.innerHTML = `
-  <button class="track-row__button" type="button">
+  <div class="track-row__button" role="button" tabindex="0">
     <span class="track-row__cover" aria-hidden="true"></span>
     <span class="track-row__title"></span>
     <span class="track-row__badge" hidden></span>
     <span class="track-row__author">
-      <span class="track-row__artist"></span>
+      <span class="track-row__artist marquee-viewport">
+        <span class="track-row__artist-content author-list"></span>
+      </span>
       <author-avatar class="track-row__avatar" hidden></author-avatar>
     </span>
-  </button>
+  </div>
   <button class="track-row__enqueue" type="button" aria-label="${t("addQueue")}" data-tooltip="${t("addQueue")}">
     <span class="track-row__enqueue-icon" aria-hidden="true"></span>
   </button>
@@ -39,34 +44,47 @@ export class TrackRow extends Component {
 
   track: Track | null = null;
 
-  private buttonEl: HTMLButtonElement | null = null;
+  private buttonEl: HTMLElement | null = null;
   private coverEl: HTMLSpanElement | null = null;
   private titleEl: HTMLSpanElement | null = null;
   private badgeEl: HTMLSpanElement | null = null;
   private artistEl: HTMLSpanElement | null = null;
+  private artistContentEl: HTMLSpanElement | null = null;
   private avatarEl: AuthorAvatar | null = null;
   private enqueueEl: HTMLButtonElement | null = null;
+  private marquee: ReturnType<typeof attachMarquee> | null = null;
   private rendered = false;
   private coverRequestId = 0;
   private avatarRequestId = 0;
   private loadedCoverKey: string | null = null;
   private loadedAvatarKey: string | null = null;
+  private lastArtistKey: string | null = null;
 
   protected override render(): void {
     if (!this.rendered) {
       this.rendered = true;
       const fragment = template.content.cloneNode(true) as DocumentFragment;
       this.appendChild(fragment);
-      this.buttonEl = this.querySelector<HTMLButtonElement>(".track-row__button");
+      this.buttonEl = this.querySelector<HTMLElement>(".track-row__button");
       this.coverEl = this.querySelector<HTMLSpanElement>(".track-row__cover");
       this.titleEl = this.querySelector<HTMLSpanElement>(".track-row__title");
       this.badgeEl = this.querySelector<HTMLSpanElement>(".track-row__badge");
       this.artistEl = this.querySelector<HTMLSpanElement>(".track-row__artist");
+      this.artistContentEl = this.querySelector<HTMLSpanElement>(".track-row__artist-content");
       this.avatarEl = this.querySelector<AuthorAvatar>(".track-row__avatar");
       this.enqueueEl = this.querySelector<HTMLButtonElement>(".track-row__enqueue");
+      if (this.artistEl && this.artistContentEl) {
+        this.marquee = attachMarquee(this.artistEl, this.artistContentEl);
+      }
       const enqueueIcon = this.querySelector<HTMLElement>(".track-row__enqueue-icon");
       if (enqueueIcon) enqueueIcon.style.maskImage = `url("${sendUrl}")`;
       this.enqueueEl?.addEventListener("click", () => this.enqueue());
+      this.buttonEl?.addEventListener("keydown", (event) => {
+        if (event.target === this.buttonEl && (event.key === "Enter" || event.key === " ")) {
+          event.preventDefault();
+          this.buttonEl?.click();
+        }
+      });
       this.buttonEl?.addEventListener("click", (event) => {
         if (event.altKey && this.closest("search-view")) {
           event.preventDefault();
@@ -87,6 +105,11 @@ export class TrackRow extends Component {
     this.apply();
     this.applyCover();
     this.applyAvatar();
+  }
+
+  disconnectedCallback(): void {
+    this.marquee?.stop();
+    this.marquee = null;
   }
 
   protected attributeChangedCallback(): void {
@@ -182,7 +205,12 @@ export class TrackRow extends Component {
         this.titleEl.textContent = "";
       }
     }
-    if (this.artistEl) this.artistEl.textContent = this.track?.artist ?? "";
+    const artist = this.track?.artist ?? "";
+    if (this.artistContentEl && this.lastArtistKey !== artist) {
+      this.lastArtistKey = artist;
+      renderAuthorList(this.artistContentEl, artist);
+      this.marquee?.update();
+    }
     if (this.badgeEl) {
       if (unavailable) {
         const kind = this.track?.unavailable_kind;
@@ -196,7 +224,7 @@ export class TrackRow extends Component {
     if (this.buttonEl) {
       this.buttonEl.classList.toggle("track-row__button--active", this.hasAttribute("active"));
       this.buttonEl.classList.toggle("track-row__button--unavailable", unavailable);
-      this.buttonEl.disabled = unavailable;
+      this.buttonEl.tabIndex = unavailable ? -1 : 0;
       this.buttonEl.setAttribute("aria-disabled", unavailable ? "true" : "false");
       if (unavailable && this.track?.unavailable_reason) {
         this.dataset.tooltip = this.track.unavailable_reason;

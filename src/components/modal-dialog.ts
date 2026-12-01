@@ -1,6 +1,6 @@
 import { Component } from "../core/component";
 import { t } from "../core/i18n";
-import { syncScrollFade } from "../core/scroll-fade";
+import { scrollDirectionFromKey, stepScroll, syncScrollFade } from "../core/scroll-fade";
 import { closeIcon } from "./close-icon";
 import "../styles/scroll-fade.css";
 import "./modal-dialog.css";
@@ -111,15 +111,9 @@ export class ModalDialog extends Component {
       return;
     }
 
-    const body = this.bodyContainer;
-    if (!body || body.scrollHeight <= body.clientHeight) return;
-
-    if (event.key === "ArrowDown" || event.code === "KeyS") {
+    const direction = scrollDirectionFromKey(event);
+    if (stepScroll(this.bodyContainer, direction)) {
       event.preventDefault();
-      body.scrollBy({ top: 56, behavior: "smooth" });
-    } else if (event.key === "ArrowUp" || event.code === "KeyW") {
-      event.preventDefault();
-      body.scrollBy({ top: -56, behavior: "smooth" });
     }
   };
 

@@ -19,13 +19,8 @@ album-metadata {
 
 .album-metadata__line {
   position: relative;
-  max-width: 100%;
   padding-block: var(--space-3);
   margin-block: calc(var(--space-3) * -1);
-}
-
-.album-metadata__line.marquee--overflow {
-  overflow: hidden;
 }
 
 .album-metadata__title-content {
@@ -34,33 +29,29 @@ album-metadata {
   width: max-content;
 }
 
-.album-metadata__line.marquee--overflow,
-.album-metadata__info-viewport.marquee--overflow {
-  mask-image: linear-gradient(
-    to right,
-    transparent,
-    black var(--space-2),
-    black calc(100% - var(--space-2)),
-    transparent
-  );
+.album-metadata__title,
+.album-metadata__title-glow {
+  grid-area: 1 / 1;
+  min-width: 0;
+  font-size: clamp(var(--font-size-body), min(3.4vh, 3vw), var(--font-size-display));
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
 }
 
-.album-metadata__line.marquee--overflow > .album-metadata__title-content,
-.album-metadata__info-viewport.marquee--overflow > .album-metadata__title {
+.album-metadata__info-viewport {
+  overflow: hidden;
+}
+
+.album-metadata__title {
   position: relative;
   z-index: 1;
   color: var(--color-primary);
 }
 
 .album-metadata__info {
-  position: relative;
-  z-index: 1;
-  display: block;
-  width: max-content;
   font-size: clamp(var(--font-size-caption), min(2.2vh, 2.2vw), var(--font-size-lg));
-  color: var(--color-secondary);
   text-align: center;
-  white-space: nowrap;
 }
 
 .album-metadata__glow-text {
@@ -73,5 +64,4 @@ album-metadata {
   -webkit-text-stroke: var(--focus-width) var(--color-interaction);
   filter: blur(var(--space-2));
   opacity: 0.18;
-  will-change: opacity;
 }

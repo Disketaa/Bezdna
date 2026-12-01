@@ -332,7 +332,6 @@ if (app) {
     meta.setAttribute("author", t("findTrack"));
     meta.removeAttribute("year");
     meta.removeAttribute("tracks");
-    meta.setPlaying(false);
     cover.removeAttribute("src");
     cover.removeAttribute("cover-loading");
     cover.setAttribute("alt", "");
@@ -1047,6 +1046,13 @@ if (app) {
   };
 
   searchView.addEventListener("artist-playback-toggle", togglePlayback);
+  for (const target of [meta, searchView]) {
+    target.addEventListener("author-select", (event) => {
+      if (target === meta && !currentTrack) return;
+      const author = (event as CustomEvent<{ author?: string }>).detail?.author?.trim();
+      if (author) searchView.search(author);
+    });
+  }
 
   const queueSkip = (dir: 1 | -1): void => {
     if (queue.length === 0) return;
@@ -1313,7 +1319,7 @@ if (app) {
     if (lastSeen !== APP_VERSION) {
       localStorage.setItem(lastSeenKey, APP_VERSION);
       if (hasExistingProfile) {
-        requestAnimationFrame(() => openChangelogModal());
+        requestAnimationFrame(() => openChangelogModal(lastSeen));
       }
     }
   } catch {
@@ -1411,7 +1417,6 @@ if (app) {
   const unlistenPeaks = onPlayerPeaks((peaks) => {
     if (!isVisualVisible()) return;
     cover.setPeaks(peaks);
-    meta.setPeaks(peaks);
     stream.setPeaks(peaks);
     searchView.setPeaks(peaks);
     transport.setPeaks(peaks);
@@ -1426,7 +1431,6 @@ if (app) {
     document.body.dataset.playing = isPlaying ? "true" : "false";
     transport.toggleAttribute("playing", isPlaying);
     cover.setAttribute("playing", isPlaying ? "true" : "false");
-    meta.setPlaying(isPlaying);
     stream.setPlaying(isPlaying);
     gradientCanvas.setPlaying(isPlaying);
   };
@@ -1438,7 +1442,19 @@ if (app) {
   });
 
   const unlistenState = onPlayerState((state) => {
-    if (state.play_seq !== activePlaySeq) return;
+    if (state.play_seq !== activePlaySeq) {
+      if (
+        activePlaySeq === 0 &&
+        pendingRestorePlay &&
+        state.play_seq > 0 &&
+        (state.status === "playing" || state.status === "paused" || state.status === "loading")
+      ) {
+        activePlaySeq = state.play_seq;
+        pendingRestorePlay = false;
+      } else {
+        return;
+      }
+    }
     if (pendingRestoreSeekMs !== null && state.status === "playing") {
       const seekTarget = pendingRestoreSeekMs;
       pendingRestoreSeekMs = null;

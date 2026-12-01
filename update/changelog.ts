@@ -10,36 +10,36 @@ export interface UpdateChangelog {
 
 export const updateChangelog: Record<Language, UpdateChangelog> = {
   ru: {
-    title: "Плавность и поиск",
+    title: "Авторы, история версий и полировка",
     added: [
-      "Автоматический показ списка изменений после обновления приложения.",
-      "Автозапуск воспроизведения при добавлении трека в пустую очередь.",
-      "Тултип <hl>Ctrl+K</hl> для закрытой строки поиска и отключение эффектов во время прокрутки.",
+      "Кликабельные авторы в плеере и поиске с эффектом <hl>глинта</hl>, плавным наведением и автодокруткой при ховере.",
+      "Переключатель прошлых версий в окне изменений с загрузкой из <hl>GitHub Releases</hl>, подсветкой непрочитанных, хоткеями <hl>A / D</hl> и плавным перелистыванием.",
     ],
     changed: [
-      "Минималистичная строка поиска с лёгким фоном до нажатия.",
+      "Единый степовый скролл по <hl>W / S</hl> в модальных окнах и раскрытой очереди.",
+      "Адаптивное сокращение кнопок <hl>Топ / Нов</hl> в карточке артиста при узком окне.",
     ],
     fixed: [
-      "Исправлена прокрутка до самого конца длинных очередей.",
-      "Более плавное свечение (<hl>glow</hl>) заголовка трека от аудиопиков.",
-      "Скрытие кнопки лайка, когда очередь пуста и ничего не играет.",
+      "Синхронизация статуса воспроизведения, кнопки паузы и сикбара после обновления страницы (<hl>F5</hl>).",
+      "Исправлено наложение свечения обложки на название трека и двойная рамка фокуса у авторов.",
+      "Убрана мерцающая анимация свечения заголовка трека и улучшены отступы в модальных окнах.",
     ],
     removed: [],
   },
   en: {
-    title: "Smooth Scroll & Search Polish",
+    title: "Clickable Authors and Version History",
     added: [
-      "Automatically shows What's New after updating the app.",
-      "Auto-play when adding tracks to an empty queue.",
-      "<hl>Ctrl+K</hl> tooltip on the collapsed search bar and scroll-time effect throttling.",
+      "Clickable authors in the player and search results with a wave <hl>glint</hl>, smooth hover, and marquee nudge-into-view.",
+      "Version history switcher in What's New loaded from <hl>GitHub Releases</hl> with unread <hl>inner glow</hl>, <hl>A / D</hl> shortcuts, and smooth page transitions.",
     ],
     changed: [
-      "Minimalist search bar with subtle background until focused.",
+      "Unified stepped <hl>W / S</hl> keyboard scrolling across modals and the expanded queue.",
+      "Adaptive compact <hl>Top / New</hl> mode buttons in narrow search artist hero layouts.",
     ],
     fixed: [
-      "Fixed virtual scrolling reaching the very bottom of long queues.",
-      "Smoothed track title <hl>glow</hl> response to audio peaks.",
-      "Hidden like button when the queue is empty and no track is loaded.",
+      "Fixed playback status, pause button, and seekbar sync after page reload (<hl>F5</hl>).",
+      "Fixed album cover glow overlapping the track title and duplicate focus outlines on author links.",
+      "Replaced track title glow animation with a clean static glow and improved modal body spacing.",
     ],
     removed: [],
   },

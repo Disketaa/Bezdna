@@ -189,9 +189,9 @@ search-view .track-row__year {
 
 .track-row__artist {
   min-width: 0;
-  color: var(--color-secondary);
-  font-size: var(--font-size-caption);
-  white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.track-row__artist-content {
+  font-size: var(--font-size-caption);
 }
