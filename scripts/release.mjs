@@ -121,13 +121,13 @@ function validateReleaseAssets() {
     ]);
 
     if (!changed.has("update/changelog.ts")) {
-      errors.push(`update/changelog.ts has not been updated since ${lastTag}.`);
+      errors.push(`update/changelog.ts has not been updated since ${lastTag}. Hint: update its notes for this release and commit it.`);
     }
     const hasUpdatedImage = Array.from(changed).some((file) =>
       /^update\/.*\.(png|jpe?g|webp)$/i.test(file),
     );
     if (!hasUpdatedImage) {
-      errors.push(`No image in update/ has been updated since ${lastTag}.`);
+      errors.push(`No image in update/ has been updated since ${lastTag}. Hint: update the hero image (e.g. update/image.png) and commit it.`);
     }
   }
 
