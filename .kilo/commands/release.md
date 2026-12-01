@@ -45,6 +45,10 @@ node scripts/check-tokens.mjs
 
 Check `git status` and commit **all** pending changes (including `update/changelog.ts` and `update/*.png` if changed) so the working tree is clean before bumping or creating the release tag.
 
+### Commit message rules
+- **No Conventional Commits prefixes**: never use `feat:`, `fix:`, `chore:`, `docs:`, `perf:`, etc. Write plain, direct titles (e.g. `Add queue collapse shortcut`, `Bump version to 0.6`).
+- **Single-line only (no description/body)**: commit messages must be a single concise subject line without any multi-line body.
+
 ## 4. Bump version, build, and tag
 
 Run `scripts/release.mjs` via npm:
