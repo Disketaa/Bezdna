@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/check-tokens.mjs && vite",
-    "build": "tsc --noEmit && node scripts/check-translations.mjs && node scripts/check-tooltips.mjs && node scripts/check-tokens.mjs && vite build",
+    "build": "tsc --noEmit && node scripts/check-translations.mjs && node scripts/check-tooltips.mjs && node scripts/check-tokens.mjs && node scripts/check-comments.mjs && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lint:css": "node scripts/check-tokens.mjs",
