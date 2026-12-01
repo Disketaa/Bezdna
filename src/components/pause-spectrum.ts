@@ -1,6 +1,7 @@
 import { Component } from "../core/component";
 import type { AudioPeaks } from "../core/ipc";
 import { prefersReducedMotion } from "../core/peaks-envelope";
+import { isVisualVisible, subscribeVisualVisibility } from "../core/visual-visibility";
 import "./pause-spectrum.css";
 
 const template = document.createElement("template");
@@ -28,21 +29,38 @@ export class PauseSpectrum extends Component {
   private peaks: AudioPeaks = [0, 0, 0, 0];
   private leftEl: HTMLSpanElement | null = null;
   private rightEl: HTMLSpanElement | null = null;
+  private unlistenVisibility: (() => void) | null = null;
+  private settled = false;
 
   protected override render(): void {
-    this.appendChild(template.content.cloneNode(true) as DocumentFragment);
-    this.leftEl = this.querySelector<HTMLSpanElement>(
-      ".pause-spectrum__bar--left:not(.pause-spectrum__bar--bg)",
-    );
-    this.rightEl = this.querySelector<HTMLSpanElement>(
-      ".pause-spectrum__bar--right:not(.pause-spectrum__bar--bg)",
-    );
+    if (!this.leftEl) {
+      this.appendChild(template.content.cloneNode(true) as DocumentFragment);
+      this.leftEl = this.querySelector<HTMLSpanElement>(
+        ".pause-spectrum__bar--left:not(.pause-spectrum__bar--bg)",
+      );
+      this.rightEl = this.querySelector<HTMLSpanElement>(
+        ".pause-spectrum__bar--right:not(.pause-spectrum__bar--bg)",
+      );
+    }
     this.playing = this.hasAttribute("playing");
-    this.lastTick = performance.now();
-    this.rafId = requestAnimationFrame(this.tick);
+    if (!this.unlistenVisibility) {
+      this.unlistenVisibility = subscribeVisualVisibility((visible) => {
+        if (!visible && this.rafId) {
+          cancelAnimationFrame(this.rafId);
+          this.rafId = 0;
+        } else if (visible && (this.playing || !this.settled)) {
+          this.ensureLoop();
+        }
+      });
+    }
+    if (this.playing || !this.settled) {
+      this.ensureLoop();
+    }
   }
 
   disconnectedCallback(): void {
+    this.unlistenVisibility?.();
+    this.unlistenVisibility = null;
     if (this.rafId) {
       cancelAnimationFrame(this.rafId);
       this.rafId = 0;
@@ -51,13 +69,29 @@ export class PauseSpectrum extends Component {
 
   protected attributeChangedCallback(): void {
     this.playing = this.hasAttribute("playing");
+    this.settled = false;
+    this.ensureLoop();
   }
 
   setPeaks(peaks: AudioPeaks): void {
     this.peaks = peaks;
+    if (this.playing) {
+      this.settled = false;
+      this.ensureLoop();
+    }
+  }
+
+  private ensureLoop(): void {
+    if (!isVisualVisible() || this.rafId) return;
+    this.lastTick = performance.now();
+    this.rafId = requestAnimationFrame(this.tick);
   }
 
   private tick = (now: number): void => {
+    if (!isVisualVisible()) {
+      this.rafId = 0;
+      return;
+    }
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTick) / 1000));
     this.lastTick = now;
 
@@ -75,6 +109,8 @@ export class PauseSpectrum extends Component {
 
     const follow = (current: number, target: number) =>
       current + (target - current) * (1 - Math.exp(-dt * (target > current ? 28 : 10)));
+    const prevLeft = this.left;
+    const prevRight = this.right;
     this.left = follow(this.left, targetLeft);
     this.right = follow(this.right, targetRight);
 
@@ -82,7 +118,16 @@ export class PauseSpectrum extends Component {
     if (this.leftEl) this.leftEl.style.height = `${(scale(this.left) * 100).toFixed(1)}%`;
     if (this.rightEl) this.rightEl.style.height = `${(scale(this.right) * 100).toFixed(1)}%`;
 
-    this.rafId = requestAnimationFrame(this.tick);
+    this.settled =
+      !this.playing &&
+      Math.abs(this.left - prevLeft) < 0.0005 &&
+      Math.abs(this.right - prevRight) < 0.0005;
+
+    if (this.playing || !this.settled) {
+      this.rafId = requestAnimationFrame(this.tick);
+    } else {
+      this.rafId = 0;
+    }
   };
 }
 

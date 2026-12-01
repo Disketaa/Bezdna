@@ -10,6 +10,42 @@ import "./author-avatar";
 import type { AuthorAvatar } from "./author-avatar";
 import "./music-card.css";
 
+const MAX_COVERS_PER_FRAME = 5;
+const coverQueue: Array<() => boolean> = [];
+let coverQueueFrame = 0;
+
+function enqueueCoverLoad(task: () => void): () => boolean {
+  let cancelled = false;
+  const run = (): boolean => {
+    if (cancelled) return false;
+    task();
+    return true;
+  };
+  coverQueue.push(run);
+  if (!coverQueueFrame) {
+    coverQueueFrame = requestAnimationFrame(flushCoverQueue);
+  }
+  return () => {
+    const wasActive = !cancelled;
+    cancelled = true;
+    return wasActive;
+  };
+}
+
+function flushCoverQueue(): void {
+  coverQueueFrame = 0;
+  let started = 0;
+  while (coverQueue.length > 0 && started < MAX_COVERS_PER_FRAME) {
+    const task = coverQueue.shift();
+    if (task && task()) {
+      started += 1;
+    }
+  }
+  if (coverQueue.length > 0) {
+    coverQueueFrame = requestAnimationFrame(flushCoverQueue);
+  }
+}
+
 const template = document.createElement("template");
 template.innerHTML = `
   <span class="music-card__glow ambient-glow" aria-hidden="true"></span>
@@ -41,6 +77,8 @@ export class MusicCard extends Component {
   private avatarRequestId = 0;
   private loadedCoverKey: string | null = null;
   private loadedAvatarKey: string | null = null;
+  private cancelCoverLoad: (() => boolean) | null = null;
+  private cancelAvatarLoad: (() => boolean) | null = null;
   private hasCover = false;
   private glowLoop = new GlowEnvelopeLoop(
     (glow, reduced) => this.updateGlow(glow, reduced),
@@ -78,6 +116,10 @@ export class MusicCard extends Component {
 
   disconnectedCallback(): void {
     this.glowLoop.stop();
+    if (this.cancelCoverLoad?.()) this.loadedCoverKey = null;
+    this.cancelCoverLoad = null;
+    if (this.cancelAvatarLoad?.()) this.loadedAvatarKey = null;
+    this.cancelAvatarLoad = null;
   }
 
   setPlaying(playing: boolean): void {
@@ -180,14 +222,19 @@ export class MusicCard extends Component {
     this.setBackgroundImage(null);
     this.setCardAccent(null);
     this.bgEl.classList.add("cover-loading");
-    void getCachedCoverUrl(track).then((url) => {
+    this.cancelCoverLoad?.();
+    this.cancelCoverLoad = enqueueCoverLoad(() => {
+      this.cancelCoverLoad = null;
       if (requestId !== this.coverRequestId || this.track?.id !== track.id) return;
-      this.bgEl?.classList.remove("cover-loading");
-      this.setBackgroundImage(url);
-      if (!url) return;
-      void getCachedAccentHex(track).then((hex) => {
+      void getCachedCoverUrl(track).then((url) => {
         if (requestId !== this.coverRequestId || this.track?.id !== track.id) return;
-        this.setCardAccent(hex);
+        this.bgEl?.classList.remove("cover-loading");
+        this.setBackgroundImage(url);
+        if (!url) return;
+        void getCachedAccentHex(track).then((hex) => {
+          if (requestId !== this.coverRequestId || this.track?.id !== track.id) return;
+          this.setCardAccent(hex);
+        });
       });
     });
   }
@@ -217,9 +264,15 @@ export class MusicCard extends Component {
 
     const requestId = ++this.avatarRequestId;
     this.avatarEl.setSrc(null);
-    void getCachedAvatarUrl(track).then((url) => {
+    this.cancelAvatarLoad?.();
+    this.cancelAvatarLoad = enqueueCoverLoad(() => {
+      this.cancelAvatarLoad = null;
       if (requestId !== this.avatarRequestId || this.track?.id !== track.id) return;
-      this.avatarEl?.setSrc(url);
+      void getCachedAvatarUrl(track).then((url) => {
+        if (requestId === this.avatarRequestId && this.track?.id === track.id) {
+          this.avatarEl?.setSrc(url);
+        }
+      });
     });
   }
 

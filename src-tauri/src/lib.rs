@@ -12,7 +12,7 @@ pub mod recommendations;
 pub mod sources;
 pub mod updater;
 
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use audio::loudness::AudioSettings;
@@ -26,6 +26,8 @@ use sources::soundcloud::SoundCloudSource;
 use sources::yandex::YandexSource;
 use sources::MusicSource;
 use tauri::{Emitter, Manager};
+
+static WINDOW_MINIMIZED: AtomicBool = AtomicBool::new(false);
 
 pub struct AppState {
     pub engine: audio::AudioEngine,
@@ -71,7 +73,7 @@ pub fn run() {
                 let _ = handle.emit("player:state", state);
             });
             let peaks_fn: audio::PeaksFn = Arc::new(move |peaks| {
-                let _ = peaks_handle.emit("player:peaks", peaks);
+                if !WINDOW_MINIMIZED.load(Ordering::Relaxed) { let _ = peaks_handle.emit("player:peaks", peaks); }
             });
             let proxy = config.proxy();
             let pool = HttpPool::new(proxy.as_deref()).unwrap_or_else(|err| {
@@ -157,6 +159,21 @@ pub fn run() {
                 search_config: config.search.clone(),
             });
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if matches!(
+                event,
+                tauri::WindowEvent::Resized(_)
+                    | tauri::WindowEvent::Moved(_)
+                    | tauri::WindowEvent::Focused(_)
+            ) {
+                if let Ok(minimized) = window.is_minimized() {
+                    let prev = WINDOW_MINIMIZED.swap(minimized, Ordering::Relaxed);
+                    if prev != minimized {
+                        let _ = window.emit("window:minimized", minimized);
+                    }
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             auth::yandex_auth_start,

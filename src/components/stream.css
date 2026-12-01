@@ -248,7 +248,8 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
 .stream__queue[data-notification-only] .stream__queue-clear,
 .stream__queue[data-notification-only] .stream__queue-summary-text,
 .stream__queue-header:has(.stream__queue-summary--notifying) .stream__queue-hide,
-.stream__queue[data-queue-hidden] .stream__queue-hide {
+.stream__queue[data-queue-hidden] .stream__queue-hide,
+.stream__queue-header--expanded .stream__queue-hide {
   display: none;
 }
 
@@ -346,11 +347,12 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
 .stream__queue--expanded {
   --queue-expanded-card-height: var(--space-16);
   grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--queue-card-width, calc(var(--space-16) * 2))), 1fr));
+  grid-auto-rows: var(--queue-expanded-card-height);
   position: absolute;
   left: calc(var(--queue-inline-inset) - var(--space-4));
   bottom: 0;
   width: calc(100% - 2 * var(--queue-inline-inset) + 2 * var(--space-4));
-  padding: clamp(var(--space-1), min(1.2vw, 1.4vh), var(--space-3)) var(--space-4) var(--space-4);
+  padding: var(--space-4);
   margin: 0;
   max-height: min(50vh, calc(var(--space-16) * 4 + var(--space-3) * 4 + var(--space-8)));
   overflow-y: auto;
@@ -359,6 +361,10 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
 
 .stream__queue--expanded .music-card {
   height: var(--queue-expanded-card-height);
+}
+
+.stream__queue--expanded music-card:not([active]) {
+  contain: layout style paint;
 }
 
 .stream__queue .music-card:focus-visible {
@@ -384,7 +390,7 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
 }
 
 .stream__queue--expanded::-webkit-scrollbar-track {
-  margin-top: clamp(var(--space-1), min(1.2vw, 1.4vh), var(--space-3));
+  margin-top: var(--space-4);
   margin-bottom: var(--space-4);
 }
 

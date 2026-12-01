@@ -1,5 +1,6 @@
 type NativeVisibility = {
   listenResize: (callback: () => void) => Promise<() => void>;
+  listenMinimized?: (callback: (minimized: boolean) => void) => Promise<() => void>;
   isMinimized: () => Promise<boolean>;
 };
 
@@ -19,14 +20,16 @@ export function subscribeVisualVisibility(callback: (visible: boolean) => void):
 function nativeVisibility(): NativeVisibility | undefined {
   if (typeof window === "undefined") return undefined;
   const api = (window as unknown as { __TAURI__?: {
-    event?: { listen: (name: string, callback: () => void) => Promise<() => void> };
+    event?: { listen: <T = unknown>(name: string, callback: (event: { payload: T }) => void) => Promise<() => void> };
     core?: { invoke: (name: string) => Promise<unknown> };
   } }).__TAURI__;
   if (!api?.event || !api.core) return undefined;
   const event = api.event;
   const core = api.core;
   return {
-    listenResize: (callback) => event.listen("tauri://resize", callback),
+    listenResize: (callback) => event.listen("tauri://resize", () => callback()),
+    listenMinimized: (callback) =>
+      event.listen<boolean>("window:minimized", (msg) => callback(Boolean(msg.payload))),
     isMinimized: async () => Boolean(await core.invoke("window_is_minimized")),
   };
 }
@@ -40,6 +43,7 @@ export function watchVisualVisibility(
   let minimized = !!native;
   let sequence = 0;
   let unlisten: (() => void) | undefined;
+  let unlistenMinimized: (() => void) | undefined;
   let reported: boolean | undefined;
   const update = (): void => {
     const next = !doc.hidden && !minimized;
@@ -81,11 +85,23 @@ export function watchVisualVisibility(
         update();
       }
     });
+    if (native.listenMinimized) {
+      void native.listenMinimized((value) => {
+        if (stopped) return;
+        sequence++;
+        minimized = value;
+        update();
+      }).then((dispose) => {
+        if (stopped) { dispose(); return; }
+        unlistenMinimized = dispose;
+      }).catch(() => {});
+    }
   }
   return () => {
     stopped = true;
     sequence++;
     doc.removeEventListener("visibilitychange", update);
     unlisten?.();
+    unlistenMinimized?.();
   };
 }

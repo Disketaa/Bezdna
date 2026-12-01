@@ -80,6 +80,8 @@ export class Stream extends Component {
   private visibleCardCount = DEFAULT_VISIBLE_QUEUE_CARDS;
   private queueResizeObserver: ResizeObserver | null = null;
   private virtualFrame: number | null = null;
+  private expandedBatchFrame: number | null = null;
+  private expandedBatchGen = 0;
   private virtualScrollTarget: number | null = null;
   private virtualRange = { start: 0, end: 0, top: 0, bottom: 0 };
 
@@ -153,11 +155,12 @@ export class Stream extends Component {
       this.bindQueueEvents(this.queueEl);
       this.queueEl.addEventListener("scroll", () => {
         if (this.queueEl) syncScrollFade(this.queueEl, this.expanded);
-        if (!this.expanded || this.virtualFrame !== null) return;
+        if (!this.expanded || this.expandedBatchFrame !== null || this.virtualFrame !== null) return;
         this.virtualFrame = requestAnimationFrame(() => {
           this.virtualFrame = null;
+          if (this.expandedBatchFrame !== null) return;
           const range = this.getVirtualRange();
-          if (range.start !== this.virtualRange.start || range.end !== this.virtualRange.end) this.syncQueue();
+          if (range.start !== this.virtualRange.start || range.end > this.virtualRange.end || range.top !== this.virtualRange.top) this.syncQueue();
           if (this.drag?.expanded && this.drag.active) this.updateExpandedDrag();
         });
       }, { passive: true });
@@ -166,29 +169,33 @@ export class Stream extends Component {
     document.addEventListener("pointerdown", this.onOutsidePointerDown);
     if (!this.queueResizeObserver && typeof ResizeObserver !== "undefined") {
       this.queueResizeObserver = new ResizeObserver(() => {
-        if (!this.queueEl || this.queueEl.hidden) return;
-        if (this.expanded) this.style.setProperty("--queue-expanded-height", `${this.queueEl.offsetHeight}px`);
-        syncScrollFade(this.queueEl, this.expanded);
-        this.style.setProperty("--queue-backdrop-height", `${Math.ceil(this.queueEl.getBoundingClientRect().height)}px`);
+        if (!this.queueEl || this.queueEl.hidden || this.expandedBatchFrame !== null) return;
+        const expandedHeight = this.expanded ? this.queueEl.offsetHeight : 0;
+        const queueRect = this.queueEl.getBoundingClientRect();
+        const selfRect = this.getBoundingClientRect();
         const style = getComputedStyle(this.queueEl);
-        const inset = this.queueEl.getBoundingClientRect().left - this.getBoundingClientRect().left;
+        const inset = queueRect.left - selfRect.left;
         const width = this.expanded
           ? Math.max(0, this.queueEl.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0))
           : Math.max(0, this.clientWidth - 2 * inset);
         const gap = parseFloat(style.columnGap) || 0;
         const cardWidth = (parseFloat(style.getPropertyValue("--space-16")) || 64) * 2;
+        const overflowWidth = parseFloat(style.getPropertyValue("--space-10")) || 40;
+        const columns = this.expanded ? style.gridTemplateColumns : "";
         const collapsedCount = width > 0 ? Math.max(1, Math.floor((width + gap) / (Math.min(width, cardWidth) + gap))) : 0;
+        const count = this.expanded && columns && columns !== "none" ? columns.trim().split(/\s+/).length : collapsedCount;
+
+        if (this.expanded) this.style.setProperty("--queue-expanded-height", `${expandedHeight}px`);
+        syncScrollFade(this.queueEl, this.expanded);
+        this.style.setProperty("--queue-backdrop-height", `${Math.ceil(queueRect.height)}px`);
         if (collapsedCount > 1) {
-          const overflowWidth = parseFloat(style.getPropertyValue("--space-10")) || 40;
           this.queueEl.style.setProperty("--queue-card-width", `${Math.max(0, (width - overflowWidth - gap * (collapsedCount - 1)) / (collapsedCount - 1))}px`);
         }
-        const columns = this.expanded ? getComputedStyle(this.queueEl).gridTemplateColumns : "";
-        const count = this.expanded && columns && columns !== "none" ? columns.trim().split(/\s+/).length : collapsedCount;
         if (count < 1) return;
         const columnsChanged = count !== this.visibleCardCount;
         this.visibleCardCount = count;
         const range = this.expanded ? this.getVirtualRange() : null;
-        if (!columnsChanged && (!range || (range.start === this.virtualRange.start && range.end === this.virtualRange.end && range.top === this.virtualRange.top && range.bottom === this.virtualRange.bottom))) return;
+        if (!columnsChanged && (!range || (range.start >= this.virtualRange.start && range.end <= this.virtualRange.end && range.top === this.virtualRange.top))) return;
         if (this.drag?.active) this.pendingSync = true;
         else this.syncQueue();
       });
@@ -221,6 +228,9 @@ export class Stream extends Component {
     this.queueResizeObserver = null;
     if (this.virtualFrame !== null) cancelAnimationFrame(this.virtualFrame);
     this.virtualFrame = null;
+    if (this.expandedBatchFrame !== null) cancelAnimationFrame(this.expandedBatchFrame);
+    this.expandedBatchFrame = null;
+    this.expandedBatchGen += 1;
   }
 
   setQueue(tracks: Track[], activeIndex: number, previousIndex = -1): void {
@@ -406,8 +416,13 @@ export class Stream extends Component {
   private setExpanded(expanded: boolean): void {
     if (expanded && this.tracks.length <= this.visibleCardCount) return;
     if (!expanded && this.drag?.expanded) this.onPointerEnd({ pointerId: this.drag.pointerId } as PointerEvent, true);
+    let preGap = 0;
+    let preRowHeight = 64;
     if (expanded && !this.expanded && this.queueEl) {
-      const margin = parseFloat(getComputedStyle(this.queueEl).marginTop) || 0;
+      const style = getComputedStyle(this.queueEl);
+      const margin = parseFloat(style.marginTop) || 0;
+      preGap = parseFloat(style.rowGap) || 0;
+      preRowHeight = parseFloat(style.getPropertyValue("--queue-expanded-card-height")) || 64;
       this.style.setProperty("--queue-collapsed-height", `${this.queueEl.getBoundingClientRect().height + margin}px`);
     }
     this.expanded = expanded && this.tracks.length > 0;
@@ -421,11 +436,8 @@ export class Stream extends Component {
       summary.dataset.shortcut = "Q";
     }
     if (this.expanded && this.activeIndex >= 0 && this.queueEl) {
-      const style = getComputedStyle(this.queueEl);
-      const rowHeight = parseFloat(style.getPropertyValue("--queue-expanded-card-height")) || 64;
-      const gap = parseFloat(style.rowGap) || 0;
       const viewport = Math.min(window.innerHeight / 2, 336);
-      this.virtualScrollTarget = Math.max(0, Math.floor(this.activeIndex / this.visibleCardCount) * (rowHeight + gap) - viewport / 2);
+      this.virtualScrollTarget = Math.max(0, Math.floor(this.activeIndex / this.visibleCardCount) * (preRowHeight + preGap) - viewport / 2);
     } else {
       this.virtualScrollTarget = null;
     }
@@ -811,7 +823,10 @@ export class Stream extends Component {
     const style = this.queueEl ? getComputedStyle(this.queueEl) : null;
     const rowHeight = parseFloat(style?.getPropertyValue("--queue-expanded-card-height") ?? "") || 64;
     const gap = parseFloat(style?.rowGap ?? "") || 0;
-    const viewport = this.queueEl?.clientHeight || (typeof window === "undefined" ? 336 : Math.min(window.innerHeight / 2, 336));
+    const padY = (parseFloat(style?.paddingTop ?? "") || 0) + (parseFloat(style?.paddingBottom ?? "") || 0);
+    const maxViewport = Math.max(0, (typeof window === "undefined" ? 336 : Math.min(window.innerHeight / 2, 336)) - padY);
+    const rawClient = this.queueEl?.clientHeight ? Math.max(0, this.queueEl.clientHeight - padY) : 0;
+    const viewport = Math.max(rawClient, maxViewport);
     return virtualQueueRange(this.tracks.length, this.visibleCardCount, this.virtualScrollTarget ?? this.queueEl?.scrollTop ?? 0, viewport, rowHeight, gap);
   }
 
@@ -988,6 +1003,11 @@ export class Stream extends Component {
 
   private syncQueue(): void {
     if (!this.queueEl) return;
+    this.expandedBatchGen += 1;
+    if (this.expandedBatchFrame !== null) {
+      cancelAnimationFrame(this.expandedBatchFrame);
+      this.expandedBatchFrame = null;
+    }
     const canExpand = this.tracks.length > this.visibleCardCount;
     const showOverflow = !this.expanded && this.hasOverflowCard();
     const oldOverflow = this.queueEl.querySelector<HTMLElement>(":scope > .stream__queue-overflow");
@@ -1115,6 +1135,8 @@ export class Stream extends Component {
       }
     }
 
+    const prevVirtualTop = this.virtualRange.top;
+    const prevVirtualBottom = this.virtualRange.bottom;
     const nextSlots = this.computeVisibleSlots();
     const nextKeySet = new Set(nextSlots.map((s) => s.key));
     const nextActiveSlot = nextSlots.find((s) => s.index === this.activeIndex);
@@ -1220,6 +1242,11 @@ export class Stream extends Component {
 
     const sameSlots = nextSlots.length === this.lastSlots.length && nextSlots.every((slot, index) => slot.key === this.lastSlots[index]?.key);
     const nextOverflowCount = overflow?.querySelector(".stream__queue-overflow-button span")?.textContent;
+    if (this.expanded && !wasHidden && !fromDrag && this.queueHeader?.parentElement === this && sameSlots && nextActiveKey === prevActiveKey
+      && this.virtualRange.top === prevVirtualTop && this.virtualRange.bottom === prevVirtualBottom) {
+      this.lastSlots = nextSlots;
+      return;
+    }
     if (!this.expanded && !wasHidden && !fromDrag && this.queueHeader?.parentElement === this.queueEl && sameSlots && nextActiveKey === prevActiveKey
       && Boolean(oldOverflow) === Boolean(overflow) && oldOverflowCount === nextOverflowCount) {
       this.lastSlots = nextSlots;
@@ -1239,6 +1266,7 @@ export class Stream extends Component {
         : "minmax(0, 1fr)");
     }
 
+    const prevMountedCount = this.mountedCards.size;
     this.mountedCards = nextMounted;
     this.lastSlots = nextSlots;
     this.lastActiveKey = nextActiveKey;
@@ -1256,14 +1284,57 @@ export class Stream extends Component {
     };
     const focused = document.activeElement instanceof HTMLElement && this.queueEl.contains(document.activeElement)
       ? document.activeElement : null;
+    const initialLimit =
+      this.expanded && !this.drag?.active && nextCards.length > 12 && prevMountedCount <= this.visibleCardCount
+        ? Math.max(6, Math.min(12, this.visibleCardCount * 2))
+        : nextCards.length;
+    const batchCards = initialLimit < nextCards.length ? nextCards.slice(0, initialLimit) : nextCards;
+    const deferredCards = initialLimit < nextCards.length ? nextCards.slice(initialLimit) : [];
+    const cols = Math.max(1, this.visibleCardCount);
+    const estPitch = 64 + (parseFloat(getComputedStyle(this.queueEl).rowGap) || 0);
+    const deferredRows = Math.ceil(deferredCards.length / cols);
+    const initialBottomHeight = this.virtualRange.bottom + deferredRows * estPitch;
+    const bottomSpacer = this.expanded && initialBottomHeight > 0 ? spacer(initialBottomHeight) : null;
     this.queueEl.replaceChildren(
       ...(!this.expanded && this.queueHeader ? [this.queueHeader] : []),
       ...(this.expanded && this.virtualRange.top > 0 ? [spacer(this.virtualRange.top)] : []),
-      ...nextCards,
+      ...batchCards,
       ...(overflow ? [overflow] : []),
-      ...(this.expanded && this.virtualRange.bottom > 0 ? [spacer(this.virtualRange.bottom)] : []),
+      ...(bottomSpacer ? [bottomSpacer] : []),
       ...outgoingClones.map((g) => g.el),
     );
+    if (deferredCards.length > 0 && this.expanded) {
+      const gen = this.expandedBatchGen;
+      const perFrame = Math.max(4, cols);
+      let cursor = 0;
+      let remainingBottom = initialBottomHeight;
+      const appendBatch = (): void => {
+        this.expandedBatchFrame = null;
+        if (gen !== this.expandedBatchGen || !this.expanded || !this.queueEl) return;
+        const frag = document.createDocumentFragment();
+        const end = Math.min(deferredCards.length, cursor + perFrame);
+        for (let i = cursor; i < end; i += 1) {
+          frag.appendChild(deferredCards[i]!);
+        }
+        const addedRows = Math.ceil((end - cursor) / cols);
+        cursor = end;
+        remainingBottom = Math.max(0, remainingBottom - addedRows * estPitch);
+        if (bottomSpacer && bottomSpacer.parentElement === this.queueEl) {
+          this.queueEl.insertBefore(frag, bottomSpacer);
+          if (remainingBottom > 0) {
+            bottomSpacer.style.height = `${remainingBottom}px`;
+          } else {
+            bottomSpacer.remove();
+          }
+        } else {
+          this.queueEl.appendChild(frag);
+        }
+        if (cursor < deferredCards.length) {
+          this.expandedBatchFrame = requestAnimationFrame(appendBatch);
+        }
+      };
+      this.expandedBatchFrame = requestAnimationFrame(appendBatch);
+    }
     if (focused?.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
     const overflowCount = overflow?.querySelector<HTMLElement>(".stream__queue-overflow-button span");
     if (overflowCount && oldOverflowCount != null && oldOverflowCount !== overflowCount.textContent && !reducedMotion) {
@@ -1274,13 +1345,18 @@ export class Stream extends Component {
     }
     if (nextActiveKey) this.mountedCards.get(nextActiveKey)?.setPlaying(this.playing);
     if (this.expanded) this.queueEl.scrollTop = scrollTop;
-    if (this.expanded) this.style.setProperty("--queue-expanded-height", `${this.queueEl.offsetHeight}px`);
-    syncScrollFade(this.queueEl, this.expanded);
-    this.virtualScrollTarget = null;
     if (this.expanded) {
+      requestAnimationFrame(() => {
+        if (!this.expanded || !this.queueEl) return;
+        this.style.setProperty("--queue-expanded-height", `${this.queueEl.offsetHeight}px`);
+        syncScrollFade(this.queueEl, true);
+      });
+      this.virtualScrollTarget = null;
       if (this.drag?.expanded && this.drag.active) this.updateExpandedDrag();
       return;
     }
+    syncScrollFade(this.queueEl, this.expanded);
+    this.virtualScrollTarget = null;
 
     const postRect = this.queueEl.getBoundingClientRect();
     if (reducedMotion || postRect.width <= 0) return;

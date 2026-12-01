@@ -11,6 +11,10 @@ music-card[active] {
   z-index: 2;
 }
 
+music-card:not([active]) .music-card__glow {
+  display: none;
+}
+
 .music-card__glow {
   --glow-inset: 0;
   --glow-blur: var(--space-2);
