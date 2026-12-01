@@ -24,7 +24,7 @@ Before bumping or building, update `update/changelog.ts`. Old updates are **not*
 ### Supported structure in `update/changelog.ts`
 
 - Both languages are required: `ru` and `en` (`Record<Language, UpdateChangelog>`).
-- `title`: update name shown in the modal header (falls back to localized `"What's New"` / `"Что нового"` if omitted).
+- `title`: clean, human-friendly release name shown in the modal header — **never use `&`** (e.g. `"Smooth Scroll and Search"`, `"Плавность и поиск"`, not `"Smooth Scroll & Search"`). Falls back to localized `"What's New"` / `"Что нового"` if omitted.
 - Supported categories (all optional; empty arrays `[]` are automatically hidden in the UI):
   - `added`: new features (rendered with `+` icon)
   - `changed`: updates and improvements (rendered with `pencil.svg`)
@@ -83,7 +83,7 @@ Run `scripts/release.mjs` via npm:
 
 ## 5. Publish GitHub Release
 
-Push the commit and tag to trigger `.github/workflows/release.yml`, which builds `bezdna.exe` and creates the GitHub Release with notes and image from `update/`:
+Push the commit and tag to trigger `.github/workflows/release.yml`, which builds `Bezdna.exe` and creates the GitHub Release with notes and image from `update/`:
 
 ```bash
 git push origin main --follow-tags
