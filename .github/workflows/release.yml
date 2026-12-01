@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1)"
+        required: true
+        default: "v0.1"
 
 permissions:
   contents: write
@@ -11,9 +17,13 @@ permissions:
 jobs:
   release:
     runs-on: windows-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -36,13 +46,13 @@ jobs:
         run: npm run tauri -- build
 
       - name: Generate release notes
-        run: node scripts/release-notes.mjs "${{ github.ref_name }}" RELEASE_NOTES.md
+        run: node scripts/release-notes.mjs "$env:RELEASE_TAG" RELEASE_NOTES.md
 
       - name: Create GitHub Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${{ github.ref_name }}" "src-tauri/target/release/bezdna.exe" `
-            --title "Bezdna ${{ github.ref_name }}" `
+          gh release create "$env:RELEASE_TAG" "src-tauri/target/release/bezdna.exe" `
+            --title "Bezdna $env:RELEASE_TAG" `
             --notes-file RELEASE_NOTES.md
