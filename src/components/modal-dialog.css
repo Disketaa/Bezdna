@@ -82,14 +82,7 @@ modal-dialog[open] .modal-dialog__panel {
 .modal-dialog__icon {
   width: var(--space-5);
   height: var(--space-5);
-  flex-shrink: 0;
-  background-color: var(--color-interaction);
-  mask-position: center;
-  mask-repeat: no-repeat;
-  mask-size: contain;
-  -webkit-mask-position: center;
-  -webkit-mask-repeat: no-repeat;
-  -webkit-mask-size: contain;
+  color: var(--color-interaction);
 }
 
 .modal-dialog__title {

@@ -213,29 +213,47 @@ if (app) {
 
   const sidebar = document.createElement("nav");
   sidebar.className = "sidebar";
-  const primaryTabs: Array<{ id: TabId; label: string; icon?: string }> = [
+  const primaryTabs: Array<{ id: TabId; label: string; icon?: string; disabled?: boolean }> = [
     { id: "stream", label: t("stream"), icon: signalUrl },
-    { id: "explore", label: t("explore"), icon: globeUrl },
+    { id: "explore", label: t("explore"), icon: globeUrl, disabled: true },
   ];
   const tabButtons = new Map<TabId, HTMLButtonElement>();
+  let previousTab: TabId | null = null;
   const setTab = (nextId: TabId): void => {
-    activeTab = nextId;
-    exploreView.hidden = nextId !== "explore";
-    stream.hidden = nextId !== "stream";
-    settingsView.hidden = nextId !== "settings";
-    for (const [id, btn] of tabButtons) {
-      btn.classList.toggle("sidebar__item--active", id === nextId);
+    const resolvedId: TabId = nextId === "explore" ? "stream" : nextId;
+    if (resolvedId !== activeTab) {
+      previousTab = activeTab;
     }
-    if (nextId === "settings") {
+    activeTab = resolvedId;
+    exploreView.hidden = true;
+    stream.hidden = resolvedId !== "stream";
+    settingsView.hidden = resolvedId !== "settings";
+    for (const [id, btn] of tabButtons) {
+      btn.classList.toggle("sidebar__item--active", id === resolvedId);
+    }
+    if (resolvedId === "settings") {
       void settingsView.refresh();
     }
     saveSession();
   };
+  const toggleTab = (targetId: TabId): void => {
+    if (activeTab === targetId && previousTab && previousTab !== activeTab) {
+      setTab(previousTab);
+    } else {
+      setTab(targetId);
+    }
+  };
 
-  for (const tab of primaryTabs) {
+  primaryTabs.forEach((tab, index) => {
     const button = document.createElement("button");
-    button.className = "sidebar__item reveal-outline";
+    button.className = tab.disabled ? "sidebar__item" : "sidebar__item reveal-outline";
     button.type = "button";
+    if (tab.disabled) {
+      button.disabled = true;
+    } else if (index < 9) {
+      button.dataset.tooltip = t("open");
+      button.dataset.shortcut = String(index + 1);
+    }
     if (tab.icon) {
       const iconEl = document.createElement("span");
       iconEl.className = "sidebar__icon";
@@ -245,14 +263,18 @@ if (app) {
       button.appendChild(iconEl);
     }
     button.append(document.createTextNode(tab.label));
-    button.addEventListener("click", () => setTab(tab.id));
+    if (!tab.disabled) {
+      button.addEventListener("click", () => setTab(tab.id));
+    }
     tabButtons.set(tab.id, button);
     sidebar.appendChild(button);
-  }
+  });
 
   const settingsBtn = document.createElement("button");
   settingsBtn.className = "sidebar__item reveal-outline";
   settingsBtn.type = "button";
+  settingsBtn.dataset.tooltip = t("open");
+  settingsBtn.dataset.shortcut = "~";
   const settingsIcon = document.createElement("span");
   settingsIcon.className = "sidebar__icon";
   settingsIcon.setAttribute("aria-hidden", "true");
@@ -1236,6 +1258,16 @@ if (app) {
     } else if (is("KeyR") && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
       event.preventDefault();
       transport.querySelector<HTMLElement>(".transport-shuffle")?.click();
+    } else if (!event.repeat && is("Backquote")) {
+      event.preventDefault();
+      toggleTab("settings");
+    } else if (!event.repeat && /^Digit[1-9]$/.test(code)) {
+      const index = Number(code.slice(5)) - 1;
+      const tab = primaryTabs[index];
+      if (tab && !tab.disabled) {
+        event.preventDefault();
+        toggleTab(tab.id);
+      }
     }
   };
   window.addEventListener("keydown", onKeyDown, true);

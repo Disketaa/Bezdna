@@ -92,6 +92,13 @@ hl,
   font-weight: 600;
 }
 
+.mask-icon {
+  flex-shrink: 0;
+  background-color: currentColor;
+  -webkit-mask: center / contain no-repeat;
+  mask: center / contain no-repeat;
+}
+
 .section-divider:not(:empty) {
   display: flex;
   align-items: center;

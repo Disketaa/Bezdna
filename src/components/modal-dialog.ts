@@ -24,7 +24,7 @@ template.innerHTML = `
     <span class="modal-dialog__reveal reveal-outline" aria-hidden="true"></span>
     <header class="modal-dialog__header">
       <div class="modal-dialog__heading">
-        <span class="modal-dialog__icon" aria-hidden="true"></span>
+        <span class="modal-dialog__icon mask-icon" aria-hidden="true"></span>
         <span class="modal-dialog__subtitle"></span>
         <h2 class="modal-dialog__title"></h2>
       </div>

@@ -18,7 +18,6 @@ export interface ChangelogSection {
 }
 
 export interface ChangelogContent {
-  version?: string;
   screenshotUrl?: string;
   screenshotTitle?: string;
   sections?: ChangelogSection[];
@@ -82,9 +81,9 @@ export class ChangelogModal extends Component {
         this.dispatchEvent(new CustomEvent("modal-close", { bubbles: true }));
       });
       this.appendChild(this.dialog);
+      this.renderContent();
     }
 
-    this.renderContent();
     this.syncOpenState();
   }
 
@@ -137,8 +136,8 @@ export class ChangelogModal extends Component {
       if (section.icon) {
         const iconEl = document.createElement("span");
         iconEl.className = section.iconRotate
-          ? "changelog-modal__section-icon changelog-modal__section-icon--plus"
-          : "changelog-modal__section-icon";
+          ? "changelog-modal__section-icon mask-icon changelog-modal__section-icon--plus"
+          : "changelog-modal__section-icon mask-icon";
         iconEl.setAttribute("aria-hidden", "true");
         const mask = `url("${section.icon}")`;
         iconEl.style.maskImage = mask;

@@ -1,7 +1,4 @@
 .changelog-modal__hero {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
   width: 100%;
   flex-shrink: 0;
   border-radius: var(--radius-md);
@@ -29,27 +26,6 @@
   height: auto;
 }
 
-.changelog-modal__hero-caption {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  width: 100%;
-  padding: var(--space-3) var(--space-4);
-  background: linear-gradient(
-    to top,
-    color-mix(in srgb, var(--color-vinyl-base) 88%, transparent),
-    transparent
-  );
-}
-
-.changelog-modal__hero-title {
-  font-size: var(--font-size-body);
-  font-weight: 600;
-  color: var(--color-primary);
-}
-
 .changelog-modal__sections {
   display: flex;
   flex-direction: column;
@@ -65,14 +41,6 @@
 .changelog-modal__section-icon {
   width: var(--space-3);
   height: var(--space-3);
-  flex-shrink: 0;
-  background-color: currentColor;
-  mask-position: center;
-  mask-repeat: no-repeat;
-  mask-size: contain;
-  -webkit-mask-position: center;
-  -webkit-mask-repeat: no-repeat;
-  -webkit-mask-size: contain;
 }
 
 .changelog-modal__section-icon--plus {

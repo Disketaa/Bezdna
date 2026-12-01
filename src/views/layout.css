@@ -47,9 +47,14 @@
   transition: background-color var(--motion-base) var(--ease-standard);
 }
 
-.sidebar__item:hover {
+.sidebar__item:not(:disabled):hover {
   background: var(--color-interaction-translucent);
   color: var(--color-primary);
+}
+
+.sidebar__item:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .sidebar__item--active {
