@@ -1,5 +1,7 @@
 import { Component } from "../core/component";
 import { getLanguage, setLanguage, t } from "../core/i18n";
+import { syncScrollFade } from "../core/scroll-fade";
+import { animateHeightFrom, animatePositionFrom, animateRiseIn } from "../core/page-transition";
 import {
   player,
   type AudioSettings,
@@ -7,6 +9,15 @@ import {
   type YandexAuthStatus,
 } from "../core/ipc";
 import "./settings-view.css";
+import "../styles/scroll-fade.css";
+import "../styles/glint.css";
+import "../styles/confirmation.css";
+import "../styles/surface-button.css";
+import { renderSettingsFields, renderSettingsHeading, settingsSections } from "./settings-fields";
+import { matchesSettingsSearch } from "./settings-search";
+import { getAppearanceSettings, saveAppearanceSettings } from "../core/appearance-settings";
+import { createConfirmation } from "../core/confirmation";
+import { chevronUp } from "../components/chevron";
 
 const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
   normalization_enabled: true,
@@ -17,83 +28,29 @@ const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
   ceiling_dbtp: -1,
 };
 
-const TARGET_PRESETS = [
-  { label: t("quiet"), lufs: -19, caption: t("quietLufs") },
-  { label: t("balanced"), lufs: -14, caption: t("balancedLufs") },
-  { label: t("loud"), lufs: -11, caption: t("loudLufs") },
-] as const;
-
+const COLLAPSED_SECTIONS_KEY = "bezdna:settings-collapsed-sections";
 const template = document.createElement("template");
 template.innerHTML = `
-  <div class="settings-view">
-    <h2 class="settings-view__title">${t("language")}</h2>
-    <div class="settings-view__section">
-      <label class="settings-view__label" for="interface-language">${t("language")}</label>
-      <select id="interface-language" class="settings-view__input">
-        <option value="ru">${t("russian")}</option>
-        <option value="en">${t("english")}</option>
-      </select>
-    </div>
-    <h2 class="settings-view__title">${t("audio")}</h2>
+  <div class="settings-view reveal-outline">
+    ${renderSettingsFields()}
 
-    <div class="settings-view__section">
-      <div class="settings-view__toggle-row">
-        <div class="settings-view__toggle-copy">
-          <label class="settings-view__label" for="audio-norm-toggle">${t("normalization")}</label>
-          <span class="settings-view__hint">${t("normalizationHint")}</span>
-        </div>
-        <input id="audio-norm-toggle" class="settings-view__switch" type="checkbox" checked />
-      </div>
-
-      <div class="settings-view__field">
-        <span class="settings-view__label">${t("target")}</span>
-        <div class="settings-view__segmented" role="radiogroup" aria-label="${t("target")}">
-          <button type="button" class="settings-view__seg-btn" data-lufs="-19">
-            <span>${t("quiet")}</span>
-            <span class="settings-view__seg-sub">${t("quietLufs")}</span>
-          </button>
-          <button type="button" class="settings-view__seg-btn" data-lufs="-14">
-            <span>${t("balanced")}</span>
-            <span class="settings-view__seg-sub">${t("balancedLufs")}</span>
-          </button>
-          <button type="button" class="settings-view__seg-btn" data-lufs="-11">
-            <span>${t("loud")}</span>
-            <span class="settings-view__seg-sub">${t("loudLufs")}</span>
-          </button>
-        </div>
-      </div>
-
-      <div class="settings-view__field">
-        <span class="settings-view__label">${t("strength")}</span>
-        <div class="settings-view__segmented" role="radiogroup" aria-label="${t("strength")}">
-          <button type="button" class="settings-view__seg-btn settings-view__strength-btn" data-strength="1">
-            <span>100%</span>
-            <span class="settings-view__seg-sub">${t("full")}</span>
-          </button>
-          <button type="button" class="settings-view__seg-btn settings-view__strength-btn" data-strength="0.5">
-            <span>50%</span>
-            <span class="settings-view__seg-sub">${t("gentle")}</span>
-          </button>
-          <button type="button" class="settings-view__seg-btn settings-view__strength-btn" data-strength="0.25">
-            <span>25%</span>
-            <span class="settings-view__seg-sub">${t("subtle")}</span>
-          </button>
-        </div>
-      </div>
-
-      <div class="settings-view__toggle-row">
-        <div class="settings-view__toggle-copy">
-          <label class="settings-view__label" for="audio-clip-toggle">${t("clipping")}</label>
-          <span class="settings-view__hint">${t("clippingHint")}</span>
-        </div>
-        <input id="audio-clip-toggle" class="settings-view__switch" type="checkbox" checked />
-      </div>
-    </div>
-
-    <h2 class="settings-view__title">${t("services")}</h2>
-    <div class="settings-view__section">
-      <span class="settings-view__label">${t("yandexMusic")}</span>
-      <span class="settings-view__hint" id="yandex-status" role="status">${t("checking")}</span>
+    <div class="settings-view__section" data-section="services" data-search-keys="services">
+      ${renderSettingsHeading("services", "services")}
+      <div class="settings-view__section-body" id="settings-section-services"><div class="settings-view__section-content">
+      <div class="settings-view__services-group">
+      <button type="button" class="settings-view__toggle-row settings-view__language settings-view__services-toggle" aria-expanded="true" aria-controls="settings-main-services" data-tooltip="${t("collapseSection")}" data-tooltip-persist data-tooltip-anchor=".settings-view__switch-chevron">
+        <span class="settings-view__label">${t("services")}</span>
+        ${chevronUp("settings-view__switch-chevron")}
+      </button>
+      <div class="settings-view__section-body" id="settings-main-services"><div class="settings-view__section-content">
+      <div class="settings-view__field settings-view__entry" data-enabled-by="main-services" data-search-keys="services yandexMusic">
+      <button type="button" id="yandex-action" class="settings-view__toggle-row settings-view__language settings-view__service" disabled>
+        <span class="settings-view__toggle-copy">
+          <span class="settings-view__label" data-text="${t("yandexMusic")}">${t("yandexMusic")}</span>
+          <span class="settings-view__hint" id="yandex-status" role="status">${t("checking")}</span>
+        </span>
+        <span class="settings-view__language-value settings-view__confirmation-value"><span class="confirmation-label">${t("connect")}</span><span class="confirmation-prompt" aria-hidden="true">${t("confirmDisconnect")}</span></span>
+      </button>
       <div id="yandex-code" class="settings-view__field" hidden>
         <div class="settings-view__yandex-instruction">
           <span class="settings-view__hint">${t("enterCode")}</span>
@@ -105,132 +62,225 @@ template.innerHTML = `
         </div>
         <span id="yandex-action-hint" class="settings-view__hint" role="status"></span>
       </div>
-      <div class="settings-view__row">
-        <button type="button" id="yandex-connect" class="settings-view__save">${t("connect")}</button>
-        <button type="button" id="yandex-disconnect" class="settings-view__clear">${t("disconnect")}</button>
       </div>
+      <div class="settings-view__field settings-view__entry" data-enabled-by="main-services" data-search-keys="services token tokenOptional">
+        <button type="button" id="listenbrainz-action" class="settings-view__toggle-row settings-view__language settings-view__service" disabled>
+          <span class="settings-view__toggle-copy">
+            <span class="settings-view__label" data-text="Listen Brainz">Listen Brainz</span>
+            <span class="settings-view__hint" id="listenbrainz-hint" role="status">${t("checking")}</span>
+          </span>
+          <span class="settings-view__language-value settings-view__confirmation-value"><span class="confirmation-label">${t("connect")}</span><span class="confirmation-prompt" aria-hidden="true">${t("confirmDisconnect")}</span></span>
+        </button>
+      </div>
+      </div></div></div>
+      <div class="settings-view__field settings-view__entry" data-search-keys="profile">
+        <span class="settings-view__label">${t("profile")}</span>
+        <span class="settings-view__stats"></span>
+      </div>
+      </div></div>
     </div>
-
-    <h2 class="settings-view__title">${t("discovery")}</h2>
-
-    <div class="settings-view__section">
-      <label class="settings-view__label" for="listenbrainz-token">${t("token")}</label>
-      <form id="listenbrainz-form" class="settings-view__row">
-        <input id="listenbrainz-token" class="settings-view__input" type="password" autocomplete="off" placeholder="${t("tokenPlaceholder")}" />
-        <button type="submit" id="listenbrainz-save" class="settings-view__save">${t("save")}</button>
-        <button type="button" id="listenbrainz-clear" class="settings-view__clear">${t("clear")}</button>
-      </form>
-      <span class="settings-view__hint" id="listenbrainz-hint"></span>
-    </div>
-
-    <div class="settings-view__section">
-      <span class="settings-view__label">${t("profile")}</span>
-      <span class="settings-view__stats"></span>
-    </div>
+    <div class="settings-view__empty" role="status" hidden>${t("noSettingsFound")}</div>
   </div>
 `;
 
 export class SettingsView extends Component {
-  private inputEl: HTMLInputElement | null = null;
-  private clearBtn: HTMLButtonElement | null = null;
   private hintEl: HTMLSpanElement | null = null;
   private statsEl: HTMLSpanElement | null = null;
 
-  private normToggle: HTMLInputElement | null = null;
-  private clipToggle: HTMLInputElement | null = null;
-  private targetBtns: HTMLButtonElement[] = [];
-  private strengthBtns: HTMLButtonElement[] = [];
-
   private audioSettings: AudioSettings = { ...DEFAULT_AUDIO_SETTINGS };
+  private appearanceSettings = getAppearanceSettings();
   private rendered = false;
   private yandexTimer: ReturnType<typeof setTimeout> | undefined;
   private yandexRequest = 0;
+  private yandexCanDisconnect = false;
+  private yandexConnected = false;
+  private confirmationResets: Array<() => void> = [];
+  private scrollObserver: ResizeObserver | null = null;
+  private sectionSetters = new Map<string, (expanded: boolean) => void>();
+  private collapsedSections: string[] = [];
+  private lastSearchQuery: string | null = null;
+  private servicesGroupExpanded = true;
+  private setServicesExpanded: ((expanded: boolean) => void) | null = null;
 
   override connectedCallback(): void {
     super.connectedCallback();
+    this.classList.add("scroll-container", "scroll-container--inset");
+    this.addEventListener("scroll", this.syncScrollFade, { passive: true });
+    this.scrollObserver = new ResizeObserver(this.syncScrollFade);
+    this.scrollObserver.observe(this);
+    const content = this.querySelector<HTMLElement>(".settings-view");
+    if (content) this.scrollObserver.observe(content);
+    this.syncScrollFade();
     void this.refreshYandex();
   }
 
   disconnectedCallback(): void {
     this.yandexRequest++;
+    this.confirmationResets.forEach((reset) => reset());
     clearTimeout(this.yandexTimer);
+    this.removeEventListener("scroll", this.syncScrollFade);
+    this.scrollObserver?.disconnect();
+    this.scrollObserver = null;
   }
+
+  private syncScrollFade = (): void => syncScrollFade(this);
 
   protected override render(): void {
     if (this.rendered) return;
     this.rendered = true;
     const fragment = template.content.cloneNode(true) as DocumentFragment;
     this.appendChild(fragment);
+    const servicesGroup = this.querySelector<HTMLElement>(".settings-view__services-group");
+    if (servicesGroup) this.querySelector<HTMLElement>('[data-section="language"] .settings-view__section-content')?.append(servicesGroup);
 
-    const language = this.querySelector<HTMLSelectElement>("#interface-language");
-    if (language) {
-      language.value = getLanguage();
-      language.addEventListener("change", () => setLanguage(language.value === "en" ? "en" : "ru"));
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(COLLAPSED_SECTIONS_KEY) ?? "[]");
+      if (Array.isArray(saved)) this.collapsedSections = saved.filter((value): value is string => typeof value === "string");
+    } catch {
+      // Storage may be unavailable or contain invalid data.
+    }
+    const servicesToggle = this.querySelector<HTMLButtonElement>(".settings-view__services-toggle");
+    const servicesBody = this.querySelector<HTMLElement>("#settings-main-services");
+    const setServicesExpanded = (expanded: boolean): void => {
+      servicesGroup?.classList.toggle("settings-view__section--collapsed", !expanded);
+      servicesToggle?.setAttribute("aria-expanded", String(expanded));
+      if (servicesToggle) servicesToggle.dataset.tooltip = t(expanded ? "collapseSection" : "expandSection");
+      if (servicesBody) servicesBody.inert = !expanded;
+    };
+    this.setServicesExpanded = setServicesExpanded;
+    this.servicesGroupExpanded = !this.collapsedSections.includes("main-services");
+    setServicesExpanded(this.servicesGroupExpanded);
+    servicesToggle?.addEventListener("click", () => {
+      if (!servicesBody) return;
+      const previousHeight = servicesBody.getBoundingClientRect().height;
+      servicesBody.getAnimations().forEach((animation) => animation.cancel());
+      this.servicesGroupExpanded = servicesToggle.getAttribute("aria-expanded") !== "true";
+      setServicesExpanded(this.servicesGroupExpanded);
+      animateHeightFrom(servicesBody, previousHeight);
+      this.collapsedSections = this.collapsedSections.filter((value) => value !== "main-services");
+      if (!this.servicesGroupExpanded) this.collapsedSections.push("main-services");
+      try {
+        localStorage.setItem(COLLAPSED_SECTIONS_KEY, JSON.stringify(this.collapsedSections));
+      } catch {
+        // Keep the current state when storage is unavailable.
+      }
+    });
+    for (const section of this.querySelectorAll<HTMLElement>(".settings-view__section[data-section]")) {
+      const id = section.dataset.section;
+      const button = section.querySelector<HTMLButtonElement>(".settings-view__section-toggle");
+      const body = section.querySelector<HTMLElement>(".settings-view__section-body");
+      if (!id || !button || !body) continue;
+      let animation: Animation | null = null;
+      const setExpanded = (expanded: boolean): void => {
+        section.classList.toggle("settings-view__section--collapsed", !expanded);
+        button.setAttribute("aria-expanded", String(expanded));
+        button.dataset.tooltip = t(expanded ? "collapseSection" : "expandSection");
+        body.inert = !expanded;
+      };
+      this.sectionSetters.set(id, setExpanded);
+      setExpanded(!this.collapsedSections.includes(id));
+      button.addEventListener("click", () => {
+        const previousHeight = body.getBoundingClientRect().height;
+        animation?.cancel();
+        const expanded = button.getAttribute("aria-expanded") !== "true";
+        setExpanded(expanded);
+        animation = animateHeightFrom(body, previousHeight);
+        if (expanded) {
+          const scrollIntoView = (): void => {
+            if (button.getAttribute("aria-expanded") !== "true" || section.hidden || this.hidden) return;
+            const viewport = this.getBoundingClientRect();
+            const bounds = section.getBoundingClientRect();
+            const offset = bounds.height > this.clientHeight
+              ? bounds.top - viewport.top
+              : Math.max(0, bounds.bottom - viewport.bottom);
+            if (Math.abs(offset) > 1) {
+              this.scrollBy({
+                top: offset,
+                behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+              });
+            }
+          };
+          if (animation) animation.addEventListener("finish", scrollIntoView, { once: true });
+          else scrollIntoView();
+        }
+        this.collapsedSections = this.collapsedSections.filter((value) => value !== id);
+        if (!expanded) this.collapsedSections.push(id);
+        try {
+          localStorage.setItem(COLLAPSED_SECTIONS_KEY, JSON.stringify(this.collapsedSections));
+        } catch {
+          // Keep the current state when storage is unavailable.
+        }
+      });
     }
 
-    this.inputEl = this.querySelector<HTMLInputElement>("#listenbrainz-token");
-    this.clearBtn = this.querySelector<HTMLButtonElement>("#listenbrainz-clear");
+    const language = this.querySelector<HTMLButtonElement>("#interface-language");
+    if (language) {
+      const field = settingsSections.flatMap((section) => section.fields).find((item) => item.type === "language");
+      const value = language.querySelector<HTMLElement>(".settings-view__language-current");
+      const current = getLanguage();
+      const option = field?.options.find((item) => item.value === current);
+      if (value && option) value.textContent = t(option.label);
+      language.addEventListener("click", () => setLanguage(current === "en" ? "ru" : "en"));
+    }
+
     this.hintEl = this.querySelector<HTMLSpanElement>("#listenbrainz-hint");
     this.statsEl = this.querySelector<HTMLSpanElement>(".settings-view__stats");
 
-    this.normToggle = this.querySelector<HTMLInputElement>("#audio-norm-toggle");
-    this.clipToggle = this.querySelector<HTMLInputElement>("#audio-clip-toggle");
-    this.targetBtns = Array.from(
-      this.querySelectorAll<HTMLButtonElement>(".settings-view__seg-btn[data-lufs]"),
-    );
-    this.strengthBtns = Array.from(
-      this.querySelectorAll<HTMLButtonElement>(".settings-view__strength-btn"),
-    );
-
-    this.normToggle?.addEventListener("change", () => {
-      this.audioSettings.normalization_enabled = Boolean(this.normToggle?.checked);
-      this.renderAudioSettings();
-      void this.persistAudioSettings();
-    });
-
-    this.clipToggle?.addEventListener("change", () => {
-      this.audioSettings.prevent_clipping = Boolean(this.clipToggle?.checked);
-      this.renderAudioSettings();
-      void this.persistAudioSettings();
-    });
-
-    for (const btn of this.targetBtns) {
-      btn.addEventListener("click", () => {
-        const lufs = Number(btn.dataset.lufs);
-        if (!Number.isFinite(lufs)) return;
-        this.audioSettings.target_lufs = lufs;
-        this.renderAudioSettings();
-        void this.persistAudioSettings();
-      });
+    for (const section of settingsSections) {
+      for (const field of section.fields) {
+        if (field.type === "toggle") {
+          const input = this.querySelector<HTMLInputElement>(`[data-audio-key="${field.key}"]`);
+          input?.addEventListener("change", () => {
+            input.classList.add("settings-view__switch--animated");
+            this.audioSettings[field.key] = input.checked;
+            this.renderAudioSettings(true);
+            void this.persistAudioSettings();
+          });
+        } else if (field.type === "appearance-toggle") {
+          const input = this.querySelector<HTMLInputElement>(`[data-appearance-key="${field.key}"]`);
+          if (input) {
+            this.renderToggle(input, this.appearanceSettings[field.key]);
+            input.addEventListener("change", () => {
+              input.classList.add("settings-view__switch--animated");
+              this.appearanceSettings[field.key] = input.checked;
+              this.renderToggle(input, input.checked);
+              this.searchSettings(this.lastSearchQuery ?? "", true, true);
+              saveAppearanceSettings(this.appearanceSettings);
+              this.dispatchEvent(new CustomEvent("appearance-changed", { detail: { ...this.appearanceSettings }, bubbles: true }));
+            });
+          }
+        } else if (field.type === "segmented") {
+          for (const button of this.querySelectorAll<HTMLButtonElement>(`button[data-audio-key="${field.key}"]`)) {
+            button.addEventListener("click", () => {
+              const value = Number(button.dataset.value);
+              if (!Number.isFinite(value)) return;
+              this.audioSettings[field.key] = value;
+              this.renderAudioSettings();
+              void this.persistAudioSettings();
+            });
+          }
+        }
+      }
     }
 
-    for (const btn of this.strengthBtns) {
-      btn.addEventListener("click", () => {
-        const strength = Number(btn.dataset.strength);
-        if (!Number.isFinite(strength)) return;
-        this.audioSettings.normalization_strength = strength;
-        this.renderAudioSettings();
-        void this.persistAudioSettings();
+    for (const id of ["listenbrainz-action", "yandex-action"]) {
+      const action = this.querySelector<HTMLButtonElement>(`#${id}`);
+      if (!action) continue;
+      const confirmation = createConfirmation((confirming) => {
+        action.classList.toggle("is-confirming", confirming);
+        const label = confirming ? t("confirmDisconnect") : action.dataset.actionLabel ?? t("disconnect");
+        action.setAttribute("aria-label", `${id === "yandex-action" ? t("yandexMusic") : "Listen Brainz"}: ${label}`);
+      });
+      this.confirmationResets.push(confirmation.reset);
+      action.addEventListener("blur", confirmation.reset);
+      action.addEventListener("click", () => {
+        if (id === "yandex-action") {
+          if (!this.yandexConnected || confirmation.confirm()) void this.changeYandex(!this.yandexCanDisconnect);
+        } else if (confirmation.confirm()) {
+          void this.saveToken(null);
+        }
       });
     }
-
-    this.querySelector<HTMLFormElement>("#listenbrainz-form")?.addEventListener("submit", (event) => {
-      event.preventDefault();
-      const value = this.inputEl?.value.trim() ?? "";
-      if (!value) return;
-      void this.saveToken(value);
-    });
-
-    this.clearBtn?.addEventListener("click", () => {
-      void this.saveToken(null);
-    });
-
-    this.querySelector<HTMLButtonElement>("#yandex-connect")?.addEventListener("click", () => {
-      void this.changeYandex(true);
-    });
-    this.querySelector<HTMLButtonElement>("#yandex-disconnect")?.addEventListener("click", () => {
-      void this.changeYandex(false);
-    });
     this.querySelector<HTMLAnchorElement>("#yandex-url")?.addEventListener("click", (event) => {
       event.preventDefault();
       void player.yandexAuthOpenBrowser().catch(() => {
@@ -250,7 +300,7 @@ export class SettingsView extends Component {
   private async changeYandex(connect: boolean): Promise<void> {
     clearTimeout(this.yandexTimer);
     const request = ++this.yandexRequest;
-    const button = this.querySelector<HTMLButtonElement>(connect ? "#yandex-connect" : "#yandex-disconnect");
+    const button = this.querySelector<HTMLButtonElement>("#yandex-action");
     if (button) button.disabled = true;
     try {
       const status = await (connect ? player.yandexAuthStart() : player.yandexAuthDisconnect());
@@ -294,8 +344,7 @@ export class SettingsView extends Component {
     const code = this.querySelector<HTMLElement>("#yandex-code");
     const link = this.querySelector<HTMLAnchorElement>("#yandex-url");
     const userCode = this.querySelector<HTMLInputElement>("#yandex-user-code");
-    const connect = this.querySelector<HTMLButtonElement>("#yandex-connect");
-    const disconnect = this.querySelector<HTMLButtonElement>("#yandex-disconnect");
+    const action = this.querySelector<HTMLButtonElement>("#yandex-action");
     if (message) {
       const labels = { idle: "authIdle", starting: "authStarting", pending: "authPending", connected: "authConnected" } as const;
       message.textContent = status.status === "error" ? status.message : t(labels[status.status]);
@@ -310,10 +359,21 @@ export class SettingsView extends Component {
       const hint = this.querySelector<HTMLElement>("#yandex-action-hint");
       if (hint) hint.textContent = "";
     }
-    if (connect) connect.disabled = status.status === "starting" || status.status === "pending" || status.status === "connected";
-    if (disconnect) {
-      disconnect.disabled = status.status === "idle";
-      disconnect.textContent = t(status.status === "starting" || status.status === "pending" ? "cancelDisconnect" : "disconnect");
+    this.yandexConnected = status.status === "connected";
+    this.yandexCanDisconnect = status.status === "starting" || status.status === "pending" || this.yandexConnected;
+    if (action) {
+      action.disabled = false;
+      action.classList.toggle("is-connected", status.status === "connected");
+      action.querySelector(".settings-view__label")?.classList.toggle("glint-text", status.status === "connected");
+      const label = status.status === "starting" || status.status === "pending"
+        ? t("cancelDisconnect")
+        : t(this.yandexCanDisconnect ? "disconnect" : "connect");
+      const value = action.querySelector<HTMLElement>(".confirmation-label");
+      action.dataset.actionLabel = label;
+      if (!action.classList.contains("is-confirming")) {
+        if (value) value.textContent = label;
+        action.setAttribute("aria-label", `${t("yandexMusic")}: ${label}`);
+      }
     }
     clearTimeout(this.yandexTimer);
     if (status.status === "starting" || status.status === "pending") {
@@ -335,26 +395,92 @@ export class SettingsView extends Component {
     }
   }
 
-  private renderAudioSettings(): void {
-    const s = this.audioSettings;
-    if (this.normToggle) this.normToggle.checked = s.normalization_enabled;
-    if (this.clipToggle) this.clipToggle.checked = s.prevent_clipping;
-
-    for (const btn of this.targetBtns) {
-      const lufs = Number(btn.dataset.lufs);
-      const isActive = Math.abs(lufs - s.target_lufs) < 0.5;
-      btn.classList.toggle("is-active", isActive);
-      btn.setAttribute("aria-pressed", String(isActive));
-      btn.disabled = !s.normalization_enabled;
+  private renderAudioSettings(animate = false): void {
+    for (const section of settingsSections) {
+      for (const field of section.fields) {
+        if (field.type === "toggle") {
+          const input = this.querySelector<HTMLInputElement>(`[data-audio-key="${field.key}"]`);
+          if (input) this.renderToggle(input, this.audioSettings[field.key]);
+        } else if (field.type === "segmented") {
+          for (const button of this.querySelectorAll<HTMLButtonElement>(`button[data-audio-key="${field.key}"]`)) {
+            const active = Math.abs(Number(button.dataset.value) - this.audioSettings[field.key]) < field.tolerance;
+            button.classList.toggle("is-active", active);
+            button.setAttribute("aria-pressed", String(active));
+            button.disabled = field.enabledBy ? !this.audioSettings[field.enabledBy] : false;
+          }
+        }
+      }
     }
+    this.searchSettings(this.lastSearchQuery ?? "", true, animate);
+  }
 
-    for (const btn of this.strengthBtns) {
-      const strength = Number(btn.dataset.strength);
-      const isActive = Math.abs(strength - s.normalization_strength) < 0.05;
-      btn.classList.toggle("is-active", isActive);
-      btn.setAttribute("aria-pressed", String(isActive));
-      btn.disabled = !s.normalization_enabled;
+  private renderToggle(input: HTMLInputElement, checked: boolean): void {
+    input.checked = checked;
+    const control = input.closest<HTMLElement>(".settings-view__toggle-row");
+    if (control) {
+      const expandable = Boolean(control.querySelector(".settings-view__switch-chevron"));
+      control.dataset.tooltip = t(expandable ? (checked ? "collapseSection" : "expandSection") : (checked ? "disable" : "enable"));
+      control.querySelector(".settings-view__label")?.classList.toggle("glint-text", checked && !expandable);
     }
+  }
+
+  searchSettings(query: string, force = false, animate = true): void {
+    if (!force && query === this.lastSearchQuery) return;
+    this.lastSearchQuery = query;
+    const container = this.querySelector<HTMLElement>(".settings-view");
+    const elements = Array.from(this.querySelectorAll<HTMLElement>(".settings-view__section-toggle, .settings-view__entry, .settings-view__empty"));
+    const positions = new Map<HTMLElement, number>();
+    for (const element of elements) {
+      if (element.getClientRects().length) positions.set(element, element.getBoundingClientRect().top);
+      element.getAnimations().forEach((animation) => animation.cancel());
+    }
+    const previousHeight = container?.getBoundingClientRect().height ?? 0;
+    container?.getAnimations().forEach((animation) => animation.cancel());
+    const searching = Boolean(query.trim());
+    let hasResults = false;
+    for (const section of this.querySelectorAll<HTMLElement>(".settings-view__section[data-section]")) {
+      const id = section.dataset.section;
+      const sectionMatch = searching && matchesSettingsSearch(query, section.dataset.searchKeys ?? "");
+      let hasMatches = false;
+      for (const entry of section.querySelectorAll<HTMLElement>(".settings-view__entry[data-search-keys]")) {
+        const dependency = entry.dataset.enabledBy;
+        const enabled = !dependency || dependency === "main-services" || Boolean(
+          dependency in this.appearanceSettings
+            ? this.appearanceSettings[dependency as keyof typeof this.appearanceSettings]
+            : this.audioSettings[dependency as keyof AudioSettings],
+        );
+        const matches = enabled && (!searching || sectionMatch || matchesSettingsSearch(query, `${section.dataset.searchKeys ?? ""} ${entry.dataset.searchKeys ?? ""}`));
+        entry.hidden = !matches;
+        if (matches) hasMatches = true;
+      }
+      const servicesGroup = section.querySelector<HTMLElement>(".settings-view__services-group");
+      if (servicesGroup) {
+        const servicesMatch = Boolean(servicesGroup.querySelector(".settings-view__entry:not([hidden])"));
+        servicesGroup.hidden = !servicesMatch;
+        this.setServicesExpanded?.(searching ? servicesMatch : this.servicesGroupExpanded);
+      }
+      section.hidden = !hasMatches;
+      if (hasMatches) hasResults = true;
+      if (id) this.sectionSetters.get(id)?.(searching ? hasMatches : !this.collapsedSections.includes(id));
+    }
+    const empty = this.querySelector<HTMLElement>(".settings-view__empty");
+    if (empty) empty.hidden = hasResults;
+    if (animate && container && container.isConnected && !this.hidden) {
+      const animation = animateHeightFrom(container, previousHeight);
+      if (animation) {
+        container.style.overflow = "hidden";
+        const clearOverflow = (): void => { container.style.overflow = ""; };
+        animation.addEventListener("finish", clearOverflow, { once: true });
+        animation.addEventListener("cancel", clearOverflow, { once: true });
+      }
+    }
+    for (const element of animate && !this.hidden ? elements : []) {
+      if (!element.getClientRects().length) continue;
+      const previousTop = positions.get(element);
+      if (previousTop === undefined) animateRiseIn(element);
+      else animatePositionFrom(element, previousTop);
+    }
+    this.syncScrollFade();
   }
 
   private async persistAudioSettings(): Promise<void> {
@@ -369,7 +495,6 @@ export class SettingsView extends Component {
   private async saveToken(token: string | null): Promise<void> {
     try {
       const snap = await player.setListenBrainzToken(token);
-      if (this.inputEl) this.inputEl.value = "";
       this.applySnapshot(snap);
       this.dispatchEvent(
         new CustomEvent("settings-updated", {
@@ -389,13 +514,24 @@ export class SettingsView extends Component {
         ? t("tokenActive", { hint: snap.token_hint ?? t("configured") })
         : t("tokenOptional");
     }
+    const action = this.querySelector<HTMLButtonElement>("#listenbrainz-action");
+    if (action) {
+      action.disabled = !snap.has_optional_token;
+      action.classList.toggle("is-connected", snap.has_optional_token);
+      action.querySelector(".settings-view__label")?.classList.toggle("glint-text", snap.has_optional_token);
+      const label = t(snap.has_optional_token ? "disconnect" : "connect");
+      const value = action.querySelector<HTMLElement>(".confirmation-label");
+      action.dataset.actionLabel = label;
+      if (!action.classList.contains("is-confirming")) {
+        if (value) value.textContent = label;
+        action.setAttribute("aria-label", `Listen Brainz: ${label}`);
+      }
+    }
     if (this.statsEl) {
       this.statsEl.textContent = t("stats", { liked: snap.liked_tracks, disliked: snap.disliked_tracks, artists: snap.known_artists, plays: snap.listening_events, days: snap.cooldown_days });
     }
   }
 }
-
-export { TARGET_PRESETS };
 
 if (!customElements.get("settings-view")) {
   customElements.define("settings-view", SettingsView);

@@ -1,4 +1,5 @@
 import searchUrl from "../assets/icons/search.svg?url";
+import settingsUrl from "../assets/icons/settings.svg?url";
 import { Component } from "../core/component";
 import { t } from "../core/i18n";
 import "./search-input.css";
@@ -37,8 +38,13 @@ export class SearchInput extends Component {
     this.clearBtn = this.querySelector<HTMLButtonElement>(".search-input__clear");
 
     if (this.iconEl) {
-      this.iconEl.style.maskImage = `url("${searchUrl}")`;
-      this.iconEl.style.webkitMaskImage = `url("${searchUrl}")`;
+      const icon = this.hasAttribute("settings") ? settingsUrl : searchUrl;
+      this.iconEl.style.maskImage = `url("${icon}")`;
+      this.iconEl.style.webkitMaskImage = `url("${icon}")`;
+    }
+    if (this.input && this.hasAttribute("settings")) {
+      this.input.placeholder = t("searchSettings");
+      this.input.setAttribute("aria-label", t("searchSettings"));
     }
 
     this.boxEl?.addEventListener("click", (event) => {
@@ -65,7 +71,7 @@ export class SearchInput extends Component {
       delete this.boxEl.dataset.tooltip;
       delete this.boxEl.dataset.shortcut;
     } else {
-      this.boxEl.dataset.tooltip = t("searchTracks");
+      this.boxEl.dataset.tooltip = t(this.hasAttribute("settings") ? "searchSettings" : "searchTracks");
       this.boxEl.dataset.shortcut = t("searchKeys");
     }
   }

@@ -15,7 +15,7 @@ export function initRevealOutline(): () => void {
   const flush = (): void => {
     rafId = 0;
     const targets = document.querySelectorAll<HTMLElement>(REVEAL_SELECTOR);
-    if (!pointerActive) {
+    if (!pointerActive || document.documentElement.hasAttribute("data-no-reveal")) {
       for (const el of targets) {
         if (activeState.get(el)) {
           activeState.set(el, false);
@@ -63,7 +63,7 @@ export function initRevealOutline(): () => void {
     pointerX = event.clientX;
     pointerY = event.clientY;
     pointerActive = true;
-    schedule();
+    if (!document.documentElement.hasAttribute("data-no-reveal")) schedule();
   };
 
   const onPointerLeave = (): void => {
@@ -73,7 +73,7 @@ export function initRevealOutline(): () => void {
   };
 
   const onScroll = (): void => {
-    if (pointerActive) {
+    if (pointerActive && !document.documentElement.hasAttribute("data-no-reveal")) {
       schedule();
     }
   };
@@ -82,6 +82,8 @@ export function initRevealOutline(): () => void {
   document.addEventListener("pointerleave", onPointerLeave);
   window.addEventListener("blur", onPointerLeave);
   window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+  const observer = new MutationObserver(schedule);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-no-reveal"] });
 
   return () => {
     if (rafId) {
@@ -92,5 +94,6 @@ export function initRevealOutline(): () => void {
     document.removeEventListener("pointerleave", onPointerLeave);
     window.removeEventListener("blur", onPointerLeave);
     window.removeEventListener("scroll", onScroll, true);
+    observer.disconnect();
   };
 }

@@ -74,7 +74,7 @@ interface BakedCover {
   ambientColors: Rgb[];
 }
 
-function buildBandLayers(img: HTMLImageElement): BakedCover {
+function buildBandLayers(img: HTMLImageElement, blur: boolean): BakedCover {
   const work = document.createElement("canvas");
   work.width = LAYER_SIZE;
   work.height = LAYER_SIZE;
@@ -224,9 +224,11 @@ function buildBandLayers(img: HTMLImageElement): BakedCover {
       ctx.save();
       ctx.globalAlpha = 0.65;
       ctx.drawImage(scratch, 0, 0);
-      ctx.filter = "blur(3px)";
-      ctx.globalAlpha = 0.75;
-      ctx.drawImage(scratch, 0, 0);
+      if (blur) {
+        ctx.filter = "blur(3px)";
+        ctx.globalAlpha = 0.75;
+        ctx.drawImage(scratch, 0, 0);
+      }
       ctx.restore();
     } else {
       ctx.putImageData(imgData, 0, 0);
@@ -254,6 +256,9 @@ export class AlbumCover extends Component {
   private peaksCanvas: HTMLCanvasElement | null = null;
   private peaksCtx: CanvasRenderingContext2D | null = null;
   private spin: Animation | null = null;
+  private coverFlash = true;
+  private vinylSpin = true;
+  private blurEnabled = true;
   private spinRate = 0;
 
   private bandLayers: HTMLCanvasElement[] = [];
@@ -386,7 +391,7 @@ export class AlbumCover extends Component {
 
     const active = this.envelope.step(dt, COVER_ENVELOPE);
     const spinning = this.stepSpinRate(dt);
-    this.drawPeaks();
+    if (this.coverFlash) this.drawPeaks();
     this.updateGlow();
 
     if (active || spinning || (this.playing && this.hasCover)) {
@@ -398,6 +403,11 @@ export class AlbumCover extends Component {
 
   private stepSpinRate(dt: number): boolean {
     if (!this.spin) return false;
+    if (!this.vinylSpin) {
+      this.spinRate = 0;
+      this.spin.pause();
+      return false;
+    }
     const tLow = this.envelope.target[0] ?? 0;
     const tMid = this.envelope.target[1] ?? 0;
     const tHigh = ((this.envelope.target[2] ?? 0) + (this.envelope.target[3] ?? 0)) * 0.5;
@@ -434,7 +444,7 @@ export class AlbumCover extends Component {
   }
 
   private updateGlow(): void {
-    const reduced = prefersReducedMotion();
+    const reduced = prefersReducedMotion() || !this.coverFlash;
     const glow = reduced
       ? 0
       : computeBreathGlow(this.envelope, this.breathPhase, this.playing);
@@ -530,6 +540,33 @@ export class AlbumCover extends Component {
     this.updateGlow();
   }
 
+  setAppearance(coverFlash: boolean, vinylSpin: boolean): void {
+    this.coverFlash = coverFlash;
+    this.vinylSpin = vinylSpin;
+    this.toggleAttribute("data-no-cover-flash", !coverFlash);
+    if (!vinylSpin) {
+      this.spinRate = 0;
+      this.spin?.pause();
+    }
+    this.updateGlow();
+    this.applyPlaying();
+  }
+
+  setBlurEnabled(enabled: boolean): void {
+    if (this.blurEnabled === enabled) return;
+    this.blurEnabled = enabled;
+    const src = this.builtSrc;
+    if (!src) return;
+    const buildId = ++this.layerBuildId;
+    void loadCoverImage(src).then((img) => {
+      if (buildId !== this.layerBuildId) return;
+      const baked = buildBandLayers(img, this.blurEnabled);
+      this.bandLayers = baked.layers;
+      this.ambientColors = baked.ambientColors;
+      if (this.coverFlash) this.drawPeaks();
+    }).catch(() => {});
+  }
+
   setVisualVisible(visible: boolean): void {
     if (!visible) {
       if (this.peaksRaf) cancelAnimationFrame(this.peaksRaf);
@@ -589,7 +626,7 @@ export class AlbumCover extends Component {
         void loadCoverImage(src)
           .then((img) => {
             if (buildId !== this.layerBuildId) return;
-            const baked = buildBandLayers(img);
+            const baked = buildBandLayers(img, this.blurEnabled);
             this.bandLayers = baked.layers;
             this.ambientColors = baked.ambientColors;
           })

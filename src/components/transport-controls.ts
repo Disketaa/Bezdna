@@ -1,4 +1,5 @@
 import playUrl from "../assets/icons/play.svg?url";
+import pauseUrl from "../assets/icons/pause.svg?url";
 import nextUrl from "../assets/icons/skip_next.svg?url";
 import prevUrl from "../assets/icons/skip_previous.svg?url";
 import shuffleUrl from "../assets/icons/shuffle.svg?url";
@@ -39,6 +40,7 @@ export class TransportControls extends Component {
   private shuffle: HTMLElement | null = null;
   private repeat: HTMLElement | null = null;
   private playing = false;
+  private spectrumEnabled = true;
   private glowLoop = new GlowEnvelopeLoop(
     (glow, reduced) => applyAmbientGlow(this.glowEl, glow, this.playing, reduced),
     DEFAULT_GLOW_ENVELOPE,
@@ -111,9 +113,10 @@ export class TransportControls extends Component {
     if (!this.toggle) return;
     this.glowLoop.setPlaying(this.playing);
     this.toggle.setAttribute("label", t(this.playing ? "pause" : "play"));
-    this.toggle.setAttribute("icon", playUrl);
+    this.toggle.setAttribute("icon", this.playing && !this.spectrumEnabled ? pauseUrl : playUrl);
+    this.toggle.toggleAttribute("data-static-pause", !this.spectrumEnabled);
     this.toggle.toggleAttribute("toggled", this.playing);
-    if (this.playing) {
+    if (this.playing && this.spectrumEnabled) {
       if (!this.spectrum) {
         const button = this.toggle.querySelector<HTMLButtonElement>(".icon-button");
         if (!button) return;
@@ -131,6 +134,15 @@ export class TransportControls extends Component {
     const el =
       which === "toggle" ? this.toggle : which === "prev" ? this.prev : this.next;
     if (!el?.hasAttribute("disabled")) animatePress(el);
+  }
+
+  setSpectrumEnabled(enabled: boolean): void {
+    this.spectrumEnabled = enabled;
+    this.sync();
+  }
+
+  setFlashEnabled(enabled: boolean): void {
+    this.glowLoop.setEnabled(enabled);
   }
 
   setNavigationAvailable(previous: boolean, next: boolean): void {

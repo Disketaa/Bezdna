@@ -3,6 +3,7 @@ import { t } from "../core/i18n";
 import { scrollDirectionFromKey, stepScroll, syncScrollFade } from "../core/scroll-fade";
 import { closeIcon } from "./close-icon";
 import "../styles/scroll-fade.css";
+import "../styles/surface-button.css";
 import "./modal-dialog.css";
 
 export interface ModalButtonOptions {
@@ -38,7 +39,7 @@ template.innerHTML = `
         ${closeIcon}
       </button>
     </header>
-    <div class="modal-dialog__body"></div>
+        <div class="modal-dialog__body scroll-container scroll-container--inset"></div>
     <footer class="modal-dialog__footer"></footer>
   </section>
 `;
@@ -48,8 +49,8 @@ export function createModalButton(options: ModalButtonOptions): HTMLButtonElemen
   button.type = "button";
   button.className =
     options.variant === "primary"
-      ? "modal-dialog__btn modal-dialog__btn--primary reveal-outline"
-      : "modal-dialog__btn reveal-outline";
+      ? "modal-dialog__btn surface-button modal-dialog__btn--primary reveal-outline"
+      : "modal-dialog__btn surface-button reveal-outline";
   button.textContent = options.label;
   if (options.shortcut) {
     button.dataset.shortcut = options.shortcut;

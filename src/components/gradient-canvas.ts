@@ -138,6 +138,8 @@ export class GradientCanvas extends Component {
   private renderedOnce = false;
 
   private playing = false;
+  private flashEnabled = true;
+  private gradientEnabled = true;
   private lastTick = 0;
   private driftPhase = 0;
   private bassPhase = 0;
@@ -237,6 +239,18 @@ export class GradientCanvas extends Component {
     }
   }
 
+  setFlashEnabled(enabled: boolean): void {
+    this.flashEnabled = enabled;
+    this.draw();
+  }
+
+  setGradientEnabled(enabled: boolean): void {
+    if (this.gradientEnabled === enabled) return;
+    this.gradientEnabled = enabled;
+    this.toggleAttribute("data-solid", !enabled);
+    this.draw();
+  }
+
   private prefersReducedMotion(): boolean {
     return (
       typeof window !== "undefined" &&
@@ -293,7 +307,7 @@ export class GradientCanvas extends Component {
 
     const activeEnergy = this.envelope.step(dt, GRADIENT_ENVELOPE);
 
-    const low = this.envelope.display[0] ?? 0;
+    const low = this.flashEnabled ? this.envelope.display[0] ?? 0 : 0;
     if (this.playing) {
       this.driftPhase += dt * (0.28 + low * 0.55);
       this.bassPhase += dt * (0.42 + low * 1.45);
@@ -329,15 +343,16 @@ export class GradientCanvas extends Component {
     ctx.globalCompositeOperation = "source-over";
     ctx.fillStyle = rgbToRgba(this.currentBase, 1);
     ctx.fillRect(0, 0, width, height);
+    if (!this.gradientEnabled) return;
 
     // Screen-blend ambient light beams so overlapping edge colors stay vivid instead of graying out
     ctx.globalCompositeOperation = "screen";
 
     const maxDim = Math.max(width, height);
-    const low = this.envelope.display[0] ?? 0;
-    const mid = this.envelope.display[1] ?? 0;
-    const highMid = this.envelope.display[2] ?? 0;
-    const high = this.envelope.display[3] ?? 0;
+    const low = this.flashEnabled ? this.envelope.display[0] ?? 0 : 0;
+    const mid = this.flashEnabled ? this.envelope.display[1] ?? 0 : 0;
+    const highMid = this.flashEnabled ? this.envelope.display[2] ?? 0 : 0;
+    const high = this.flashEnabled ? this.envelope.display[3] ?? 0 : 0;
     const highFlash = Math.min(1, high * 0.8 + highMid * 0.35);
     const white: Rgb = { r: 255, g: 255, b: 255 };
 

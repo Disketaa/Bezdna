@@ -62,6 +62,10 @@ album-metadata {
   margin: calc(var(--space-2) * -1) calc(var(--space-3) * -1);
   color: var(--color-interaction);
   -webkit-text-stroke: var(--focus-width) var(--color-interaction);
-  filter: blur(var(--space-2));
+  filter: blur(calc(var(--space-2) * var(--blur-factor)));
   opacity: 0.18;
+}
+
+:root[data-no-blur] .album-metadata__glow-text {
+  visibility: hidden;
 }

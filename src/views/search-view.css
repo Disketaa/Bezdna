@@ -1,4 +1,5 @@
-search-view {
+search-view,
+.settings-search {
   position: fixed;
   top: calc(var(--titlebar-height) + var(--space-2));
   left: 50%;
@@ -10,6 +11,16 @@ search-view {
     max(var(--now-playing-width), calc(100% - var(--sidebar-width) * 2 - var(--space-8)))
   );
   pointer-events: none;
+}
+
+search-view[hidden],
+.settings-search[hidden] {
+  display: none;
+}
+
+.settings-search {
+  left: calc(var(--sidebar-width) + (100% - var(--sidebar-width)) / 2);
+  width: calc(min(var(--content-width), 100% - var(--sidebar-width) - var(--space-5) + var(--scrollbar-size)) - var(--space-5) - var(--scrollbar-size));
 }
 
 .search-view {
@@ -321,9 +332,13 @@ search-view {
   inset: calc(var(--space-4) * -1);
   z-index: -1;
   background: var(--artist-image) center / cover;
-  filter: blur(var(--space-2)) brightness(1.05) saturate(1.15);
+  filter: blur(calc(var(--space-2) * var(--blur-factor))) brightness(1.05) saturate(1.15);
   opacity: 0.5;
   pointer-events: none;
+}
+
+:root[data-no-blur] .search-view__artist-hero::before {
+  display: none;
 }
 
 .search-view--loading .search-view__track-heading {

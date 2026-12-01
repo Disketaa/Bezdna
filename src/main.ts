@@ -14,6 +14,8 @@ import "./core/tooltip";
 import { shuffleUpcoming } from "./core/shuffle-queue";
 import { t } from "./core/i18n";
 import { stepQueuedSkip } from "./core/queue-navigation";
+import { stepScroll } from "./core/scroll-fade";
+import { animatePageTransition } from "./core/page-transition";
 import "./styles/reveal-outline.css";
 import "./views/layout.css";
 import "./components/album-cover";
@@ -40,11 +42,13 @@ import { APP_VERSION } from "./core/version";
 import { openChangelogModal } from "./components/changelog-modal";
 import "./views/search-view";
 import type { SearchView } from "./views/search-view";
+import type { SearchInput } from "./components/search-input";
+import { getAppearanceSettings, type AppearanceSettings } from "./core/appearance-settings";
 import "./views/explore-view";
 import type { ExploreView } from "./views/explore-view";
 import "./views/settings-view";
 import type { SettingsView } from "./views/settings-view";
-import { applyAccentColor, getAverageColor } from "./core/averagecolor";
+import { applyAccentColor, getAverageColor, type CoverPalette } from "./core/averagecolor";
 import { initRevealOutline } from "./core/reveal";
 import { isVisualVisible, watchVisualVisibility } from "./core/visual-visibility";
 import {
@@ -129,6 +133,15 @@ if (app) {
   const main = document.createElement("div");
   main.className = "main";
   const searchView = document.createElement("search-view") as SearchView;
+  const settingsSearch = document.createElement("div");
+  settingsSearch.className = "settings-search";
+  settingsSearch.hidden = true;
+  const settingsSearchBox = document.createElement("div");
+  settingsSearchBox.className = "search-view";
+  const settingsSearchInput = document.createElement("search-input") as SearchInput;
+  settingsSearchInput.setAttribute("settings", "");
+  settingsSearchBox.appendChild(settingsSearchInput);
+  settingsSearch.appendChild(settingsSearchBox);
   const exploreView = document.createElement("explore-view") as ExploreView;
   const settingsView = document.createElement("settings-view") as SettingsView;
 
@@ -224,6 +237,8 @@ if (app) {
   let previousTab: TabId | null = null;
   const setTab = (nextId: TabId): void => {
     const resolvedId: TabId = nextId === "explore" ? "stream" : nextId;
+    const changed = resolvedId !== activeTab;
+    const direction = resolvedId === "settings" ? 1 : -1;
     if (resolvedId !== activeTab) {
       previousTab = activeTab;
     }
@@ -231,6 +246,11 @@ if (app) {
     exploreView.hidden = true;
     stream.hidden = resolvedId !== "stream";
     settingsView.hidden = resolvedId !== "settings";
+    searchView.hidden = resolvedId === "settings";
+    settingsSearch.hidden = resolvedId !== "settings";
+    if (searchView.hidden) searchView.closeSearch();
+    if (settingsSearch.hidden) settingsSearchInput.blur();
+    if (changed) animatePageTransition(resolvedId === "settings" ? settingsView : stream, direction);
     for (const [id, btn] of tabButtons) {
       btn.classList.toggle("sidebar__item--active", id === resolvedId);
     }
@@ -274,6 +294,10 @@ if (app) {
   });
 
   const settingsBtn = document.createElement("button");
+  const sidebarDivider = document.createElement("div");
+  sidebarDivider.className = "sidebar__divider";
+  sidebarDivider.setAttribute("role", "separator");
+  sidebar.appendChild(sidebarDivider);
   settingsBtn.className = "sidebar__item reveal-outline";
   settingsBtn.type = "button";
   settingsBtn.dataset.tooltip = t("open");
@@ -301,7 +325,41 @@ if (app) {
 
   const titlebar = document.createElement("window-titlebar");
   layout.append(sidebar, main);
-  app.replaceChildren(gradientCanvas, titlebar, layout, searchView, dock);
+  app.replaceChildren(gradientCanvas, titlebar, layout, searchView, settingsSearch, dock);
+  let currentPalette: CoverPalette | null = null;
+  let adaptiveColorEnabled = true;
+  const applyAppearance = (settings: AppearanceSettings): void => {
+    const adaptive = settings.adaptiveColor;
+    if (adaptive !== adaptiveColorEnabled) {
+      adaptiveColorEnabled = adaptive;
+      applyAccentColor(adaptive ? currentPalette : null);
+      gradientCanvas.setPalette(adaptive ? currentPalette : null);
+    }
+    const blurEnabled = settings.blur;
+    document.documentElement.toggleAttribute("data-no-blur", !blurEnabled);
+    document.documentElement.toggleAttribute("data-no-reveal", !settings.flashlight);
+    document.documentElement.toggleAttribute("data-no-glint", !settings.glint);
+    document.documentElement.toggleAttribute("data-no-tooltips", !settings.tooltips);
+    cover.setBlurEnabled(blurEnabled);
+    cover.setAppearance(settings.coverFlash, settings.vinylSpin);
+    stream.setFlashEnabled(settings.coverFlash);
+    searchView.setFlashEnabled(settings.coverFlash);
+    transport.setFlashEnabled(settings.coverFlash);
+    gradientCanvas.setFlashEnabled(settings.backgroundFlash);
+    gradientCanvas.setGradientEnabled(settings.backgroundGradient);
+    transport.setSpectrumEnabled(settings.pauseSpectrum);
+  };
+  applyAppearance(getAppearanceSettings());
+  settingsView.addEventListener("appearance-changed", (event) => applyAppearance((event as CustomEvent<AppearanceSettings>).detail));
+  settingsSearchInput.addEventListener("search-input-changed", () => settingsView.searchSettings(settingsSearchInput.getValue()));
+  settingsSearchInput.addEventListener("search", (event) => settingsView.searchSettings((event as CustomEvent<{ query: string }>).detail.query));
+  settingsSearchInput.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      settingsSearchInput.clear();
+      settingsSearchInput.blur();
+    }
+  });
   transport.querySelector(".transport-repeat")?.toggleAttribute("toggled", repeat);
 
   let coverRequestId = 0;
@@ -309,6 +367,7 @@ if (app) {
   let genreTimer: number | null = null;
 
   const resetTheme = (): void => {
+    currentPalette = null;
     applyAccentColor(null);
     gradientCanvas.setPalette(null);
   };
@@ -497,8 +556,11 @@ if (app) {
           const palette = await getAverageColor(objectUrl);
           if (requestId !== coverRequestId) return;
           rememberTrackAccentHex(track.id, palette.accentHex);
-          applyAccentColor(palette);
-          gradientCanvas.setPalette(palette);
+          currentPalette = palette;
+          if (adaptiveColorEnabled) {
+            applyAccentColor(palette);
+            gradientCanvas.setPalette(palette);
+          }
         } catch (error) {
           if (requestId === coverRequestId) {
             console.warn("cover color extraction failed", error);
@@ -1151,7 +1213,8 @@ if (app) {
     ) {
       event.preventDefault();
       event.stopPropagation();
-      searchView.focusSearch();
+      if (activeTab === "settings") settingsSearchInput.focusAndSelect();
+      else searchView.focusSearch();
       return;
     }
     if (event.key === "F11" && !event.repeat) {
@@ -1253,7 +1316,8 @@ if (app) {
       keyCode === 38
     ) {
       event.preventDefault();
-      if (!stream.scrollExpandedQueue(-1)) adjustVolume(0.05);
+      if (activeTab === "settings") stepScroll(settingsView, -1);
+      else if (!stream.scrollExpandedQueue(-1)) adjustVolume(0.05);
     } else if (
       is("KeyS", "ArrowDown") ||
       key === "s" ||
@@ -1262,7 +1326,8 @@ if (app) {
       keyCode === 40
     ) {
       event.preventDefault();
-      if (!stream.scrollExpandedQueue(1)) adjustVolume(-0.05);
+      if (activeTab === "settings") stepScroll(settingsView, 1);
+      else if (!stream.scrollExpandedQueue(1)) adjustVolume(-0.05);
     } else if (is("KeyA") || key === "a" || key === "A" || keyCode === 65) {
       event.preventDefault();
       if (stream.isQueueExpanded) {

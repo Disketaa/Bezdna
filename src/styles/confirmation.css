@@ -1,0 +1,27 @@
+.confirmation-label,
+.confirmation-prompt {
+  grid-area: 1 / 1;
+  transition: opacity var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard);
+}
+
+.confirmation-prompt {
+  opacity: 0;
+  transform: translateY(4px);
+}
+
+.is-confirming .confirmation-label {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+.is-confirming .confirmation-prompt {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confirmation-label,
+  .confirmation-prompt {
+    transition: none;
+  }
+}

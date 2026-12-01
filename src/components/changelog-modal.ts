@@ -6,6 +6,7 @@ import trashUrl from "../assets/icons/trash.svg?url";
 import xUrl from "../assets/icons/x.svg?url";
 import { Component } from "../core/component";
 import { getLanguage, t } from "../core/i18n";
+import { animateHeightFrom, animatePageTransition, animateRiseIn } from "../core/page-transition";
 import { APP_VERSION, formatDisplayVersion } from "../core/version";
 import { createModalButton, ModalDialog } from "./modal-dialog";
 import "../styles/glint.css";
@@ -22,7 +23,6 @@ const GITHUB_RELEASES_URL = "https://api.github.com/repos/Disketaa/Bezdna/releas
 const GITHUB_RAW_BASE = "https://raw.githubusercontent.com/Disketaa/Bezdna";
 const RELEASES_CACHE_KEY = "bezdna_changelog_releases_v2";
 const RELEASES_CACHE_TTL_MS = 15 * 60 * 1000;
-const REVEAL_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 let cachedRemoteReleases: ChangelogRelease[] | null = null;
 let cachedLocalPublishedAt: string | undefined;
 let remoteFetchPromise: Promise<ChangelogRelease[]> | null = null;
@@ -64,36 +64,6 @@ function writeCachedReleases(releases: ChangelogRelease[], localPublishedAt?: st
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-function animateRiseIn(
-  el: HTMLElement | null | undefined,
-  offsetY = 6,
-  duration = 220,
-  delay = 0,
-): void {
-  if (!el || prefersReducedMotion()) return;
-  el.animate(
-    [
-      { opacity: 0, transform: `translateY(${offsetY}px)` },
-      { opacity: 1, transform: "translateY(0)" },
-    ],
-    { duration, delay, easing: REVEAL_EASING, fill: "backwards" },
-  );
-}
-
-function animateHeightFrom(
-  el: HTMLElement | null | undefined,
-  prevHeight: number,
-  duration = 220,
-): Animation | null {
-  if (!el || prevHeight <= 0 || prefersReducedMotion()) return null;
-  const nextHeight = el.getBoundingClientRect().height;
-  if (Math.abs(nextHeight - prevHeight) < 2) return null;
-  return el.animate(
-    [{ height: `${prevHeight}px` }, { height: `${nextHeight}px` }],
-    { duration, easing: REVEAL_EASING },
-  );
 }
 
 export interface ChangelogSection {
@@ -642,7 +612,7 @@ export class ChangelogModal extends Component {
           const prevHeroHeight = hero.isConnected ? hero.getBoundingClientRect().height : 0;
           hero.classList.remove("cover-loading");
           if (loaded) {
-            animateHeightFrom(hero, prevHeroHeight, 240);
+            if (prevHeroHeight > 0) animateHeightFrom(hero, prevHeroHeight, 240);
             animateRiseIn(img, 8, 240);
           }
         };
@@ -720,20 +690,14 @@ export class ChangelogModal extends Component {
       animateRiseIn(this.dialog.querySelector<HTMLElement>(".modal-dialog__title"), 6, 220);
       animateRiseIn(this.dialog.querySelector<HTMLElement>(".modal-dialog__meta"), 6, 220, 35);
       if (dir !== 0) {
-        const anim = animateHeightFrom(body, prevHeight, 220);
+        const anim = prevHeight > 0 ? animateHeightFrom(body, prevHeight, 220) : null;
         if (anim) {
           this.bodyAnimation = anim;
           anim.addEventListener("finish", () => {
             if (this.bodyAnimation === anim) this.bodyAnimation = null;
           }, { once: true });
         }
-        page.animate(
-          [
-            { opacity: 0, transform: `translateX(${dir * 24}px)` },
-            { opacity: 1, transform: "translateX(0)" },
-          ],
-          { duration: 220, easing: REVEAL_EASING },
-        );
+        animatePageTransition(page, dir);
       }
       Array.from(sectionsContainer.children).forEach((section, index) => {
         animateRiseIn(section as HTMLElement, 8, 240, index * 35);
@@ -767,7 +731,7 @@ export class ChangelogModal extends Component {
     ): HTMLButtonElement => {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "modal-dialog__btn changelog-modal__nav-btn";
+      btn.className = "modal-dialog__btn surface-button changelog-modal__nav-btn";
       btn.disabled = disabled;
       btn.setAttribute("aria-label", label);
       btn.dataset.tooltip = label;
@@ -794,7 +758,7 @@ export class ChangelogModal extends Component {
     if (this.loadingRemote && this.releases.length <= 1) {
       for (let i = 0; i < 2; i++) {
         const skeleton = document.createElement("span");
-        skeleton.className = "modal-dialog__btn changelog-modal__version-btn changelog-modal__version-skeleton cover-loading";
+        skeleton.className = "modal-dialog__btn surface-button changelog-modal__version-btn changelog-modal__version-skeleton cover-loading";
         skeleton.setAttribute("aria-hidden", "true");
         skeleton.textContent = "\u00a0";
         nav.append(skeleton);
@@ -810,6 +774,7 @@ export class ChangelogModal extends Component {
       else btn.setAttribute("aria-current", "true");
       btn.className = [
         "modal-dialog__btn",
+        "surface-button",
         "changelog-modal__version-btn",
         isSelected ? "changelog-modal__version-btn--active" : "",
         isUnread ? "changelog-modal__version-btn--unread" : "",

@@ -106,6 +106,11 @@ export class SearchView extends Component {
   private unlisten: (() => void) | null = null;
   private resizeObserver: ResizeObserver | null = null;
 
+  closeSearch(): void {
+    this.setOpen(false);
+    if (this.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+  }
+
   private onDocumentPointerDown = (event: PointerEvent): void => {
     if (!this.open) return;
     if (!this.contains(event.target as Node)) {
@@ -227,6 +232,10 @@ export class SearchView extends Component {
     if (!trimmed) return;
     this.setOpen(true);
     this.inputEl?.setQuery(trimmed);
+  }
+
+  setFlashEnabled(enabled: boolean): void {
+    this.artistGlow.setEnabled(enabled);
   }
 
   private artistQueue(): Track[] {

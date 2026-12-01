@@ -11,5 +11,9 @@
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
-  filter: blur(var(--glow-blur, var(--space-10))) saturate(1.55) brightness(1.1);
+  filter: blur(calc(var(--glow-blur, var(--space-10)) * var(--blur-factor))) saturate(1.55) brightness(1.1);
+}
+
+:root[data-no-blur] .ambient-glow {
+  visibility: hidden;
 }

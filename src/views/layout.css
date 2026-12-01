@@ -81,3 +81,21 @@
 .main > [hidden] {
   display: none;
 }
+
+.sidebar__divider {
+  height: var(--border-width);
+  margin: var(--space-2) 0;
+  background: linear-gradient(to right, color-mix(in srgb, var(--color-interaction) 20%, transparent), transparent);
+  flex-shrink: 0;
+}
+
+.main:has(> settings-view:not([hidden])) {
+  position: absolute;
+  top: calc(var(--titlebar-height) + var(--space-10) + var(--space-4));
+  right: 0;
+  bottom: calc(var(--dock-height) + var(--space-8));
+  left: var(--sidebar-width);
+  height: auto;
+  padding: 0;
+  overflow: hidden;
+}

@@ -618,16 +618,6 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
 .stream__queue-clear-confirm {
   grid-area: 1 / 1;
   justify-self: end;
-  transition: opacity var(--motion-fast) var(--ease-standard);
-}
-
-.stream__queue-clear-confirm,
-.stream__queue-clear--confirming .stream__queue-clear-label {
-  opacity: 0;
-}
-
-.stream__queue-clear--confirming .stream__queue-clear-confirm {
-  opacity: 1;
 }
 
 .stream__queue[data-single-track] .stream__queue-clear {

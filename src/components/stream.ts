@@ -6,6 +6,9 @@ import type { MusicCard } from "./music-card";
 import { closeIcon } from "./close-icon";
 import { virtualQueueRange } from "../core/virtual-queue";
 import { stepScroll, syncScrollFade } from "../core/scroll-fade";
+import { createConfirmation } from "../core/confirmation";
+import "../styles/confirmation.css";
+import { chevronUp } from "./chevron";
 import "../styles/scroll-fade.css";
 import "./stream.css";
 
@@ -43,6 +46,7 @@ interface DragSession {
 
 export class Stream extends Component {
   private queueEl: HTMLDivElement | null = null;
+  private flashEnabled = true;
   private queueHeader: HTMLDivElement | null = null;
   private expanded = false;
   private userQueueHidden = Stream.loadQueueHidden();
@@ -63,7 +67,7 @@ export class Stream extends Component {
       // Ignore storage failures.
     }
   }
-  private clearConfirmTimer: number | null = null;
+  private clearConfirmReset: (() => void) | null = null;
   private queueNotificationTimer: number | null = null;
   private queueNotificationSwapTimer: number | null = null;
   private pendingQueueNotification: { message: string; icon: QueueNotificationIcon } | null = null;
@@ -109,7 +113,7 @@ export class Stream extends Component {
       const summary = document.createElement("button");
       summary.type = "button";
       summary.className = "stream__queue-summary";
-      summary.innerHTML = '<span class="stream__queue-summary-icon"><svg class="stream__queue-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 10L8 6L12 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg><span class="stream__queue-notification-icon" aria-hidden="true"></span></span><span class="stream__queue-summary-content"><span class="stream__queue-summary-text"></span><span class="stream__queue-notification" role="status" aria-live="polite"></span></span>';
+      summary.innerHTML = `<span class="stream__queue-summary-icon">${chevronUp("stream__queue-chevron")}<span class="stream__queue-notification-icon" aria-hidden="true"></span></span><span class="stream__queue-summary-content"><span class="stream__queue-summary-text"></span><span class="stream__queue-notification" role="status" aria-live="polite"></span></span>`;
       summary.setAttribute("aria-expanded", "false");
       summary.setAttribute("aria-label", t("showQueue"));
       summary.addEventListener("click", () => {
@@ -122,26 +126,20 @@ export class Stream extends Component {
       const clear = document.createElement("button");
       clear.type = "button";
       clear.className = "stream__queue-clear";
-      clear.innerHTML = `<span class="stream__queue-clear-label">${t("clear")}</span><span class="stream__queue-clear-confirm" aria-hidden="true">${t("confirmClear")}</span><span class="stream__queue-clear-icon" aria-hidden="true"></span>`;
+      clear.innerHTML = `<span class="stream__queue-clear-label confirmation-label">${t("clear")}</span><span class="stream__queue-clear-confirm confirmation-prompt" aria-hidden="true">${t("confirmClear")}</span><span class="stream__queue-clear-icon" aria-hidden="true"></span>`;
       clear.setAttribute("aria-label", t("clearQueue"));
-      const resetClear = () => {
-        if (this.clearConfirmTimer !== null) window.clearTimeout(this.clearConfirmTimer);
-        this.clearConfirmTimer = null;
-        clear.classList.remove("stream__queue-clear--confirming");
-        clear.setAttribute("aria-label", t("clearQueue"));
-        if (this.tracks.length === 1) clear.dataset.tooltip = t("clearQueue");
-      };
-      clear.addEventListener("blur", resetClear);
+      const confirmation = createConfirmation((confirming) => {
+        clear.classList.toggle("stream__queue-clear--confirming", confirming);
+        clear.classList.toggle("is-confirming", confirming);
+        clear.setAttribute("aria-label", t(confirming ? "confirmClearQueue" : "clearQueue"));
+        if (this.tracks.length === 1) clear.dataset.tooltip = t(confirming ? "confirmClearQueue" : "clearQueue");
+      });
+      this.clearConfirmReset = confirmation.reset;
+      clear.addEventListener("blur", confirmation.reset);
       clear.addEventListener("click", () => {
-        if (this.clearConfirmTimer !== null) {
-          resetClear();
+        if (confirmation.confirm()) {
           this.dispatchEvent(new CustomEvent("queue-clear", { bubbles: true, composed: true }));
-          return;
         }
-        clear.classList.add("stream__queue-clear--confirming");
-        clear.setAttribute("aria-label", t("confirmClearQueue"));
-        if (this.tracks.length === 1) clear.dataset.tooltip = t("confirmClearQueue");
-        this.clearConfirmTimer = window.setTimeout(resetClear, 5000);
       });
       const hide = document.createElement("button");
       hide.type = "button";
@@ -220,8 +218,7 @@ export class Stream extends Component {
     if (this.drag?.expanded) this.onPointerEnd({ pointerId: this.drag.pointerId } as PointerEvent, true);
     window.removeEventListener("keydown", this.onQueueKeyDown);
     document.removeEventListener("pointerdown", this.onOutsidePointerDown);
-    if (this.clearConfirmTimer !== null) window.clearTimeout(this.clearConfirmTimer);
-    this.clearConfirmTimer = null;
+    this.clearConfirmReset?.();
     if (this.queueNotificationTimer !== null) window.clearTimeout(this.queueNotificationTimer);
     this.queueNotificationTimer = null;
     if (this.queueNotificationSwapTimer !== null) window.clearTimeout(this.queueNotificationSwapTimer);
@@ -843,6 +840,11 @@ export class Stream extends Component {
     return virtualQueueRange(this.tracks.length, this.visibleCardCount, this.virtualScrollTarget ?? this.queueEl?.scrollTop ?? 0, viewport, rowHeight, gap);
   }
 
+  setFlashEnabled(enabled: boolean): void {
+    this.flashEnabled = enabled;
+    for (const card of this.mountedCards.values()) card.setFlashEnabled(enabled);
+  }
+
   private updateExpandedDrag(): void {
     const drag = this.drag;
     const queue = this.queueEl;
@@ -1195,6 +1197,7 @@ export class Stream extends Component {
         this.mountedCards.get(key) ??
         (document.createElement("music-card") as MusicCard);
       const isActive = index === this.activeIndex;
+      card.setFlashEnabled(this.flashEnabled);
       card.dataset.cardKey = key;
       card.dataset.queueIndex = String(index);
       card.setTrack(track);

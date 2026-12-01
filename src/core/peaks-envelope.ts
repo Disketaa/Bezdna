@@ -163,6 +163,7 @@ export class GlowEnvelopeLoop {
   private lastTick = 0;
   private breathPhase: number;
   private playing = false;
+  private enabled = true;
   private unlistenVisibility: (() => void) | undefined;
 
   constructor(
@@ -178,7 +179,7 @@ export class GlowEnvelopeLoop {
     this.watchVisibility();
     if (!playing) {
       this.envelope.clearTargets();
-    } else if (isVisualVisible() && !prefersReducedMotion() && !this.rafId) {
+    } else if (this.enabled && isVisualVisible() && !prefersReducedMotion() && !this.rafId) {
       this.lastTick = performance.now();
       this.rafId = requestAnimationFrame(this.tick);
     }
@@ -186,6 +187,7 @@ export class GlowEnvelopeLoop {
   }
 
   setPeaks(peaks: AudioPeaks): void {
+    if (!this.enabled) return;
     this.watchVisibility();
     if (!isVisualVisible()) return;
     if (prefersReducedMotion()) {
@@ -199,7 +201,7 @@ export class GlowEnvelopeLoop {
   }
 
   emit(): void {
-    const reduced = prefersReducedMotion();
+    const reduced = !this.enabled || prefersReducedMotion();
     const glow = reduced
       ? 0
       : computeBreathGlow(this.envelope, this.breathPhase, this.playing);
@@ -218,6 +220,18 @@ export class GlowEnvelopeLoop {
     this.cancelFrame();
   }
 
+  setEnabled(enabled: boolean): void {
+    if (this.enabled === enabled) return;
+    this.enabled = enabled;
+    if (!enabled) {
+      this.cancelFrame();
+      this.envelope.reset();
+      this.emit();
+    } else {
+      this.setPlaying(this.playing);
+    }
+  }
+
   private cancelFrame(): void {
     if (this.rafId) {
       cancelAnimationFrame(this.rafId);
@@ -230,7 +244,7 @@ export class GlowEnvelopeLoop {
     this.unlistenVisibility = subscribeVisualVisibility((visible) => {
       if (!visible) {
         this.cancelFrame();
-      } else if (isVisualVisible() && (this.playing || this.envelope.hasEnergy()) && !prefersReducedMotion() && !this.rafId) {
+      } else if (this.enabled && isVisualVisible() && (this.playing || this.envelope.hasEnergy()) && !prefersReducedMotion() && !this.rafId) {
         this.lastTick = performance.now();
         this.rafId = requestAnimationFrame(this.tick);
       }

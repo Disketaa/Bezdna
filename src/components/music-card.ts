@@ -133,6 +133,10 @@ export class MusicCard extends Component {
     this.glowLoop.setPeaks(peaks.map((peak) => Math.pow(Math.max(0, Math.min(255, peak)) / 255, 0.7) * 255) as AudioPeaks);
   }
 
+  setFlashEnabled(enabled: boolean): void {
+    this.glowLoop.setEnabled(enabled);
+  }
+
   protected attributeChangedCallback(name: string): void {
     if (name === "cover") {
       this.applyCover();

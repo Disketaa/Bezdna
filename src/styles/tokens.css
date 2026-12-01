@@ -96,7 +96,8 @@
   --color-focus: rgb(206 186 250 / 40%);
   --color-interaction-translucent: rgb(206 186 250 / 12%);
   --color-surface-translucent: rgb(32 34 50 / 52%);
-  --blur-dock: 20px;
+  --blur-factor: 1;
+  --blur-dock: calc(20px * var(--blur-factor));
   --color-vinyl-base: rgb(8 8 14);
   --color-vinyl-mid: color-mix(in srgb, var(--color-interaction) 8%, rgb(14 14 22));
   --color-vinyl-sheen-soft: color-mix(in srgb, var(--color-interaction) 16%, rgb(18 18 28));
@@ -109,4 +110,9 @@
   --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
   --press-scale: 0.96;
   --hover-brightness: 1.1;
+}
+
+:root[data-no-blur] {
+  --blur-factor: 0;
+  --color-surface-translucent: rgb(32 34 50 / 96%);
 }

@@ -27,3 +27,7 @@
   pointer-events: none;
   transition: opacity var(--motion-base) var(--ease-standard);
 }
+
+:root[data-no-reveal] .reveal-outline::before {
+  visibility: hidden;
+}

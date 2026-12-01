@@ -1,3 +1,14 @@
+.scroll-container {
+  overflow: hidden auto;
+  scrollbar-gutter: stable both-edges;
+  min-height: 0;
+}
+
+.scroll-container--inset {
+  margin-inline: calc((var(--space-5) - var(--scrollbar-size)) / 2);
+  padding-inline: calc((var(--space-5) - var(--scrollbar-size)) / 2);
+}
+
 .scroll-fade--top,
 .scroll-fade--bottom {
   mask-image: linear-gradient(

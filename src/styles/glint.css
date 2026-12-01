@@ -35,6 +35,10 @@
   }
 }
 
+:root[data-no-glint] .glint-text::after {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .glint-text::after {
     animation: none;

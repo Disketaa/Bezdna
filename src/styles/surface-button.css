@@ -1,0 +1,5 @@
+.surface-button {
+  border-radius: var(--radius-sm);
+  border: var(--border-width) solid var(--color-hairline);
+  background: var(--color-acrylic);
+}

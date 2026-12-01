@@ -50,16 +50,19 @@ function update(): void {
       }
     }
   }
-  const anchor = active.classList.contains("range") ? active.querySelector<HTMLElement>(".range__track") ?? active : active;
+  const anchor = active.classList.contains("range")
+    ? active.querySelector<HTMLElement>(".range__track") ?? active
+    : active.dataset.tooltipAnchor ? active.querySelector<HTMLElement>(active.dataset.tooltipAnchor) ?? active : active;
   const rect = anchor.getBoundingClientRect();
   const box = tooltip.getBoundingClientRect();
-  const x = Math.max(box.width / 2 + 8, Math.min(pointerX ?? rect.left + rect.width / 2, window.innerWidth - box.width / 2 - 8));
+  const x = Math.max(box.width / 2 + 8, Math.min((active.dataset.tooltipAnchor ? null : pointerX) ?? rect.left + rect.width / 2, window.innerWidth - box.width / 2 - 8));
   const top = rect.top - box.height - 8;
   tooltip.style.left = `${x}px`;
   tooltip.style.top = `${top >= 8 ? top : rect.bottom + 8}px`;
 }
 
 function show(target: HTMLElement, immediate = false): void {
+  if (document.documentElement.hasAttribute("data-no-tooltips")) return;
   if (active !== target) hide();
   active = target;
   observer.observe(target, { attributes: true, attributeFilter: ["data-tooltip", "data-shortcut"] });
@@ -92,10 +95,13 @@ document.addEventListener("focusout", (event) => {
 });
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") hide(); });
 document.addEventListener("click", () => {
-  if (active && !active.closest("icon-button")) hide();
+  if (active && !active.closest("icon-button, [data-tooltip-persist]")) hide();
 }, true);
 window.addEventListener("scroll", hide, true);
 window.addEventListener("resize", hide);
+new MutationObserver(() => {
+  if (document.documentElement.hasAttribute("data-no-tooltips")) hide();
+}).observe(document.documentElement, { attributes: true, attributeFilter: ["data-no-tooltips"] });
 
 export function attachRangeTooltip(target: HTMLElement, format: (ratio: number) => string, shortcut?: (ratio: number) => string): void {
   target.dataset.tooltip = format(0);

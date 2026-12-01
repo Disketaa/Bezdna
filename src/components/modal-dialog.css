@@ -164,11 +164,7 @@ modal-dialog[open] .modal-dialog__panel {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  margin-inline: calc((var(--space-5) - var(--scrollbar-size)) / 2);
-  padding: var(--space-2) calc((var(--space-5) - var(--scrollbar-size)) / 2) var(--space-3);
-  overflow: hidden auto;
-  scrollbar-gutter: stable both-edges;
-  min-height: 0;
+  padding-block: var(--space-2) var(--space-3);
 }
 
 .modal-dialog__footer {
@@ -189,9 +185,6 @@ modal-dialog[open] .modal-dialog__panel {
   align-items: center;
   justify-content: center;
   padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-sm);
-  border: var(--border-width) solid var(--color-hairline);
-  background: var(--color-acrylic);
   color: var(--color-primary);
   font-family: var(--font-family);
   font-size: var(--font-size-body);

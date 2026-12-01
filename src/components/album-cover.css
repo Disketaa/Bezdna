@@ -138,6 +138,10 @@ album-cover[playing="true"] .album-cover__vinyl {
   mix-blend-mode: color-dodge;
 }
 
+album-cover[data-no-cover-flash] .album-cover__peaks {
+  visibility: hidden;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .album-cover__art {
     transition: none;
