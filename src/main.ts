@@ -965,24 +965,7 @@ if (app) {
       );
       const appendedIndex = indexForEntryIdInState(confirmed, waveEntryId);
       if (appendedIndex < 0) return;
-      stream.markWaveTrack(track, waveEntryId);
-      if (waveTrackAutoplay && prevId && prevId !== waveEntryId) {
-        historyIds.push(prevId);
-        if (historyIds.length > 100) historyIds.shift();
-      }
-      applyConfirmedState(confirmed);
-      stream.setWaveLoading(false, false);
-      void player.waveRecordBuffered(track, waveEntryId).catch((error) => {
-        console.error("wave exposure failed", error);
-      });
-      if (waveTrackAutoplay) {
-        if (isPlaying && currentTrack) submitCurrentListen(true, currentTrackFailed);
-        syncStreamQueue();
-        playTrackItem(track, 0);
-        preparedCurrent = true;
-        return;
-      }
-        if (preloadOnly && currentTrack) {
+      if (preloadOnly && currentTrack) {
         managedWavePreload = waveEntryId;
         void player.getRecommendationSettings()
             .then((settings) => {
@@ -1012,14 +995,39 @@ if (app) {
                 if (resolved.recording_mbid && !track.recording_mbid) {
                     track.recording_mbid = resolved.recording_mbid;
                 }
+                // Show the preloaded track only after the final genre result,
+                // so the queue skeleton does not flash a stale track/genre.
+                stream.markWaveTrack(track, waveEntryId);
+                applyConfirmedState(confirmed);
+                stream.setWaveLoading(false, false);
+                void player.waveRecordBuffered(track, waveEntryId).catch((error) => {
+                  console.error("wave exposure failed", error);
+                });
+                syncStreamQueue();
+                prefetchNext();
+                saveSession();
             })
-            .catch(() => {});
-        syncStreamQueue();
-        prefetchNext();
-        saveSession();
+            .catch(() => {
+                // Even on enrichment failure, show the track with its source genres.
+                stream.markWaveTrack(track, waveEntryId);
+                applyConfirmedState(confirmed);
+                stream.setWaveLoading(false, false);
+                void player.waveRecordBuffered(track, waveEntryId).catch((error) => {
+                  console.error("wave exposure failed", error);
+                });
+                syncStreamQueue();
+                prefetchNext();
+                saveSession();
+            });
         return;
       }
-      currentTrack = track;
+      stream.markWaveTrack(track, waveEntryId);
+      if (waveTrackAutoplay && prevId && prevId !== waveEntryId) {
+        historyIds.push(prevId);
+        if (historyIds.length > 100) historyIds.shift();
+      }
+      applyConfirmedState(confirmed);
+      stream.setWaveLoading(false, false);
       pendingRestorePlay = true;
       lastPositionMs = 0;
       prefetchedForIndex = -1;
@@ -1035,12 +1043,13 @@ if (app) {
       preparedCurrent = true;
     }).catch((error) => console.error("wave track request failed", error)).finally(() => {
       const retryAutoplay = waveTrackAutoplay;
+      const wasPreload = preloadOnly;
       waveTrackPending = false;
       stream.setWaveLoading(false);
       if (request !== waveRequest && waveEnabled) {
         prepareWaveTrack(retryAutoplay, !retryAutoplay && Boolean(currentTrack));
       }
-      else if (preparedCurrent) prepareWaveTrack(false, true);
+      else if (!wasPreload && preparedCurrent) prepareWaveTrack(false, true);
     });
   };
 
@@ -1165,7 +1174,6 @@ if (app) {
         applyConfirmedState(confirmed);
         prefetchedForIndex = -1;
         if (wasEmpty && queueIndex >= 0 && queue[queueIndex]) {
-          setManualWaveSeed(queue[queueIndex]!, false);
           syncStreamQueue();
           playTrackItem(queue[queueIndex]!);
         } else {
@@ -2030,7 +2038,6 @@ if (app) {
     .then((state) => {
       applyWaveState(state);
       if (waveEnabled && currentTrack) {
-        setManualWaveSeed(currentTrack, false);
         prepareWaveTrack(false, true);
       } else if (waveEnabled) prepareWaveTrack();
     })
