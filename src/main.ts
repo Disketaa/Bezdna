@@ -373,6 +373,7 @@ if (app) {
   primaryTabs.forEach((tab, index) => {
     const button = document.createElement("button");
     button.className = tab.disabled ? "sidebar__item" : "sidebar__item reveal-outline";
+    if (tab.id === "stream") button.classList.add("glint-rainbow");
     button.type = "button";
     if (tab.disabled) {
       button.disabled = true;
@@ -388,7 +389,15 @@ if (app) {
       iconEl.style.webkitMaskImage = `url("${tab.icon}")`;
       button.appendChild(iconEl);
     }
-    button.append(document.createTextNode(tab.label));
+    if (tab.id === "stream") {
+      const labelEl = document.createElement("span");
+      labelEl.className = "sidebar__label glint-text";
+      labelEl.dataset.text = tab.label;
+      labelEl.textContent = tab.label;
+      button.appendChild(labelEl);
+    } else {
+      button.append(document.createTextNode(tab.label));
+    }
     if (!tab.disabled) {
       button.addEventListener("click", () => setTab(tab.id));
     }
@@ -2450,9 +2459,11 @@ if (app) {
     waveEnabled = state.state !== "disabled";
     if (!waveEnabled) stream.setWaveLoading(false);
     waveButton?.toggleAttribute("toggled", waveEnabled);
+    tabButtons.get("stream")?.toggleAttribute("toggled", waveEnabled);
     transport.setWaveEnabled(waveEnabled);
     renderStreamQueue(queueIndex);
   };
+  let waveTogglePending = false;
   waveButton?.setAttribute("disabled", "");
   void queueReady
     .then(() => player.waveGetState())
@@ -2467,8 +2478,13 @@ if (app) {
       waveButton?.removeAttribute("disabled");
     });
   transport.addEventListener("transport-wave", () => {
-    waveButton?.setAttribute("disabled", "");
+    if (waveTogglePending) return;
+    waveTogglePending = true;
     const wasEnabled = waveEnabled;
+    const nextEnabled = !wasEnabled;
+    waveButton?.toggleAttribute("toggled", nextEnabled);
+    tabButtons.get("stream")?.toggleAttribute("toggled", nextEnabled);
+    transport.setWaveEnabled(nextEnabled);
     if (wasEnabled) waveRequest += 1;
     const request = waveEnabled
       ? player.waveDisable()
@@ -2489,10 +2505,15 @@ if (app) {
         try {
           applyWaveState(await player.waveGetState());
         } catch {
-          // Keep the last known state if the backend is unavailable.
+          waveButton?.toggleAttribute("toggled", wasEnabled);
+          tabButtons.get("stream")?.toggleAttribute("toggled", wasEnabled);
+          transport.setWaveEnabled(wasEnabled);
         }
       })
-      .finally(() => waveButton?.removeAttribute("disabled"));
+      .finally(() => {
+        waveTogglePending = false;
+        waveButton?.removeAttribute("disabled");
+      });
   });
 
   progress.addEventListener("track-seek", (event) => {
