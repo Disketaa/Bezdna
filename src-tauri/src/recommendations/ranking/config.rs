@@ -12,6 +12,28 @@ pub struct RankingWeightsV2 {
     pub provider: f64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GenreMatchScores {
+    pub exact: f64,
+    pub related: f64,
+    pub broad_match: f64,
+    pub unknown: f64,
+    pub mismatch: f64,
+}
+
+impl Default for GenreMatchScores {
+    fn default() -> Self {
+        Self {
+            exact: 1.0,
+            related: 0.75,
+            broad_match: 0.55,
+            unknown: 0.40,
+            mismatch: 0.15,
+        }
+    }
+}
+
 impl Default for RankingWeightsV2 {
     fn default() -> Self {
         Self {
@@ -48,4 +70,5 @@ pub struct AblationFlags {
 pub struct RankingV2Config {
     pub weights: RankingWeightsV2,
     pub ablation: AblationFlags,
+    pub genre_match_scores: GenreMatchScores,
 }

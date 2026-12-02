@@ -29,6 +29,7 @@ impl CandidateScorer for SessionScorer {
                 confidence: (sess_count as f64 / 10.0).clamp(0.1, 0.5),
                 available: false,
                 reasons: Vec::new(),
+                genre_match: None,
             };
         }
 
@@ -40,6 +41,7 @@ impl CandidateScorer for SessionScorer {
             confidence: conf,
             available: true,
             reasons: Vec::new(),
+            genre_match: None,
         }
     }
 }

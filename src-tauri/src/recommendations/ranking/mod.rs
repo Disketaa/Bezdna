@@ -9,7 +9,10 @@ pub mod normalization;
 pub mod scorers;
 pub mod scoring;
 
-pub use config::{AblationFlags, AdaptiveWeightMode, RankingV2Config, RankingWeightsV2};
+pub use config::{
+    AblationFlags, AdaptiveWeightMode, GenreMatchScores, RankingV2Config, RankingWeightsV2,
+};
 pub use engine::BezdnaRankingEngine;
 pub use legacy::{RankedCandidate, Ranker};
+pub use scorers::genre::GenreMatch;
 pub use scoring::{EffectiveWeights, RankedPoolItem, RankingContext, ScoreBreakdownV2};

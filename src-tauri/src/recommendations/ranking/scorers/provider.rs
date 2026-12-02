@@ -37,6 +37,7 @@ impl CandidateScorer for ProviderScorer {
             confidence: 0.6,
             available: true,
             reasons: Vec::new(),
+            genre_match: None,
         }
     }
 }

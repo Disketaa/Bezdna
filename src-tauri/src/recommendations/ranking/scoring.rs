@@ -13,7 +13,6 @@ pub struct RankingContext {
     pub rapid_shift_detected: bool,
     pub source_list_sizes: std::collections::HashMap<String, usize>,
     pub precomputed_target_genres: Vec<(String, f64)>,
-    pub precomputed_target_broad: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -27,6 +27,7 @@ impl CandidateScorer for LongTermScorer {
                 confidence: conf,
                 available: true,
                 reasons: Vec::new(),
+                genre_match: None,
             };
         }
 
@@ -39,6 +40,7 @@ impl CandidateScorer for LongTermScorer {
                 confidence: 0.55,
                 available: true,
                 reasons: vec!["Positive interactions with similar artists".to_string()],
+                genre_match: None,
             };
         }
 

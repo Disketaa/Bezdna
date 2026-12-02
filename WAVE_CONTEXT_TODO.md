@@ -194,11 +194,11 @@ npm run build
 
 **Файлы:** `src-tauri/src/recommendations/ranking/scorers/genre.rs`, `ranking/config.rs`, `intelligence/genre.rs` (иерархия), возможно `genre.rs` (enum)
 
-- [ ] Добавить enum:
+- [x] Добавить enum:
   ```rust
   pub enum GenreMatch { Exact, Related, BroadMatch, Mismatch, Unknown }
   ```
-- [ ] Вынести оценки в конфигурацию:
+- [x] Вынести оценки в конфигурацию:
   | Результат | Score |
   |---|---:|
   | Exact | 1.00 |
@@ -206,14 +206,14 @@ npm run build
   | BroadMatch | 0.55 |
   | Unknown | 0.40 |
   | Mismatch | 0.15 |
-- [ ] Расширить **существующий** `GenreScorer`, не создавать второй ранкер.
-- [ ] Использовать существующую иерархию `parent_broad_genre` и подтверждённые `is_adjacent_genre` связи.
-- [ ] Не считать все Electronic-жанры близкими только из-за общего родителя.
-- [ ] Не придумывать связи между микрожанрами.
-- [ ] Если у Anchor нет жанров — совместимость нейтральная (не Mismatch).
-- [ ] Если у кандидата нет жанров, но есть подтверждённая связь с исходным треком/исполнителем — допускать.
-- [ ] Не приравнивать отсутствие информации к подтверждённому несовпадению.
-- [ ] Unit-тесты на каждый `GenreMatch` и на neutral/unknown.
+- [x] Расширить **существующий** `GenreScorer`, не создавать второй ранкер.
+- [x] Использовать существующую иерархию `parent_broad_genre` и подтверждённые `is_adjacent_genre` связи.
+- [x] Не считать все Electronic-жанры близкими только из-за общего родителя.
+- [x] Не придумывать связи между микрожанрами.
+- [x] Если у Anchor нет жанров — совместимость нейтральная (не Mismatch).
+- [x] Если у кандидата нет жанров, но есть подтверждённая связь с исходным треком/исполнителем — не считать это Mismatch (результат Unknown, кандидат не отбрасывается).
+- [x] Не приравнивать отсутствие информации к подтверждённому несовпадению.
+- [x] Unit-тесты на каждый `GenreMatch` и на neutral/unknown.
 
 **Готово когда:** `GenreScorer` возвращает типизированный `GenreMatch` и корректные score.
 
@@ -458,6 +458,20 @@ npm run build
 
 **Дальше:** этап 4 — Contextual Genre Similarity.
 
+### 2026-12-02 — Этап 4: Contextual Genre Similarity
+
+**Изменено:** `src-tauri/src/recommendations/ranking/{config,engine,mod}.rs`, `src-tauri/src/recommendations/ranking/scorers/{genre,mod,long_term,provider,session,short_term}.rs`, `src-tauri/src/recommendations/evaluation/simulation.rs`
+
+- Добавлены `GenreMatch` и настраиваемые оценки: Exact 1.00, Related 0.75, BroadMatch 0.55, Unknown 0.40, Mismatch 0.15.
+- Существующий `GenreScorer` возвращает типизированный результат; применяются только заданные смежные связи и подтверждённая broad↔micro иерархия.
+- Разные Electronic-микрожанры не считаются родственными по одному только общему broad parent.
+- Нет Anchor targets — нейтральный score 0.5 и Unknown; отсутствие жанров у кандидата также даёт Unknown, а не Mismatch.
+- Добавлены unit-тесты для всех пяти результатов, нейтрального Anchor и неизвестных тегов.
+
+**Проверки:** `cargo check --all-targets`, `cargo fmt --check` — чисто. Тесты не запускались по плану «тесты в конце»; добавленные unit-тесты ждут этапа 10.
+
+**Дальше:** этап 5 — Anchor Relevance.
+
 ---
 
 ## Статус
@@ -468,7 +482,7 @@ npm run build
 | 1 Genre normalization | ✅ готово (2026-12-02) |
 | 2 Async enrichment | ✅ готово (2026-12-02, тесты B/C ждут этапа 10) |
 | 3 Session Anchor | ✅ готово (2026-12-02, Test G ждёт этапа 10) |
-| 4 GenreMatch | ⬜ не начат |
+| 4 GenreMatch | ✅ готово (2026-12-02, unit-тесты ждут этапа 10) |
 | 5 Anchor Relevance | ⬜ не начат |
 | 6 Context Gate | ⬜ не начат |
 | 7 Replenishment | ⬜ не начат |

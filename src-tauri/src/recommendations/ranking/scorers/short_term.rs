@@ -30,6 +30,7 @@ impl CandidateScorer for ShortTermScorer {
             confidence: conf,
             available: true,
             reasons: Vec::new(),
+            genre_match: None,
         }
     }
 }

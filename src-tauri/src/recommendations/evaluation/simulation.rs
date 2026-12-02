@@ -587,6 +587,7 @@ fn simulate_single_run(
     let ranking_cfg = RankingV2Config {
         weights: weights_override.unwrap_or_default(),
         ablation: ablation_override.unwrap_or_default(),
+        ..Default::default()
     };
     let ranker = BezdnaRankingEngine::new(ranking_cfg);
     let mut fatigue = FatigueEngine::new(FatigueConfig::default());

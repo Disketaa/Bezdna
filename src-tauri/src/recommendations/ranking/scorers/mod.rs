@@ -8,6 +8,7 @@ pub mod short_term;
 
 use crate::recommendations::intelligence::persistence::UserTasteSnapshot;
 use crate::recommendations::ranking::features::CandidateFeatures;
+use crate::recommendations::ranking::scorers::genre::GenreMatch;
 use crate::recommendations::ranking::scoring::RankingContext;
 
 #[derive(Debug, Clone)]
@@ -16,6 +17,7 @@ pub struct ScorerOutput {
     pub confidence: f64,
     pub available: bool,
     pub reasons: Vec<String>,
+    pub genre_match: Option<GenreMatch>,
 }
 
 impl Default for ScorerOutput {
@@ -25,6 +27,7 @@ impl Default for ScorerOutput {
             confidence: 0.0,
             available: false,
             reasons: Vec::new(),
+            genre_match: None,
         }
     }
 }

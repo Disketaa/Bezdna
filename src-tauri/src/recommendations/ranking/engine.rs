@@ -9,7 +9,6 @@ use crate::recommendations::intelligence::persistence::UserTasteSnapshot;
 use crate::recommendations::ranking::config::{AdaptiveWeightMode, RankingV2Config};
 use crate::recommendations::ranking::explanation::build_reasons;
 use crate::recommendations::ranking::features::CandidateFeatures;
-use crate::recommendations::ranking::normalization::normalize_signed_affinity;
 use crate::recommendations::ranking::scorers::genre::GenreScorer;
 use crate::recommendations::ranking::scorers::long_term::LongTermScorer;
 use crate::recommendations::ranking::scorers::provider::ProviderScorer;
@@ -31,12 +30,13 @@ pub struct BezdnaRankingEngine {
 
 impl BezdnaRankingEngine {
     pub fn new(config: RankingV2Config) -> Self {
+        let genre_scorer = GenreScorer::new(config.genre_match_scores.clone());
         Self {
             config,
             session_scorer: SessionScorer,
             short_term_scorer: ShortTermScorer,
             long_term_scorer: LongTermScorer,
-            genre_scorer: GenreScorer,
+            genre_scorer,
             provider_scorer: ProviderScorer,
         }
     }
@@ -81,30 +81,11 @@ impl BezdnaRankingEngine {
             enriched_ctx.source_list_sizes = counts;
         }
         if enriched_ctx.precomputed_target_genres.is_empty() {
-            let mut target_direct: Vec<(String, f64)> = enriched_ctx
+            enriched_ctx.precomputed_target_genres = enriched_ctx
                 .seed_genres
                 .iter()
                 .filter_map(|g| classify_genre(g).map(|c| (c.name, 1.0)))
                 .collect();
-            if target_direct.is_empty() {
-                for (g, v) in &snap.timescales.session.genres {
-                    if *v > 0.0 {
-                        target_direct.push((g.clone(), normalize_signed_affinity(*v, 6.0)));
-                    }
-                }
-            }
-            if target_direct.is_empty() {
-                for (g, s) in &snap.timescales.long_term.genres {
-                    if s.value > 0.0 {
-                        target_direct.push((g.clone(), normalize_signed_affinity(s.value, 10.0)));
-                    }
-                }
-            }
-            enriched_ctx.precomputed_target_broad = target_direct
-                .iter()
-                .filter_map(|(g, _)| classify_genre(g).and_then(|c| c.parent_broad))
-                .collect();
-            enriched_ctx.precomputed_target_genres = target_direct;
         }
 
         let mode = self.detect_weight_mode(snap, &enriched_ctx);
