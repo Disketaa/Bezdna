@@ -17,6 +17,13 @@ pub struct DiscoveryConfig {
     /// Minimum relevance floor for any discovery candidate.
     pub min_discovery_relevance: f64,
 
+    /// Minimum context compatibility for automatic selection when context evidence exists.
+    pub min_context_compatibility: f64,
+    /// Candidates at or above this score are preferred over merely adjacent candidates.
+    pub preferred_context_compatibility: f64,
+    /// Context evidence below this confidence is treated as uninformative.
+    pub min_context_confidence_for_gate: f64,
+
     /// Adaptive exploration bounds (fraction of non-familiar-track recommendations).
     pub min_exploration_ratio: f64,
     pub max_exploration_ratio: f64,
@@ -39,6 +46,9 @@ impl Default for DiscoveryConfig {
             share_experimental: 0.02,
             min_experimental_relevance: 0.35,
             min_discovery_relevance: 0.25,
+            min_context_compatibility: 0.45,
+            preferred_context_compatibility: 0.65,
+            min_context_confidence_for_gate: 0.15,
             min_exploration_ratio: 0.10,
             max_exploration_ratio: 0.60,
             base_exploration_ratio: 0.35,

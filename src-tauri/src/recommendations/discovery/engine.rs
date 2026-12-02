@@ -16,6 +16,7 @@ use crate::recommendations::discovery::novelty::user_novelty_score;
 use crate::recommendations::fatigue::diagnostics::{FatigueAdjustedItem, PoolReplenishStatus};
 use crate::recommendations::fatigue::FatigueResult;
 use crate::recommendations::intelligence::persistence::UserTasteSnapshot;
+use crate::recommendations::ranking::scoring::ContextCompatibility;
 
 pub struct DiscoveryResult {
     pub decisions: Vec<DiscoveryDecision>,
@@ -51,6 +52,60 @@ pub struct DiscoveryEngine {
     exploration: AdaptiveExplorationState,
     progressive: ProgressiveArtistDiscovery,
     recent_is_discovery: VecDeque<bool>,
+}
+
+fn context_selection_tier(
+    context: &ContextCompatibility,
+    category: FamiliarityCategory,
+    explicit_preference: bool,
+    config: &DiscoveryConfig,
+) -> Option<u8> {
+    let confidence = if context.confidence.is_finite() {
+        context.confidence.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let min_confidence = if config.min_context_confidence_for_gate.is_finite() {
+        config.min_context_confidence_for_gate.clamp(0.0, 1.0)
+    } else {
+        0.15
+    };
+    if confidence < min_confidence {
+        return Some(1);
+    }
+
+    let score = if context.score.is_finite() {
+        context.score.clamp(0.0, 1.0)
+    } else {
+        0.5
+    };
+    let min_compatibility = if config.min_context_compatibility.is_finite() {
+        config.min_context_compatibility.clamp(0.0, 1.0)
+    } else {
+        0.45
+    };
+    let preferred_compatibility = if config.preferred_context_compatibility.is_finite() {
+        config
+            .preferred_context_compatibility
+            .clamp(min_compatibility, 1.0)
+    } else {
+        0.65_f64.max(min_compatibility)
+    };
+
+    if score >= preferred_compatibility {
+        Some(2)
+    } else if score >= min_compatibility {
+        Some(1)
+    } else if explicit_preference
+        && !matches!(
+            category,
+            FamiliarityCategory::AdjacentGenre | FamiliarityCategory::UnexploredTerritory
+        )
+    {
+        Some(1)
+    } else {
+        None
+    }
 }
 
 impl DiscoveryEngine {
@@ -142,6 +197,7 @@ impl DiscoveryEngine {
             conf: f64,
             novelty: f64,
             combined: f64,
+            context_tier: u8,
         }
 
         let mut pool: Vec<ScoredCand> = fatigue_res
@@ -154,6 +210,15 @@ impl DiscoveryEngine {
                     &self.graph,
                     &self.progressive.adopted_artists,
                 );
+                let explicit_preference = snap
+                    .liked_tracks
+                    .contains_key(&item.item.candidate.track.canonical_key);
+                let context_tier = context_selection_tier(
+                    &item.item.breakdown.context_compatibility,
+                    cat,
+                    explicit_preference,
+                    &self.config,
+                )?;
                 let conf_res = evaluate_discovery_confidence(
                     &item,
                     cat,
@@ -180,6 +245,7 @@ impl DiscoveryEngine {
                     conf: conf_res.confidence,
                     novelty,
                     combined,
+                    context_tier,
                 })
             })
             .collect();
@@ -251,7 +317,9 @@ impl DiscoveryEngine {
                         .max(0.0);
                     let score_a = a.combined + 0.12 * deficit_a.min(2.0);
                     let score_b = b.combined + 0.12 * deficit_b.min(2.0);
-                    score_a.total_cmp(&score_b)
+                    a.context_tier
+                        .cmp(&b.context_tier)
+                        .then_with(|| score_a.total_cmp(&score_b))
                 })
                 .map(|(i, _)| i);
 
@@ -349,5 +417,133 @@ impl DiscoveryEngine {
 impl Default for DiscoveryEngine {
     fn default() -> Self {
         Self::new(DiscoveryConfig::default())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::recommendations::ranking::scorers::genre::GenreMatch;
+
+    #[test]
+    fn test_f_indie_anchor_gates_unrelated_genres_but_keeps_adjacent_candidates() {
+        let config = DiscoveryConfig::default();
+        let indie_rock =
+            ContextCompatibility::calculate(1.0, 0.5, 0.5, 1.0, 0.0, 0.0, Some(GenreMatch::Exact));
+        let alternative = ContextCompatibility::calculate(
+            0.75,
+            0.5,
+            0.5,
+            1.0,
+            0.0,
+            0.0,
+            Some(GenreMatch::Related),
+        );
+        let russian_hip_hop = ContextCompatibility::calculate(
+            0.15,
+            0.5,
+            0.5,
+            1.0,
+            0.0,
+            0.0,
+            Some(GenreMatch::Mismatch),
+        );
+
+        assert_eq!(
+            context_selection_tier(
+                &indie_rock,
+                FamiliarityCategory::FamiliarTrack,
+                false,
+                &config,
+            ),
+            Some(2)
+        );
+        assert_eq!(
+            context_selection_tier(&alternative, FamiliarityCategory::NewArtist, false, &config,),
+            Some(1)
+        );
+        assert_eq!(
+            context_selection_tier(
+                &russian_hip_hop,
+                FamiliarityCategory::NewArtist,
+                false,
+                &config,
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn test_h_artist_affinity_does_not_override_a_confident_genre_mismatch() {
+        let config = DiscoveryConfig::default();
+        let house_by_anchor_artist = ContextCompatibility::calculate(
+            0.15,
+            1.0,
+            0.5,
+            1.0,
+            1.0,
+            0.0,
+            Some(GenreMatch::Mismatch),
+        );
+
+        assert!(house_by_anchor_artist.confidence >= config.min_context_confidence_for_gate);
+        assert!(house_by_anchor_artist.score < config.min_context_compatibility);
+        assert_eq!(
+            context_selection_tier(
+                &house_by_anchor_artist,
+                FamiliarityCategory::NewTrackFamiliarArtist,
+                false,
+                &config,
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn uninformative_context_does_not_block_candidates() {
+        let config = DiscoveryConfig::default();
+
+        assert_eq!(
+            context_selection_tier(
+                &ContextCompatibility::default(),
+                FamiliarityCategory::UnexploredTerritory,
+                false,
+                &config,
+            ),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn explicit_likes_can_broaden_familiar_selection_but_not_experimental_selection() {
+        let config = DiscoveryConfig::default();
+        let low_context = ContextCompatibility::calculate(
+            0.15,
+            0.5,
+            0.5,
+            1.0,
+            0.0,
+            0.0,
+            Some(GenreMatch::Mismatch),
+        );
+
+        assert_eq!(
+            context_selection_tier(
+                &low_context,
+                FamiliarityCategory::FamiliarTrack,
+                true,
+                &config,
+            ),
+            Some(1)
+        );
+        assert_eq!(
+            context_selection_tier(
+                &low_context,
+                FamiliarityCategory::UnexploredTerritory,
+                true,
+                &config,
+            ),
+            None
+        );
     }
 }
