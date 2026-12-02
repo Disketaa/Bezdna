@@ -22,6 +22,7 @@ import {
   moveEntryBefore,
   removeEntry,
   replaceQueue,
+  replaceWaveEntry,
   restoreInitialQueue,
   selectAndDiscardFutureWave,
   selectEntry,
@@ -140,6 +141,16 @@ function loadSavedSession(): SavedSession | null {
   }
 }
 
+const waveDebug = (event: string, details: Record<string, unknown> = {}): void => {
+  let payload: string;
+  try {
+    payload = JSON.stringify(details, null, 2);
+  } catch {
+    payload = String(details);
+  }
+  console.log(`[wave-debug +${performance.now().toFixed(1)}ms] ${event}\n${payload}`);
+};
+
 const app = document.querySelector<HTMLDivElement>("#app");
 if (app) {
   const saved = loadSavedSession();
@@ -202,12 +213,34 @@ if (app) {
     historyIds = indices.map((idx) => entryIdAt(idx)).filter((id): id is string => id !== null);
   };
   const applyConfirmedState = (state: PlaybackState): void => {
+    const previous = {
+      currentIndex: queueIndex,
+      queueLength: queue.length,
+      revision: playbackState.revision,
+      currentTitle: currentTrack?.title ?? null,
+    };
     playbackState = state;
     queue = state.entries.map((entry) => entry.track);
     queueIndex = state.current_index ?? -1;
     const validIds = new Set(state.entries.map((entry) => entry.id));
     historyIds = historyIds.filter((id) => validIds.has(id));
     if (historyIds.length > 100) historyIds = historyIds.slice(-100);
+    waveDebug("applyConfirmedState", {
+      previous,
+      next: {
+        currentIndex: queueIndex,
+        queueLength: queue.length,
+        revision: state.revision,
+        currentTitle: queue[queueIndex]?.title ?? null,
+      },
+      managedWavePreload,
+      entries: state.entries.map((entry) => ({
+        id: entry.id,
+        origin: entry.origin,
+        title: entry.track.title,
+        waveEntryId: entry.track.wave_entry_id ?? null,
+      })),
+    });
   };
   let repeat = saved?.repeat ?? false;
   let currentVolume = saved?.volume ?? 0.7;
@@ -222,6 +255,7 @@ if (app) {
   let waveTrackPending = false;
   let waveTrackAutoplay = false;
   let managedWavePreload: string | null = null;
+  let pendingWaveReplaceId: string | null = null;
   let waveSeedReady: Promise<boolean> = Promise.resolve(true);
   let currentPlaybackId: string | null = null;
   const playbackStarts = new Map<string, Promise<void>>();
@@ -625,12 +659,34 @@ if (app) {
           }
           if (isCurrentGenreRequest()) {
             if (usableGenres.length > 0) cover.setAttribute("genre", usableGenres[0]!);
-            if (genresChanged && requestPlaybackId && requestPlaybackId === currentPlaybackId &&
-                requestRevision !== undefined &&
-                await player.waveAnchorRevision() === requestRevision &&
-                requestPlaybackId === currentPlaybackId && requestId === coverRequestId) {
-              if (waveTrackPending) waveRequest += 1;
-              await discardManagedWavePreload();
+            const playbackMatches = Boolean(requestPlaybackId && requestPlaybackId === currentPlaybackId);
+            const currentAnchorRevision = genresChanged && playbackMatches && requestRevision !== undefined
+              ? await player.waveAnchorRevision()
+              : undefined;
+            const canReplacePreload = Boolean(genresChanged && playbackMatches && requestRevision !== undefined &&
+              currentAnchorRevision === requestRevision && requestPlaybackId === currentPlaybackId &&
+              requestId === coverRequestId);
+            waveDebug("setNowPlaying:genre-refresh", {
+              trackId: track.id,
+              title: track.title,
+              waveGenerated: Boolean(track.wave_generated),
+              previousGenres: track.genres,
+              resolvedGenres: resolved.genres,
+              usableGenres,
+              genresChanged,
+              requestPlaybackId,
+              currentPlaybackId,
+              playbackMatches,
+              requestRevision,
+              currentAnchorRevision,
+              canReplacePreload,
+              managedWavePreload,
+              waveTrackPending,
+            });
+            if (canReplacePreload) {
+              // Preload replacement is handled by playback transitions, not by
+              // genre refresh of the current track. Keeping the preload stable
+              // prevents the queue skeleton from flashing with a different track.
             }
           }
         })
@@ -815,6 +871,17 @@ if (app) {
     discardFutureWave = false,
   ): Promise<void> => {
     const targetId = entryIdAt(index);
+    waveDebug("playAtIndex:call", {
+      index,
+      targetId,
+      recordHistory,
+      crossfadeMs,
+      initialPositionMs,
+      discardFutureWave,
+      queueIndex,
+      managedWavePreload,
+      waveTrackPending,
+    });
     if (!targetId) return;
     const prevId = entryIdAt(queueIndex);
     try {
@@ -825,12 +892,40 @@ if (app) {
       if (confirmedIdx < 0) return;
       const track = confirmed.entries[confirmedIdx]?.track;
       if (!track) return;
+      waveDebug("playAtIndex:selected", {
+        index,
+        confirmedIdx,
+        targetId,
+        title: track.title,
+        managedWavePreload,
+        wasManagedPreload: targetId === managedWavePreload,
+        pendingWaveReplaceId,
+        entries: confirmed.entries.map((entry) => ({
+          id: entry.id,
+          origin: entry.origin,
+          title: entry.track.title,
+        })),
+      });
+      if (targetId === managedWavePreload) {
+        waveDebug("playAtIndex:consume-managed-preload", { targetId });
+        managedWavePreload = null;
+      }
+      if (targetId === pendingWaveReplaceId) {
+        waveDebug("playAtIndex:consume-pending-replacement", { targetId });
+        pendingWaveReplaceId = null;
+      }
       if (recordHistory && prevId && prevId !== targetId) {
         historyIds.push(prevId);
         if (historyIds.length > 100) historyIds.shift();
       }
       applyConfirmedState(confirmed);
       if (nextIndex(false) >= 0) {
+        waveDebug("playAtIndex:future-exists-clear-loading", {
+          targetId,
+          nextIndex: nextIndex(false),
+          waveTrackPending,
+          waveRequest,
+        });
         if (waveTrackPending) waveRequest += 1;
         stream.setWaveLoading(false, false);
       }
@@ -843,7 +938,10 @@ if (app) {
         }
       }
       playTrackItem(track, crossfadeMs, initialPositionMs);
-      queueMicrotask(() => prepareWaveTrack(false, true));
+      queueMicrotask(() => {
+        waveDebug("playAtIndex:microtask-prepare-preload", { targetId, managedWavePreload });
+        prepareWaveTrack(false, true);
+      });
     } catch (error) {
       console.error("playAtIndex failed", error);
     }
@@ -867,6 +965,18 @@ if (app) {
     return -1;
   };
 
+  // The entry waiting to be replaced is still visible as a future preload, so
+  // it must not block the Wave refill that is about to swap it in place.
+  const nextWaveBlockingIndex = (): number => {
+    const index = nextIndex(false);
+    if (index < 0) return -1;
+    if (!pendingWaveReplaceId || entryIdAt(index) !== pendingWaveReplaceId) return index;
+    for (let i = index + 1; i < queue.length; i += 1) {
+      if (queue[i]?.playable !== false) return i;
+    }
+    return -1;
+  };
+
   const playNext = (wrap: boolean, intentionalSkip = false): void => {
     const idx = nextIndex(wrap);
     if (idx < 0) return;
@@ -882,10 +992,20 @@ if (app) {
     genre: string | null = null,
     artist: string | null = null,
   ): void => {
+    waveDebug("setManualWaveSeed:call", {
+      trackId: track?.id ?? null,
+      title: track?.title ?? null,
+      manual,
+      genre,
+      artist,
+      waveRequest,
+      managedWavePreload,
+    });
     waveRequest += 1;
     waveTrackAutoplay = false;
     waveSeedReady = waveSeedReady.then(() => player.waveSetSeed(track, manual, genre, artist)).then(async () => {
-      await discardManagedWavePreload(false);
+      waveDebug("setManualWaveSeed:seed-applied", { trackId: track?.id ?? null, managedWavePreload });
+      await discardManagedWavePreload(false, "manual-wave-seed");
       return true;
     }).catch((error) => {
       console.error("wave seed update failed", error);
@@ -932,43 +1052,175 @@ if (app) {
   };
 
   const prepareWaveTrack = (autoplay = false, preloadOnly = false): void => {
-    if (
-      !waveEnabled ||
-      (!currentTrack && queue.length === 0 && !autoplay) ||
-      (!autoplay && !preloadOnly && isPlaying) ||
-      nextIndex(false) >= 0
-    ) return;
+    const callInfo = {
+      autoplay,
+      preloadOnly,
+      waveEnabled,
+      waveTrackPending,
+      waveTrackAutoplay,
+      waveRequest,
+      currentTrack: currentTrack ? { id: currentTrack.id, title: currentTrack.title, artist: currentTrack.artist } : null,
+      queueLength: queue.length,
+      queueIndex,
+      isPlaying,
+      nextIndex: nextIndex(false),
+      nextBlockingIndex: nextWaveBlockingIndex(),
+      managedWavePreload,
+      pendingWaveReplaceId,
+    };
+    waveDebug("prepareWaveTrack:call", callInfo);
+    const blockedReason =
+      !waveEnabled ? "wave-disabled"
+        : (!currentTrack && queue.length === 0 && !autoplay) ? "empty-queue"
+          : (!autoplay && !preloadOnly && isPlaying) ? "already-playing"
+            : nextWaveBlockingIndex() >= 0 ? "future-track-exists"
+              : null;
+    if (blockedReason) {
+      waveDebug("prepareWaveTrack:skip", { ...callInfo, blockedReason });
+      return;
+    }
     if (waveTrackPending) {
+      waveDebug("prepareWaveTrack:already-pending", callInfo);
       waveTrackAutoplay ||= autoplay;
       return;
     }
+    const replaceInPlace = Boolean(pendingWaveReplaceId);
     waveTrackPending = true;
-    stream.setWaveLoading(true);
+    // A visible preload being swapped in place already occupies the queue slot;
+    // showing the skeleton again would make the same position flash twice.
+    if (!replaceInPlace) stream.setWaveLoading(true);
     waveTrackAutoplay = autoplay;
     const request = ++waveRequest;
     const expectedTrack = currentTrack;
     const expectedRevision = playbackState.revision;
     let preparedCurrent = false;
-    void waveSeedReady.then((ready) => ready && request === waveRequest && waveEnabled
-      ? player.waveTakeTrack(tracksToExcludeFromWave(queue, currentTrack))
-      : null).then(async (track) => {
+    let usingPreloadTrack = false;
+    waveDebug("prepareWaveTrack:start", {
+      ...callInfo,
+      request,
+      replaceInPlace,
+      expectedTrackId: expectedTrack?.id ?? null,
+      expectedRevision,
+    });
+    void waveSeedReady.then((ready) => {
+      waveDebug("prepareWaveTrack:seed-ready", { request, ready, waveEnabled, managedWavePreload, waveTrackAutoplay });
+      if (ready && request === waveRequest && waveEnabled) {
+        if (waveTrackAutoplay && managedWavePreload) {
+          const preloadEntry = playbackState.entries.find((entry) => entry.id === managedWavePreload);
+          if (preloadEntry) {
+            waveDebug("prepareWaveTrack:use-preload", { request, waveEntryId: managedWavePreload, trackId: preloadEntry.track.id });
+            usingPreloadTrack = true;
+            return preloadEntry.track;
+          }
+        }
+        return player.waveTakeTrack(tracksToExcludeFromWave(queue, currentTrack));
+      }
+      return null;
+    }).then(async (track) => {
+      const validation = {
+        request,
+        hasTrack: Boolean(track),
+        track: track ? { id: track.id, title: track.title, artist: track.artist } : null,
+        waveEnabled,
+        waveTrackAutoplay,
+        preloadOnly,
+        isPlaying,
+        currentTrackMatches: currentTrack === expectedTrack,
+        revisionMatches: playbackState.revision === expectedRevision,
+        expectedRevision,
+        actualRevision: playbackState.revision,
+        nextIndex: nextIndex(false),
+        nextBlockingIndex: nextWaveBlockingIndex(),
+        pendingWaveReplaceId,
+        waveRequest,
+      };
       if (!track || !waveEnabled || request !== waveRequest || (!waveTrackAutoplay && !preloadOnly && isPlaying) ||
-          currentTrack !== expectedTrack || playbackState.revision !== expectedRevision || nextIndex(false) >= 0) return;
+          currentTrack !== expectedTrack || playbackState.revision !== expectedRevision || nextWaveBlockingIndex() >= 0) {
+        waveDebug("prepareWaveTrack:discard-result", {
+          ...validation,
+          reason: !track ? "no-track"
+            : !waveEnabled ? "wave-disabled"
+              : request !== waveRequest ? "stale-request"
+                : (!waveTrackAutoplay && !preloadOnly && isPlaying) ? "started-playing"
+                  : currentTrack !== expectedTrack ? "current-track-changed"
+                    : playbackState.revision !== expectedRevision ? "revision-changed"
+                      : "future-track-appeared",
+        });
+        if (!track && pendingWaveReplaceId) {
+          waveDebug("prepareWaveTrack:restore-preload-after-no-track", {
+            pendingWaveReplaceId,
+            waveRequest,
+          });
+          managedWavePreload = pendingWaveReplaceId;
+          pendingWaveReplaceId = null;
+        }
+        return;
+      }
+      waveDebug("prepareWaveTrack:track-accepted", validation);
       isRadioQueue = false;
       const waveEntryId = crypto.randomUUID();
       track.wave_generated = true;
       track.wave_entry_id = waveEntryId;
       const prevId = entryIdAt(queueIndex);
       const selectNew = waveTrackAutoplay || !(preloadOnly && currentTrack);
-      const confirmed = await queueExecutor.execute(
-        appendWaveEntry(makeEntry(track, "wave", waveEntryId), { selectNew }),
+      const replacementId = pendingWaveReplaceId;
+      pendingWaveReplaceId = null;
+      const waveEntry = makeEntry(track, "wave", waveEntryId);
+      waveDebug("prepareWaveTrack:queue-append", {
+        request,
+        waveEntryId,
+        replacementId,
+        prevId,
+        selectNew,
+        autoplay: waveTrackAutoplay,
+        preloadOnly,
+      });
+      let confirmed = await queueExecutor.execute(
+        replacementId
+          ? replaceWaveEntry(replacementId, waveEntry, { selectNew })
+          : appendWaveEntry(waveEntry, { selectNew }),
       );
-      const appendedIndex = indexForEntryIdInState(confirmed, waveEntryId);
+      let appendedIndex = indexForEntryIdInState(confirmed, waveEntryId);
+      if (appendedIndex < 0 && replacementId) {
+        waveDebug("prepareWaveTrack:replace-fallback-append", {
+          request,
+          waveEntryId,
+          replacementId,
+        });
+        confirmed = await queueExecutor.execute(appendWaveEntry(waveEntry, { selectNew }));
+        appendedIndex = indexForEntryIdInState(confirmed, waveEntryId);
+      }
+      waveDebug("prepareWaveTrack:queue-appended", {
+        request,
+        waveEntryId,
+        appendedIndex,
+        replacementId,
+        entries: confirmed.entries.map((entry) => ({
+          id: entry.id,
+          origin: entry.origin,
+          title: entry.track.title,
+        })),
+        currentIndex: confirmed.current_index,
+        revision: confirmed.revision,
+      });
       if (appendedIndex < 0) return;
       if (preloadOnly && currentTrack) {
         managedWavePreload = waveEntryId;
+        waveDebug("prepareWaveTrack:preload-enrich-start", {
+          request,
+          waveEntryId,
+          managedWavePreload,
+          trackId: track.id,
+          title: track.title,
+        });
         void player.getRecommendationSettings()
             .then((settings) => {
+                waveDebug("prepareWaveTrack:preload-settings", {
+                  waveEntryId,
+                  managedWavePreload,
+                  hasOptionalToken: settings.has_optional_token,
+                  stillManaged: managedWavePreload === waveEntryId,
+                });
                 if (!settings.has_optional_token || managedWavePreload !== waveEntryId) return;
                 return player.enrichTrackGenre({
                     artist: track.artist,
@@ -982,6 +1234,17 @@ if (app) {
                 });
             })
             .then((resolved) => {
+                waveDebug("prepareWaveTrack:preload-enriched", {
+                  waveEntryId,
+                  managedWavePreload,
+                  stillManaged: managedWavePreload === waveEntryId,
+                  hasResult: Boolean(resolved),
+                  genres: resolved?.genres,
+                  source: resolved?.source,
+                  confidence: resolved?.confidence,
+                  tags: resolved?.tags,
+                  recordingMbid: resolved?.recording_mbid,
+                });
                 if (!resolved || managedWavePreload !== waveEntryId) return;
                 const usableGenres = resolved.genres.filter((genre) => genre.trim());
                 if (usableGenres.length > 0) {
@@ -997,6 +1260,13 @@ if (app) {
                 }
                 // Show the preloaded track only after the final genre result,
                 // so the queue skeleton does not flash a stale track/genre.
+                waveDebug("prepareWaveTrack:preload-apply", {
+                  waveEntryId,
+                  trackId: track.id,
+                  title: track.title,
+                  genres: track.genres,
+                  waveLoadingBefore: true,
+                });
                 stream.markWaveTrack(track, waveEntryId);
                 applyConfirmedState(confirmed);
                 stream.setWaveLoading(false, false);
@@ -1007,7 +1277,12 @@ if (app) {
                 prefetchNext();
                 saveSession();
             })
-            .catch(() => {
+            .catch((error) => {
+                waveDebug("prepareWaveTrack:preload-enrich-failed", {
+                  waveEntryId,
+                  managedWavePreload,
+                  error: String(error),
+                });
                 // Even on enrichment failure, show the track with its source genres.
                 stream.markWaveTrack(track, waveEntryId);
                 applyConfirmedState(confirmed);
@@ -1021,6 +1296,28 @@ if (app) {
             });
         return;
       }
+      if (usingPreloadTrack) {
+        waveDebug("prepareWaveTrack:autoplay-use-preload", {
+          request,
+          waveEntryId: managedWavePreload,
+          trackId: track.id,
+          title: track.title,
+        });
+        managedWavePreload = null;
+        stream.setWaveLoading(false, false);
+        playTrackItem(track, 0);
+        preparedCurrent = true;
+        queueMicrotask(() => prepareWaveTrack(false, true));
+        return;
+      }
+      waveDebug("prepareWaveTrack:autoplay-apply", {
+        request,
+        waveEntryId,
+        trackId: track.id,
+        title: track.title,
+        autoplay: waveTrackAutoplay,
+        prevId,
+      });
       stream.markWaveTrack(track, waveEntryId);
       if (waveTrackAutoplay && prevId && prevId !== waveEntryId) {
         historyIds.push(prevId);
@@ -1041,9 +1338,27 @@ if (app) {
       syncStreamQueue();
       saveSession();
       preparedCurrent = true;
-    }).catch((error) => console.error("wave track request failed", error)).finally(() => {
+    }).catch((error) => {
+      waveDebug("prepareWaveTrack:request-failed", {
+        request,
+        error: String(error),
+        waveRequest,
+        waveTrackPending,
+      });
+      console.error("wave track request failed", error);
+    }).finally(() => {
       const retryAutoplay = waveTrackAutoplay;
       const wasPreload = preloadOnly;
+      waveDebug("prepareWaveTrack:finally", {
+        request,
+        waveRequest,
+        stale: request !== waveRequest,
+        retryAutoplay,
+        wasPreload,
+        preparedCurrent,
+        waveEnabled,
+        currentTrackId: currentTrack?.id ?? null,
+      });
       waveTrackPending = false;
       stream.setWaveLoading(false);
       if (request !== waveRequest && waveEnabled) {
@@ -1053,11 +1368,50 @@ if (app) {
     });
   };
 
-  const discardManagedWavePreload = async (prepare = true): Promise<void> => {
+  const discardManagedWavePreload = async (
+    prepare = true,
+    reason = "unknown",
+    options: { replaceInPlace?: boolean } = {},
+  ): Promise<void> => {
     const id = managedWavePreload;
+    waveDebug("discardManagedWavePreload:call", {
+      reason,
+      prepare,
+      replaceInPlace: options.replaceInPlace === true,
+      id,
+      waveTrackPending,
+      waveRequest,
+      pendingWaveReplaceId,
+      currentIndex: playbackState.current_index,
+      entries: playbackState.entries.map((entry) => ({
+        id: entry.id,
+        origin: entry.origin,
+        title: entry.track.title,
+      })),
+    });
     if (!id) return;
+    if (options.replaceInPlace !== true) pendingWaveReplaceId = null;
     managedWavePreload = null;
     waveRequest += 1;
+    const currentIndex = playbackState.current_index ?? -1;
+    const existingIndex = playbackState.entries.findIndex((entry) => entry.id === id);
+    const canReplaceInPlace = options.replaceInPlace === true && existingIndex > currentIndex &&
+      playbackState.entries[existingIndex]?.origin === "wave";
+    if (canReplaceInPlace) {
+      // Keep the old preload visible while the replacement is prepared. The
+      // next Wave refill swaps it by id instead of adding a second skeleton.
+      pendingWaveReplaceId = id;
+      waveDebug("discardManagedWavePreload:replace-in-place", {
+        reason,
+        id,
+        existingIndex,
+        currentIndex,
+        pendingWaveReplaceId,
+      });
+      if (prepare && waveEnabled) prepareWaveTrack(false, true);
+      return;
+    }
+    pendingWaveReplaceId = null;
     try {
       const confirmed = await queueExecutor.execute((state) => {
         const index = state.entries.findIndex((entry) => entry.id === id);
@@ -1065,12 +1419,23 @@ if (app) {
             state.entries[index]?.origin !== "wave") return null;
         return removeEntry(id)(state);
       });
+      waveDebug("discardManagedWavePreload:removed", {
+        reason,
+        id,
+        currentIndex: confirmed.current_index,
+        entries: confirmed.entries.map((entry) => ({
+          id: entry.id,
+          origin: entry.origin,
+          title: entry.track.title,
+        })),
+      });
       applyConfirmedState(confirmed);
       prefetchedForIndex = -1;
       syncStreamQueue();
       saveSession();
       if (prepare && waveEnabled) prepareWaveTrack(false, true);
     } catch (error) {
+      waveDebug("discardManagedWavePreload:failed", { reason, id, error: String(error) });
       console.error("wave preload replacement failed", error);
     }
   };
@@ -1239,7 +1604,10 @@ if (app) {
         toSlot: number;
       }>
     ).detail;
-    if (playbackState.entries[fromIndex]?.id === managedWavePreload) managedWavePreload = null;
+    if (playbackState.entries[fromIndex]?.id === managedWavePreload) {
+      waveDebug("queue-reorder:clear-managed-preload", { fromIndex, toIndex, managedWavePreload });
+      managedWavePreload = null;
+    }
     const fromEntry = playbackState.entries[fromIndex];
     if (
       !fromEntry ||
@@ -1282,6 +1650,11 @@ if (app) {
 
   stream.addEventListener("queue-clear", () => {
     if (waveTrackPending) waveRequest += 1;
+    if (pendingWaveReplaceId) {
+      waveDebug("queue-clear:drop-pending-replacement", { pendingWaveReplaceId });
+      pendingWaveReplaceId = null;
+    }
+    managedWavePreload = null;
     if (currentTrack) submitCurrentListen(true, currentTrackFailed);
     if (isRadioQueue) void player.radioCancel().catch(() => {});
     isRadioQueue = false;
@@ -1310,6 +1683,14 @@ if (app) {
     const { index } = (event as CustomEvent<{ index: number; track?: Track }>).detail;
     const targetEntry = playbackState.entries[index];
     if (!targetEntry) return;
+    if (targetEntry.id === pendingWaveReplaceId) {
+      waveDebug("queue-remove:drop-pending-replacement", { id: targetEntry.id, index });
+      pendingWaveReplaceId = null;
+    }
+    if (targetEntry.id === managedWavePreload) {
+      waveDebug("queue-remove:drop-managed-preload", { id: targetEntry.id, index });
+      managedWavePreload = null;
+    }
     if (waveTrackPending) waveRequest += 1;
 
     const removedWasCurrent = targetEntry.id === entryIdAt(queueIndex);
