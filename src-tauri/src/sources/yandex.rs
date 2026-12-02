@@ -355,6 +355,115 @@ fn best_download(entries: &[Value]) -> Option<&Value> {
         .max_by_key(|entry| entry["bitrateInKbps"].as_u64().unwrap_or(0))
 }
 
+impl YandexSource {
+    /// Fetches tracks from a Yandex Music Rotor station (e.g. `user:onyourwave`,
+    /// `track:{id}`, `artist:{id}`, `genre:{genre}`).
+    pub async fn rotor_station_tracks(&self, station_id: &str) -> Result<Vec<Track>, AppError> {
+        let station = station_id.trim();
+        if station.is_empty() {
+            return Err(AppError::Source("empty rotor station ID".into()));
+        }
+        let response = self
+            .api_get(&format!("/rotor/station/{station}/tracks"), &[("settings2", "true")])
+            .await?;
+        let sequence = response["result"]["sequence"]
+            .as_array()
+            .ok_or_else(|| failure("invalid Yandex Music rotor response"))?;
+        Ok(sequence
+            .iter()
+            .filter_map(|item| parse_track(&item["track"]))
+            .collect())
+    }
+
+    /// Fetches similar artists from `/artists/{id}/brief-info`.
+    pub async fn similar_artists(&self, id: &str) -> Result<Vec<SearchArtist>, AppError> {
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(AppError::Source("invalid artist ID".into()));
+        }
+        let response = self
+            .api_get(&format!("/artists/{id}/brief-info"), &[])
+            .await?;
+        Ok(response["result"]["similarArtists"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(parse_artist)
+            .collect())
+    }
+
+    /// Fetches tracks from Yandex Music `/landing3/new-releases`.
+    pub async fn new_releases(&self, limit: usize) -> Result<Vec<Track>, AppError> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let response = self.api_get("/landing3/new-releases", &[]).await?;
+        let album_ids: Vec<String> = response["result"]["newReleases"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|val| {
+                val.as_u64()
+                    .map(|n| n.to_string())
+                    .or_else(|| val.as_str().map(str::to_string))
+                    .or_else(|| object_id(val))
+            })
+            .take(5)
+            .collect();
+
+        let mut seen = std::collections::HashSet::new();
+        let mut tracks = Vec::new();
+        for album_id in album_ids {
+            let Ok(album_resp) = self
+                .api_get(&format!("/albums/{album_id}/with-tracks"), &[])
+                .await
+            else {
+                continue;
+            };
+            let album_genre = album_resp["result"]["genre"]
+                .as_str()
+                .map(str::trim)
+                .filter(|g| !g.is_empty())
+                .map(str::to_owned);
+            for value in album_resp["result"]["volumes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_array)
+                .flatten()
+            {
+                if let Some(mut track) = parse_track(value) {
+                    if track.genres.is_empty() {
+                        if let Some(ref genre) = album_genre {
+                            track.genres.push(genre.clone());
+                            track.genre_source = Some("yandex".into());
+                        }
+                    }
+                    if track.playable && seen.insert(track.id.clone()) {
+                        tracks.push(track);
+                        if tracks.len() >= limit {
+                            return Ok(tracks);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(tracks)
+    }
+
+    /// Fetches metadata for a single Yandex Music track by numeric or `ym:` ID.
+    pub async fn track_metadata(&self, id: &str) -> Result<Option<Track>, AppError> {
+        let raw_id = track_id(id).unwrap_or(id);
+        if raw_id.is_empty() || !raw_id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(AppError::Source("invalid Yandex Music track ID".into()));
+        }
+        let response = self.api_get(&format!("/tracks/{raw_id}"), &[]).await?;
+        Ok(response["result"]
+            .as_array()
+            .and_then(|arr| arr.first())
+            .and_then(parse_track))
+    }
+}
+
 #[async_trait::async_trait]
 impl MusicSource for YandexSource {
     async fn artist_recent_tracks(&self, id: &str) -> Result<Vec<Track>, AppError> {

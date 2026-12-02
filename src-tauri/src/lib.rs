@@ -40,6 +40,7 @@ pub struct AppState {
     pub search_sources: [Arc<dyn MusicSource>; 2],
     pub search_tasks: std::sync::Mutex<Vec<tauri::async_runtime::JoinHandle<()>>>,
     pub search_config: config::SearchConfig,
+    pub sources_config: config::SourcesConfig,
 }
 
 pub fn run() {
@@ -89,15 +90,20 @@ pub fn run() {
                 .and_then(|raw| serde_json::from_str::<AudioSettings>(&raw).ok())
                 .map(AudioSettings::sanitized)
                 .unwrap_or_default();
-            tracing::info!("primary source: yandex music; secondary source: soundcloud");
+            tracing::info!(
+                yandex_enabled = config.sources.yandex_enabled,
+                soundcloud_enabled = config.sources.soundcloud_enabled,
+                "configured music sources"
+            );
             let yandex: Arc<dyn MusicSource> = Arc::new(
                 YandexSource::new()
                     .map_err(|_| std::io::Error::other("failed to initialize Yandex Music"))?,
             );
             let soundcloud: Arc<dyn MusicSource> = Arc::new(SoundCloudSource::from_pool(&pool));
-            let source: Arc<dyn MusicSource> = Arc::new(SourceRouter::new(
+            let source: Arc<dyn MusicSource> = Arc::new(SourceRouter::with_secondary_enabled(
                 Arc::clone(&yandex),
                 Arc::clone(&soundcloud),
+                config.sources.soundcloud_enabled,
             ));
             // Resolver used when a stream link expires (401/403) mid-track.
             let current_track_id = Arc::new(std::sync::Mutex::new(String::new()));
@@ -159,6 +165,7 @@ pub fn run() {
                 search_sources: [yandex, soundcloud],
                 search_tasks: std::sync::Mutex::new(Vec::new()),
                 search_config: config.search.clone(),
+                sources_config: config.sources.clone(),
             });
             Ok(())
         })

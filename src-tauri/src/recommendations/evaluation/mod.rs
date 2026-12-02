@@ -1,0 +1,10 @@
+//! Offline Benchmark Framework for the Bezdna Recommendation Engine.
+
+pub mod fixtures;
+pub mod metrics;
+pub mod runner;
+pub mod scenarios;
+
+pub use metrics::BenchmarkMetrics;
+pub use runner::{BenchmarkRunner, BenchmarkSuiteReport, ScenarioReport};
+pub use scenarios::{build_scenario, SimulationScenario, SimulationScenarioKind};

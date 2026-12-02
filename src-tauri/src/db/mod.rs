@@ -8,7 +8,7 @@ use rusqlite::Connection;
 
 use crate::error::AppError;
 
-pub const SCHEMA_VERSION: i64 = 6;
+pub const SCHEMA_VERSION: i64 = 7;
 
 #[derive(Clone)]
 pub struct Database {
@@ -79,6 +79,10 @@ impl Database {
         }
         if version < 6 {
             apply_v6_migration(&conn)?;
+            conn.pragma_update(None, "user_version", 6i64)?;
+        }
+        if version < 7 {
+            apply_v7_migration(&conn)?;
             conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
         Ok(())
@@ -388,6 +392,91 @@ fn apply_v6_migration(conn: &Connection) -> Result<(), AppError> {
     Ok(())
 }
 
+fn apply_v7_migration(conn: &Connection) -> Result<(), AppError> {
+    conn.execute_batch(
+        r#"
+        ALTER TABLE listening_history ADD COLUMN session_id TEXT;
+        ALTER TABLE listening_history ADD COLUMN provider TEXT;
+        ALTER TABLE listening_history ADD COLUMN source_channel TEXT;
+        CREATE INDEX IF NOT EXISTS idx_listening_history_session ON listening_history(session_id);
+
+        ALTER TABLE feedback_events ADD COLUMN session_id TEXT;
+        ALTER TABLE feedback_events ADD COLUMN provider TEXT;
+        CREATE INDEX IF NOT EXISTS idx_feedback_events_session ON feedback_events(session_id);
+
+        CREATE TABLE IF NOT EXISTS artist_stats (
+            artist_id TEXT PRIMARY KEY,
+            normalized_name TEXT NOT NULL,
+            display_name TEXT NOT NULL,
+            play_count INTEGER NOT NULL DEFAULT 0,
+            skip_count INTEGER NOT NULL DEFAULT 0,
+            like_count INTEGER NOT NULL DEFAULT 0,
+            dislike_count INTEGER NOT NULL DEFAULT 0,
+            total_listened_ms INTEGER NOT NULL DEFAULT 0,
+            avg_completion_ratio REAL NOT NULL DEFAULT 0.0,
+            last_played_at INTEGER,
+            updated_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_artist_stats_norm ON artist_stats(normalized_name);
+        CREATE INDEX IF NOT EXISTS idx_artist_stats_last_played ON artist_stats(last_played_at DESC);
+
+        CREATE TABLE IF NOT EXISTS artist_provider_links (
+            bezdna_artist_id TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            external_artist_id TEXT NOT NULL,
+            display_name TEXT NOT NULL,
+            confidence REAL NOT NULL DEFAULT 1.0,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (provider, external_artist_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_artist_links_bezdna ON artist_provider_links(bezdna_artist_id);
+
+        CREATE TABLE IF NOT EXISTS session_contexts (
+            session_id TEXT PRIMARY KEY,
+            mode_key TEXT NOT NULL,
+            seed_json TEXT NOT NULL,
+            discovery_depth INTEGER NOT NULL,
+            recent_track_ids_json TEXT NOT NULL DEFAULT '[]',
+            recent_artist_ids_json TEXT NOT NULL DEFAULT '[]',
+            started_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_session_contexts_updated ON session_contexts(updated_at DESC);
+
+        CREATE TABLE IF NOT EXISTS resolved_metadata_cache (
+            bezdna_track_id TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            external_track_id TEXT NOT NULL,
+            metadata_json TEXT NOT NULL,
+            genres_json TEXT NOT NULL DEFAULT '[]',
+            version_kind TEXT NOT NULL DEFAULT 'original',
+            resolved_at INTEGER NOT NULL,
+            expires_at INTEGER NOT NULL,
+            PRIMARY KEY (provider, external_track_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_resolved_meta_bezdna ON resolved_metadata_cache(bezdna_track_id);
+        CREATE INDEX IF NOT EXISTS idx_resolved_meta_expires ON resolved_metadata_cache(expires_at);
+
+        CREATE TABLE IF NOT EXISTS recommendation_sources (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
+            bezdna_track_id TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            source_kind TEXT NOT NULL,
+            station_id TEXT,
+            seed_ref TEXT,
+            raw_score REAL,
+            final_score REAL,
+            was_played INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_rec_sources_session ON recommendation_sources(session_id);
+        CREATE INDEX IF NOT EXISTS idx_rec_sources_track ON recommendation_sources(bezdna_track_id);
+        "#,
+    )?;
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct LoudnessCacheEntry {
     pub provider: String,
@@ -553,5 +642,29 @@ mod tests {
             .expect("some3");
         assert!(got3.is_complete);
         assert!((got3.integrated_lufs - (-16.0)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn v7_migration_creates_recommendation_tables_and_preserves_existing_rows() {
+        let db = Database::open_in_memory().expect("in memory db");
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
+        db.with_conn(|conn| {
+            for table in [
+                "artist_stats",
+                "artist_provider_links",
+                "session_contexts",
+                "resolved_metadata_cache",
+                "recommendation_sources",
+            ] {
+                let count: i64 = conn.query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?1",
+                    [table],
+                    |r| r.get(0),
+                )?;
+                assert_eq!(count, 1, "missing table {table}");
+            }
+            Ok(())
+        })
+        .unwrap();
     }
 }

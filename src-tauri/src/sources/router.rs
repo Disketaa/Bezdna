@@ -2,23 +2,46 @@
 
 use std::sync::Arc;
 
-use super::{MusicSource, StreamInfo, Track};
+use super::{MusicSource, StreamFailureKind, StreamInfo, Track};
 use crate::error::AppError;
 
 pub struct SourceRouter {
     primary: Arc<dyn MusicSource>,
     secondary: Arc<dyn MusicSource>,
+    secondary_enabled: bool,
 }
 
 impl SourceRouter {
     pub fn new(primary: Arc<dyn MusicSource>, secondary: Arc<dyn MusicSource>) -> Self {
-        Self { primary, secondary }
+        Self {
+            primary,
+            secondary,
+            secondary_enabled: true,
+        }
+    }
+
+    pub fn with_secondary_enabled(
+        primary: Arc<dyn MusicSource>,
+        secondary: Arc<dyn MusicSource>,
+        secondary_enabled: bool,
+    ) -> Self {
+        Self {
+            primary,
+            secondary,
+            secondary_enabled,
+        }
     }
 
     fn for_track(&self, track_id: &str) -> Result<&Arc<dyn MusicSource>, AppError> {
         if track_id.starts_with("ym:") {
             Ok(&self.primary)
         } else if track_id.starts_with("sc:") {
+            if !self.secondary_enabled {
+                return Err(AppError::SourceUnavailable {
+                    kind: StreamFailureKind::ThirdPartyPlaybackDisabled,
+                    message: "SoundCloud is temporarily disabled".into(),
+                });
+            }
             Ok(&self.secondary)
         } else {
             Err(AppError::Source("unknown track source".into()))
@@ -35,7 +58,7 @@ impl MusicSource for SourceRouter {
         match self.primary.search(query, limit).await {
             Ok(mut primary) => {
                 primary.truncate(limit);
-                if primary.len() < limit {
+                if self.secondary_enabled && primary.len() < limit {
                     let remaining = limit - primary.len();
                     if let Ok(secondary) = self.secondary.search(query, remaining).await {
                         primary.extend(secondary.into_iter().take(remaining));
@@ -43,10 +66,15 @@ impl MusicSource for SourceRouter {
                 }
                 Ok(primary)
             }
-            Err(primary_error) => match self.secondary.search(query, limit).await {
-                Ok(secondary) => Ok(secondary),
-                Err(_) => Err(primary_error),
-            },
+            Err(primary_error) => {
+                if !self.secondary_enabled {
+                    return Err(primary_error);
+                }
+                match self.secondary.search(query, limit).await {
+                    Ok(secondary) => Ok(secondary),
+                    Err(_) => Err(primary_error),
+                }
+            }
         }
     }
 
@@ -76,7 +104,7 @@ impl MusicSource for SourceRouter {
             .artist_catalog(artist_query, limit)
             .await
             .unwrap_or_default();
-        if tracks.is_empty() {
+        if tracks.is_empty() && self.secondary_enabled {
             self.secondary.artist_catalog(artist_query, limit).await
         } else {
             Ok(tracks)
@@ -89,7 +117,7 @@ impl MusicSource for SourceRouter {
             .tag_catalog(tag, limit)
             .await
             .unwrap_or_default();
-        if tracks.is_empty() {
+        if tracks.is_empty() && self.secondary_enabled {
             self.secondary.tag_catalog(tag, limit).await
         } else {
             Ok(tracks)
@@ -176,6 +204,28 @@ mod tests {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
             let tracks = router(true).search("test", 1).await.unwrap();
             assert_eq!(tracks[0].id, "sc:2");
+        });
+    }
+
+    #[test]
+    fn disabled_secondary_blocks_search_fallback_and_resolve() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let r = SourceRouter::with_secondary_enabled(
+                Arc::new(FakeSource { id: "ym:1", fail: false }),
+                Arc::new(FakeSource { id: "sc:2", fail: false }),
+                false,
+            );
+            let tracks = r.search("test", 5).await.unwrap();
+            assert_eq!(tracks.len(), 1);
+            assert_eq!(tracks[0].id, "ym:1");
+            assert!(r.resolve("sc:2").await.is_err());
+
+            let r_fail = SourceRouter::with_secondary_enabled(
+                Arc::new(FakeSource { id: "ym:1", fail: true }),
+                Arc::new(FakeSource { id: "sc:2", fail: false }),
+                false,
+            );
+            assert!(r_fail.search("test", 5).await.is_err());
         });
     }
 }

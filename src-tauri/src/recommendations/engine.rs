@@ -866,3 +866,243 @@ impl RecommendationEngine {
             .await
     }
 }
+
+
+/// Provider-agnostic Phase 1 Foundation Engine.
+///
+/// Orchestrates `RegisteredProvider` instances using capability flags without
+/// ever calling any specific music provider's HTTP API directly.
+pub struct FoundationEngine {
+    providers: Vec<crate::recommendations::providers::RegisteredProvider>,
+    fatigue: Box<dyn crate::recommendations::fatigue::FatiguePolicy>,
+    discovery: Box<dyn crate::recommendations::discovery::DiscoveryPolicy>,
+    storage: Option<crate::recommendations::storage::RecommendationStorage>,
+}
+
+impl FoundationEngine {
+    pub fn new(
+        providers: Vec<crate::recommendations::providers::RegisteredProvider>,
+        storage: Option<crate::recommendations::storage::RecommendationStorage>,
+    ) -> Self {
+        Self {
+            providers,
+            fatigue: Box::new(crate::recommendations::fatigue::PassthroughFatiguePolicy),
+            discovery: Box::new(crate::recommendations::discovery::BaselineDiscoveryPolicy),
+            storage,
+        }
+    }
+
+    pub async fn recommend(
+        &self,
+        req: &crate::recommendations::models::RecommendationRequest,
+    ) -> crate::recommendations::models::RecommendationResult {
+        use crate::recommendations::models::{
+            CandidateSourceKind, ProviderCallDiagnostic, RecommendationCandidate,
+            RecommendationResult, ScoreBreakdown, ScoredCandidate,
+        };
+
+        let _novelty_target = self.discovery.target_novelty_ratio(&req.context);
+        if let Some(ref store) = self.storage {
+            let _ = store.save_session_context(&req.context);
+        }
+
+        let mut all_candidates: Vec<RecommendationCandidate> = Vec::new();
+        let mut diagnostics: Vec<ProviderCallDiagnostic> = Vec::new();
+        let mut degraded = false;
+
+        for provider in self.providers.iter().filter(|p| p.enabled) {
+            let caps = provider.recommendations.capabilities();
+            let started = std::time::Instant::now();
+
+            let (source_kind, res) = match &req.context.mode {
+                RadioMode::ForYou | RadioMode::DeepDiscovery { .. } => {
+                    if !caps.personal_wave {
+                        continue;
+                    }
+                    (
+                        CandidateSourceKind::PersonalWave,
+                        provider.recommendations.personal_wave(req.limit).await,
+                    )
+                }
+                RadioMode::GenreRadio { genre } => {
+                    if !caps.genre_radio {
+                        continue;
+                    }
+                    (
+                        CandidateSourceKind::GenreRadio,
+                        provider.recommendations.genre_radio(genre, req.limit).await,
+                    )
+                }
+                RadioMode::TrackRadio { track_id, .. } => {
+                    if !caps.track_radio {
+                        continue;
+                    }
+                    let seed = track_id
+                        .as_deref()
+                        .or_else(|| {
+                            req.context
+                                .seed_tracks
+                                .first()
+                                .and_then(|t| t.provider_track_id(provider.id))
+                        })
+                        .unwrap_or("");
+                    (
+                        CandidateSourceKind::TrackRadio,
+                        provider.recommendations.track_radio(seed, req.limit).await,
+                    )
+                }
+                RadioMode::ArtistRadio { artist } => {
+                    if !caps.artist_radio {
+                        continue;
+                    }
+                    let seed = req
+                        .context
+                        .seed_artists
+                        .first()
+                        .and_then(|a| {
+                            a.external_refs
+                                .iter()
+                                .find(|r| r.provider == provider.id)
+                                .map(|r| r.external_id.as_str())
+                        })
+                        .unwrap_or(artist.as_str());
+                    (
+                        CandidateSourceKind::ArtistRadio,
+                        provider.recommendations.artist_radio(seed, req.limit).await,
+                    )
+                }
+            };
+
+            let latency_ms = started.elapsed().as_millis() as u64;
+            match res {
+                Ok(cands) => {
+                    diagnostics.push(ProviderCallDiagnostic {
+                        provider: provider.id.to_string(),
+                        source_kind,
+                        latency_ms,
+                        candidate_count: cands.len(),
+                        error: None,
+                    });
+                    all_candidates.extend(cands);
+                }
+                Err(err) => {
+                    degraded = true;
+                    diagnostics.push(ProviderCallDiagnostic {
+                        provider: provider.id.to_string(),
+                        source_kind,
+                        latency_ms,
+                        candidate_count: 0,
+                        error: Some(err.to_string()),
+                    });
+                }
+            }
+        }
+
+        let deduped = RecommendationCandidate::deduplicate(all_candidates);
+        let filtered: Vec<_> = deduped
+            .into_iter()
+            .filter(|c| !req.exclude_track_ids.contains(&c.track.id))
+            .filter(|c| !self.fatigue.is_track_fatigued(&c.track.id))
+            .collect();
+        let filtered = self.fatigue.filter_or_penalize(filtered);
+        let filtered = self.discovery.tag_novelty(filtered);
+
+        let scored: Vec<ScoredCandidate> = filtered
+            .into_iter()
+            .take(req.limit)
+            .map(|candidate| ScoredCandidate {
+                candidate,
+                scores: ScoreBreakdown {
+                    seed_similarity: None,
+                    long_term_affinity: None,
+                    session_affinity: None,
+                    novelty: None,
+                    genre_relevance: None,
+                    popularity_alignment: None,
+                    repetition_penalty: 0.0,
+                    negative_feedback_penalty: 0.0,
+                    overexposure_penalty: 0.0,
+                    final_score: 0.0,
+                },
+            })
+            .collect();
+
+        RecommendationResult {
+            request_id: req.context.session_id.clone(),
+            candidates: scored,
+            provider_diagnostics: diagnostics,
+            degraded,
+        }
+    }
+}
+
+#[cfg(test)]
+mod foundation_tests {
+    use super::*;
+    use crate::recommendations::evaluation::fixtures::{
+        offline_catalog_artists, offline_catalog_tracks,
+    };
+    use crate::recommendations::models::{RecommendationContext, RecommendationRequest};
+    use crate::recommendations::providers::mock::MockMusicProvider;
+    use crate::recommendations::providers::RegisteredProvider;
+    use crate::recommendations::storage::RecommendationStorage;
+
+    #[test]
+    fn mock_provider_plugs_into_foundation_engine_and_isolates_failures() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let db = Database::open_in_memory().unwrap();
+        let storage = RecommendationStorage::new(db);
+
+        let failing = Arc::new(MockMusicProvider::new(
+            offline_catalog_tracks(),
+            offline_catalog_artists(),
+        ));
+        failing.set_fail_next(true);
+
+        let healthy = Arc::new(MockMusicProvider::new(
+            offline_catalog_tracks(),
+            offline_catalog_artists(),
+        ));
+
+        let engine = FoundationEngine::new(
+            vec![
+                RegisteredProvider {
+                    id: "mock-failing",
+                    enabled: true,
+                    catalog: failing.clone(),
+                    recommendations: failing,
+                    resolver: healthy.clone(),
+                },
+                RegisteredProvider {
+                    id: "mock",
+                    enabled: true,
+                    catalog: healthy.clone(),
+                    recommendations: healthy.clone(),
+                    resolver: healthy,
+                },
+            ],
+            Some(storage),
+        );
+
+        let req = RecommendationRequest {
+            context: RecommendationContext {
+                session_id: "test-session-1".into(),
+                mode: RadioMode::ForYou,
+                seed_tracks: vec![],
+                seed_artists: vec![],
+                seed_genres: vec![],
+                discovery_depth: 50,
+                recent_track_ids: vec![],
+                recent_artist_ids: vec![],
+            },
+            limit: 5,
+            exclude_track_ids: Default::default(),
+            allow_explicit: true,
+        };
+
+        let res = rt.block_on(engine.recommend(&req));
+        assert!(res.degraded);
+        assert_eq!(res.provider_diagnostics.len(), 2);
+        assert_eq!(res.candidates.len(), 5);
+    }
+}

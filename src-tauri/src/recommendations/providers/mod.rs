@@ -1,0 +1,172 @@
+//! Provider traits and capability descriptors for the Bezdna Recommendation Engine.
+//!
+//! Separates Catalog Provider, Recommendation Candidate Provider, and Track Resolver
+//! so the core engine never depends on a specific music service (Yandex, Audius,
+//! Audiomack, SoundCloud, or offline Mock providers).
+
+pub mod mock;
+pub mod yandex;
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+
+use crate::recommendations::error::RecommendationError;
+use crate::recommendations::models::{
+    ArtistIdentity, BezdnaTrackId, CandidateOrigin, CandidateSourceKind, RecommendationCandidate,
+    TrackIdentity,
+};
+use crate::sources::StreamInfo;
+
+/// Capability flags advertised by a provider so the engine knows which
+/// candidate & catalog operations are supported at runtime.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ProviderCapabilities {
+    pub personal_wave: bool,
+    pub track_radio: bool,
+    pub artist_radio: bool,
+    pub genre_radio: bool,
+    pub similar_artists: bool,
+    pub artist_popular_tracks: bool,
+    pub artist_discography: bool,
+    pub new_releases: bool,
+    pub catalog_search: bool,
+    pub stream_resolve: bool,
+}
+
+impl ProviderCapabilities {
+    pub fn supports(&self, kind: CandidateSourceKind) -> bool {
+        match kind {
+            CandidateSourceKind::PersonalWave => self.personal_wave,
+            CandidateSourceKind::TrackRadio => self.track_radio,
+            CandidateSourceKind::ArtistRadio => self.artist_radio,
+            CandidateSourceKind::GenreRadio => self.genre_radio,
+            CandidateSourceKind::SimilarArtists => self.similar_artists,
+            CandidateSourceKind::ArtistPopular => self.artist_popular_tracks,
+            CandidateSourceKind::ArtistDiscography => self.artist_discography,
+            CandidateSourceKind::NewReleases => self.new_releases,
+            CandidateSourceKind::CatalogSearch => self.catalog_search,
+            CandidateSourceKind::ExternalRecommendation | CandidateSourceKind::Mock => true,
+        }
+    }
+}
+
+/// Search and metadata lookup in a music catalog.
+#[async_trait]
+pub trait CatalogProvider: Send + Sync {
+    fn provider_id(&self) -> &'static str;
+    fn capabilities(&self) -> ProviderCapabilities;
+
+    async fn search_tracks(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<TrackIdentity>, RecommendationError>;
+
+    async fn get_track(
+        &self,
+        external_track_id: &str,
+    ) -> Result<Option<TrackIdentity>, RecommendationError>;
+
+    async fn get_artist_popular(
+        &self,
+        external_artist_id: &str,
+    ) -> Result<Vec<TrackIdentity>, RecommendationError>;
+
+    async fn get_artist_discography(
+        &self,
+        external_artist_id: &str,
+    ) -> Result<Vec<TrackIdentity>, RecommendationError>;
+
+    async fn get_similar_artists(
+        &self,
+        external_artist_id: &str,
+    ) -> Result<Vec<ArtistIdentity>, RecommendationError>;
+
+    async fn get_new_releases(&self, limit: usize) -> Result<Vec<TrackIdentity>, RecommendationError>;
+}
+
+/// Candidate generation from recommendation feeds, stations, and waves.
+#[async_trait]
+pub trait RecommendationCandidateProvider: Send + Sync {
+    fn provider_id(&self) -> &'static str;
+    fn capabilities(&self) -> ProviderCapabilities;
+
+    async fn personal_wave(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<RecommendationCandidate>, RecommendationError>;
+
+    async fn track_radio(
+        &self,
+        external_track_id: &str,
+        limit: usize,
+    ) -> Result<Vec<RecommendationCandidate>, RecommendationError>;
+
+    async fn artist_radio(
+        &self,
+        external_artist_id: &str,
+        limit: usize,
+    ) -> Result<Vec<RecommendationCandidate>, RecommendationError>;
+
+    async fn genre_radio(
+        &self,
+        genre: &str,
+        limit: usize,
+    ) -> Result<Vec<RecommendationCandidate>, RecommendationError>;
+}
+
+/// Resolves a provider track identifier into a playable stream URL.
+#[async_trait]
+pub trait TrackResolver: Send + Sync {
+    fn provider_id(&self) -> &'static str;
+
+    async fn resolve_stream(
+        &self,
+        external_track_id: &str,
+    ) -> Result<StreamInfo, RecommendationError>;
+}
+
+/// Combined bundle for a registered provider so the engine can wire catalog,
+/// candidate generation, and playback resolution uniformly.
+#[derive(Clone)]
+pub struct RegisteredProvider {
+    pub id: &'static str,
+    pub enabled: bool,
+    pub catalog: Arc<dyn CatalogProvider>,
+    pub recommendations: Arc<dyn RecommendationCandidateProvider>,
+    pub resolver: Arc<dyn TrackResolver>,
+}
+
+pub fn make_candidate(
+    track: TrackIdentity,
+    provider: &str,
+    source_kind: CandidateSourceKind,
+    station_id: Option<String>,
+    seed_ref: Option<String>,
+    playable: bool,
+) -> RecommendationCandidate {
+    RecommendationCandidate {
+        track,
+        origin: CandidateOrigin {
+            provider: provider.to_string(),
+            source_kind,
+            station_id,
+            seed_ref,
+            raw_score: None,
+        },
+        extra_origins: Vec::new(),
+        playable,
+        popularity_score: None,
+    }
+}
+
+pub fn strip_provider_prefix<'a>(external_id: &'a str, prefix: &str) -> &'a str {
+    external_id.strip_prefix(prefix).unwrap_or(external_id)
+}
+
+pub fn bezdna_id_to_external(id: &BezdnaTrackId, provider: &str) -> Option<String> {
+    let prefix = format!("bzd:track:{provider}:");
+    id.0.strip_prefix(&prefix).map(str::to_string)
+}

@@ -85,6 +85,9 @@ pub fn search_stream(
         return Ok(());
     }
     for (index, name) in ["yandex", "soundcloud"].into_iter().enumerate() {
+        if !state.sources_config.is_provider_enabled(name) {
+            continue;
+        }
         let source = state.search_sources[index].clone();
         let timeout = if index == 0 {
             state.search_config.yandex_timeout_ms

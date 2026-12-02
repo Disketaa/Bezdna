@@ -81,12 +81,40 @@ pub struct GeneralConfig {
     pub log_level: String,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SourcesConfig {
     /// Optional proxy for source resolution and stream downloads, e.g.
     /// `http://user:pass@host:port` or `socks5://host:port`.
     pub proxy: Option<String>,
+    /// Enable Yandex Music as catalog, recommendation, and playback source.
+    pub yandex_enabled: bool,
+    /// Enable SoundCloud in search, recommendations, playback, and fallback.
+    pub soundcloud_enabled: bool,
+    /// Enable external ListenBrainz recommendation provider.
+    pub listenbrainz_enabled: bool,
+}
+
+impl Default for SourcesConfig {
+    fn default() -> Self {
+        Self {
+            proxy: None,
+            yandex_enabled: true,
+            soundcloud_enabled: false,
+            listenbrainz_enabled: false,
+        }
+    }
+}
+
+impl SourcesConfig {
+    pub fn is_provider_enabled(&self, provider: &str) -> bool {
+        match provider {
+            "yandex" => self.yandex_enabled,
+            "soundcloud" => self.soundcloud_enabled,
+            "listenbrainz" => self.listenbrainz_enabled,
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

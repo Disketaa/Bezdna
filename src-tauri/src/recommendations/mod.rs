@@ -1,19 +1,27 @@
 pub mod cache;
 pub mod candidates;
 pub mod catalog;
+pub mod config;
+pub mod discovery;
 pub mod diversity;
 pub mod engine;
 pub mod enrich;
+pub mod error;
+pub mod evaluation;
 pub mod exploration;
+pub mod fatigue;
 pub mod feedback;
 pub mod history;
 pub mod listenbrainz;
 pub mod matching;
+pub mod models;
 pub mod profile;
+pub mod providers;
 pub mod ranking;
+pub mod storage;
 pub mod types;
 
-pub use engine::{RecommendationEngine, RecommendationSettingsSnapshot};
+pub use engine::{FoundationEngine, RecommendationEngine, RecommendationSettingsSnapshot};
 pub use enrich::{GenreEnricher, ResolvedGenre};
 pub use types::{
     DiscoveryTier, FeedbackType, PopularityTier, RadioMode, RadioQueueSnapshot, RadioTrackItem,
