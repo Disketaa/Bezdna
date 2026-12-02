@@ -89,6 +89,40 @@ now-playing[has-track]:not([stream-active])
 .now-playing__title {
   font-size: var(--font-size-body);
   color: var(--color-primary);
+  transition: color var(--motion-fast) var(--ease-standard);
+}
+
+now-playing:is([dislike-mode], [disliked]) .now-playing__title {
+  color: var(--color-danger);
+}
+
+now-playing[dislike-mode] .now-playing__title {
+  transform-origin: center center;
+  animation: card-remove-wiggle 360ms cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite alternate;
+}
+
+now-playing:is([dislike-mode], [disliked]) .now-playing__like .icon-button__icon {
+  background: var(--color-danger);
+}
+
+now-playing[dislike-mode] .now-playing__like .icon-button__icon {
+  transform-origin: center center;
+  animation: card-remove-wiggle 360ms cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite alternate;
+}
+
+now-playing:is([dislike-mode], [disliked]) .now-playing__like .icon-button:hover {
+  background: color-mix(in srgb, var(--color-danger) 16%, transparent);
+}
+
+now-playing:is([dislike-mode], [disliked]) .now-playing__like[toggled] .icon-button {
+  background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  now-playing[dislike-mode] .now-playing__title,
+  now-playing[dislike-mode] .now-playing__like .icon-button__icon {
+    animation: none;
+  }
 }
 
 .now-playing__artist-row {

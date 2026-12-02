@@ -166,6 +166,16 @@ hl,
   }
 }
 
+@keyframes card-remove-wiggle {
+  from {
+    transform: rotate(-1.1deg);
+  }
+
+  to {
+    transform: rotate(1.1deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cover-loading::after {
     animation: none;

@@ -21,7 +21,7 @@ const EXIT_DURATION_MS = 240;
 const ENTER_STAGGER_MS = 35;
 const SLIDE_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 
-type QueueNotificationIcon = "shuffle" | "play" | "pause" | "trash" | "repeat" | "send" | "volume" | "volume_mute" | "heart" | "heart_filled" | "skip_next" | "skip_previous" | "profile";
+type QueueNotificationIcon = "shuffle" | "play" | "pause" | "trash" | "repeat" | "send" | "volume" | "volume_mute" | "heart" | "heart_filled" | "broken_heart" | "broken_heart_filled" | "skip_next" | "skip_previous" | "profile";
 
 interface DragSession {
   pointerId: number;

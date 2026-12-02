@@ -105,7 +105,9 @@ function loadSavedSession(): SavedSession | null {
       queue: Array.isArray(parsed.queue) ? parsed.queue : [],
       queueIndex: typeof parsed.queueIndex === "number" ? parsed.queueIndex : -1,
       history: Array.isArray(parsed.history)
-        ? parsed.history.filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0)
+        ? parsed.history.filter(
+            (n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0,
+          )
         : [],
       positionMs:
         typeof parsed.positionMs === "number" && Number.isFinite(parsed.positionMs)
@@ -253,7 +255,8 @@ if (app) {
     settingsSearch.hidden = resolvedId !== "settings";
     if (searchView.hidden) searchView.closeSearch();
     if (settingsSearch.hidden) settingsSearchInput.blur();
-    if (changed) animatePageTransition(resolvedId === "settings" ? settingsView : stream, direction);
+    if (changed)
+      animatePageTransition(resolvedId === "settings" ? settingsView : stream, direction);
     for (const [id, btn] of tabButtons) {
       btn.classList.toggle("sidebar__item--active", id === resolvedId);
     }
@@ -355,9 +358,15 @@ if (app) {
     transport.setSpectrumEnabled(settings.pauseSpectrum);
   };
   applyAppearance(getAppearanceSettings());
-  settingsView.addEventListener("appearance-changed", (event) => applyAppearance((event as CustomEvent<AppearanceSettings>).detail));
-  settingsSearchInput.addEventListener("search-input-changed", () => settingsView.searchSettings(settingsSearchInput.getValue()));
-  settingsSearchInput.addEventListener("search", (event) => settingsView.searchSettings((event as CustomEvent<{ query: string }>).detail.query));
+  settingsView.addEventListener("appearance-changed", (event) =>
+    applyAppearance((event as CustomEvent<AppearanceSettings>).detail),
+  );
+  settingsSearchInput.addEventListener("search-input-changed", () =>
+    settingsView.searchSettings(settingsSearchInput.getValue()),
+  );
+  settingsSearchInput.addEventListener("search", (event) =>
+    settingsView.searchSettings((event as CustomEvent<{ query: string }>).detail.query),
+  );
   settingsSearchInput.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
       event.preventDefault();
@@ -420,7 +429,7 @@ if (app) {
     resetTheme();
   };
 
-  const likedOverride = new Map<string, boolean>();
+  const explicitStateOverride = new Map<string, "liked" | "disliked" | "none">();
 
   const currentRadioItem = (): RadioTrackItem | null => {
     if (!isRadioQueue || !radioSnapshot || queueIndex < 0) return null;
@@ -481,8 +490,9 @@ if (app) {
       .getTrackExplicitState(track.artist, track.title)
       .then((st) => {
         if (currentTrack?.id === track.id) {
-          const liked = likedOverride.get(track.id) ?? st === "liked";
-          nowPlaying.setLiked(liked);
+          const state = explicitStateOverride.get(track.id) ?? (st === "liked" || st === "disliked" ? st : "none");
+          nowPlaying.setLiked(state === "liked");
+          nowPlaying.setDisliked(state === "disliked");
         }
       })
       .catch(() => {});
@@ -493,27 +503,28 @@ if (app) {
     genreTimer = window.setTimeout(() => {
       genreTimer = null;
       if (requestId !== coverRequestId) return;
-      void player.enrichTrackGenre({
-        artist: track.artist,
-        title: track.title,
-        genres: track.genres ?? [],
-        tags: track.tags ?? rItem?.tags ?? [],
-        recordingMbid: track.recording_mbid ?? rItem?.recording_mbid ?? null,
-      })
-      .then((resolved) => {
-        if (resolved.genres.length > 0) {
-          track.genres = resolved.genres;
-        }
-        if (resolved.tags.length > 0 && (!track.tags || track.tags.length === 0)) {
-          track.tags = resolved.tags;
-        }
-        if (resolved.recording_mbid && !track.recording_mbid) {
-          track.recording_mbid = resolved.recording_mbid;
-        }
-        if (requestId === coverRequestId && currentTrack?.id === track.id) {
-          cover.setAttribute("genre", resolved.genres[0] || track.genres?.[0] || t("music"));
-        }
-      })
+      void player
+        .enrichTrackGenre({
+          artist: track.artist,
+          title: track.title,
+          genres: track.genres ?? [],
+          tags: track.tags ?? rItem?.tags ?? [],
+          recordingMbid: track.recording_mbid ?? rItem?.recording_mbid ?? null,
+        })
+        .then((resolved) => {
+          if (resolved.genres.length > 0) {
+            track.genres = resolved.genres;
+          }
+          if (resolved.tags.length > 0 && (!track.tags || track.tags.length === 0)) {
+            track.tags = resolved.tags;
+          }
+          if (resolved.recording_mbid && !track.recording_mbid) {
+            track.recording_mbid = resolved.recording_mbid;
+          }
+          if (requestId === coverRequestId && currentTrack?.id === track.id) {
+            cover.setAttribute("genre", resolved.genres[0] || track.genres?.[0] || t("music"));
+          }
+        })
         .catch(() => {});
     }, 1500);
     nowPlaying.removeAttribute("cover");
@@ -682,7 +693,12 @@ if (app) {
     });
   };
 
-  const playAtIndex = (index: number, recordHistory = true, crossfadeMs?: number, initialPositionMs = 0): void => {
+  const playAtIndex = (
+    index: number,
+    recordHistory = true,
+    crossfadeMs?: number,
+    initialPositionMs = 0,
+  ): void => {
     const track = queue[index];
     if (!track) return;
     if (recordHistory && queueIndex >= 0 && queueIndex !== index) {
@@ -692,9 +708,7 @@ if (app) {
     queueIndex = index;
     syncStreamQueue();
     if (isRadioQueue) {
-      void player
-        .radioPlayIndex(index)
-        .catch(() => {});
+      void player.radioPlayIndex(index).catch(() => {});
       if (radioSnapshot) {
         radioSnapshot = { ...radioSnapshot, current_index: index };
         exploreView.setSnapshot(radioSnapshot);
@@ -785,16 +799,18 @@ if (app) {
       .then((res) => {
         if (syncLiked) {
           nowPlaying.setLiked(res.explicit_state === "liked");
+          nowPlaying.setDisliked(res.explicit_state === "disliked");
         }
+        if (!settingsView.hidden) void settingsView.refresh();
         if (isRadioQueue) {
           radioSnapshot = res.snapshot;
           exploreView.setSnapshot(res.snapshot);
           queue = res.snapshot.items.map((i) => i.track);
           syncStreamQueue();
         }
-        if (eventType === "dislike" && currentTrack?.id === targetTrack.id && queue.length > 0) {
-          const nextIdx = Math.min(queueIndex, queue.length - 1);
-          if (nextIdx >= 0) {
+        if (eventType === "dislike" && currentTrack?.id === targetTrack.id) {
+          const nextIdx = isRadioQueue ? Math.min(queueIndex, queue.length - 1) : queueIndex + 1;
+          if (nextIdx >= 0 && nextIdx < queue.length && queue[nextIdx]?.id !== targetTrack.id) {
             actualListenedMs = 0;
             playTickWallMs = null;
             playAtIndex(nextIdx, false);
@@ -805,8 +821,11 @@ if (app) {
   };
 
   searchView.addEventListener("track-enqueue", (event) => {
-    const detail = (event as CustomEvent<{ track?: Track; tracks?: Track[]; shuffle?: boolean }>).detail;
-    const tracks = (detail.tracks ?? (detail.track ? [detail.track] : [])).filter((track) => track.playable !== false);
+    const detail = (event as CustomEvent<{ track?: Track; tracks?: Track[]; shuffle?: boolean }>)
+      .detail;
+    const tracks = (detail.tracks ?? (detail.track ? [detail.track] : [])).filter(
+      (track) => track.playable !== false,
+    );
     if (!tracks.length || isRadioQueue) {
       event.preventDefault();
       return;
@@ -954,9 +973,7 @@ if (app) {
     }
 
     queue.splice(index, 1);
-    history = history
-      .filter((h) => h !== index)
-      .map((h) => (h > index ? h - 1 : h));
+    history = history.filter((h) => h !== index).map((h) => (h > index ? h - 1 : h));
 
     if (isRadioQueue && radioSnapshot) {
       const items = [...radioSnapshot.items];
@@ -1048,15 +1065,28 @@ if (app) {
   nowPlaying.addEventListener("like-toggle", (event) => {
     const liked = (event as CustomEvent<{ liked: boolean }>).detail.liked;
     if (currentTrack) {
-      likedOverride.set(currentTrack.id, liked);
-      stream.showQueueNotification(t(liked ? "trackLiked" : "likeRemoved"), liked ? "heart_filled" : "heart");
+      explicitStateOverride.set(currentTrack.id, liked ? "liked" : "none");
+      stream.showQueueNotification(
+        t(liked ? "trackLiked" : "likeRemoved"),
+        liked ? "heart_filled" : "heart",
+      );
     }
     if (liked) {
       sendTrackFeedback("like");
     } else {
-      sendTrackFeedback("less_like_this", false);
-      nowPlaying.setLiked(false);
+      sendTrackFeedback("unlike");
     }
+  });
+
+  nowPlaying.addEventListener("dislike-toggle", (event) => {
+    if (!currentTrack) return;
+    const disliked = (event as CustomEvent<{ disliked: boolean }>).detail.disliked;
+    explicitStateOverride.set(currentTrack.id, disliked ? "disliked" : "none");
+    stream.showQueueNotification(
+      t(disliked ? "trackDisliked" : "dislikeRemoved"),
+      disliked ? "broken_heart_filled" : "broken_heart",
+    );
+    sendTrackFeedback(disliked ? "dislike" : "undislike");
   });
 
   settingsView.addEventListener("settings-updated", () => {
@@ -1074,7 +1104,11 @@ if (app) {
   transport.addEventListener("transport-toggle", (event) => {
     cancelQueuedSkip();
     const detail = (event as CustomEvent<{ playing: boolean }>).detail;
-    if (currentTrack) stream.showQueueNotification(t(detail.playing ? "playback" : "pause"), detail.playing ? "play" : "pause");
+    if (currentTrack)
+      stream.showQueueNotification(
+        t(detail.playing ? "playback" : "pause"),
+        detail.playing ? "play" : "pause",
+      );
     if (detail.playing) {
       if (pendingRestorePlay && currentTrack && lastStatus === "idle") {
         resumeRestoredTrack();
@@ -1096,7 +1130,10 @@ if (app) {
 
   const isEditingTarget = (target: EventTarget | null): boolean => {
     if (!(target instanceof HTMLElement)) return false;
-    return target.isContentEditable || !!target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])");
+    return (
+      target.isContentEditable ||
+      !!target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")
+    );
   };
 
   const togglePlayback = (): void => {
@@ -1130,9 +1167,18 @@ if (app) {
       return;
     }
     const index = pendingSkip?.index ?? queueIndex;
-    if (!queue.some((track, i) => (dir === 1 ? i > index : i < index) && track.playable !== false)) return;
-    stream.showQueueNotification(t(dir === 1 ? "nextTrack" : "previousTrack"), dir === 1 ? "skip_next" : "skip_previous");
-    pendingSkip = stepQueuedSkip(queue, pendingSkip ?? { index: queueIndex, history, seekToStart: false }, dir, repeat);
+    if (!queue.some((track, i) => (dir === 1 ? i > index : i < index) && track.playable !== false))
+      return;
+    stream.showQueueNotification(
+      t(dir === 1 ? "nextTrack" : "previousTrack"),
+      dir === 1 ? "skip_next" : "skip_previous",
+    );
+    pendingSkip = stepQueuedSkip(
+      queue,
+      pendingSkip ?? { index: queueIndex, history, seekToStart: false },
+      dir,
+      repeat,
+    );
     renderStreamQueue(pendingSkip.index);
     if (skipTimer) window.clearTimeout(skipTimer);
     skipTimer = window.setTimeout(() => {
@@ -1161,7 +1207,10 @@ if (app) {
     currentMuted = next <= 0;
     volume.setAttribute("volume", String(next));
     volume.toggleAttribute("muted", currentMuted);
-    stream.showQueueNotification(currentMuted ? t("muted") : t("volume", { value: Math.round(next * 100) }), currentMuted ? "volume_mute" : "volume");
+    stream.showQueueNotification(
+      currentMuted ? t("muted") : t("volume", { value: Math.round(next * 100) }),
+      currentMuted ? "volume_mute" : "volume",
+    );
     saveSession();
     void player.setVolume(currentMuted ? 0 : currentVolume);
   };
@@ -1169,7 +1218,12 @@ if (app) {
   const seekBy = (deltaMs: number): void => {
     const durationMs = currentTrack?.duration_ms ?? 0;
     if (deltaMs < 0 && lastPositionMs + deltaMs < 0) {
-      const previous = stepQueuedSkip(queue, { index: queueIndex, history, seekToStart: false }, -1, false);
+      const previous = stepQueuedSkip(
+        queue,
+        { index: queueIndex, history, seekToStart: false },
+        -1,
+        false,
+      );
       const previousTrack = queue[previous.index];
       if (previous.index !== queueIndex && previousTrack) {
         cancelQueuedSkip();
@@ -1187,7 +1241,9 @@ if (app) {
       if (nextTrack || (queue.length === 1 && queueIndex === 0)) {
         cancelQueuedSkip();
         if (currentTrack) submitCurrentListen(false, currentTrackFailed);
-        const position = nextTrack ? Math.min(lastPositionMs + deltaMs - durationMs, Math.max(0, nextTrack.duration_ms - 1)) : 0;
+        const position = nextTrack
+          ? Math.min(lastPositionMs + deltaMs - durationMs, Math.max(0, nextTrack.duration_ms - 1))
+          : 0;
         playAtIndex(next >= 0 ? next : queueIndex, next >= 0, 0, position);
         return;
       }
@@ -1230,12 +1286,12 @@ if (app) {
           window.dispatchEvent(new Event("resize"));
         })
         .catch(() => {
-        if (document.fullscreenElement) {
-          void document.exitFullscreen().catch(() => {});
-        } else {
-          void document.documentElement.requestFullscreen().catch(() => {});
-        }
-      });
+          if (document.fullscreenElement) {
+            void document.exitFullscreen().catch(() => {});
+          } else {
+            void document.documentElement.requestFullscreen().catch(() => {});
+          }
+        });
       return;
     }
     if (event.defaultPrevented) return;
@@ -1268,7 +1324,11 @@ if (app) {
 
     if (is("Space") || key === " " || keyCode === 32) {
       const target = event.target;
-      if (isEditingTarget(target) || (target instanceof Element && target.closest("button, a, [role='button'], [role='slider']"))) return;
+      if (
+        isEditingTarget(target) ||
+        (target instanceof Element && target.closest("button, a, [role='button'], [role='slider']"))
+      )
+        return;
       event.preventDefault();
       event.stopPropagation();
       if (!event.repeat) {
@@ -1292,14 +1352,48 @@ if (app) {
       return;
     }
 
-    if (isEditingTarget(event.target) || isEditingTarget(document.activeElement) || event.ctrlKey || event.metaKey || event.altKey) {
+    if (
+      !isEditingTarget(event.target) &&
+      !isEditingTarget(document.activeElement) &&
+      event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      (is("KeyF") || key === "f" || key === "F" || keyCode === 70)
+    ) {
+      if (!currentTrack) return;
+      event.preventDefault();
+      if (!event.repeat) {
+        animatePress(likeButton());
+        nowPlaying.toggleDislike();
+      }
       return;
     }
 
-    if ((key.startsWith("Arrow") || (keyCode >= 37 && keyCode <= 40))
-      && event.target instanceof Element && event.target.closest("[role='slider']")) return;
+    if (
+      isEditingTarget(event.target) ||
+      isEditingTarget(document.activeElement) ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey
+    ) {
+      return;
+    }
 
-    if (is("KeyQ") && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+    if (
+      (key.startsWith("Arrow") || (keyCode >= 37 && keyCode <= 40)) &&
+      event.target instanceof Element &&
+      event.target.closest("[role='slider']")
+    )
+      return;
+
+    if (
+      is("KeyQ") &&
+      !event.repeat &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !event.shiftKey
+    ) {
       if (!stream.hidden && stream.toggleQueue()) event.preventDefault();
     } else if (is("ArrowLeft") || key === "ArrowLeft" || keyCode === 37) {
       event.preventDefault();
@@ -1366,7 +1460,14 @@ if (app) {
       event.preventDefault();
       animatePress(likeButton());
       likeButton()?.click();
-    } else if (is("KeyR") && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+    } else if (
+      is("KeyR") &&
+      !event.repeat &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !event.shiftKey
+    ) {
       event.preventDefault();
       transport.querySelector<HTMLElement>(".transport-shuffle")?.click();
     } else if (!event.repeat && is("Backquote")) {
@@ -1414,11 +1515,14 @@ if (app) {
         // Ignore storage failures.
       }
       const openOnboardingYandex = (): void => {
-        void player.yandexAuthStatus().then((status) => {
-          if (status.status !== "connected" && !document.querySelector("modal-dialog[open]")) {
-            openYandexModal(() => {});
-          }
-        }).catch(() => {});
+        void player
+          .yandexAuthStatus()
+          .then((status) => {
+            if (status.status !== "connected" && !document.querySelector("modal-dialog[open]")) {
+              openYandexModal(() => {});
+            }
+          })
+          .catch(() => {});
       };
       if (updateShown) {
         const updateModal = document.querySelector("update-modal");
@@ -1431,7 +1535,11 @@ if (app) {
     })();
   }, 2500);
   window.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !event.defaultPrevented && document.activeElement instanceof HTMLElement) {
+    if (
+      event.key === "Escape" &&
+      !event.defaultPrevented &&
+      document.activeElement instanceof HTMLElement
+    ) {
       document.activeElement.blur();
     }
   });
@@ -1489,7 +1597,10 @@ if (app) {
     const detail = (event as CustomEvent<{ volume: number }>).detail;
     currentVolume = detail.volume;
     currentMuted = detail.volume <= 0;
-    stream.showQueueNotification(currentMuted ? t("muted") : t("volume", { value: Math.round(detail.volume * 100) }), currentMuted ? "volume_mute" : "volume");
+    stream.showQueueNotification(
+      currentMuted ? t("muted") : t("volume", { value: Math.round(detail.volume * 100) }),
+      currentMuted ? "volume_mute" : "volume",
+    );
     saveSession();
     void player.setVolume(detail.volume);
   });
@@ -1500,7 +1611,10 @@ if (app) {
     if (!detail.muted && detail.volume > 0) {
       currentVolume = detail.volume;
     }
-    stream.showQueueNotification(currentMuted ? t("muted") : t("volume", { value: Math.round(currentVolume * 100) }), currentMuted ? "volume_mute" : "volume");
+    stream.showQueueNotification(
+      currentMuted ? t("muted") : t("volume", { value: Math.round(currentVolume * 100) }),
+      currentMuted ? "volume_mute" : "volume",
+    );
     saveSession();
     void player.setVolume(detail.muted ? 0 : currentVolume);
   });
@@ -1580,7 +1694,9 @@ if (app) {
       loggedPlaySeq = state.play_seq;
       console.log("Now playing", {
         track: { id: currentTrack.id, title: currentTrack.title, artist: currentTrack.artist },
-        queue: isRadioQueue ? radioSnapshot?.mode ?? { mode: "radio" } : { name: null, type: "queue" },
+        queue: isRadioQueue
+          ? (radioSnapshot?.mode ?? { mode: "radio" })
+          : { name: null, type: "queue" },
         queueIndex,
         tracks: queue.map(({ id, title, artist }) => ({ id, title, artist })),
       });
@@ -1634,7 +1750,12 @@ if (app) {
       }
     }
 
-    if (!(skipTimer && pendingSkip?.index !== queueIndex) && state.status === "ended" && lastStatus !== "ended" && queue.length > 0) {
+    if (
+      !(skipTimer && pendingSkip?.index !== queueIndex) &&
+      state.status === "ended" &&
+      lastStatus !== "ended" &&
+      queue.length > 0
+    ) {
       submitCurrentListen(false, currentTrackFailed);
       if (repeat) {
         playAtIndex(queueIndex, false);

@@ -41,7 +41,9 @@ impl FeedbackProcessor {
     pub fn weight_for(&self, event_type: FeedbackType) -> f64 {
         match event_type {
             FeedbackType::Like => self.weights.like,
+            FeedbackType::Unlike => 0.0,
             FeedbackType::Dislike => self.weights.dislike,
+            FeedbackType::Undislike => 0.0,
             FeedbackType::ManualReplay => self.weights.manual_replay,
             FeedbackType::AddToPlaylist => self.weights.add_to_playlist,
             FeedbackType::Listen90 => self.weights.listen_90,
@@ -179,6 +181,7 @@ impl FeedbackProcessor {
 
         let final_state = match req.event_type {
             FeedbackType::Like => ExplicitTrackState::Liked,
+            FeedbackType::Unlike | FeedbackType::Undislike => ExplicitTrackState::None,
             FeedbackType::Dislike => ExplicitTrackState::Disliked,
             _ => existing
                 .map(|p| p.explicit_state)
@@ -255,6 +258,57 @@ mod tests {
         assert_eq!(
             FeedbackProcessor::classify_listen(165_000, 180_000, false, false),
             Some(FeedbackType::Listen90)
+        );
+    }
+
+    #[test]
+    fn unlike_clears_liked_state_and_stats() {
+        let db = Database::open_in_memory().unwrap();
+        let store = TasteProfileStore::new(db, RadioConfig::default());
+        let proc = FeedbackProcessor::new(store.clone(), FeedbackWeightsConfig::default());
+
+        let liked = proc
+            .process(FeedbackRequest {
+                artist: "Artist".to_string(),
+                title: "Song".to_string(),
+                recording_mbid: None,
+                artist_mbid: None,
+                tags: vec![],
+                event_type: FeedbackType::Like,
+                actual_listened_ms: None,
+                duration_ms: None,
+                discovery_tier: None,
+                popularity_tier: None,
+                is_technical_failure: false,
+            })
+            .unwrap();
+        assert_eq!(liked.explicit_state, ExplicitTrackState::Liked);
+        assert_eq!(store.profile_stats_summary().unwrap().0, 1);
+
+        let unliked = proc
+            .process(FeedbackRequest {
+                artist: "Artist".to_string(),
+                title: "Song".to_string(),
+                recording_mbid: None,
+                artist_mbid: None,
+                tags: vec![],
+                event_type: FeedbackType::Unlike,
+                actual_listened_ms: None,
+                duration_ms: None,
+                discovery_tier: None,
+                popularity_tier: None,
+                is_technical_failure: false,
+            })
+            .unwrap();
+        assert_eq!(unliked.explicit_state, ExplicitTrackState::None);
+        assert_eq!(store.profile_stats_summary().unwrap().0, 0);
+        assert_eq!(
+            store
+                .get_track_pref(&canonical_track_key("Artist", "Song"))
+                .unwrap()
+                .unwrap()
+                .explicit_state,
+            ExplicitTrackState::None
         );
     }
 }

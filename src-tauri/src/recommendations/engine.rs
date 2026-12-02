@@ -881,7 +881,16 @@ impl RecommendationEngine {
         discovery_tier: Option<String>,
         popularity_tier: Option<PopularityTier>,
     ) -> Result<(ExplicitTrackState, bool), AppError> {
-        if tags.is_empty() || recording_mbid.is_none() {
+        if self.has_optional_token()
+            && !matches!(
+                event_type,
+                FeedbackType::Like
+                    | FeedbackType::Unlike
+                    | FeedbackType::Dislike
+                    | FeedbackType::Undislike
+            )
+            && (tags.is_empty() || recording_mbid.is_none())
+        {
             let provider = Arc::clone(&self.provider.read().expect("provider lock"));
             let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
             if recording_mbid.is_none() {
@@ -1055,12 +1064,15 @@ impl RecommendationEngine {
 
         let kind = match event_type {
             FeedbackType::Like => ListeningEventKind::Like,
+            FeedbackType::Unlike => ListeningEventKind::Unlike,
             FeedbackType::Dislike => ListeningEventKind::Dislike,
             FeedbackType::ManualReplay => ListeningEventKind::Replay,
             FeedbackType::AddToPlaylist => ListeningEventKind::AddToPlaylist,
             FeedbackType::EarlySkip => ListeningEventKind::Skip,
             FeedbackType::Listen90 | FeedbackType::Listen50 => ListeningEventKind::PlaybackEnd,
-            FeedbackType::MoreLikeThis | FeedbackType::LessLikeThis => return,
+            FeedbackType::Undislike | FeedbackType::MoreLikeThis | FeedbackType::LessLikeThis => {
+                return
+            }
         };
         let now = now_epoch();
         let ext_id = track_id.unwrap_or("unknown");

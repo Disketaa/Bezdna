@@ -60,7 +60,9 @@ export type RadioMode =
 
 export type FeedbackType =
   | "like"
+  | "unlike"
   | "dislike"
+  | "undislike"
   | "manual_replay"
   | "add_to_playlist"
   | "listen_90"

@@ -268,8 +268,6 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
 
 .stream__queue-summary[data-notification-icon="trash"] .stream__queue-notification-icon {
   mask: url("../assets/icons/trash.svg") center / contain no-repeat;
-  background-color: var(--color-danger);
-  filter: drop-shadow(0 0 var(--space-1) var(--color-danger));
 }
 
 .stream__queue-summary[data-notification-icon="repeat"] .stream__queue-notification-icon {
@@ -296,6 +294,15 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
   mask: url("../assets/icons/heart_filled.svg") center / contain no-repeat;
 }
 
+.stream__queue-summary[data-notification-icon="broken_heart"] .stream__queue-notification-icon {
+  mask: url("../assets/icons/broken_heart.svg") center / contain no-repeat;
+}
+
+.stream__queue-summary[data-notification-icon="broken_heart_filled"]
+  .stream__queue-notification-icon {
+  mask: url("../assets/icons/broken_heart_filled.svg") center / contain no-repeat;
+}
+
 .stream__queue-summary[data-notification-icon="skip_next"] .stream__queue-notification-icon {
   mask: url("../assets/icons/skip_next.svg") center / contain no-repeat;
 }
@@ -304,7 +311,22 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
   mask: url("../assets/icons/skip_previous.svg") center / contain no-repeat;
 }
 
-.stream__queue-summary[data-notification-icon="trash"] .stream__queue-notification {
+.stream__queue-summary:is(
+    [data-notification-icon="trash"],
+    [data-notification-icon="broken_heart"],
+    [data-notification-icon="broken_heart_filled"]
+  )
+  .stream__queue-notification-icon {
+  background-color: var(--color-danger);
+  filter: drop-shadow(0 0 var(--space-1) var(--color-danger));
+}
+
+.stream__queue-summary:is(
+    [data-notification-icon="trash"],
+    [data-notification-icon="broken_heart"],
+    [data-notification-icon="broken_heart_filled"]
+  )
+  .stream__queue-notification {
   color: var(--color-danger);
   text-shadow: 0 0 var(--space-2) color-mix(in srgb, var(--color-danger) 70%, transparent);
 }
@@ -714,16 +736,6 @@ stream-block .music-card--removing .music-card,
     color-mix(in srgb, var(--color-danger) 28%, transparent);
   transform-origin: center center;
   animation: card-remove-wiggle 360ms cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite alternate;
-}
-
-@keyframes card-remove-wiggle {
-  from {
-    transform: rotate(-1.1deg);
-  }
-
-  to {
-    transform: rotate(1.1deg);
-  }
 }
 
 .stream__queue-ghost {

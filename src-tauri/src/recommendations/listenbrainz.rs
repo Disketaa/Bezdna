@@ -37,6 +37,7 @@ pub struct ListenBrainzClient {
     semaphore: Arc<Semaphore>,
     lb_rate_until: Arc<Mutex<Instant>>,
     mb_rate_gate: Arc<Mutex<Instant>>,
+    network_cooldown_until: Arc<Mutex<Instant>>,
 }
 
 impl ListenBrainzClient {
@@ -58,6 +59,7 @@ impl ListenBrainzClient {
             semaphore: Arc::new(Semaphore::new(max_conc)),
             lb_rate_until: Arc::new(Mutex::new(past)),
             mb_rate_gate: Arc::new(Mutex::new(past)),
+            network_cooldown_until: Arc::new(Mutex::new(past)),
         }
     }
 
@@ -280,6 +282,12 @@ impl ListenBrainzClient {
             }
         }
 
+        if *self.network_cooldown_until.lock().await > Instant::now() {
+            return Err(AppError::Other(
+                "external metadata host in cooldown after network error".to_string(),
+            ));
+        }
+
         let _permit = self
             .semaphore
             .acquire()
@@ -406,7 +414,7 @@ impl ListenBrainzClient {
                 Err(err) => {
                     if attempt < max_retries && !cancel.load(Ordering::Acquire) {
                         let delay = self.backoff_duration(attempt);
-                        tracing::warn!(
+                        tracing::debug!(
                             endpoint = cache_endpoint,
                             attempt,
                             error = %self.redact_secret(&err.to_string()),
@@ -415,6 +423,14 @@ impl ListenBrainzClient {
                         attempt += 1;
                         tokio::time::sleep(delay).await;
                         continue;
+                    }
+                    let mut cooldown = self.network_cooldown_until.lock().await;
+                    if *cooldown <= Instant::now() {
+                        *cooldown = Instant::now() + Duration::from_secs(300);
+                        tracing::warn!(
+                            endpoint = cache_endpoint,
+                            "network unreachable; pausing external metadata lookups for 300s"
+                        );
                     }
                     return Err(AppError::Other(
                         self.redact_secret(&format!("request failed: {err}")),

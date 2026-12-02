@@ -1,5 +1,7 @@
 import heartUrl from "../assets/icons/heart.svg?url";
 import heartFilledUrl from "../assets/icons/heart_filled.svg?url";
+import brokenHeartUrl from "../assets/icons/broken_heart.svg?url";
+import brokenHeartFilledUrl from "../assets/icons/broken_heart_filled.svg?url";
 import { Component } from "../core/component";
 import { t } from "../core/i18n";
 import { renderTrackTitle } from "../core/track-format";
@@ -20,7 +22,7 @@ template.innerHTML = `
         <author-avatar class="now-playing__avatar" hidden></author-avatar>
       </div>
     </div>
-    <icon-button class="now-playing__like" ghost shortcut="F" label="${t("like")}" label-active="${t("removeLike")}"></icon-button>
+    <icon-button class="now-playing__like" ghost shortcut="F | Alt F" label="${t("like")}" label-active="${t("removeLike")}"></icon-button>
   </div>
 `;
 
@@ -32,7 +34,22 @@ export class NowPlaying extends Component {
   private avatarEl: AuthorAvatar | null = null;
   private artistEl: HTMLSpanElement | null = null;
   private likeEl: HTMLElement | null = null;
+  private altHeld = false;
   private marquees: ReturnType<typeof attachMarquee>[] = [];
+
+  private onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === "Alt") event.preventDefault();
+    this.setAltMode(event.altKey || event.key === "Alt");
+  };
+
+  private onKeyUp = (event: KeyboardEvent): void => {
+    if (event.key === "Alt") event.preventDefault();
+    this.setAltMode(event.key === "Alt" ? false : event.altKey);
+  };
+
+  private onWindowBlur = (): void => {
+    this.setAltMode(false);
+  };
 
   protected override render(): void {
     const fragment = template.content.cloneNode(true) as DocumentFragment;
@@ -45,10 +62,28 @@ export class NowPlaying extends Component {
       if (content?.parentElement) this.marquees.push(attachMarquee(content.parentElement, content));
     }
     this.likeEl = this.querySelector<HTMLElement>(".now-playing__like");
-    this.likeEl?.setAttribute("icon", heartUrl);
-    this.likeEl?.setAttribute("icon-active", heartFilledUrl);
-    this.likeEl?.addEventListener("click", () => {
+    this.syncLikeButton();
+    window.addEventListener("keydown", this.onKeyDown, true);
+    window.addEventListener("keyup", this.onKeyUp, true);
+    window.addEventListener("blur", this.onWindowBlur);
+    this.likeEl?.addEventListener("click", (event) => {
+      if (this.altHeld || (event instanceof MouseEvent && event.altKey)) {
+        this.toggleDislike();
+        return;
+      }
+      if (this.hasAttribute("disliked")) {
+        this.setDisliked(false);
+        this.dispatchEvent(
+          new CustomEvent("dislike-toggle", {
+            detail: { disliked: false },
+            bubbles: true,
+            composed: true,
+          }),
+        );
+        return;
+      }
       const active = this.likeEl?.toggleAttribute("toggled") ?? false;
+      if (active) this.setDisliked(false);
       this.dispatchEvent(
         new CustomEvent("like-toggle", {
           detail: { liked: active },
@@ -70,12 +105,67 @@ export class NowPlaying extends Component {
   }
 
   disconnectedCallback(): void {
+    window.removeEventListener("keydown", this.onKeyDown, true);
+    window.removeEventListener("keyup", this.onKeyUp, true);
+    window.removeEventListener("blur", this.onWindowBlur);
     this.marquees.forEach((marquee) => marquee.stop());
     this.marquees = [];
   }
 
   setLiked(liked: boolean): void {
     this.likeEl?.toggleAttribute("toggled", liked);
+    if (liked) this.setDisliked(false);
+  }
+
+  setDisliked(disliked: boolean): void {
+    this.toggleAttribute("disliked", disliked);
+    if (disliked) this.likeEl?.toggleAttribute("toggled", false);
+    this.syncLikeButton();
+  }
+
+  toggleDislike(): void {
+    const disliked = !this.hasAttribute("disliked");
+    this.setDisliked(disliked);
+    this.dispatchEvent(
+      new CustomEvent("dislike-toggle", {
+        detail: { disliked },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private setAltMode(active: boolean): void {
+    if (this.altHeld === active) return;
+    this.altHeld = active;
+    this.syncLikeButton();
+  }
+
+  private syncLikeButton(): void {
+    this.toggleAttribute("dislike-mode", this.altHeld);
+    if (!this.likeEl) return;
+    const disliked = this.hasAttribute("disliked");
+    if (this.altHeld) {
+      const label = t(disliked ? "removeDislike" : "dislike");
+      this.likeEl.setAttribute("icon", disliked ? brokenHeartFilledUrl : brokenHeartUrl);
+      this.likeEl.setAttribute("icon-active", brokenHeartFilledUrl);
+      this.likeEl.setAttribute("shortcut", "Alt F");
+      this.likeEl.setAttribute("label", label);
+      this.likeEl.setAttribute("label-active", label);
+    } else if (disliked) {
+      const label = t("removeDislike");
+      this.likeEl.setAttribute("icon", brokenHeartFilledUrl);
+      this.likeEl.setAttribute("icon-active", brokenHeartFilledUrl);
+      this.likeEl.setAttribute("shortcut", "F");
+      this.likeEl.setAttribute("label", label);
+      this.likeEl.setAttribute("label-active", label);
+    } else {
+      this.likeEl.setAttribute("icon", heartUrl);
+      this.likeEl.setAttribute("icon-active", heartFilledUrl);
+      this.likeEl.setAttribute("shortcut", "F | Alt F");
+      this.likeEl.setAttribute("label", t("like"));
+      this.likeEl.setAttribute("label-active", t("removeLike"));
+    }
   }
 
   private apply(): void {

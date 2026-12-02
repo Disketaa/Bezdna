@@ -392,7 +392,9 @@ impl RadioMode {
 #[serde(rename_all = "snake_case")]
 pub enum FeedbackType {
     Like,
+    Unlike,
     Dislike,
+    Undislike,
     ManualReplay,
     AddToPlaylist,
     Listen90,
@@ -406,7 +408,9 @@ impl FeedbackType {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Like => "like",
+            Self::Unlike => "unlike",
             Self::Dislike => "dislike",
+            Self::Undislike => "undislike",
             Self::ManualReplay => "manual_replay",
             Self::AddToPlaylist => "add_to_playlist",
             Self::Listen90 => "listen_90",
@@ -421,7 +425,9 @@ impl FeedbackType {
         matches!(
             self,
             Self::Like
+                | Self::Unlike
                 | Self::Dislike
+                | Self::Undislike
                 | Self::AddToPlaylist
                 | Self::MoreLikeThis
                 | Self::LessLikeThis

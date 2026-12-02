@@ -570,11 +570,14 @@ impl TasteProfileStore {
 
         let explicit_update = match event_type {
             FeedbackType::Like => Some("liked"),
+            FeedbackType::Unlike | FeedbackType::Undislike => Some("none"),
             FeedbackType::Dislike => Some("disliked"),
             _ => None,
         };
         let pos_inc = if event_type.is_positive() { 1i64 } else { 0i64 };
-        let neg_inc = if !event_type.is_positive() {
+        let neg_inc = if !event_type.is_positive()
+            && !matches!(event_type, FeedbackType::Unlike | FeedbackType::Undislike)
+        {
             1i64
         } else {
             0i64
@@ -618,6 +621,10 @@ impl TasteProfileStore {
                     let exp = explicit_update.unwrap_or(old_exp.as_str()).to_string();
                     if exp == "liked" && aff < 2.0 {
                         aff = 2.0 + effective_weight.max(0.0);
+                    } else if event_type == FeedbackType::Unlike && old_exp == "liked" {
+                        aff = (aff - 2.0).max(0.0);
+                    } else if event_type == FeedbackType::Undislike && old_exp == "disliked" {
+                        aff = (aff + 2.0).min(0.0);
                     }
                     (aff, old_pos + pos_inc, old_neg + neg_inc, exp)
                 }
