@@ -13,7 +13,6 @@ use crate::recommendations::discovery::diagnostics::DiscoveryRejectionReason;
 use crate::recommendations::discovery::{DiscoveryConfig, DiscoveryEngine, FamiliarityCategory};
 use crate::recommendations::enrich::ResolvedGenre;
 use crate::recommendations::fatigue::config::FatigueConfig;
-use crate::recommendations::fatigue::diagnostics::PoolReplenishStatus;
 use crate::recommendations::fatigue::{ExposureKind, FatigueEngine};
 use crate::recommendations::intelligence::ListeningIntelligenceEngine;
 use crate::recommendations::listening::{EventAcceptResult, RichListeningEvent};
@@ -894,7 +893,11 @@ impl WaveController {
             .map(|artist_id| format!("bzd:artist:{anchor_provider}:{artist_id}"))
             .collect();
         let ranking_ctx = RankingContext {
-            seed_genres: g.seed.genres.clone(),
+            seed_genres: if g.seed.genres.is_empty() {
+                g.seed.genre.iter().cloned().collect()
+            } else {
+                g.seed.genres.clone()
+            },
             anchor_track_id,
             anchor_artist_ids,
             anchor_artist_refs,
@@ -1036,16 +1039,6 @@ impl WaveController {
             g.pool.items.clear();
             return;
         }
-        if matches!(
-            fat_res.diagnostics.replenish_status,
-            Some(PoolReplenishStatus::NeedsReplenishment { .. })
-        ) && fat_res.items.is_empty()
-        {
-            g.state = WaveState::Exhausted;
-            g.buffer_starvation_count += 1;
-            return;
-        }
-
         let dres = g.discovery.select(fat_res, snap, needed);
         for decision in &dres.decisions {
             let key = &decision.item.item.candidate.track.canonical_key;

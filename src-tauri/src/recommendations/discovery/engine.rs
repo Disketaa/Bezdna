@@ -493,8 +493,8 @@ impl DiscoveryEngine {
                         .max(0.0);
                     let score_a = a.combined + 0.12 * deficit_a.min(2.0);
                     let score_b = b.combined + 0.12 * deficit_b.min(2.0);
-                    a.fallback_tier
-                        .cmp(&b.fallback_tier)
+                    b.fallback_tier
+                        .cmp(&a.fallback_tier)
                         .then_with(|| a.context_tier.cmp(&b.context_tier))
                         .then_with(|| score_a.total_cmp(&score_b))
                 })

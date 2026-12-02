@@ -133,13 +133,14 @@ pub async fn run_strategies_scheduled(
 
             if let Some(ck) = strat.cache_key(&ctx) {
                 if let Some(cached) = cache.get(&ck) {
+                    let raw_count = cached.len();
                     return (
-                        cached.clone(),
+                        cached,
                         SourceContribution {
                             strategy: strat.name().to_string(),
                             quota_share: share,
                             target_count,
-                            raw_count: cached.len(),
+                            raw_count,
                             latency_ms: 0,
                             api_requests: 0,
                             cache_hit: true,
@@ -151,13 +152,14 @@ pub async fn run_strategies_scheduled(
                 let _leader = single_flight.enter(&ck).await;
                 if let Some(cached) = cache.get(&ck) {
                     single_flight.leave(&ck);
+                    let raw_count = cached.len();
                     return (
-                        cached.clone(),
+                        cached,
                         SourceContribution {
                             strategy: strat.name().to_string(),
                             quota_share: share,
                             target_count,
-                            raw_count: cached.len(),
+                            raw_count,
                             latency_ms: 0,
                             api_requests: 0,
                             cache_hit: true,

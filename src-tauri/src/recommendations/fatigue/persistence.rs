@@ -80,9 +80,11 @@ impl FatiguePersistence {
 
         for (key, saved) in &snapshot.tracks.tracks {
             let Some(legacy) = legacy_tracks.tracks.get(key) else {
+                unverified_count += 1;
                 continue;
             };
             let Some(corrected) = corrected_tracks.tracks.get(key) else {
+                unverified_count += 1;
                 continue;
             };
             if legacy == corrected {
@@ -114,7 +116,9 @@ impl FatiguePersistence {
         }
 
         for key in repaired_original_keys {
-            if !repaired_tracks.base_recordings.contains_key(&key) {
+            let saved = snapshot.tracks.base_recordings.get(&key);
+            let legacy = legacy_tracks.base_recordings.get(&key);
+            if saved == legacy {
                 if let Some(corrected) = corrected_tracks.base_recordings.get(&key) {
                     repaired_tracks
                         .base_recordings
@@ -210,8 +214,8 @@ fn record_v1_play(
 ) {
     let exact_key = track.canonical_key.clone();
     let base_key = TrackFatigueStore::base_recording_key(track);
-    for (key, exact) in [(exact_key.clone(), true), (base_key, false)] {
-        let map = if exact {
+    for key in [exact_key.clone(), base_key] {
+        let map = if key == exact_key {
             &mut tracks.tracks
         } else {
             &mut tracks.base_recordings
@@ -264,6 +268,9 @@ mod tests {
         let events = ProfilePersistence::load_all_history_events(&db).unwrap();
         let (legacy_tracks, corrected_tracks) = rebuild_track_stores(&events, &config);
         let key = track.canonical_key.clone();
+        assert_eq!(legacy_tracks.tracks[&key].total_listened_ms, 20_000);
+        assert!(!legacy_tracks.base_recordings.contains_key(&key));
+        assert_eq!(corrected_tracks.tracks[&key].total_listened_ms, 10_000);
         let mut snapshot = FatigueSnapshot {
             model_version: 1,
             tracks: legacy_tracks,
@@ -291,7 +298,7 @@ mod tests {
 
         assert_eq!(migrated.model_version, FATIGUE_MODEL_VERSION);
         assert_eq!(repaired_count, 1);
-        assert_eq!(unverified_count, 0);
+        assert_eq!(unverified_count, 1);
         assert_eq!(migrated.tracks.tracks[&key], corrected_tracks.tracks[&key]);
         assert_eq!(
             migrated.tracks.base_recordings[&key],
