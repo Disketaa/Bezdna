@@ -22,6 +22,11 @@ pub struct SchedulerConfig {
     pub per_request_timeout_ms: u64,
 }
 
+fn scoped_cache_key(provider: &str, target_count: usize, key: &str) -> String {
+    serde_json::to_string(&(provider, target_count, key))
+        .expect("cache key serialization cannot fail")
+}
+
 impl Default for SchedulerConfig {
     fn default() -> Self {
         Self {
@@ -131,7 +136,10 @@ pub async fn run_strategies_scheduled(
                 );
             }
 
-            if let Some(ck) = strat.cache_key(&ctx) {
+            let cache_key = strat
+                .cache_key(&ctx)
+                .map(|key| scoped_cache_key(provider.id, target_count, &key));
+            if let Some(ref ck) = cache_key {
                 if let Some(cached) = cache.get(&ck) {
                     let raw_count = cached.len();
                     return (
@@ -171,8 +179,8 @@ pub async fn run_strategies_scheduled(
             }
 
             if budget_used.fetch_add(1, Ordering::AcqRel) >= max_budget {
-                if let Some(ck) = strat.cache_key(&ctx) {
-                    single_flight.leave(&ck);
+                if let Some(ref ck) = cache_key {
+                    single_flight.leave(ck);
                 }
                 return (
                     Vec::new(),
@@ -196,7 +204,7 @@ pub async fn run_strategies_scheduled(
                 tokio::time::timeout(timeout, strat.execute(&provider, &ctx, target_count)).await;
             let latency_ms = t0.elapsed().as_millis() as u64;
 
-            if let Some(ck) = strat.cache_key(&ctx) {
+            if let Some(ck) = cache_key {
                 if let Ok(Ok(ref out)) = exec_res {
                     cache.put(ck.clone(), out.candidates.clone());
                 }
@@ -287,4 +295,21 @@ where
         }
     }
     out
+}
+
+#[cfg(test)]
+mod cache_key_tests {
+    use super::scoped_cache_key;
+
+    #[test]
+    fn scopes_keys_by_provider_and_quota_without_ambiguity() {
+        let key = scoped_cache_key("mock", 10, "artist");
+        assert_eq!(key, scoped_cache_key("mock", 10, "artist"));
+        assert_ne!(key, scoped_cache_key("other", 10, "artist"));
+        assert_ne!(key, scoped_cache_key("mock", 20, "artist"));
+        assert_ne!(
+            scoped_cache_key("a", 1, "b:2"),
+            scoped_cache_key("a:1", 2, "b")
+        );
+    }
 }

@@ -220,6 +220,7 @@ if (app) {
   let waveRequest = 0;
   let waveTrackPending = false;
   let waveTrackAutoplay = false;
+  let managedWavePreload: string | null = null;
   let waveSeedReady: Promise<boolean> = Promise.resolve(true);
   let currentPlaybackId: string | null = null;
   const playbackStarts = new Map<string, Promise<void>>();
@@ -578,11 +579,13 @@ if (app) {
       if (requestId !== coverRequestId) return;
       const requestTrackId = track.id;
       const requestPlaybackId = currentPlaybackId;
-      void player
-        .waveAnchorRevision()
+      let requestRevision: number | undefined;
+      void waveSeedReady
+        .then((ready) => ready ? player.waveAnchorRevision() : undefined)
         .catch(() => undefined)
-        .then((revision) =>
-          player.enrichTrackGenre({
+        .then((revision) => {
+          requestRevision = revision;
+          return player.enrichTrackGenre({
             artist: track.artist,
             title: track.title,
             genres: track.genres ?? [],
@@ -591,12 +594,14 @@ if (app) {
             trackId: requestTrackId,
             playbackId: requestPlaybackId,
             revision,
-          }),
-        )
-        .then((resolved) => {
+          });
+        })
+        .then(async (resolved) => {
           // The backend applies the result to the Wave context only when the
           // anchor revision and playback still match. Here we only refresh the
           // local track used for display and future listening events.
+          const genresChanged = resolved.genres.length > 0 &&
+            JSON.stringify(track.genres ?? []) !== JSON.stringify(resolved.genres);
           if (resolved.genres.length > 0) {
             track.genres = resolved.genres;
             track.genre_source = resolved.source;
@@ -611,6 +616,13 @@ if (app) {
           }
           if (requestId === coverRequestId && currentTrack?.id === track.id) {
             cover.setAttribute("genre", resolved.genres[0] || track.genres?.[0] || t("music"));
+            if (genresChanged && requestPlaybackId && requestPlaybackId === currentPlaybackId &&
+                requestRevision !== undefined &&
+                await player.waveAnchorRevision() === requestRevision &&
+                requestPlaybackId === currentPlaybackId && requestId === coverRequestId) {
+              if (waveTrackPending) waveRequest += 1;
+              await discardManagedWavePreload();
+            }
           }
         })
         .catch(() => {});
@@ -863,9 +875,15 @@ if (app) {
   ): void => {
     waveRequest += 1;
     waveTrackAutoplay = false;
-    waveSeedReady = waveSeedReady.then(() => player.waveSetSeed(track, manual, genre, artist)).then(() => true).catch((error) => {
+    waveSeedReady = waveSeedReady.then(() => player.waveSetSeed(track, manual, genre, artist)).then(async () => {
+      await discardManagedWavePreload(false);
+      return true;
+    }).catch((error) => {
       console.error("wave seed update failed", error);
       return false;
+    });
+    void waveSeedReady.then((ready) => {
+      if (ready && waveEnabled) prepareWaveTrack(false, Boolean(currentTrack));
     });
   };
 
@@ -956,6 +974,7 @@ if (app) {
         return;
       }
       if (preloadOnly && currentTrack) {
+        managedWavePreload = waveEntryId;
         syncStreamQueue();
         prefetchNext();
         saveSession();
@@ -984,6 +1003,28 @@ if (app) {
       }
       else if (preparedCurrent) prepareWaveTrack(false, true);
     });
+  };
+
+  const discardManagedWavePreload = async (prepare = true): Promise<void> => {
+    const id = managedWavePreload;
+    if (!id) return;
+    managedWavePreload = null;
+    waveRequest += 1;
+    try {
+      const confirmed = await queueExecutor.execute((state) => {
+        const index = state.entries.findIndex((entry) => entry.id === id);
+        if (index < 0 || state.current_index === null || index <= state.current_index ||
+            state.entries[index]?.origin !== "wave") return null;
+        return removeEntry(id)(state);
+      });
+      applyConfirmedState(confirmed);
+      prefetchedForIndex = -1;
+      syncStreamQueue();
+      saveSession();
+      if (prepare && waveEnabled) prepareWaveTrack(false, true);
+    } catch (error) {
+      console.error("wave preload replacement failed", error);
+    }
   };
 
   const startRadioSession = (mode: RadioMode, depth?: number): void => {
@@ -1151,6 +1192,7 @@ if (app) {
         toSlot: number;
       }>
     ).detail;
+    if (playbackState.entries[fromIndex]?.id === managedWavePreload) managedWavePreload = null;
     const fromEntry = playbackState.entries[fromIndex];
     if (
       !fromEntry ||

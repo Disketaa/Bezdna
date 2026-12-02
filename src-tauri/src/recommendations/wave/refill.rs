@@ -8,6 +8,7 @@ use crate::recommendations::candidates::diagnostics::CandidateEngineDiagnostics;
 use crate::recommendations::candidates::pool::CandidatePool;
 use crate::recommendations::candidates::CandidateEngine;
 use crate::recommendations::intelligence::persistence::UserTasteSnapshot;
+use crate::recommendations::models::provider_for_track_id;
 use crate::recommendations::providers::RegisteredProvider;
 use crate::recommendations::wave::config::WaveConfig;
 use crate::recommendations::wave::state::WaveSeedContext;
@@ -17,6 +18,22 @@ pub struct RefillOutcome {
     pub pool: CandidatePool,
     pub diagnostics: CandidateEngineDiagnostics,
     pub latency_ms: u64,
+}
+
+// Artist IDs in WaveSeedContext have no provider of their own. An artist-only
+// seed, or one with an unprefixed track ID, cannot safely seed provider APIs.
+fn anchor_artist_ids<'a>(seed: &'a WaveSeedContext, provider: &str) -> &'a [String] {
+    let matches_provider = seed.track.as_ref().is_some_and(|track| {
+        let id = track.provider_track_id.as_str();
+        id.split_once(':')
+            .is_some_and(|(prefix, value)| !prefix.is_empty() && !value.trim().is_empty())
+            && provider_for_track_id(id) == provider
+    });
+    if matches_provider {
+        &seed.artist_ids
+    } else {
+        &[]
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -39,13 +56,15 @@ pub async fn execute_pool_refill(
             return None;
         }
         let (pool, diag) = candidate_engine
-            .generate_pool(
+            .generate_pool_with_artists(
                 Arc::clone(&provider),
                 snapshot,
                 seed.track
                     .as_ref()
                     .map(|track| (track.provider_track_id.clone(), track.label.clone())),
                 seed.genre.clone(),
+                anchor_artist_ids(&seed, provider.id),
+                seed.artist_name.as_deref(),
                 session_id.clone(),
                 now,
                 cancel,
@@ -68,5 +87,32 @@ pub async fn execute_pool_refill(
         attempt += 1;
         let backoff = cfg.base_backoff_ms.saturating_mul(1u64 << (attempt - 1));
         tokio::time::sleep(Duration::from_millis(backoff.min(5_000))).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::recommendations::wave::state::WaveSeedTrack;
+
+    #[test]
+    fn artist_ids_require_a_matching_explicit_track_provider() {
+        let mut seed = WaveSeedContext {
+            artist_ids: vec!["artist-1".into()],
+            ..WaveSeedContext::default()
+        };
+        assert!(anchor_artist_ids(&seed, "yandex").is_empty());
+        for id in ["sc:123", "123", "ym:", ":123", "bzd:track:yandex:123"] {
+            seed.track = Some(WaveSeedTrack {
+                provider_track_id: id.into(),
+                label: String::new(),
+            });
+            assert!(anchor_artist_ids(&seed, "yandex").is_empty(), "{id}");
+        }
+        seed.track.as_mut().unwrap().provider_track_id = "ym:123".into();
+        assert_eq!(anchor_artist_ids(&seed, "yandex"), seed.artist_ids);
+        assert!(anchor_artist_ids(&seed, "soundcloud").is_empty());
+        seed.track.as_mut().unwrap().provider_track_id = "mock:123".into();
+        assert_eq!(anchor_artist_ids(&seed, "mock"), seed.artist_ids);
     }
 }

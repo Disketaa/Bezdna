@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 
 use crate::recommendations::candidates::strategies::{
-    wrap_tracks, CandidateStrategy, StrategyContext, StrategyOutput,
+    artist_seed_cache_key, wrap_tracks, CandidateStrategy, StrategyContext, StrategyOutput,
 };
 use crate::recommendations::error::RecommendationError;
 use crate::recommendations::models::CandidateSourceKind;
@@ -24,11 +24,8 @@ impl CandidateStrategy for ArtistCatalogStrategy {
     }
 
     fn cache_key(&self, ctx: &StrategyContext) -> Option<String> {
-        ctx.seed_artists.first().and_then(|(a, _)| {
-            a.external_refs
-                .first()
-                .map(|r| format!("strat:artist_catalog:{}:{}", r.provider, r.external_id))
-        })
+        artist_seed_cache_key(&ctx.seed_artists[..ctx.seed_artists.len().min(1)])
+            .map(|key| format!("strat:artist_catalog:{key}"))
     }
 
     async fn execute(

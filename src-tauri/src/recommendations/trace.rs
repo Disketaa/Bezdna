@@ -445,36 +445,41 @@ struct RecordedEvent {
 
 enum JsonlCommand {
     Event(RecordedEvent),
-    Flush(SyncSender<io::Result<()>>),
+    Export(SyncSender<io::Result<String>>),
 }
 
 struct JsonlSink {
     sender: SyncSender<JsonlCommand>,
-    path: PathBuf,
 }
 
 #[derive(Clone)]
 pub struct JsonlTraceExport {
     sender: SyncSender<JsonlCommand>,
-    path: PathBuf,
 }
 
 impl JsonlTraceExport {
     pub fn export(&self) -> io::Result<String> {
         let (reply, result) = sync_channel(1);
         self.sender
-            .send(JsonlCommand::Flush(reply))
-            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "trace writer stopped"))?;
-        result.recv_timeout(Duration::from_secs(5)).map_err(|_| {
-            io::Error::new(io::ErrorKind::TimedOut, "trace writer flush timed out")
-        })??;
-
-        let mut output = String::new();
-        for index in (1..JSONL_MAX_FILES).rev() {
-            append_jsonl_file(&mut output, &rotated_path(&self.path, index))?;
-        }
-        append_jsonl_file(&mut output, &self.path)?;
-        Ok(output)
+            .try_send(JsonlCommand::Export(reply))
+            .map_err(|error| match error {
+                TrySendError::Full(_) => {
+                    io::Error::new(io::ErrorKind::WouldBlock, "trace queue is full")
+                }
+                TrySendError::Disconnected(_) => {
+                    io::Error::new(io::ErrorKind::BrokenPipe, "trace writer stopped")
+                }
+            })?;
+        result
+            .recv_timeout(Duration::from_secs(5))
+            .map_err(|error| match error {
+                std::sync::mpsc::RecvTimeoutError::Timeout => {
+                    io::Error::new(io::ErrorKind::TimedOut, "trace export timed out")
+                }
+                std::sync::mpsc::RecvTimeoutError::Disconnected => {
+                    io::Error::new(io::ErrorKind::BrokenPipe, "trace writer stopped")
+                }
+            })?
     }
 }
 
@@ -530,7 +535,7 @@ impl RecommendationTrace {
                     );
                 }
             })?;
-        self.jsonl = Some(JsonlSink { sender, path });
+        self.jsonl = Some(JsonlSink { sender });
         Ok(())
     }
 
@@ -618,7 +623,6 @@ impl RecommendationTrace {
         })?;
         Ok(JsonlTraceExport {
             sender: sink.sender.clone(),
-            path: sink.path.clone(),
         })
     }
 
@@ -720,8 +724,17 @@ fn write_jsonl(path: PathBuf, receiver: Receiver<JsonlCommand>) -> io::Result<()
                 file.write_all(&line)?;
                 bytes += line.len() as u64;
             }
-            JsonlCommand::Flush(reply) => {
-                let _ = reply.send(file.flush());
+            JsonlCommand::Export(reply) => {
+                let result = (|| {
+                    file.flush()?;
+                    let mut output = String::new();
+                    for index in (1..JSONL_MAX_FILES).rev() {
+                        append_jsonl_file(&mut output, &rotated_path(&path, index))?;
+                    }
+                    append_jsonl_file(&mut output, &path)?;
+                    Ok(output)
+                })();
+                let _ = reply.send(result);
             }
         }
     }
@@ -737,6 +750,18 @@ impl Default for RecommendationTrace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn export_fails_without_blocking_when_queue_is_full() {
+        let (sender, _receiver) = sync_channel(1);
+        let (reply, _result) = sync_channel(1);
+        assert!(sender.try_send(JsonlCommand::Export(reply)).is_ok());
+        let exporter = JsonlTraceExport { sender };
+        assert_eq!(
+            exporter.export().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+    }
 
     fn event(count: u32) -> TraceEvent {
         TraceEvent {
@@ -1017,12 +1042,13 @@ mod tests {
             }))
             .unwrap();
         let (reply, result) = sync_channel(1);
-        sender.send(JsonlCommand::Flush(reply)).unwrap();
-        result.recv().unwrap().unwrap();
+        sender.send(JsonlCommand::Export(reply)).unwrap();
+        let exported = result.recv().unwrap().unwrap();
         drop(sender);
         writer.join().unwrap();
 
         let contents = fs::read_to_string(&path).unwrap();
+        assert_eq!(exported, contents);
         assert_eq!(contents.lines().count(), 1);
         let json: serde_json::Value = serde_json::from_str(contents.trim()).unwrap();
         assert_eq!(json["timestamp_unix_ms"], 123);

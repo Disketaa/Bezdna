@@ -168,13 +168,90 @@ impl CandidateEngine {
         now: i64,
         cancel: &Arc<AtomicBool>,
     ) -> (CandidatePool, CandidateEngineDiagnostics) {
-        let (mut ctx, expansion_seeds, known_listened_ids) = self.build_context(
+        self.generate_pool_with_artists(
+            provider,
+            snapshot,
+            explicit_seed_track,
+            explicit_seed_genre,
+            &[],
+            None,
+            session_id,
+            now,
+            cancel,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn generate_pool_with_artists(
+        &self,
+        provider: Arc<RegisteredProvider>,
+        snapshot: &UserTasteSnapshot,
+        explicit_seed_track: Option<(String, String)>,
+        explicit_seed_genre: Option<String>,
+        artist_ids: &[String],
+        artist_name: Option<&str>,
+        session_id: String,
+        now: i64,
+        cancel: &Arc<AtomicBool>,
+    ) -> (CandidatePool, CandidateEngineDiagnostics) {
+        let (mut ctx, mut expansion_seeds, known_listened_ids) = self.build_context(
             snapshot,
             explicit_seed_track,
             explicit_seed_genre,
             session_id,
             now,
         );
+
+        let mut anchors = Vec::new();
+        for id in artist_ids.iter().filter(|id| !id.trim().is_empty()) {
+            let identity =
+                ArtistIdentity::from_provider(provider.id, Some(id), artist_name.unwrap_or(""));
+            if anchors
+                .iter()
+                .any(|(artist, _): &(ArtistIdentity, ProfileAffinityLink)| artist.id == identity.id)
+            {
+                continue;
+            }
+            let link = ctx
+                .seed_artists
+                .iter()
+                .find(|(artist, _)| artist.id == identity.id)
+                .map(|(_, link)| link.clone())
+                .unwrap_or(ProfileAffinityLink {
+                    long_term_affinity: 0.0,
+                    short_term_affinity: 0.0,
+                    session_affinity: 0.0,
+                    matched_via: "explicit_seed".into(),
+                });
+            anchors.push((identity, link));
+            if anchors.len() == 4 {
+                break;
+            }
+        }
+        if !anchors.is_empty() {
+            for (identity, link) in ctx.seed_artists.drain(..) {
+                if anchors.len() >= 4 {
+                    break;
+                }
+                if !anchors.iter().any(|(artist, _)| artist.id == identity.id) {
+                    anchors.push((identity, link));
+                }
+            }
+            expansion_seeds = anchors
+                .iter()
+                .map(|(artist, link)| {
+                    (
+                        artist.clone(),
+                        ArtistNodeRole::SeedArtist,
+                        link.long_term_affinity
+                            .max(link.short_term_affinity)
+                            .max(link.session_affinity),
+                    )
+                })
+                .collect();
+            ctx.seed_artists = anchors;
+        }
 
         let expansion_reqs =
             if provider.catalog.capabilities().similar_artists && !expansion_seeds.is_empty() {

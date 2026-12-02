@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 
 use crate::recommendations::candidates::strategies::{
-    wrap_candidates, CandidateStrategy, StrategyContext, StrategyOutput,
+    artist_seed_cache_key, wrap_candidates, CandidateStrategy, StrategyContext, StrategyOutput,
 };
 use crate::recommendations::error::RecommendationError;
 use crate::recommendations::providers::{ProviderCapabilities, RegisteredProvider};
@@ -23,11 +23,8 @@ impl CandidateStrategy for ArtistRadioStrategy {
     }
 
     fn cache_key(&self, ctx: &StrategyContext) -> Option<String> {
-        ctx.seed_artists.first().and_then(|(a, _)| {
-            a.external_refs
-                .first()
-                .map(|r| format!("strat:artist_radio:{}:{}", r.provider, r.external_id))
-        })
+        artist_seed_cache_key(&ctx.seed_artists[..ctx.seed_artists.len().min(2)])
+            .map(|key| format!("strat:artist_radio:{key}"))
     }
 
     async fn execute(
@@ -68,6 +65,7 @@ impl CandidateStrategy for ArtistRadioStrategy {
                 ));
             }
         }
+        all.truncate(limit);
         Ok(StrategyOutput {
             candidates: all,
             api_requests: reqs,

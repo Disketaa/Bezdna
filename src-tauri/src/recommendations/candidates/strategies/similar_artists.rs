@@ -26,13 +26,19 @@ impl CandidateStrategy for SimilarArtistsStrategy {
     }
 
     fn cache_key(&self, ctx: &StrategyContext) -> Option<String> {
-        ctx.expanded_artists.first().map(|a| {
-            format!(
-                "strat:similar_artists:{}:{}",
-                a.identity.id.0,
-                ctx.expanded_artists.len()
-            )
-        })
+        let nodes: Vec<_> = ctx
+            .expanded_artists
+            .iter()
+            .filter(|node| !matches!(node.role, ArtistNodeRole::SeedArtist))
+            .take(4)
+            .map(|node| (&node.identity, node.artist_affinity.to_bits(), &node.proof))
+            .collect();
+        if nodes.is_empty() {
+            return None;
+        }
+        serde_json::to_string(&nodes)
+            .ok()
+            .map(|key| format!("strat:similar_artists:{key}"))
     }
 
     async fn execute(

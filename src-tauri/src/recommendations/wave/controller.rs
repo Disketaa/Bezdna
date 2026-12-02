@@ -192,7 +192,7 @@ struct WaveInner {
     /// asynchronous results that belong to an older context.
     anchor_revision: u64,
     session_anchor: Option<SessionAnchor>,
-    /// Playback that last reported a `PlaybackStart`/other event.
+    /// Playback that last reported a `PlaybackStart` event.
     last_playback_id: Option<String>,
 }
 
@@ -231,8 +231,8 @@ impl WaveController {
         let fatigue = match FatigueEngine::load_or_rebuild(&db, FatigueConfig::default()) {
             Ok(fatigue) => fatigue,
             Err(error) => {
-                tracing::error!(%error, "Failed to load or migrate Fatigue state");
-                FatigueEngine::default()
+                tracing::warn!(%error, "Failed to load or migrate Fatigue state; original state preserved and Fatigue persistence disabled. Resolve the cause and restart to retry; interim Fatigue changes will not be saved");
+                FatigueEngine::without_persistence(FatigueConfig::default())
             }
         };
         let discovery = DiscoveryEngine::new(DiscoveryConfig::default());
@@ -1009,16 +1009,18 @@ impl WaveController {
             );
             if cooldown {
                 self.trace_exclusion(g, key, trace::ExclusionReason::Cooldown);
-                if logged_rejections < 3 {
-                    log_candidate_rejection(
-                        &item.item,
-                        CandidateDecisionReason::Cooldown,
-                        Some(item.fatigue.total_fatigue_penalty),
-                    );
-                    logged_rejections += 1;
-                }
             }
         }
+        let cooldown_count = fat_res
+            .items
+            .iter()
+            .filter(|item| {
+                !matches!(
+                    item.fatigue.cooldown_status,
+                    crate::recommendations::fatigue::CooldownStatus::Clear
+                )
+            })
+            .count();
         fat_res.items.retain(|item| {
             !matches!(
                 item.fatigue.cooldown_status,
@@ -1029,14 +1031,16 @@ impl WaveController {
         if fat_res.items.is_empty() {
             tracing::warn!(
                 target: "dive",
-                "[REFILL] Eligible candidates exhausted | Pool: {} | Buffer: {}/{}",
+                "[REFILL] No fatigue-eligible candidates | Pool: {} | Cooldown: {} | Buffer: {}/{}",
                 pool_size,
+                cooldown_count,
                 g.queue.future_wave_count(),
                 g.config.buffer_size
             );
-            g.state = WaveState::Exhausted;
-            g.buffer_starvation_count += 1;
-            g.pool.items.clear();
+            if !matches!(g.state, WaveState::Degraded) {
+                g.buffer_starvation_count += 1;
+            }
+            g.state = WaveState::Degraded;
             return;
         }
         let dres = g.discovery.select(fat_res, snap, needed);
@@ -1123,8 +1127,9 @@ impl WaveController {
         }
         tracing::info!(
             target: "dive",
-            "[DIVE] Pool: {} | Eligible: {} | Buffer: {}/{}",
+            "[DIVE] Pool: {} | Cooldown: {} | Discovery eligible: {} | Buffer: {}/{}",
             pool_size,
+            cooldown_count,
             eligible_count,
             g.queue.future_wave_count(),
             g.config.buffer_size
@@ -1180,7 +1185,7 @@ impl WaveController {
 
         let revision_fresh = ctx
             .revision
-            .map_or(true, |revision| revision == g.anchor_revision);
+            .is_some_and(|revision| revision == g.anchor_revision);
         let playback_fresh = match (&ctx.playback_id, &g.last_playback_id) {
             (Some(requested), Some(current)) => requested == current,
             // If playback start was never recorded we fall back to the anchor
@@ -1240,6 +1245,11 @@ impl WaveController {
                 }
             }
             if changed {
+                // A refill captured the old seed; it must not publish after this update.
+                if matches!(g.state, WaveState::Initializing | WaveState::Refilling) {
+                    g.lifecycle.cancel_active();
+                    g.state = WaveState::Active;
+                }
                 g.session_anchor = SessionAnchor::from_seed(&g.seed, now, g.anchor_revision);
                 log_anchor(&g.seed, g.anchor_revision);
             }
@@ -1270,9 +1280,34 @@ impl WaveController {
                 let snap = intel.snapshot();
                 // Replace only unpinned future Wave items; the current track,
                 // manual entries and pinned Wave items are never touched.
+                let old_queue = g.queue.clone();
+                let old_count = old_queue.future_wave_count();
+                let old_ids: HashSet<_> = old_queue
+                    .items
+                    .iter()
+                    .map(|entry| entry.entry_id.clone())
+                    .collect();
                 g.queue.remove_future_wave_items();
                 self.refresh_buffer_locked(&mut g, &snap, now);
-                result.buffer_replaced = true;
+                let after_current = old_queue.current_index.map(|i| i + 1).unwrap_or(0);
+                for entry in old_queue.items.into_iter().skip(after_current) {
+                    if g.queue.future_wave_count() >= old_count {
+                        break;
+                    }
+                    if entry.origin == QueueItemOrigin::Wave
+                        && !entry.pinned
+                        && !g.queue.items.iter().any(|existing| {
+                            existing.track.canonical_key == entry.track.canonical_key
+                        })
+                    {
+                        g.queue.items.push(entry);
+                    }
+                }
+                result.buffer_replaced = g.queue.items.iter().any(|entry| {
+                    entry.origin == QueueItemOrigin::Wave
+                        && !entry.pinned
+                        && !old_ids.contains(&entry.entry_id)
+                });
             } else if result.pool_updated > 0 {
                 let snap = intel.snapshot();
                 self.refresh_buffer_locked(&mut g, &snap, now);
@@ -1618,8 +1653,13 @@ impl WaveController {
             duration_ms: event.duration_ms,
             interruption: event.interruption,
         };
-        if let Some(playback_id) = event.playback_id.clone() {
-            g.last_playback_id = Some(playback_id);
+        if matches!(
+            event.kind,
+            crate::recommendations::listening::ListeningEventKind::PlaybackStart
+        ) {
+            if let Some(playback_id) = event.playback_id.clone() {
+                g.last_playback_id = Some(playback_id);
+            }
         }
         let inner = &mut *g;
         let res = process_wave_feedback(
@@ -1674,6 +1714,7 @@ impl WaveController {
                 "listening snapshot persistence disabled".into(),
             ));
         }
+        fatigue.ensure_persistence_enabled()?;
         let profile_json = serde_json::to_string(&intelligence.snapshot())?;
         let fatigue_json = serde_json::to_string(&fatigue.snapshot())?;
         self.db.with_conn(|conn| {
@@ -1953,6 +1994,80 @@ mod tests {
     }
 
     #[test]
+    fn failed_fatigue_load_never_persists_fallback_state() {
+        use crate::recommendations::fatigue::persistence::FATIGUE_SETTING_KEY;
+
+        let mut future = FatigueEngine::default().snapshot();
+        future.model_version = 999;
+        let future = serde_json::to_string(&future).unwrap();
+        for raw in ["{broken", future.as_str()] {
+            let db = Database::open_in_memory().unwrap();
+            db.set_setting(FATIGUE_SETTING_KEY, raw).unwrap();
+            assert!(FatigueEngine::load_or_rebuild(&db, FatigueConfig::default()).is_err());
+            let intelligence = Arc::new(Mutex::new(ListeningIntelligenceEngine::new(
+                crate::recommendations::config::RecommendationEngineConfig::default(),
+            )));
+            let wave = WaveController::new(db.clone(), intelligence, None);
+            let item = track("test:protected", "Artist", "Track", &[]);
+            assert!(wave.record_buffered_track(&item, "entry", 1).is_err());
+            let intel = wave.intelligence.lock().unwrap();
+            let inner = wave.inner.lock().unwrap();
+            assert!(wave.persist_playback_state(&intel, &inner.fatigue).is_err());
+            assert_eq!(
+                db.get_setting(FATIGUE_SETTING_KEY).unwrap().as_deref(),
+                Some(raw)
+            );
+            assert!(db
+                .get_setting(
+                    crate::recommendations::intelligence::persistence::SNAPSHOT_SETTING_KEY
+                )
+                .unwrap()
+                .is_none());
+        }
+    }
+
+    #[test]
+    fn failed_migration_preserves_snapshot_until_restart_retry() {
+        use crate::recommendations::fatigue::persistence::FATIGUE_SETTING_KEY;
+
+        let db = Database::open_in_memory().unwrap();
+        let mut snapshot = FatigueEngine::default().snapshot();
+        snapshot.model_version = 1;
+        let raw = serde_json::to_string(&snapshot).unwrap();
+        db.set_setting(FATIGUE_SETTING_KEY, &raw).unwrap();
+        db.with_conn(|conn| {
+            conn.execute_batch("CREATE TRIGGER fail_fatigue_backup BEFORE INSERT ON app_settings WHEN NEW.key = 'fatigue_state_v1_backup' BEGIN SELECT RAISE(FAIL, 'backup unavailable'); END;")?;
+            Ok(())
+        }).unwrap();
+        let intelligence = Arc::new(Mutex::new(ListeningIntelligenceEngine::new(
+            crate::recommendations::config::RecommendationEngineConfig::default(),
+        )));
+        let wave = WaveController::new(db.clone(), intelligence.clone(), None);
+        let item = track("test:protected", "Artist", "Track", &[]);
+        assert!(wave.record_buffered_track(&item, "entry", 1).is_err());
+        assert_eq!(
+            db.get_setting(FATIGUE_SETTING_KEY).unwrap().as_deref(),
+            Some(raw.as_str())
+        );
+
+        db.with_conn(|conn| {
+            conn.execute_batch("DROP TRIGGER fail_fatigue_backup")?;
+            Ok(())
+        })
+        .unwrap();
+        assert!(wave.record_buffered_track(&item, "entry-2", 2).is_err());
+        let recovered = WaveController::new(db.clone(), intelligence, None);
+        assert!(recovered.record_buffered_track(&item, "entry", 3).is_ok());
+        assert_eq!(
+            crate::recommendations::fatigue::persistence::FatiguePersistence::load_snapshot(&db)
+                .unwrap()
+                .unwrap()
+                .model_version,
+            crate::recommendations::fatigue::persistence::FATIGUE_MODEL_VERSION
+        );
+    }
+
+    #[test]
     fn test_i_twenty_relevant_tracks_exhaust_without_selecting_other_genres() {
         let wave = controller();
         let anchor = track("test:anchor", "Anchor", "Anchor Track", &["breakcore"]);
@@ -2045,6 +2160,40 @@ mod tests {
         }
     }
 
+    #[test]
+    fn cooldown_starvation_preserves_pool_until_tracks_recover() {
+        let wave = controller();
+        let snapshot = wave.intelligence.lock().unwrap().snapshot();
+        let mut g = wave.inner.lock().unwrap();
+        g.state = WaveState::Active;
+        g.trace_generation = Some(GenerationId::new());
+        let candidate = candidate("test:cooldown", "Cooldown Track", &[]);
+        let mut event = playback_event(
+            "cooldown-play",
+            &track("test:cooldown", "Candidate Artist", "Cooldown Track", &[]),
+        );
+        event.kind = ListeningEventKind::PlaybackEnd;
+        event.started_at = 100;
+        event.ended_at = 100;
+        event.actual_listened_ms = 180_000;
+        g.fatigue.record_listening_event(&event);
+        g.pool.items.push(candidate);
+
+        for now in [101, 102] {
+            wave.refresh_buffer_locked(&mut g, &snapshot, now);
+            assert!(g.queue.items.is_empty());
+            assert_eq!(g.pool.items.len(), 1);
+            assert!(matches!(g.state, WaveState::Degraded));
+            assert!(needs_pool_refill(&g.state, g.pool.items.len(), 0));
+        }
+        assert_eq!(g.buffer_starvation_count, 1);
+
+        let recovered_at = 100 + g.fatigue.config().normal_cooldown_secs;
+        wave.refresh_buffer_locked(&mut g, &snapshot, recovered_at);
+        assert_eq!(g.queue.future_wave_count(), 1);
+        assert!(g.pool.items.is_empty());
+    }
+
     fn resolved(genres: &[&str]) -> ResolvedGenre {
         ResolvedGenre {
             genres: genres.iter().map(|genre| genre.to_string()).collect(),
@@ -2126,6 +2275,26 @@ mod tests {
         assert!(queue.future_wave_count() > 0);
     }
 
+    #[test]
+    fn enrichment_without_revision_does_not_change_context() {
+        let wave = controller();
+        let anchor = track("test:anchor", "Artist", "Track", &[]);
+        wave.set_seed_context(WaveSeedContext::from_track(Some(&anchor)));
+        let result = wave.apply_enrichment(
+            &EnrichmentContext {
+                track_id: Some(anchor.id.clone()),
+                playback_id: None,
+                revision: None,
+            },
+            &anchor.artist,
+            &anchor.title,
+            &resolved(&["Ambient"]),
+            20,
+        );
+        assert!(result.stale);
+        assert!(!result.seed_updated);
+    }
+
     /// Test C: switching from Breakcore to Ambient before the lookup finishes
     /// must not let the late Breakcore/Jungle result rewrite the new anchor.
     #[test]
@@ -2166,6 +2335,86 @@ mod tests {
         );
         assert_eq!(seed.genres, vec!["Ambient".to_string()]);
         assert_eq!(wave.anchor_revision(), new_revision);
+    }
+
+    #[test]
+    fn enrichment_cancels_old_refill_and_preserves_unreplaceable_buffer() {
+        use std::sync::atomic::Ordering;
+
+        let wave = controller();
+        let anchor = track("test:anchor", "Anchor Artist", "Anchor Track", &[]);
+        wave.set_seed_context(WaveSeedContext::from_track(Some(&anchor)));
+        let (generation, cancel) = {
+            let mut g = wave.inner.lock().unwrap();
+            g.state = WaveState::Refilling;
+            let generation = g.lifecycle.begin_generation();
+            for (id, origin, pinned) in [
+                ("current", QueueItemOrigin::Manual, true),
+                ("manual", QueueItemOrigin::Manual, true),
+                ("pinned", QueueItemOrigin::Wave, true),
+                ("fallback", QueueItemOrigin::Wave, false),
+            ] {
+                g.queue.items.push(QueueEntry {
+                    entry_id: id.into(),
+                    track: identity(&format!("test:{id}"), "Artist", id, &[]),
+                    origin,
+                    pinned,
+                    stage: TrackLifecycleStage::Buffered,
+                    discovery: None,
+                });
+            }
+            g.queue.current_index = Some(0);
+            generation
+        };
+        let result = wave.apply_enrichment(
+            &EnrichmentContext {
+                track_id: Some(anchor.id.clone()),
+                playback_id: None,
+                revision: Some(wave.anchor_revision()),
+            },
+            &anchor.artist,
+            &anchor.title,
+            &resolved(&["Ambient"]),
+            20,
+        );
+        assert!(result.seed_updated);
+        assert!(!result.buffer_replaced);
+        assert!(cancel.load(Ordering::Acquire));
+        let g = wave.inner.lock().unwrap();
+        assert!(!g.lifecycle.is_current(generation));
+        assert_eq!(
+            g.queue
+                .items
+                .iter()
+                .map(|e| e.entry_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["current", "manual", "pinned", "fallback"]
+        );
+    }
+
+    #[test]
+    fn late_playback_end_does_not_make_old_enrichment_fresh() {
+        let wave = controller();
+        let anchor = track("test:anchor", "Anchor Artist", "Anchor Track", &[]);
+        wave.set_seed_context(WaveSeedContext::from_track(Some(&anchor)));
+        wave.on_playback_event(playback_event("old", &anchor), None, 1);
+        wave.on_playback_event(playback_event("new", &anchor), None, 2);
+        let mut end = playback_event("old", &anchor);
+        end.kind = ListeningEventKind::PlaybackEnd;
+        wave.on_playback_event(end, None, 3);
+        let result = wave.apply_enrichment(
+            &EnrichmentContext {
+                track_id: Some(anchor.id.clone()),
+                playback_id: Some("old".into()),
+                revision: Some(wave.anchor_revision()),
+            },
+            &anchor.artist,
+            &anchor.title,
+            &resolved(&["Ambient"]),
+            4,
+        );
+        assert!(result.stale);
+        assert!(wave.seed_context().genres.is_empty());
     }
 
     /// Test G: an automatic recommendation preserves the Breakcore anchor;

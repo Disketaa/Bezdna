@@ -31,6 +31,7 @@ pub struct FatigueEngine {
     exposure: ExposureTracker,
     seen_playbacks: HashSet<String>,
     seen_order: VecDeque<String>,
+    persistence_enabled: bool,
 }
 
 impl FatigueEngine {
@@ -42,6 +43,7 @@ impl FatigueEngine {
             exposure: ExposureTracker::default(),
             seen_playbacks: HashSet::new(),
             seen_order: VecDeque::new(),
+            persistence_enabled: true,
         }
     }
 
@@ -53,6 +55,7 @@ impl FatigueEngine {
             exposure: snap.exposure,
             seen_playbacks: HashSet::new(),
             seen_order: VecDeque::new(),
+            persistence_enabled: true,
         }
     }
 
@@ -377,7 +380,23 @@ impl FatigueEngine {
     }
 
     pub fn save_to_db(&self, db: &Database) -> Result<(), RecommendationError> {
+        self.ensure_persistence_enabled()?;
         FatiguePersistence::save_snapshot(db, &self.snapshot())
+    }
+
+    pub(crate) fn without_persistence(config: FatigueConfig) -> Self {
+        let mut engine = Self::new(config);
+        engine.persistence_enabled = false;
+        engine
+    }
+
+    pub(crate) fn ensure_persistence_enabled(&self) -> Result<(), RecommendationError> {
+        if !self.persistence_enabled {
+            return Err(RecommendationError::Storage(
+                "Fatigue persistence disabled after snapshot load or migration failure; original state preserved. Resolve the cause and restart to retry; interim fatigue changes will not be saved".into(),
+            ));
+        }
+        Ok(())
     }
 
     pub fn load_or_rebuild(
@@ -403,6 +422,10 @@ impl FatigueEngine {
                 }
                 return Ok(Self::from_snapshot(config, snapshot));
             }
+            return Err(RecommendationError::Storage(format!(
+                "unsupported Fatigue snapshot version {}",
+                snapshot.model_version
+            )));
         }
         let snap = FatiguePersistence::rebuild_from_history(db, &config)?;
         Ok(Self::from_snapshot(config, snap))

@@ -58,6 +58,21 @@ pub fn filter_and_deduplicate(
         if let Some(&idx) = by_key.get(&cand.track.canonical_key) {
             stats.removed_duplicates += 1;
             let existing = &mut out[idx];
+            let has_proof = |candidate: &PooledCandidate| {
+                candidate.profile_link.as_ref().is_some_and(|link| {
+                    link.matched_via
+                        .strip_prefix("similar_artists:")
+                        .is_some_and(|id| !id.is_empty())
+                }) && std::iter::once(&candidate.primary_origin)
+                    .chain(candidate.all_origins.iter())
+                    .any(|origin| {
+                        origin.source_kind
+                            == crate::recommendations::models::CandidateSourceKind::SimilarArtists
+                    })
+            };
+            if !has_proof(existing) && has_proof(&cand) {
+                existing.profile_link = cand.profile_link.clone();
+            }
             let same_primary_origin = same_origin(&existing.primary_origin, &cand.primary_origin);
             let candidate_cache_hit = cand.cache_hit;
             let candidate_fetched_at = cand.fetched_at;
@@ -106,4 +121,59 @@ fn same_origin(
         && left.source_kind == right.source_kind
         && left.station_id == right.station_id
         && left.seed_ref == right.seed_ref
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::recommendations::candidates::pool::ProfileAffinityLink;
+    use crate::recommendations::candidates::strategies::wrap_tracks;
+    use crate::recommendations::evaluation::fixtures::offline_catalog_tracks;
+    use crate::recommendations::models::CandidateSourceKind;
+
+    #[test]
+    fn duplicate_preserves_similar_artist_proof_in_either_order() {
+        let track = offline_catalog_tracks().remove(0);
+        let link = ProfileAffinityLink {
+            long_term_affinity: 0.5,
+            short_term_affinity: 0.0,
+            session_affinity: 0.0,
+            matched_via: "similar_artists:bzd:artist:mock:a1".into(),
+        };
+        let ordinary = wrap_tracks(
+            vec![track.clone()],
+            "mock",
+            CandidateSourceKind::ArtistPopular,
+            None,
+            None,
+            None,
+            1,
+        )
+        .remove(0);
+        let similar = wrap_tracks(
+            vec![track],
+            "mock",
+            CandidateSourceKind::SimilarArtists,
+            Some("a2".into()),
+            None,
+            Some(link),
+            1,
+        )
+        .remove(0);
+        for candidates in [
+            vec![ordinary.clone(), similar.clone()],
+            vec![similar.clone(), ordinary.clone()],
+        ] {
+            let (merged, stats) = filter_and_deduplicate(candidates, &FilterConfig::default());
+            assert_eq!(stats.removed_duplicates, 1);
+            assert_eq!(
+                merged[0].profile_link.as_ref().unwrap().matched_via,
+                "similar_artists:bzd:artist:mock:a1"
+            );
+            assert!(merged[0]
+                .all_origins
+                .iter()
+                .any(|origin| origin.source_kind == CandidateSourceKind::SimilarArtists));
+        }
+    }
 }
