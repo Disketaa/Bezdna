@@ -22,6 +22,8 @@ pub struct PooledCandidate {
     pub source_rank: usize,
     pub profile_link: Option<ProfileAffinityLink>,
     pub playable: bool,
+    #[serde(default)]
+    pub cache_hit: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

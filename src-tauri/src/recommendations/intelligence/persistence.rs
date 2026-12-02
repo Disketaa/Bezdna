@@ -281,6 +281,19 @@ impl ProfilePersistence {
     ) -> Result<Vec<RichListeningEvent>, RecommendationError> {
         let cutoff =
             crate::db::now_epoch() - config.profile_timescales.long_term_window_days * 86_400;
+        Self::load_history_events_since(db, cutoff)
+    }
+
+    pub(crate) fn load_all_history_events(
+        db: &Database,
+    ) -> Result<Vec<RichListeningEvent>, RecommendationError> {
+        Self::load_history_events_since(db, i64::MIN)
+    }
+
+    fn load_history_events_since(
+        db: &Database,
+        cutoff: i64,
+    ) -> Result<Vec<RichListeningEvent>, RecommendationError> {
         let mut events = Vec::new();
 
         db.with_conn(|conn| {
@@ -290,7 +303,7 @@ impl ProfilePersistence {
                         played_at, session_id, provider
                  FROM listening_history
                  WHERE played_at >= ?1
-                 ORDER BY played_at ASC",
+                 ORDER BY played_at ASC, id ASC",
             )?;
             let rows = stmt.query_map([cutoff], |row| {
                 let id: i64 = row.get(0)?;

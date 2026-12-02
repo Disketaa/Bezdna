@@ -1555,7 +1555,7 @@ mod foundation_tests {
         }
 
         let db = Database::open_in_memory().unwrap();
-        let pool = HttpPool::new(None).unwrap();
+        let pool = HttpPool::new().unwrap();
         let engine = RecommendationEngine::new(db, pool, Config::default(), Arc::new(NoopSource));
         engine
             .record_listening_session(
@@ -1601,7 +1601,7 @@ mod foundation_tests {
         }
 
         let db = Database::open_in_memory().unwrap();
-        let pool = HttpPool::new(None).unwrap();
+        let pool = HttpPool::new().unwrap();
         let engine = RecommendationEngine::new(
             db.clone(),
             pool.clone(),

@@ -13,7 +13,7 @@ use crate::recommendations::fatigue::recovery::{recover_load, saturate_load};
 use crate::recommendations::models::{TrackIdentity, TrackVersionKind};
 use crate::recommendations::types::canonical_track_key;
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TrackPlayRecord {
     pub play_timestamps: VecDeque<i64>,
     pub last_played_at: Option<i64>,
@@ -30,6 +30,39 @@ impl TrackPlayRecord {
             .iter()
             .filter(|&&ts| now.saturating_sub(ts) <= window_secs)
             .count()
+    }
+
+    pub(crate) fn record_play(
+        &mut self,
+        listened_ms: u64,
+        is_skip: bool,
+        is_replay: bool,
+        now: i64,
+        half_life_secs: f64,
+    ) {
+        self.fatigue_load =
+            recover_load(self.fatigue_load, self.last_updated_at, now, half_life_secs);
+        self.play_timestamps.push_back(now);
+        while let Some(&front) = self.play_timestamps.front() {
+            if now.saturating_sub(front) > 30 * 86_400 {
+                self.play_timestamps.pop_front();
+            } else {
+                break;
+            }
+        }
+        self.last_played_at = Some(now.max(self.last_played_at.unwrap_or(0)));
+        self.total_listened_ms += listened_ms;
+        if is_replay {
+            self.replay_count += 1;
+        }
+        if is_skip {
+            self.recent_skip_count += 1;
+            self.fatigue_load += 1.5;
+        } else {
+            self.recent_skip_count = 0;
+            self.fatigue_load += 1.0;
+        }
+        self.last_updated_at = now.max(self.last_updated_at);
     }
 }
 
@@ -55,40 +88,14 @@ impl TrackFatigueStore {
         now: i64,
         half_life_secs: f64,
     ) {
-        for key in [track.canonical_key.clone(), Self::base_recording_key(track)] {
-            let rec = self.tracks_map_mut(&key, key == track.canonical_key);
-            rec.fatigue_load =
-                recover_load(rec.fatigue_load, rec.last_updated_at, now, half_life_secs);
-            rec.play_timestamps.push_back(now);
-            while let Some(&front) = rec.play_timestamps.front() {
-                if now.saturating_sub(front) > 30 * 86_400 {
-                    rec.play_timestamps.pop_front();
-                } else {
-                    break;
-                }
-            }
-            rec.last_played_at = Some(now.max(rec.last_played_at.unwrap_or(0)));
-            rec.total_listened_ms += listened_ms;
-            if is_replay {
-                rec.replay_count += 1;
-            }
-            if is_skip {
-                rec.recent_skip_count += 1;
-                rec.fatigue_load += 1.5;
-            } else {
-                rec.recent_skip_count = 0;
-                rec.fatigue_load += 1.0;
-            }
-            rec.last_updated_at = now.max(rec.last_updated_at);
-        }
-    }
-
-    fn tracks_map_mut(&mut self, key: &str, exact: bool) -> &mut TrackPlayRecord {
-        if exact {
-            self.tracks.entry(key.to_string()).or_default()
-        } else {
-            self.base_recordings.entry(key.to_string()).or_default()
-        }
+        self.tracks
+            .entry(track.canonical_key.clone())
+            .or_default()
+            .record_play(listened_ms, is_skip, is_replay, now, half_life_secs);
+        self.base_recordings
+            .entry(Self::base_recording_key(track))
+            .or_default()
+            .record_play(listened_ms, is_skip, is_replay, now, half_life_secs);
     }
 
     pub fn track_and_recording_fatigue(
@@ -147,5 +154,48 @@ impl TrackFatigueStore {
         for map in [&mut self.tracks, &mut self.base_recordings] {
             map.retain(|_, r| now.saturating_sub(r.last_updated_at) <= max_age_secs);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::recommendations::evaluation::fixtures::offline_catalog_tracks;
+
+    #[test]
+    fn original_updates_exact_and_base_records_once_each() {
+        let track = offline_catalog_tracks().remove(0);
+        let base_key = TrackFatigueStore::base_recording_key(&track);
+        assert_eq!(track.canonical_key, base_key);
+
+        let mut store = TrackFatigueStore::default();
+        store.record_play(&track, 12_000, true, false, 100, 3_600.0);
+
+        let exact = &store.tracks[&track.canonical_key];
+        let base = &store.base_recordings[&base_key];
+        for record in [exact, base] {
+            assert_eq!(record.play_timestamps.len(), 1);
+            assert_eq!(record.total_listened_ms, 12_000);
+            assert_eq!(record.recent_skip_count, 1);
+            assert_eq!(record.fatigue_load, 1.5);
+        }
+    }
+
+    #[test]
+    fn remix_updates_its_exact_and_base_records_once_each() {
+        let mut track = offline_catalog_tracks().remove(0);
+        track.title = "Roygbiv (Club Remix)".into();
+        track.canonical_key = format!("{}::remix", TrackFatigueStore::base_recording_key(&track));
+        track.version_kind = TrackVersionKind::Remix;
+        let base_key = TrackFatigueStore::base_recording_key(&track);
+        assert_ne!(track.canonical_key, base_key);
+
+        let mut store = TrackFatigueStore::default();
+        store.record_play(&track, 20_000, false, true, 200, 3_600.0);
+
+        assert_eq!(store.tracks[&track.canonical_key].play_timestamps.len(), 1);
+        assert_eq!(store.base_recordings[&base_key].play_timestamps.len(), 1);
+        assert_eq!(store.tracks[&track.canonical_key].replay_count, 1);
+        assert_eq!(store.base_recordings[&base_key].replay_count, 1);
     }
 }

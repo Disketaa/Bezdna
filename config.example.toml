@@ -8,9 +8,6 @@ log_level = "info"
 
 [sources]
 search_limit = 10
-# Optional proxy for source resolution and stream downloads.
-# proxy = "http://user:pass@host:port"
-# proxy = "socks5://host:port"
 
 [lastfm]
 # api_key = "your-key-here"

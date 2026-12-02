@@ -1,8 +1,8 @@
 //! Shared persistent HTTP client pool and Tokio runtime for all network I/O.
 //!
-//! Sharing a single `reqwest::Client` keeps TCP + TLS + proxy CONNECT sessions
-//! alive across metadata resolution, cover art, manifest fetches, HLS segments,
-//! and background prefetching.
+//! Sharing a single `reqwest::Client` keeps TCP + TLS sessions alive across
+//! metadata resolution, cover art, manifest fetches, HLS segments, and
+//! background prefetching.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -49,22 +49,14 @@ pub struct HttpPool {
 }
 
 impl HttpPool {
-    pub fn new(proxy: Option<&str>) -> Result<Self, AppError> {
-        let mut builder = Client::builder()
+    pub fn new() -> Result<Self, AppError> {
+        let client = Client::builder()
             .user_agent(USER_AGENT)
             .pool_max_idle_per_host(8)
             .pool_idle_timeout(Duration::from_secs(90))
             .tcp_keepalive(Duration::from_secs(30))
             .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(20));
-
-        if let Some(proxy_url) = proxy {
-            let proxy = reqwest::Proxy::all(proxy_url)
-                .map_err(|err| AppError::Audio(format!("invalid proxy: {err}")))?;
-            builder = builder.proxy(proxy);
-        }
-
-        let client = builder
+            .timeout(Duration::from_secs(20))
             .build()
             .map_err(|err| AppError::Audio(format!("http client: {err}")))?;
 
@@ -76,18 +68,11 @@ impl HttpPool {
             .build()
             .map_err(|err| AppError::Audio(format!("yandex http client: {err}")))?;
 
-        let mut image_builder = Client::builder()
+        let image_client = Client::builder()
             .user_agent(USER_AGENT)
             .redirect(image_redirect_policy())
             .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(20));
-        if let Some(proxy_url) = proxy {
-            image_builder = image_builder.proxy(
-                reqwest::Proxy::all(proxy_url)
-                    .map_err(|_| AppError::Audio("invalid image proxy".into()))?,
-            );
-        }
-        let image_client = image_builder
+            .timeout(Duration::from_secs(20))
             .build()
             .map_err(|_| AppError::Audio("could not create image HTTP client".into()))?;
         let yandex_image_client = Client::builder()

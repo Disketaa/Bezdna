@@ -135,6 +135,7 @@ fn make_pool_150(now: i64) -> CandidatePool {
             source_rank: idx,
             profile_link: None,
             playable: true,
+            cache_hit: false,
         });
     }
     CandidatePool {

@@ -74,8 +74,13 @@ impl FatigueEngine {
             return;
         }
 
-        if let Some(ref pid) = event.playback_id {
-            let key = format!("pb:{pid}:{:?}", event.kind);
+        let dedup_key = event
+            .playback_id
+            .as_ref()
+            .filter(|id| !id.is_empty())
+            .map(|pid| format!("pb:{pid}:{:?}", event.kind))
+            .or_else(|| (!event.event_id.is_empty()).then(|| format!("event:{}", event.event_id)));
+        if let Some(key) = dedup_key {
             if self.seen_playbacks.contains(&key) {
                 return;
             }
@@ -379,8 +384,25 @@ impl FatigueEngine {
         db: &Database,
         config: FatigueConfig,
     ) -> Result<Self, RecommendationError> {
-        if let Some(snap) = FatiguePersistence::load_snapshot(db)? {
-            return Ok(Self::from_snapshot(config, snap));
+        if let Some(snapshot) = FatiguePersistence::load_snapshot_any(db)? {
+            if snapshot.model_version == FATIGUE_MODEL_VERSION {
+                return Ok(Self::from_snapshot(config, snapshot));
+            }
+            if snapshot.model_version == 1 {
+                let (snapshot, repaired, unverified) =
+                    FatiguePersistence::migrate_v1_snapshot(db, snapshot, &config)?;
+                tracing::info!(
+                    repaired_track_records = repaired,
+                    "Migrated legacy Fatigue state"
+                );
+                if unverified > 0 {
+                    tracing::warn!(
+                        unverified_track_records = unverified,
+                        "Preserved legacy Fatigue records that could not be verified against listening history"
+                    );
+                }
+                return Ok(Self::from_snapshot(config, snapshot));
+            }
         }
         let snap = FatiguePersistence::rebuild_from_history(db, &config)?;
         Ok(Self::from_snapshot(config, snap))
@@ -390,5 +412,89 @@ impl FatigueEngine {
 impl Default for FatigueEngine {
     fn default() -> Self {
         Self::new(FatigueConfig::default())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::recommendations::evaluation::fixtures::offline_catalog_tracks;
+    use crate::recommendations::listening::{InterruptionReason, PlaybackOrigin};
+
+    fn event(
+        playback_id: Option<&str>,
+        event_id: &str,
+        kind: ListeningEventKind,
+    ) -> RichListeningEvent {
+        let track = offline_catalog_tracks().remove(0);
+        RichListeningEvent {
+            playback_id: playback_id.map(str::to_string),
+            event_id: event_id.to_string(),
+            kind,
+            artists: track.artists.clone(),
+            track,
+            origin: PlaybackOrigin::ManualSearch,
+            session_id: None,
+            started_at: 100,
+            ended_at: 100,
+            actual_listened_ms: 10_000,
+            duration_ms: 150_000,
+            completion_ratio: 0.1,
+            interruption: InterruptionReason::None,
+        }
+    }
+
+    #[test]
+    fn duplicate_skip_does_not_activate_repeated_skip_cooldown() {
+        let mut engine = FatigueEngine::default();
+        let skipped = event(Some("playback-1"), "event-1", ListeningEventKind::Skip);
+        engine.record_listening_event(&skipped);
+        engine.record_listening_event(&skipped);
+
+        let record = &engine.tracks.tracks[&skipped.track.canonical_key];
+        assert_eq!(record.play_timestamps.len(), 1);
+        assert_eq!(record.recent_skip_count, 1);
+        assert_eq!(
+            crate::recommendations::fatigue::cooldown::compute_track_cooldown_secs(
+                &engine.config,
+                false,
+                record.recent_skip_count,
+                0
+            )
+            .1,
+            "recent_skip_cooldown"
+        );
+    }
+
+    #[test]
+    fn playback_id_deduplication_is_scoped_to_event_kind() {
+        let mut engine = FatigueEngine::default();
+        let skipped = event(Some("playback-1"), "event-1", ListeningEventKind::Skip);
+        let completed = event(
+            Some("playback-1"),
+            "event-2",
+            ListeningEventKind::PlaybackEnd,
+        );
+        engine.record_listening_event(&skipped);
+        engine.record_listening_event(&completed);
+
+        let record = &engine.tracks.tracks[&skipped.track.canonical_key];
+        assert_eq!(record.play_timestamps.len(), 2);
+        assert_eq!(record.recent_skip_count, 0);
+    }
+
+    #[test]
+    fn event_id_deduplicates_events_without_playback_id() {
+        let mut engine = FatigueEngine::default();
+        let skipped = event(None, "event-1", ListeningEventKind::Skip);
+        engine.record_listening_event(&skipped);
+        engine.record_listening_event(&skipped);
+
+        assert_eq!(
+            engine.tracks.tracks[&skipped.track.canonical_key]
+                .play_timestamps
+                .len(),
+            1
+        );
     }
 }

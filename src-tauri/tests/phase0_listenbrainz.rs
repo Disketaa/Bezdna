@@ -5,7 +5,6 @@
 
 use std::time::{Duration, Instant};
 
-use bezdna_lib::config::Config;
 use bezdna_lib::http_pool::HttpPool;
 use bezdna_lib::recommendations::matching::score_track_match;
 use bezdna_lib::sources::soundcloud::SoundCloudSource;
@@ -28,20 +27,11 @@ const PHASE0_GENRES: [&str; 8] = [
 #[test]
 #[ignore]
 fn phase0_validate_listenbrainz_and_soundcloud_coverage() {
-    let config = Config::load();
-    let proxy = config.proxy();
-    let pool = HttpPool::new(proxy.as_deref()).expect("http pool");
+    let pool = HttpPool::new().expect("http pool");
     let client = pool.client();
     let sc = SoundCloudSource::from_pool(&pool);
 
-    println!(
-        "=== PHASE 0 COVERAGE & PLAYABILITY VALIDATION (proxy={}) ===",
-        if proxy.is_some() {
-            "configured"
-        } else {
-            "system/none"
-        },
-    );
+    println!("=== PHASE 0 COVERAGE & PLAYABILITY VALIDATION ===");
 
     pool.runtime().block_on(async {
         let mut total_tested = 0usize;

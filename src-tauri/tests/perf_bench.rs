@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 
 use bezdna_lib::audio::hls_reader::HlsSession;
 use bezdna_lib::audio::{is_hls_url, start_decoder_session};
-use bezdna_lib::config::Config;
 use bezdna_lib::http_pool::HttpPool;
 use bezdna_lib::sources::soundcloud::SoundCloudSource;
 use bezdna_lib::sources::{MusicSource, Track};
@@ -21,8 +20,7 @@ fn diagnose_zombie_apocalypse() {
     let _ = tracing_subscriber::fmt()
         .with_env_filter("info,wry=off")
         .try_init();
-    let config = Config::load();
-    let pool = HttpPool::new(config.proxy().as_deref()).expect("http pool");
+    let pool = HttpPool::new().expect("http pool");
     let source = bezdna_lib::sources::yandex::YandexSource::new().expect("yandex source");
     let tracks = pool
         .runtime()
@@ -88,18 +86,9 @@ fn optimized_10_tracks_validation() {
         .with_target(false)
         .try_init();
 
-    let config = Config::load();
-    let proxy = config.proxy();
-    println!(
-        "=== OPTIMIZED VALIDATION (proxy={}) ===",
-        if proxy.is_some() {
-            "configured"
-        } else {
-            "none"
-        }
-    );
+    println!("=== OPTIMIZED VALIDATION ===");
 
-    let pool = HttpPool::new(proxy.as_deref()).expect("http pool");
+    let pool = HttpPool::new().expect("http pool");
     let source = SoundCloudSource::from_pool(&pool);
 
     let queries = [

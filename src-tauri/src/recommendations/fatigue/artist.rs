@@ -1,7 +1,7 @@
 //! Artist Fatigue tracking: concentration across last 5, last 20, session,
 //! 24h, and 7d, with fractional weight for guest/featured artists.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
@@ -41,7 +41,11 @@ impl ArtistFatigueStore {
         self.recent_primary_artists.push_back(primary_id);
 
         let mut weighted = Vec::with_capacity(artists.len());
+        let mut seen_artist_ids = HashSet::with_capacity(artists.len());
         for (idx, a) in artists.iter().enumerate() {
+            if !seen_artist_ids.insert(a.id.0.as_str()) {
+                continue;
+            }
             let w = if idx == 0 { 1.0 } else { guest_weight };
             weighted.push((a.id.0.clone(), w));
 
@@ -57,6 +61,7 @@ impl ArtistFatigueStore {
                     break;
                 }
             }
+
             rec.last_updated_at = now.max(rec.last_updated_at);
         }
 
@@ -108,5 +113,22 @@ impl ArtistFatigueStore {
     pub fn prune_stale(&mut self, now: i64, max_age_secs: i64) {
         self.artists
             .retain(|_, r| now.saturating_sub(r.last_updated_at) <= max_age_secs);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::recommendations::evaluation::fixtures::offline_catalog_tracks;
+
+    #[test]
+    fn duplicate_artist_ids_are_counted_once_per_play() {
+        let artist = offline_catalog_tracks().remove(0).artists.remove(0);
+        let mut store = ArtistFatigueStore::default();
+        store.record_play(&[artist.clone(), artist.clone()], 0.35, 100, 3_600.0);
+
+        assert_eq!(store.artists[&artist.id.0].play_timestamps.len(), 1);
+        assert_eq!(store.artists[&artist.id.0].fatigue_load, 1.0);
+        assert_eq!(store.recent_all_artists[0].len(), 1);
     }
 }

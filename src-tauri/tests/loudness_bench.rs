@@ -327,14 +327,12 @@ fn diagnose_dxst_bpill_panorama() {
     use bezdna_lib::audio::hls_reader::HlsSession;
     use bezdna_lib::audio::is_hls_url;
     use bezdna_lib::audio::symphonia_source::SymphoniaSource;
-    use bezdna_lib::config::Config;
     use bezdna_lib::http_pool::HttpPool;
     use bezdna_lib::sources::soundcloud::SoundCloudSource;
     use bezdna_lib::sources::MusicSource;
     use rodio::Source;
 
-    let config = Config::load();
-    let pool = HttpPool::new(config.proxy().as_deref()).expect("http pool");
+    let pool = HttpPool::new().expect("http pool");
     let source = SoundCloudSource::from_pool(&pool);
 
     let tracks = pool

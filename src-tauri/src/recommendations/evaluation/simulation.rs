@@ -567,6 +567,7 @@ fn build_pool_from_catalog(
             source_rank: rank,
             profile_link: None,
             playable: true,
+            cache_hit: false,
         })
         .collect()
 }
@@ -1143,6 +1144,7 @@ async fn run_robustness_suite(catalog: &[TrackIdentity]) -> RobustnessReport {
                 source_rank: 0,
                 profile_link: None,
                 playable: true,
+                cache_hit: false,
             },
             PooledCandidate {
                 track: unplayable,
@@ -1153,6 +1155,7 @@ async fn run_robustness_suite(catalog: &[TrackIdentity]) -> RobustnessReport {
                 source_rank: 1,
                 profile_link: None,
                 playable: false,
+                cache_hit: false,
             },
         ],
         target_size: 2,

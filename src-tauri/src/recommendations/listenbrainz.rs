@@ -1340,7 +1340,7 @@ mod tests {
 
         let db = Database::open_in_memory().unwrap();
         let cache = ResponseCache::new(db, 3600);
-        let pool = HttpPool::new(None).unwrap();
+        let pool = HttpPool::new().unwrap();
         let cfg = ListenBrainzConfig {
             api_url: url,
             ..Default::default()
@@ -1383,7 +1383,7 @@ mod tests {
 
         let db = Database::open_in_memory().unwrap();
         let cache = ResponseCache::new(db, 3600);
-        let pool = HttpPool::new(None).unwrap();
+        let pool = HttpPool::new().unwrap();
         let cfg = ListenBrainzConfig {
             api_url: url,
             max_retries: 2,
@@ -1435,7 +1435,7 @@ mod tests {
 
         let db = Database::open_in_memory().unwrap();
         let cache = ResponseCache::new(db, 3600);
-        let pool = HttpPool::new(None).unwrap();
+        let pool = HttpPool::new().unwrap();
         let cfg = ListenBrainzConfig {
             musicbrainz_url: url,
             ..Default::default()

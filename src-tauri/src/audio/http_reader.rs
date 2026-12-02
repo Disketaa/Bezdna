@@ -397,7 +397,7 @@ mod tests {
     #[ignore = "needs a no-proxy local client; system proxy intercepts 127.0.0.1"]
     fn prefetch_and_expired_link_recovery() {
         let (url, stop) = spawn_server(true);
-        let pool = HttpPool::new(None).expect("pool");
+        let pool = HttpPool::new().expect("pool");
         let refresher_url = url.replace("/expired", "/ok");
         let refresher: UrlRefresher = Arc::new(move || Some(refresher_url.clone()));
         let mut reader =

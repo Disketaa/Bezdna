@@ -65,6 +65,7 @@ pub fn wrap_candidates(
             source_rank: rank,
             profile_link: profile_link.clone(),
             playable: c.playable,
+            cache_hit: false,
         })
         .collect()
 }
@@ -98,6 +99,7 @@ pub fn wrap_tracks(
                 source_rank: rank,
                 profile_link: profile_link.clone(),
                 playable: true,
+                cache_hit: false,
             }
         })
         .collect()

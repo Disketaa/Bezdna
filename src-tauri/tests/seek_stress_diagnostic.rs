@@ -14,7 +14,6 @@ use std::time::Duration;
 
 use bezdna_lib::audio::ring_buffer::RingOutputSource;
 use bezdna_lib::audio::start_decoder_session;
-use bezdna_lib::config::Config;
 use bezdna_lib::http_pool::HttpPool;
 use bezdna_lib::sources::yandex::YandexSource;
 use bezdna_lib::sources::MusicSource;
@@ -57,8 +56,7 @@ fn seek_stress_counts_symphonia_warnings() {
         .with_ansi(false)
         .try_init();
 
-    let config = Config::load();
-    let pool = HttpPool::new(config.proxy().as_deref()).expect("http pool");
+    let pool = HttpPool::new().expect("http pool");
     let source = YandexSource::new().expect("yandex source");
 
     println!("track | seeks | warnings_first_2s");

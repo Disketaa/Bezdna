@@ -821,7 +821,7 @@ mod tests {
     #[test]
     #[ignore = "requires Yandex Music credentials and network access"]
     fn live_search_checklist() {
-        let soundcloud = crate::sources::soundcloud::SoundCloudSource::new(None).unwrap();
+        let soundcloud = crate::sources::soundcloud::SoundCloudSource::new().unwrap();
         tokio::runtime::Runtime::new().unwrap().block_on(async {
             let yandex = std::sync::Arc::new(YandexSource::new().unwrap());
             for query in [

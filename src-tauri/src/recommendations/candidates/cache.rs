@@ -35,7 +35,17 @@ impl CandidatePoolCache {
             if let Some(entry) = guard.get(key) {
                 if entry.expires_at > now {
                     self.hits.fetch_add(1, Ordering::Relaxed);
-                    return Some(entry.items.clone());
+                    return Some(
+                        entry
+                            .items
+                            .iter()
+                            .cloned()
+                            .map(|mut candidate| {
+                                candidate.cache_hit = true;
+                                candidate
+                            })
+                            .collect(),
+                    );
                 }
             }
             guard.remove(key);
@@ -46,6 +56,13 @@ impl CandidatePoolCache {
 
     pub fn put(&self, key: String, items: Vec<PooledCandidate>) {
         if let Ok(mut guard) = self.entries.lock() {
+            let items = items
+                .into_iter()
+                .map(|mut candidate| {
+                    candidate.cache_hit = false;
+                    candidate
+                })
+                .collect();
             guard.insert(
                 key,
                 CacheEntry {
@@ -78,5 +95,45 @@ impl CandidatePoolCache {
 impl Default for CandidatePoolCache {
     fn default() -> Self {
         Self::new(Duration::from_secs(300))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::recommendations::evaluation::fixtures::offline_catalog_tracks;
+    use crate::recommendations::models::{CandidateOrigin, CandidateSourceKind};
+
+    #[test]
+    fn cached_candidates_are_marked_as_cache_hits_without_mutating_the_entry() {
+        let cache = CandidatePoolCache::default();
+        let track = offline_catalog_tracks().remove(0);
+        let origin = CandidateOrigin {
+            provider: "mock".into(),
+            source_kind: CandidateSourceKind::ArtistRadio,
+            station_id: None,
+            seed_ref: Some("seed-1".into()),
+            raw_score: None,
+        };
+        let candidate = PooledCandidate {
+            track,
+            primary_origin: origin.clone(),
+            all_origins: vec![origin],
+            seed_label: None,
+            fetched_at: 100,
+            source_rank: 0,
+            profile_link: None,
+            playable: true,
+            cache_hit: false,
+        };
+
+        cache.put("key".into(), vec![candidate]);
+
+        let cached = cache.get("key").unwrap();
+        assert!(cached[0].cache_hit);
+        assert!(
+            !cache.entries.lock().unwrap()["key"].items[0].cache_hit,
+            "cache lookup must not mutate the stored provider response"
+        );
     }
 }

@@ -248,6 +248,7 @@ pub enum TraceDetail {
         buffer_size: u32,
         candidate_count: u32,
         failed_sources: Vec<String>,
+        source_contributions: Vec<SourceContributionData>,
     },
     SeedData {
         track_id: Option<String>,
@@ -290,6 +291,7 @@ pub struct CandidateTraceData {
     pub origins: Vec<CandidateOriginData>,
     pub seed_label: Option<String>,
     pub fetched_at: i64,
+    pub cache_hit: bool,
     pub source: crate::recommendations::models::CandidateSourceKind,
     pub source_rank: u32,
     pub playable: bool,
@@ -301,6 +303,15 @@ pub struct CandidateTraceData {
     pub ranking: Option<RankingData>,
     pub fatigue: Option<FatigueData>,
     pub discovery: Option<DiscoveryData>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SourceContributionData {
+    pub strategy: String,
+    pub raw_count: u32,
+    pub cache_hit: bool,
+    pub api_requests: u32,
+    pub latency_ms: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]

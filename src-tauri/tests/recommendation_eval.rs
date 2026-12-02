@@ -628,7 +628,7 @@ impl MusicSource for MockSoundCloudSource {
 #[test]
 #[ignore = "superseded by validation_five_batches_per_genre; the 720-track mock cannot satisfy >=500 plays with no-repeat + artist-window caps (catalog exhaustion is now reported, not padded with unrelated tracks)"]
 fn simulates_500_consecutive_recommendations_and_compares_against_baseline() {
-    let pool = HttpPool::new(None).unwrap();
+    let pool = HttpPool::new().unwrap();
     let db = Database::open_in_memory().unwrap();
     let mut cfg = Config::default();
     cfg.radio.api_budget_per_generation = 25;
@@ -914,7 +914,7 @@ fn simulates_500_consecutive_recommendations_and_compares_against_baseline() {
 
 #[test]
 fn handles_api_outage_via_cached_fallback_and_rapid_context_switching() {
-    let pool = HttpPool::new(None).unwrap();
+    let pool = HttpPool::new().unwrap();
     let db = Database::open_in_memory().unwrap();
     let provider = Arc::new(MockListenBrainzWorld::new());
     let source = Arc::new(MockSoundCloudSource::from_world(&provider));
@@ -990,7 +990,7 @@ fn handles_api_outage_via_cached_fallback_and_rapid_context_switching() {
 #[test]
 fn validation_five_batches_per_genre() {
     let genres = ["Breakcore", "House", "Ambient", "Industrial Ambient", "IDM"];
-    let pool = HttpPool::new(None).unwrap();
+    let pool = HttpPool::new().unwrap();
 
     // One shared DB/engine across all genres so candidate + exposure caches are
     // shared — this is what makes cross-genre leak prevention meaningful.

@@ -470,7 +470,7 @@ mod tests {
 
     #[test]
     fn enriches_and_caches_genres() {
-        let pool = HttpPool::new(None).unwrap();
+        let pool = HttpPool::new().unwrap();
         pool.runtime().block_on(async {
             let db = Database::open_in_memory().unwrap();
             let enricher = GenreEnricher::new(db.clone());
@@ -497,7 +497,7 @@ mod tests {
 
     #[test]
     fn unknown_genre_is_cached_negative() {
-        let pool = HttpPool::new(None).unwrap();
+        let pool = HttpPool::new().unwrap();
         pool.runtime().block_on(async {
             let db = Database::open_in_memory().unwrap();
             let enricher = GenreEnricher::new(db.clone());
@@ -520,7 +520,7 @@ mod tests {
 
     #[test]
     fn transient_error_is_not_cached_negative() {
-        let pool = HttpPool::new(None).unwrap();
+        let pool = HttpPool::new().unwrap();
         pool.runtime().block_on(async {
             let db = Database::open_in_memory().unwrap();
             let enricher = GenreEnricher::new(db.clone());
@@ -544,7 +544,7 @@ mod tests {
     fn real_client_constructs() {
         let db = Database::open_in_memory().unwrap();
         let cache = ResponseCache::new(db, 3600);
-        let pool = HttpPool::new(None).unwrap();
+        let pool = HttpPool::new().unwrap();
         let client = ListenBrainzClient::new(&pool, ListenBrainzConfig::default(), None, cache);
         assert!(!client.has_token());
     }

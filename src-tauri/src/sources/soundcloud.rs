@@ -193,8 +193,8 @@ impl SoundCloudSource {
         }
     }
 
-    pub fn new(proxy: Option<String>) -> Result<Self, AppError> {
-        let pool = HttpPool::new(proxy.as_deref())?;
+    pub fn new() -> Result<Self, AppError> {
+        let pool = HttpPool::new()?;
         Ok(Self::from_pool(&pool))
     }
 

@@ -84,9 +84,6 @@ pub struct GeneralConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SourcesConfig {
-    /// Optional proxy for source resolution and stream downloads, e.g.
-    /// `http://user:pass@host:port` or `socks5://host:port`.
-    pub proxy: Option<String>,
     /// Enable Yandex Music as catalog, recommendation, and playback source.
     pub yandex_enabled: bool,
     /// Enable SoundCloud in search, recommendations, playback, and fallback.
@@ -98,7 +95,6 @@ pub struct SourcesConfig {
 impl Default for SourcesConfig {
     fn default() -> Self {
         Self {
-            proxy: None,
             yandex_enabled: true,
             soundcloud_enabled: false,
             listenbrainz_enabled: false,
@@ -335,14 +331,6 @@ impl Config {
             .map_err(|err| AppError::Config(format!("serialize config: {err}")))?;
         std::fs::write(&path, body)?;
         Ok(())
-    }
-
-    pub fn proxy(&self) -> Option<String> {
-        std::env::var("BEZDNA_PROXY")
-            .ok()
-            .or_else(|| std::env::var("YTDLP_PROXY").ok())
-            .or_else(|| self.sources.proxy.clone())
-            .filter(|proxy| !proxy.trim().is_empty())
     }
 
     pub fn listenbrainz_token(&self) -> Option<String> {

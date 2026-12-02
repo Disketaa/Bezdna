@@ -229,8 +229,13 @@ impl WaveController {
             None => (WaveConfig::default(), WaveState::Disabled),
         };
 
-        let fatigue = FatigueEngine::load_or_rebuild(&db, FatigueConfig::default())
-            .unwrap_or_else(|_| FatigueEngine::default());
+        let fatigue = match FatigueEngine::load_or_rebuild(&db, FatigueConfig::default()) {
+            Ok(fatigue) => fatigue,
+            Err(error) => {
+                tracing::error!(%error, "Failed to load or migrate Fatigue state");
+                FatigueEngine::default()
+            }
+        };
         let discovery = DiscoveryEngine::new(DiscoveryConfig::default());
         let candidate_engine = Arc::new(CandidateEngine::new(
             SchedulerConfig {
@@ -618,6 +623,7 @@ impl WaveController {
                     buffer_size: g.queue.future_wave_count().min(u32::MAX as usize) as u32,
                     candidate_count: 0,
                     failed_sources: Vec::new(),
+                    source_contributions: Vec::new(),
                 },
             );
         }
@@ -637,6 +643,7 @@ impl WaveController {
                     buffer_size: g.queue.future_wave_count().min(u32::MAX as usize) as u32,
                     candidate_count: 0,
                     failed_sources: vec!["provider_unavailable".into()],
+                    source_contributions: Vec::new(),
                 },
             );
             return;
@@ -709,6 +716,21 @@ impl WaveController {
                 Some(format!("{source}:{kind}"))
             })
             .take(32)
+            .collect();
+        let source_contributions: Vec<trace::SourceContributionData> = out
+            .diagnostics
+            .contributions
+            .iter()
+            .take(32)
+            .filter_map(|contribution| {
+                Some(trace::SourceContributionData {
+                    strategy: trace::safe_text(&contribution.strategy)?,
+                    raw_count: contribution.raw_count.min(u32::MAX as usize) as u32,
+                    cache_hit: contribution.cache_hit,
+                    api_requests: contribution.api_requests.min(u32::MAX as usize) as u32,
+                    latency_ms: contribution.latency_ms.min(u32::MAX as u64) as u32,
+                })
+            })
             .collect();
         for contribution in &out.diagnostics.contributions {
             if let Some(error) = &contribution.error {
@@ -815,6 +837,7 @@ impl WaveController {
                 buffer_size: g.queue.future_wave_count().min(u32::MAX as usize) as u32,
                 candidate_count,
                 failed_sources,
+                source_contributions,
             },
         );
         let _ = WavePersistence::save(
@@ -1407,6 +1430,7 @@ impl WaveController {
                     .collect(),
                 seed_label: c.seed_label.as_deref().and_then(trace::safe_text),
                 fetched_at: c.fetched_at,
+                cache_hit: c.cache_hit,
                 source: c.primary_origin.source_kind,
                 source_rank: c.source_rank.min(u32::MAX as usize) as u32,
                 playable: c.playable,
@@ -1895,6 +1919,7 @@ mod tests {
             source_rank: 0,
             profile_link: None,
             playable: true,
+            cache_hit: false,
         }
     }
 
@@ -1922,6 +1947,7 @@ mod tests {
             source_rank: 0,
             profile_link: None,
             playable: true,
+            cache_hit: false,
         }
     }
 

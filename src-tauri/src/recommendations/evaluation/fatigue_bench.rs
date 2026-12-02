@@ -117,6 +117,7 @@ fn make_pool(size: usize, now: i64) -> CandidatePool {
             source_rank: idx,
             profile_link: None,
             playable: true,
+            cache_hit: false,
         });
     }
     CandidatePool {

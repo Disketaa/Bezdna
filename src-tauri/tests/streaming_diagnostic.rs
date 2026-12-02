@@ -8,7 +8,6 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use bezdna_lib::config::Config;
 use bezdna_lib::http_pool::HttpPool;
 use bezdna_lib::sources::{yandex::YandexSource, MusicSource};
 use serde_json::{json, Value};
@@ -45,9 +44,7 @@ fn yandex_streaming_diagnostic() {
         .open(results)
         .expect("open diagnostic results");
     let source = YandexSource::new().expect("initialize source");
-    let config = Config::load();
-    let proxy = config.proxy();
-    let pool = HttpPool::new(proxy.as_deref()).expect("initialize HTTP pool");
+    let pool = HttpPool::new().expect("initialize HTTP pool");
     let mut failures = 0;
 
     pool.runtime().block_on(async {
@@ -160,9 +157,7 @@ fn yandex_realtime_diagnostic() {
         .open(results)
         .expect("open results");
     let source = YandexSource::new().expect("initialize source");
-    let config = Config::load();
-    let proxy = config.proxy();
-    let pool = HttpPool::new(proxy.as_deref()).expect("initialize HTTP pool");
+    let pool = HttpPool::new().expect("initialize HTTP pool");
     let mut failures = 0;
     let run = uuid::Uuid::new_v4().to_string();
     pool.runtime().block_on(async {
@@ -199,7 +194,7 @@ fn yandex_realtime_diagnostic() {
                 if response.status().as_u16() != 206 { return None; }
                 response.headers().get(reqwest::header::CONTENT_RANGE)?.to_str().ok()?.split_once('/')?.1.parse::<u64>().ok()
             });
-            record(&mut log, json!({"run":run,"track":title,"stage":"probe","ttfb_ms":ttfb,"total_bytes":total,"route":"HttpPool client_for_url; Yandex uses no_proxy"}));
+            record(&mut log, json!({"run":run,"track":title,"stage":"probe","ttfb_ms":ttfb,"total_bytes":total,"route":"HttpPool client_for_url"}));
             let Some(total) = total.filter(|&n| n > 0 && n <= MAX_SIZE) else { failures += 1; continue; };
             let seconds = track.duration_ms as f64 / 1000.0;
             let rate = total as f64 / seconds;

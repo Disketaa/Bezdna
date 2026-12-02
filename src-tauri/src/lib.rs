@@ -79,11 +79,7 @@ pub fn run() {
                     let _ = peaks_handle.emit("player:peaks", peaks);
                 }
             });
-            let proxy = config.proxy();
-            let pool = HttpPool::new(proxy.as_deref()).unwrap_or_else(|err| {
-                tracing::error!(error = %err, "failed to init pooled http client with proxy");
-                HttpPool::new(None).expect("http pool without proxy")
-            });
+            let pool = HttpPool::new().expect("http pool");
             let initial_audio_settings = db
                 .get_setting("audio_loudness_settings")
                 .ok()

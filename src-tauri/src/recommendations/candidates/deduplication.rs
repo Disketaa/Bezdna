@@ -58,16 +58,19 @@ pub fn filter_and_deduplicate(
         if let Some(&idx) = by_key.get(&cand.track.canonical_key) {
             stats.removed_duplicates += 1;
             let existing = &mut out[idx];
+            let same_primary_origin = same_origin(&existing.primary_origin, &cand.primary_origin);
+            let candidate_cache_hit = cand.cache_hit;
+            let candidate_fetched_at = cand.fetched_at;
             let mut merged_new_origin = false;
             for origin in std::iter::once(cand.primary_origin).chain(cand.all_origins) {
-                if !existing
-                    .all_origins
-                    .iter()
-                    .any(|o| o.provider == origin.provider && o.source_kind == origin.source_kind)
-                {
+                if !existing.all_origins.iter().any(|o| same_origin(o, &origin)) {
                     existing.all_origins.push(origin);
                     merged_new_origin = true;
                 }
+            }
+            if same_primary_origin {
+                existing.cache_hit = candidate_cache_hit;
+                existing.fetched_at = candidate_fetched_at;
             }
             if merged_new_origin {
                 stats.overlap_count += 1;
@@ -93,4 +96,14 @@ pub fn filter_and_deduplicate(
 
     stats.kept_count = out.len();
     (out, stats)
+}
+
+fn same_origin(
+    left: &crate::recommendations::models::CandidateOrigin,
+    right: &crate::recommendations::models::CandidateOrigin,
+) -> bool {
+    left.provider == right.provider
+        && left.source_kind == right.source_kind
+        && left.station_id == right.station_id
+        && left.seed_ref == right.seed_ref
 }
