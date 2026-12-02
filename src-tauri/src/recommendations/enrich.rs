@@ -88,6 +88,14 @@ impl GenreEnricher {
         if artist.trim().is_empty() || title.trim().is_empty() {
             return ResolvedGenre::unknown(existing_tags.to_vec());
         }
+        if !provider.has_optional_auth() {
+            return self.fallback(
+                existing_genres,
+                existing_tags,
+                existing_source,
+                recording_mbid,
+            );
+        }
         let recording_mbid = recording_mbid.filter(|id| !id.trim().is_empty());
         let key = cache_key(provider.name(), artist, title, duration_ms, recording_mbid);
 
@@ -455,7 +463,7 @@ mod tests {
             "stub"
         }
         fn has_optional_auth(&self) -> bool {
-            false
+            true
         }
         async fn tag_radio_recordings(
             &self,
@@ -688,7 +696,7 @@ mod tests {
     }
 
     #[test]
-    fn name_only_and_different_mbid_do_not_reuse_recording_tags() {
+    fn no_mbid_uses_genre_lookup_but_different_mbid_does_not_reuse_tags() {
         let pool = HttpPool::new().unwrap();
         pool.runtime().block_on(async {
             let enricher = GenreEnricher::new(Database::open_in_memory().unwrap());
@@ -738,7 +746,8 @@ mod tests {
                     &cancel,
                 )
                 .await;
-            assert!(unknown.genres.is_empty());
+            assert_eq!(unknown.genres, vec!["Ambient"]);
+            assert_eq!(unknown.recording_mbid.as_deref(), Some("mbid-1"));
         });
     }
 

@@ -251,6 +251,7 @@ if (app) {
   let isPlaying = false;
   let waveEnabled = false;
   const GENRE_ENRICHMENT_DEBOUNCE_MS = 1500;
+  const WAVE_PRELOAD_GENRE_WAIT_MS = 3000;
   let waveRequest = 0;
   let waveTrackPending = false;
   let waveTrackAutoplay = false;
@@ -591,9 +592,15 @@ if (app) {
     const initialGenre = track.genres?.find((genre) => genre.trim()) || t("music");
     const requestId = ++coverRequestId;
     const isCurrentGenreRequest = (): boolean => requestId === coverRequestId && currentTrack === track;
-    cover.setAttribute("genre", initialGenre);
+    cover.setAttribute("genre", "");
     if (track.release_year) cover.setAttribute("year", String(track.release_year));
     else cover.removeAttribute("year");
+    const hasListenBrainzToken = player.getRecommendationSettings()
+      .then((settings) => settings.has_optional_token)
+      .catch(() => false);
+    void hasListenBrainzToken.then((hasToken) => {
+      if (!hasToken && isCurrentGenreRequest()) cover.setAttribute("genre", initialGenre);
+    });
     meta.removeAttribute("year");
     meta.removeAttribute("tracks");
     exploreView.setCurrentTrackFeedbackVisible(true);
@@ -616,23 +623,27 @@ if (app) {
       const requestTrackId = track.id;
       const requestPlaybackId = currentPlaybackId;
       let requestRevision: number | undefined;
+      let genreResolved = false;
       void waveSeedReady
         .then((ready) => ready ? player.waveAnchorRevision() : undefined)
         .catch(() => undefined)
         .then((revision) => {
           if (!isCurrentGenreRequest()) return null;
-          requestRevision = revision;
-          return player.enrichTrackGenre({
-            artist: track.artist,
-            title: track.title,
-            durationMs: track.duration_ms,
-            genreSource: track.genre_source ?? null,
-            genres: track.genres ?? [],
-            tags: track.tags ?? rItem?.tags ?? [],
-            recordingMbid: track.recording_mbid ?? rItem?.recording_mbid ?? null,
-            trackId: requestTrackId,
-            playbackId: requestPlaybackId,
-            revision,
+          return hasListenBrainzToken.then((hasToken) => {
+            if (!hasToken || !isCurrentGenreRequest()) return null;
+            requestRevision = revision;
+            return player.enrichTrackGenre({
+              artist: track.artist,
+              title: track.title,
+              durationMs: track.duration_ms,
+              genreSource: track.genre_source ?? null,
+              genres: track.genres ?? [],
+              tags: track.tags ?? rItem?.tags ?? [],
+              recordingMbid: track.recording_mbid ?? rItem?.recording_mbid ?? null,
+              trackId: requestTrackId,
+              playbackId: requestPlaybackId,
+              revision,
+            });
           });
         })
         .then(async (resolved) => {
@@ -658,7 +669,12 @@ if (app) {
             track.recording_mbid = resolved.recording_mbid;
           }
           if (isCurrentGenreRequest()) {
-            if (usableGenres.length > 0) cover.setAttribute("genre", usableGenres[0]!);
+            const hasToken = await hasListenBrainzToken;
+            if (!isCurrentGenreRequest()) return;
+            if (hasToken) {
+              cover.setAttribute("genre", usableGenres[0] || initialGenre);
+            }
+            genreResolved = true;
             const playbackMatches = Boolean(requestPlaybackId && requestPlaybackId === currentPlaybackId);
             const currentAnchorRevision = genresChanged && playbackMatches && requestRevision !== undefined
               ? await player.waveAnchorRevision()
@@ -690,7 +706,9 @@ if (app) {
             }
           }
         })
-        .catch((error) => console.error("genre enrichment failed", error));
+        .catch(() => {
+          if (!genreResolved && isCurrentGenreRequest()) cover.setAttribute("genre", initialGenre);
+        });
     }, track.wave_generated ? 0 : GENRE_ENRICHMENT_DEBOUNCE_MS);
     nowPlaying.removeAttribute("cover");
     nowPlaying.removeAttribute("avatar");
@@ -1051,6 +1069,30 @@ if (app) {
       .catch((error) => console.error("applyRadioSnapshot failed", error));
   };
 
+  const applyPreloadedGenre = (
+    track: Track,
+    resolved: Awaited<ReturnType<typeof player.enrichTrackGenre>>,
+  ): boolean => {
+    let changed = false;
+    const usableGenres = resolved.genres.filter((genre) => genre.trim());
+    if (usableGenres.length > 0) {
+      track.genres = usableGenres;
+      if (resolved.source !== track.genre_source) track.genre_source_level = undefined;
+      track.genre_source = resolved.source;
+      track.genre_confidence = resolved.confidence ?? undefined;
+      changed = true;
+    }
+    if (resolved.tags.length > 0 && (!track.tags || track.tags.length === 0)) {
+      track.tags = resolved.tags;
+      changed = true;
+    }
+    if (resolved.recording_mbid && !track.recording_mbid) {
+      track.recording_mbid = resolved.recording_mbid;
+      changed = true;
+    }
+    return changed;
+  };
+
   const prepareWaveTrack = (autoplay = false, preloadOnly = false): void => {
     const callInfo = {
       autoplay,
@@ -1213,87 +1255,82 @@ if (app) {
           trackId: track.id,
           title: track.title,
         });
-        void player.getRecommendationSettings()
-            .then((settings) => {
-                waveDebug("prepareWaveTrack:preload-settings", {
-                  waveEntryId,
-                  managedWavePreload,
-                  hasOptionalToken: settings.has_optional_token,
-                  stillManaged: managedWavePreload === waveEntryId,
-                });
-                if (!settings.has_optional_token || managedWavePreload !== waveEntryId) return;
-                return player.enrichTrackGenre({
-                    artist: track.artist,
-                    title: track.title,
-                    durationMs: track.duration_ms,
-                    genreSource: track.genre_source ?? null,
-                    genres: track.genres ?? [],
-                    tags: track.tags ?? [],
-                    recordingMbid: track.recording_mbid ?? null,
-                    trackId: track.id,
-                });
-            })
-            .then((resolved) => {
-                waveDebug("prepareWaveTrack:preload-enriched", {
-                  waveEntryId,
-                  managedWavePreload,
-                  stillManaged: managedWavePreload === waveEntryId,
-                  hasResult: Boolean(resolved),
-                  genres: resolved?.genres,
-                  source: resolved?.source,
-                  confidence: resolved?.confidence,
-                  tags: resolved?.tags,
-                  recordingMbid: resolved?.recording_mbid,
-                });
-                if (!resolved || managedWavePreload !== waveEntryId) return;
-                const usableGenres = resolved.genres.filter((genre) => genre.trim());
-                if (usableGenres.length > 0) {
-                    track.genres = usableGenres;
-                    track.genre_source = resolved.source;
-                    track.genre_confidence = resolved.confidence ?? undefined;
-                }
-                if (resolved.tags.length > 0 && (!track.tags || track.tags.length === 0)) {
-                    track.tags = resolved.tags;
-                }
-                if (resolved.recording_mbid && !track.recording_mbid) {
-                    track.recording_mbid = resolved.recording_mbid;
-                }
-                // Show the preloaded track only after the final genre result,
-                // so the queue skeleton does not flash a stale track/genre.
-                waveDebug("prepareWaveTrack:preload-apply", {
-                  waveEntryId,
-                  trackId: track.id,
-                  title: track.title,
-                  genres: track.genres,
-                  waveLoadingBefore: true,
-                });
-                stream.markWaveTrack(track, waveEntryId);
-                applyConfirmedState(confirmed);
-                stream.setWaveLoading(false, false);
-                void player.waveRecordBuffered(track, waveEntryId).catch((error) => {
-                  console.error("wave exposure failed", error);
-                });
-                syncStreamQueue();
-                prefetchNext();
-                saveSession();
-            })
-            .catch((error) => {
-                waveDebug("prepareWaveTrack:preload-enrich-failed", {
-                  waveEntryId,
-                  managedWavePreload,
-                  error: String(error),
-                });
-                // Even on enrichment failure, show the track with its source genres.
-                stream.markWaveTrack(track, waveEntryId);
-                applyConfirmedState(confirmed);
-                stream.setWaveLoading(false, false);
-                void player.waveRecordBuffered(track, waveEntryId).catch((error) => {
-                  console.error("wave exposure failed", error);
-                });
-                syncStreamQueue();
-                prefetchNext();
-                saveSession();
+        try {
+          const settings = await player.getRecommendationSettings();
+          waveDebug("prepareWaveTrack:preload-settings", {
+            waveEntryId,
+            managedWavePreload,
+            hasOptionalToken: settings.has_optional_token,
+            stillManaged: managedWavePreload === waveEntryId,
+          });
+          if (settings.has_optional_token && managedWavePreload === waveEntryId) {
+            const enrichment = player.enrichTrackGenre({
+              artist: track.artist,
+              title: track.title,
+              durationMs: track.duration_ms,
+              genreSource: track.genre_source ?? null,
+              genres: track.genres ?? [],
+              tags: track.tags ?? [],
+              recordingMbid: track.recording_mbid ?? null,
+              trackId: track.id,
             });
+            let timeoutId: number | null = null;
+            const outcome = await Promise.race([
+              enrichment.then((resolved) => ({ kind: "resolved" as const, resolved })),
+              new Promise<{ kind: "timeout" }>((resolve) => {
+                timeoutId = window.setTimeout(
+                  () => resolve({ kind: "timeout" }),
+                  WAVE_PRELOAD_GENRE_WAIT_MS,
+                );
+              }),
+            ]);
+            if (timeoutId !== null) window.clearTimeout(timeoutId);
+            if (outcome.kind === "resolved") {
+              waveDebug("prepareWaveTrack:preload-enriched", {
+                waveEntryId,
+                managedWavePreload,
+                stillManaged: managedWavePreload === waveEntryId,
+                genres: outcome.resolved.genres,
+                source: outcome.resolved.source,
+                confidence: outcome.resolved.confidence,
+                tags: outcome.resolved.tags,
+                recordingMbid: outcome.resolved.recording_mbid,
+              });
+              if (managedWavePreload !== waveEntryId) return;
+              applyPreloadedGenre(track, outcome.resolved);
+            } else {
+              waveDebug("prepareWaveTrack:preload-enrichment-timeout", {
+                waveEntryId,
+                waitMs: WAVE_PRELOAD_GENRE_WAIT_MS,
+              });
+              void enrichment.then((resolved) => {
+                if (!playbackState.entries.some((entry) => entry.id === waveEntryId)) return;
+                if (applyPreloadedGenre(track, resolved)) {
+                  syncStreamQueue();
+                  saveSession();
+                }
+              }).catch((error) => {
+                console.error("late preload genre enrichment failed", error);
+              });
+            }
+          }
+        } catch (error) {
+          waveDebug("prepareWaveTrack:preload-enrich-failed", {
+            waveEntryId,
+            managedWavePreload,
+            error: String(error),
+          });
+        }
+        if (managedWavePreload !== waveEntryId) return;
+        stream.markWaveTrack(track, waveEntryId);
+        applyConfirmedState(confirmed);
+        stream.setWaveLoading(false, false);
+        syncStreamQueue();
+        void player.waveRecordBuffered(track, waveEntryId).catch((error) => {
+          console.error("wave exposure failed", error);
+        });
+        prefetchNext();
+        saveSession();
         return;
       }
       if (usingPreloadTrack) {

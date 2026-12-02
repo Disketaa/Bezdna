@@ -377,6 +377,9 @@ impl WaveController {
         let Some((enricher, provider)) = self.genre_services() else {
             return;
         };
+        if !provider.has_optional_auth() {
+            return;
+        }
         let Some(resolved) = enricher.cached(
             provider.name(),
             &track.artist,
@@ -1001,6 +1004,9 @@ impl WaveController {
         let Some((enricher, provider)) = self.genre_services() else {
             return 0;
         };
+        if !provider.has_optional_auth() {
+            return 0;
+        }
         let mut cached_keys = HashSet::new();
         for item in &mut pool.items {
             let key = item.track.canonical_key.clone();
