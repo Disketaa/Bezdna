@@ -13,9 +13,12 @@ use crate::recommendations::discovery::exploration::AdaptiveExplorationState;
 use crate::recommendations::discovery::familiarity::{classify_familiarity, FamiliarityCategory};
 use crate::recommendations::discovery::feedback::ProgressiveArtistDiscovery;
 use crate::recommendations::discovery::novelty::user_novelty_score;
+use crate::recommendations::fatigue::cooldown::CooldownStatus;
 use crate::recommendations::fatigue::diagnostics::{FatigueAdjustedItem, PoolReplenishStatus};
 use crate::recommendations::fatigue::FatigueResult;
 use crate::recommendations::intelligence::persistence::UserTasteSnapshot;
+use crate::recommendations::models::CandidateSourceKind;
+use crate::recommendations::ranking::scorers::genre::GenreMatch;
 use crate::recommendations::ranking::scoring::ContextCompatibility;
 
 pub struct DiscoveryResult {
@@ -30,6 +33,24 @@ enum QuotaBucket {
     RelatedOrNewArtist,
     AdjacentGenre,
     Experimental,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum ContextTier {
+    Acceptable,
+    Preferred,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum FallbackTier {
+    StrongContext,
+    TrackRadio,
+    ArtistRadio,
+    GenreRadio,
+    AdjacentGenre,
+    UnknownWithRelationship,
+    FamiliarAfterCooldown,
+    Degraded,
 }
 
 impl QuotaBucket {
@@ -54,24 +75,56 @@ pub struct DiscoveryEngine {
     recent_is_discovery: VecDeque<bool>,
 }
 
+fn min_context_confidence(config: &DiscoveryConfig) -> f64 {
+    if config.min_context_confidence_for_gate.is_finite() {
+        config.min_context_confidence_for_gate.clamp(0.0, 1.0)
+    } else {
+        0.15
+    }
+}
+
+fn has_confirmed_context_relationship(context: &ContextCompatibility) -> bool {
+    context.artist_relationship > 0.5 || context.seed_relationship > 0.5
+}
+
+fn has_known_genre_match(context: &ContextCompatibility) -> bool {
+    !matches!(context.genre_match, Some(GenreMatch::Unknown) | None)
+}
+
 fn context_selection_tier(
     context: &ContextCompatibility,
     category: FamiliarityCategory,
     explicit_preference: bool,
+    anchor_is_informative: bool,
     config: &DiscoveryConfig,
-) -> Option<u8> {
+) -> Option<ContextTier> {
     let confidence = if context.confidence.is_finite() {
         context.confidence.clamp(0.0, 1.0)
     } else {
         0.0
     };
-    let min_confidence = if config.min_context_confidence_for_gate.is_finite() {
-        config.min_context_confidence_for_gate.clamp(0.0, 1.0)
-    } else {
-        0.15
-    };
+    let min_confidence = min_context_confidence(config);
+    let explicit_familiar_preference = explicit_preference
+        && !matches!(
+            category,
+            FamiliarityCategory::AdjacentGenre | FamiliarityCategory::UnexploredTerritory
+        );
+    if anchor_is_informative
+        && !explicit_familiar_preference
+        && !has_known_genre_match(context)
+        && !has_confirmed_context_relationship(context)
+    {
+        return None;
+    }
     if confidence < min_confidence {
-        return Some(1);
+        return if anchor_is_informative
+            && !explicit_familiar_preference
+            && !has_confirmed_context_relationship(context)
+        {
+            None
+        } else {
+            Some(ContextTier::Acceptable)
+        };
     }
 
     let score = if context.score.is_finite() {
@@ -93,19 +146,94 @@ fn context_selection_tier(
     };
 
     if score >= preferred_compatibility {
-        Some(2)
+        Some(ContextTier::Preferred)
     } else if score >= min_compatibility {
-        Some(1)
-    } else if explicit_preference
-        && !matches!(
-            category,
-            FamiliarityCategory::AdjacentGenre | FamiliarityCategory::UnexploredTerritory
-        )
-    {
-        Some(1)
+        Some(ContextTier::Acceptable)
+    } else if explicit_familiar_preference {
+        Some(ContextTier::Acceptable)
     } else {
         None
     }
+}
+
+fn fallback_tier(
+    context: &ContextCompatibility,
+    category: FamiliarityCategory,
+    cooldown_status: &CooldownStatus,
+    has_track_radio_origin: bool,
+    has_artist_radio_origin: bool,
+    has_genre_radio_origin: bool,
+    config: &DiscoveryConfig,
+) -> FallbackTier {
+    let confidence = if context.confidence.is_finite() {
+        context.confidence.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let score = if context.score.is_finite() {
+        context.score.clamp(0.0, 1.0)
+    } else {
+        0.5
+    };
+    let min_compatibility = if config.min_context_compatibility.is_finite() {
+        config.min_context_compatibility.clamp(0.0, 1.0)
+    } else {
+        0.45
+    };
+    let preferred_compatibility = if config.preferred_context_compatibility.is_finite() {
+        config
+            .preferred_context_compatibility
+            .clamp(min_compatibility, 1.0)
+    } else {
+        0.65_f64.max(min_compatibility)
+    };
+
+    if confidence >= min_context_confidence(config) && score >= preferred_compatibility {
+        return FallbackTier::StrongContext;
+    }
+    if confidence >= min_context_confidence(config)
+        && has_track_radio_origin
+        && context.seed_relationship >= 0.75
+    {
+        return FallbackTier::TrackRadio;
+    }
+    if confidence >= min_context_confidence(config)
+        && has_artist_radio_origin
+        && context.artist_relationship >= 0.75
+    {
+        return FallbackTier::ArtistRadio;
+    }
+    if confidence >= min_context_confidence(config)
+        && has_genre_radio_origin
+        && context.genre_compatibility >= min_compatibility
+        && !matches!(
+            context.genre_match,
+            Some(GenreMatch::Mismatch | GenreMatch::Unknown) | None
+        )
+    {
+        return FallbackTier::GenreRadio;
+    }
+    if confidence >= min_context_confidence(config)
+        && matches!(
+            context.genre_match,
+            Some(GenreMatch::Related | GenreMatch::BroadMatch)
+        )
+    {
+        return FallbackTier::AdjacentGenre;
+    }
+    if confidence >= min_context_confidence(config)
+        && context.genre_match == Some(GenreMatch::Unknown)
+        && (context.artist_relationship >= 0.75 || context.seed_relationship >= 0.60)
+    {
+        return FallbackTier::UnknownWithRelationship;
+    }
+    if category == FamiliarityCategory::FamiliarTrack
+        && matches!(cooldown_status, CooldownStatus::Clear)
+        && score >= min_compatibility
+    {
+        return FallbackTier::FamiliarAfterCooldown;
+    }
+    FallbackTier::Degraded
 }
 
 impl DiscoveryEngine {
@@ -189,6 +317,14 @@ impl DiscoveryEngine {
         let (q_fam, q_new_tr_fam, q_rel_art, q_adj, q_exp) =
             self.exploration.effective_shares(&self.config);
         let acceptance = self.exploration.acceptance_rate();
+        let context_confidence_floor = min_context_confidence(&self.config);
+        let anchor_is_informative = fatigue_res.items.iter().any(|item| {
+            let context = &item.item.breakdown.context_compatibility;
+            let confidence = context.confidence;
+            confidence.is_finite()
+                && ((confidence >= context_confidence_floor && has_known_genre_match(context))
+                    || has_confirmed_context_relationship(context))
+        });
 
         struct ScoredCand {
             item: FatigueAdjustedItem,
@@ -197,7 +333,8 @@ impl DiscoveryEngine {
             conf: f64,
             novelty: f64,
             combined: f64,
-            context_tier: u8,
+            context_tier: ContextTier,
+            fallback_tier: FallbackTier,
         }
 
         let mut pool: Vec<ScoredCand> = fatigue_res
@@ -217,8 +354,28 @@ impl DiscoveryEngine {
                     &item.item.breakdown.context_compatibility,
                     cat,
                     explicit_preference,
+                    anchor_is_informative,
                     &self.config,
                 )?;
+                let has_origin = |kind| {
+                    item.item.candidate.primary_origin.source_kind == kind
+                        || item
+                            .item
+                            .candidate
+                            .all_origins
+                            .iter()
+                            .any(|origin| origin.source_kind == kind)
+                };
+                let fallback_tier = fallback_tier(
+                    &item.item.breakdown.context_compatibility,
+                    cat,
+                    &item.fatigue.cooldown_status,
+                    has_origin(CandidateSourceKind::TrackRadio),
+                    has_origin(CandidateSourceKind::ArtistRadio)
+                        || has_origin(CandidateSourceKind::SimilarArtists),
+                    has_origin(CandidateSourceKind::GenreRadio),
+                    &self.config,
+                );
                 let conf_res = evaluate_discovery_confidence(
                     &item,
                     cat,
@@ -246,6 +403,7 @@ impl DiscoveryEngine {
                     novelty,
                     combined,
                     context_tier,
+                    fallback_tier,
                 })
             })
             .collect();
@@ -317,8 +475,9 @@ impl DiscoveryEngine {
                         .max(0.0);
                     let score_a = a.combined + 0.12 * deficit_a.min(2.0);
                     let score_b = b.combined + 0.12 * deficit_b.min(2.0);
-                    a.context_tier
-                        .cmp(&b.context_tier)
+                    a.fallback_tier
+                        .cmp(&b.fallback_tier)
+                        .then_with(|| a.context_tier.cmp(&b.context_tier))
                         .then_with(|| score_a.total_cmp(&score_b))
                 })
                 .map(|(i, _)| i);
@@ -454,19 +613,27 @@ mod tests {
                 &indie_rock,
                 FamiliarityCategory::FamiliarTrack,
                 false,
+                true,
                 &config,
             ),
-            Some(2)
+            Some(ContextTier::Preferred)
         );
         assert_eq!(
-            context_selection_tier(&alternative, FamiliarityCategory::NewArtist, false, &config,),
-            Some(1)
+            context_selection_tier(
+                &alternative,
+                FamiliarityCategory::NewArtist,
+                false,
+                true,
+                &config,
+            ),
+            Some(ContextTier::Acceptable)
         );
         assert_eq!(
             context_selection_tier(
                 &russian_hip_hop,
                 FamiliarityCategory::NewArtist,
                 false,
+                true,
                 &config,
             ),
             None
@@ -493,6 +660,7 @@ mod tests {
                 &house_by_anchor_artist,
                 FamiliarityCategory::NewTrackFamiliarArtist,
                 false,
+                true,
                 &config,
             ),
             None
@@ -508,9 +676,10 @@ mod tests {
                 &ContextCompatibility::default(),
                 FamiliarityCategory::UnexploredTerritory,
                 false,
+                false,
                 &config,
             ),
-            Some(1)
+            Some(ContextTier::Acceptable)
         );
     }
 
@@ -532,18 +701,178 @@ mod tests {
                 &low_context,
                 FamiliarityCategory::FamiliarTrack,
                 true,
+                true,
                 &config,
             ),
-            Some(1)
+            Some(ContextTier::Acceptable)
         );
         assert_eq!(
             context_selection_tier(
                 &low_context,
                 FamiliarityCategory::UnexploredTerritory,
                 true,
+                true,
                 &config,
             ),
             None
+        );
+    }
+
+    #[test]
+    fn unknown_genres_require_a_confirmed_relationship_when_anchor_is_informative() {
+        let config = DiscoveryConfig::default();
+        let unknown_without_relationship = ContextCompatibility::default();
+        let unknown_with_artist_relationship = ContextCompatibility::calculate(
+            0.5,
+            1.0,
+            0.5,
+            0.0,
+            1.0,
+            0.0,
+            Some(GenreMatch::Unknown),
+        );
+
+        assert_eq!(
+            context_selection_tier(
+                &unknown_without_relationship,
+                FamiliarityCategory::UnexploredTerritory,
+                false,
+                true,
+                &config,
+            ),
+            None
+        );
+        assert!(context_selection_tier(
+            &unknown_with_artist_relationship,
+            FamiliarityCategory::RelatedArtist,
+            false,
+            true,
+            &config,
+        )
+        .is_some());
+    }
+
+    #[test]
+    fn fallback_tier_respects_track_artist_genre_adjacency_unknown_and_familiar_order() {
+        let config = DiscoveryConfig::default();
+        let strongly_relevant =
+            ContextCompatibility::calculate(1.0, 0.5, 0.5, 1.0, 0.0, 0.0, Some(GenreMatch::Exact));
+        let track_radio = ContextCompatibility::calculate(
+            0.5,
+            0.5,
+            1.0,
+            0.0,
+            0.0,
+            1.0,
+            Some(GenreMatch::Unknown),
+        );
+        let artist_radio = ContextCompatibility::calculate(
+            0.5,
+            1.0,
+            0.5,
+            0.0,
+            1.0,
+            0.0,
+            Some(GenreMatch::Unknown),
+        );
+        let genre_radio = ContextCompatibility::calculate(
+            0.55,
+            0.5,
+            0.5,
+            1.0,
+            0.0,
+            0.0,
+            Some(GenreMatch::BroadMatch),
+        );
+        let adjacent = genre_radio.clone();
+        let unknown_with_link = ContextCompatibility::calculate(
+            0.4,
+            0.5,
+            0.65,
+            0.25,
+            0.0,
+            0.65,
+            Some(GenreMatch::Unknown),
+        );
+        let familiar = ContextCompatibility::default();
+
+        let tiers = [
+            fallback_tier(
+                &strongly_relevant,
+                FamiliarityCategory::NewArtist,
+                &CooldownStatus::Clear,
+                false,
+                false,
+                false,
+                &config,
+            ),
+            fallback_tier(
+                &track_radio,
+                FamiliarityCategory::NewArtist,
+                &CooldownStatus::Clear,
+                true,
+                false,
+                false,
+                &config,
+            ),
+            fallback_tier(
+                &artist_radio,
+                FamiliarityCategory::RelatedArtist,
+                &CooldownStatus::Clear,
+                false,
+                true,
+                false,
+                &config,
+            ),
+            fallback_tier(
+                &genre_radio,
+                FamiliarityCategory::NewArtist,
+                &CooldownStatus::Clear,
+                false,
+                false,
+                true,
+                &config,
+            ),
+            fallback_tier(
+                &adjacent,
+                FamiliarityCategory::AdjacentGenre,
+                &CooldownStatus::Clear,
+                false,
+                false,
+                false,
+                &config,
+            ),
+            fallback_tier(
+                &unknown_with_link,
+                FamiliarityCategory::RelatedArtist,
+                &CooldownStatus::Clear,
+                false,
+                false,
+                false,
+                &config,
+            ),
+            fallback_tier(
+                &familiar,
+                FamiliarityCategory::FamiliarTrack,
+                &CooldownStatus::Clear,
+                false,
+                false,
+                false,
+                &config,
+            ),
+        ];
+
+        assert_eq!(
+            tiers,
+            [
+                FallbackTier::StrongContext,
+                FallbackTier::TrackRadio,
+                FallbackTier::ArtistRadio,
+                FallbackTier::GenreRadio,
+                FallbackTier::AdjacentGenre,
+                FallbackTier::UnknownWithRelationship,
+                FallbackTier::FamiliarAfterCooldown,
+            ]
         );
     }
 }

@@ -36,6 +36,10 @@ use crate::recommendations::wave::state::{RepeatMode, SessionAnchor, WaveSeedCon
 /// lookup cannot outweigh playback behaviour.
 const ENRICHMENT_GENRE_WEIGHT: f64 = 0.25;
 
+fn needs_pool_refill(state: &WaveState, pool_size: usize, threshold: usize) -> bool {
+    matches!(state, WaveState::Degraded) || pool_size < threshold
+}
+
 /// Freshness token carried through an asynchronous genre lookup.
 ///
 /// `revision` is the anchor revision captured before the lookup started and
@@ -459,7 +463,7 @@ impl WaveController {
             } else {
                 g.config.refill_threshold
             };
-            if g.pool.items.len() >= effective_threshold {
+            if !needs_pool_refill(&g.state, g.pool.items.len(), effective_threshold) {
                 return;
             }
             if let Some(last_ts) = g.last_refill_at {
@@ -730,11 +734,14 @@ impl WaveController {
                 self.trace_exclusion(g, &item.candidate.track.canonical_key, reason);
             }
         }
+        // Discovery may reject candidates by context, so fatigue must not truncate
+        // the pool before those alternatives reach the gate.
+        let fatigue_candidate_limit = ranked.len();
         let mut fat_res = g.fatigue.apply(
             ranked,
             &g.favorites,
             &snap.explicit_dislikes,
-            needed + 4,
+            fatigue_candidate_limit,
             now,
         );
         for item in &fat_res.items {
@@ -804,6 +811,12 @@ impl WaveController {
         g.pool
             .items
             .retain(|c| !chosen_keys.contains(&c.track.canonical_key));
+        if g.queue.future_wave_count() < g.config.buffer_size.clamp(3, 5) {
+            if !matches!(g.state, WaveState::Degraded) {
+                g.buffer_starvation_count += 1;
+            }
+            g.state = WaveState::Degraded;
+        }
     }
 
     /// Applies an asynchronous genre lookup to the current Wave context.
@@ -1522,12 +1535,113 @@ mod tests {
         }
     }
 
+    fn pool_candidate(
+        id: &str,
+        artist: &str,
+        genre: &str,
+        source_kind: CandidateSourceKind,
+        seed_ref: &str,
+    ) -> PooledCandidate {
+        let track = identity(id, artist, &format!("Track {id}"), &[genre]);
+        let origin = CandidateOrigin {
+            provider: "test".into(),
+            source_kind,
+            station_id: None,
+            seed_ref: Some(seed_ref.into()),
+            raw_score: Some(0.8),
+        };
+        PooledCandidate {
+            track,
+            primary_origin: origin.clone(),
+            all_origins: vec![origin],
+            seed_label: None,
+            fetched_at: 0,
+            source_rank: 0,
+            profile_link: None,
+            playable: true,
+        }
+    }
+
     fn controller() -> WaveController {
         let db = Database::open_in_memory().unwrap();
         let intelligence = Arc::new(Mutex::new(ListeningIntelligenceEngine::new(
             crate::recommendations::config::RecommendationEngineConfig::default(),
         )));
         WaveController::new(db, intelligence, None)
+    }
+
+    #[test]
+    fn test_i_twenty_relevant_tracks_exhaust_without_selecting_other_genres() {
+        let wave = controller();
+        let anchor = track("test:anchor", "Anchor", "Anchor Track", &["breakcore"]);
+        wave.set_seed_context(WaveSeedContext::from_track(Some(&anchor)));
+        let snapshot = wave.intelligence.lock().unwrap().snapshot();
+        let mut items: Vec<_> = (0..20)
+            .map(|index| {
+                pool_candidate(
+                    &format!("test:breakcore-{index}"),
+                    &format!("Breakcore Artist {index}"),
+                    "breakcore",
+                    CandidateSourceKind::TrackRadio,
+                    "test:anchor",
+                )
+            })
+            .collect();
+        items.extend((0..20).map(|index| {
+            pool_candidate(
+                &format!("test:hiphop-{index}"),
+                &format!("Hip-Hop Artist {index}"),
+                "house",
+                CandidateSourceKind::TrackRadio,
+                "test:anchor",
+            )
+        }));
+
+        {
+            let mut g = wave.inner.lock().unwrap();
+            g.state = WaveState::Active;
+            g.trace_generation = Some(GenerationId::new());
+            g.pool = CandidatePool {
+                items,
+                target_size: 40,
+                created_at: 0,
+            };
+        }
+
+        for batch in 0..5 {
+            let mut g = wave.inner.lock().unwrap();
+            g.queue.items.clear();
+            g.queue.current_index = None;
+            wave.refresh_buffer_locked(&mut g, &snapshot, 1_760_000_000 + batch);
+
+            assert_eq!(g.queue.future_wave_count(), 4);
+            assert!(g.queue.items.iter().all(|entry| {
+                entry
+                    .track
+                    .genres
+                    .iter()
+                    .any(|genre| genre.eq_ignore_ascii_case("breakcore"))
+            }));
+        }
+
+        let mut g = wave.inner.lock().unwrap();
+        g.queue.items.clear();
+        g.queue.current_index = None;
+        wave.refresh_buffer_locked(&mut g, &snapshot, 1_760_000_010);
+
+        assert!(g.queue.items.is_empty());
+        assert_eq!(g.pool.items.len(), 20);
+        assert!(g.pool.items.iter().all(|candidate| candidate
+            .track
+            .genres
+            .iter()
+            .any(|genre| genre.eq_ignore_ascii_case("house"))));
+        assert!(matches!(g.state, WaveState::Degraded));
+        assert!(needs_pool_refill(
+            &g.state,
+            g.pool.items.len(),
+            g.config.refill_threshold
+        ));
     }
 
     fn playback_event(playback_id: &str, track: &Track) -> RichListeningEvent {

@@ -300,22 +300,31 @@ npm run build
 
 ## Этап 7 — Поведение при недостатке кандидатов (Задача 7) + Test I
 
-**Файлы:** `wave/refill.rs`, `wave/buffer.rs`, `candidates/scheduler.rs`, `candidates/strategies/*`, `wave/controller.rs`
+**Файлы:** `src-tauri/src/recommendations/discovery/engine.rs`, `src-tauri/src/recommendations/wave/controller.rs`
 
-- [ ] Реализовать порядок fallback:
-  1. оставшиеся релевантные кандидаты;
-  2. Track Radio по исходному Anchor;
-  3. Artist Radio и Similar Artists;
-  4. поддерживаемое Genre Radio;
-  5. подтверждённые смежные направления;
-  6. треки с неизвестными жанрами при других достоверных связях;
-  7. знакомые релевантные треки с истёкшим cooldown;
-  8. `NeedsReplenishment` / `Degraded`.
-- [ ] Не выбирать заведомо нерелевантную музыку ради заполнения буфера.
-- [ ] Не обходить cooldown, блокировки, недоступность.
-- [ ] Сохранить request budget, backoff, защиту от повторных запросов.
-- [ ] Тест **I:** только 20 подходящих треков; после исчерпания — существующая политика refill, без ухода в другие жанры.
-- [ ] Добавить Test I; запуск — в этапе 10.
+- [x] Реализовать порядок fallback в Discovery:
+  1. кандидаты с сильным контекстом;
+  2. Track Radio с подтверждённой связью с исходным Anchor;
+  3. Artist Radio / Similar Artists с подтверждённой связью;
+  4. Genre Radio при подтверждённой совместимости;
+  5. подтверждённые Related / BroadMatch направления;
+  6. неизвестные жанры при подтверждённой artist/seed связи;
+  7. знакомые релевантные треки с `CooldownStatus::Clear`;
+  8. при недозаполненном Wave-буфере — состояние `Degraded` и существующий refill.
+- [x] Не выбирать заведомо нерелевантную музыку ради заполнения буфера: контекстный gate работает до выбора, неизвестные жанры при информативном Anchor требуют подтверждённой связи.
+- [x] Не обходить cooldown, блокировки и недоступность: active/relaxed cooldown, explicit dislikes и playable-фильтр сохранены.
+- [x] Сохранить request budget, backoff, single-flight и защиту от повторных запросов; повторный refill использует существующий CandidateEngine/Scheduler и его лимиты.
+- [x] Если буфер не заполнен, `Degraded` запускает refill даже при большом сыром Candidate Pool; минимальный refill cooldown сохраняется.
+- [x] Расширить fatigue selection на весь текущий ranked pool, чтобы контекстный gate не обрезал релевантные альтернативы фиксированным `needed + 4`.
+- [x] Тест **I:** 20 Breakcore-кандидатов исчерпываются без выбора House; неподходящие записи остаются в пуле, Wave переходит в `Degraded`, и условие refill становится истинным.
+- [x] Добавить Test I; запуск — в этапе 10.
+
+**Заметки:**
+- Стратегии по-прежнему запускаются существующим bounded scheduler; fallback-порядок применяется к выбору по подтверждённым origin/context evidence, сетевой бюджет не увеличен.
+- Если доступных релевантных кандидатов недостаточно, очередь остаётся короче целевого буфера и Wave деградирует, вместо заполнения заведомо чужим жанром.
+- Test I добавлен в controller; тесты не запускались по решению «тесты на этапе 10».
+
+**Проверки:** `cargo fmt --manifest-path src-tauri/Cargo.toml -- --check` и `cargo check --manifest-path src-tauri/Cargo.toml --all-targets` — чисто. Тесты не запускались.
 
 **Готово когда:** при дефиците движок деградирует/пополняет, но не дрейфует.
 
@@ -516,7 +525,7 @@ npm run build
 | 4 GenreMatch | ✅ готово (2026-12-02, unit-тесты ждут этапа 10) |
 | 5 Anchor Relevance | ✅ реализован (2026-12-02; Rust tests ждут этапа 10) |
 | 6 Context Gate | ✅ реализован (2026-12-02; Tests F/H ждут этапа 10) |
-| 7 Replenishment | ⬜ не начат |
+| 7 Replenishment | ✅ реализован (2026-12-02; Test I ждёт этапа 10) |
 | 8 Genre Radio validation | ⬜ не начат |
 | 9 Diagnostics | ⬜ не начат |
 | 10 Tests D/E + финал | ⬜ не начат |
