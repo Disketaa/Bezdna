@@ -1,7 +1,6 @@
 //! Evaluation metrics for the Bezdna Recommendation Engine Benchmark Framework.
 //!
-//! Uncomputed or algorithm-dependent metrics remain `None` until Phase 2+
-//! algorithms are wired; no fabricated values are assigned.
+//! Uncomputed or algorithm-dependent metrics remain `None` until //! algorithms are wired; no fabricated values are assigned.
 
 use std::collections::HashSet;
 

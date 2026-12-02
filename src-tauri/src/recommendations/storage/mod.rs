@@ -1,4 +1,4 @@
-//! Storage repository for Phase 1 Recommendation Engine tables.
+//! Storage repository for Recommendation Engine tables.
 //!
 //! Wraps `crate::db::Database` and provides typed access to:
 //! - listening_history

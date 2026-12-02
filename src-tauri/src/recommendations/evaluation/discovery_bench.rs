@@ -1,4 +1,4 @@
-//! Phase 6 Discovery Benchmark: compares Ranking+Fatigue without Discovery,
+//! Discovery Benchmark: compares Ranking+Fatigue without Discovery,
 //! with Random Exploration, and with Adaptive Discovery across 11 scenarios
 //! using an independent simulated user profile.
 
@@ -50,7 +50,7 @@ pub struct DiscoveryExample {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Phase6BenchmarkReport {
+pub struct DiscoveryBenchmarkReport {
     pub scenarios_run: usize,
     pub variants: Vec<DiscoveryVariantMetrics>,
     pub latency_p50_ms: f64,
@@ -372,7 +372,7 @@ fn simulate_variant(
     (metrics, examples, total_us)
 }
 
-pub fn run_phase6_benchmark_suite() -> Phase6BenchmarkReport {
+pub fn run_discovery_benchmark_suite() -> DiscoveryBenchmarkReport {
     let now: i64 = 1_760_000_000;
     let pool_200 = make_discovery_pool(200, now);
     let small_pool = make_discovery_pool(16, now);
@@ -456,7 +456,7 @@ pub fn run_phase6_benchmark_suite() -> Phase6BenchmarkReport {
     let p50 = latencies_us[latencies_us.len() / 2] as f64 / 1000.0;
     let p95 = latencies_us[((latencies_us.len() as f64 * 0.95) as usize).min(latencies_us.len() - 1)] as f64 / 1000.0;
 
-    Phase6BenchmarkReport {
+    DiscoveryBenchmarkReport {
         scenarios_run: scenarios.len(),
         variants: vec![avg(&m_no), avg(&m_rand), avg(&m_ada)],
         latency_p50_ms: p50,
@@ -472,10 +472,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn phase6_discovery_benchmark_balances_novelty_and_relevance() {
-        let report = run_phase6_benchmark_suite();
+    fn discovery_benchmark_balances_novelty_and_relevance() {
+        let report = run_discovery_benchmark_suite();
         println!(
-            "PHASE6_BENCH={}",
+            "DISCOVERY_BENCH={}",
             serde_json::to_string(&report).unwrap()
         );
         assert_eq!(report.scenarios_run, 11);

@@ -1,4 +1,4 @@
-//! Signal normalization and confidence-pulling helpers for Phase 4 Ranking.
+//! Signal normalization and confidence-pulling helpers for Ranking.
 
 /// Maps a signed raw affinity into `[0.0, 1.0]` with `0.0 -> 0.5` (neutral).
 pub fn normalize_signed_affinity(raw: f64, scale: f64) -> f64 {

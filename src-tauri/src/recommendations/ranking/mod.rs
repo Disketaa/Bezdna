@@ -1,4 +1,4 @@
-//! Ranking modules (Phase 4 + legacy Wave compatibility).
+//! Ranking modules (+ legacy Wave compatibility).
 
 pub mod config;
 pub mod engine;

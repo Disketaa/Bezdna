@@ -1,4 +1,4 @@
-//! Reproducible offline simulation scenarios for Phase 1+ benchmarking.
+//! Reproducible offline simulation scenarios for benchmarking.
 
 use serde::{Deserialize, Serialize};
 

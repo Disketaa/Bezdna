@@ -1,4 +1,4 @@
-//! Persistence & SQLite history rebuild for Phase 2 Listening Intelligence.
+//! Persistence & SQLite history rebuild for Listening Intelligence.
 
 use std::collections::{HashMap, HashSet};
 

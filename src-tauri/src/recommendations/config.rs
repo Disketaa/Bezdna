@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::{Config, RadioConfig, SourcesConfig};
 
-/// Preliminary Phase 2 feedback weights (tunable via simulations).
+/// Preliminary feedback weights (tunable via simulations).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FeedbackWeightsV2Config {

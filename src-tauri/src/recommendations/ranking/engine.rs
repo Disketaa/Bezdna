@@ -1,4 +1,4 @@
-//! Phase 4 Bezdna Ranking Engine (provider-independent, zero network I/O).
+//! Bezdna Ranking Engine (provider-independent, zero network I/O).
 
 use std::collections::HashMap;
 

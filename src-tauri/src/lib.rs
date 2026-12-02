@@ -95,10 +95,11 @@ pub fn run() {
                 soundcloud_enabled = config.sources.soundcloud_enabled,
                 "configured music sources"
             );
-            let yandex: Arc<dyn MusicSource> = Arc::new(
+            let yandex_concrete = Arc::new(
                 YandexSource::new()
                     .map_err(|_| std::io::Error::other("failed to initialize Yandex Music"))?,
             );
+            let yandex: Arc<dyn MusicSource> = yandex_concrete.clone();
             let soundcloud: Arc<dyn MusicSource> = Arc::new(SoundCloudSource::from_pool(&pool));
             let source: Arc<dyn MusicSource> = Arc::new(SourceRouter::with_secondary_enabled(
                 Arc::clone(&yandex),
@@ -154,6 +155,22 @@ pub fn run() {
                 config.clone(),
                 Arc::clone(&source),
             );
+            if config.sources.yandex_enabled {
+                let ym_prov = Arc::new(
+                    recommendations::providers::yandex::YandexRecommendationProvider::new(
+                        yandex_concrete,
+                    ),
+                );
+                recommendations.wave().set_provider(Some(Arc::new(
+                    recommendations::providers::RegisteredProvider {
+                        id: recommendations::providers::yandex::YANDEX_PROVIDER_ID,
+                        enabled: true,
+                        catalog: ym_prov.clone(),
+                        recommendations: ym_prov.clone(),
+                        resolver: ym_prov,
+                    },
+                )));
+            }
             app.manage(AppState {
                 engine,
                 source,
@@ -224,6 +241,11 @@ pub fn run() {
             commands::enrich_track_genre,
             commands::recommendation_settings_get,
             commands::recommendation_set_token,
+            commands::wave_enable,
+            commands::wave_disable,
+            commands::wave_get_state,
+            commands::wave_get_diagnostics,
+            commands::wave_update_config,
             commands::audio_settings_get,
             commands::audio_settings_set,
             updater::updater_check,

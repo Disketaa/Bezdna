@@ -1,0 +1,51 @@
+//! Generation ID & cancellation lifecycle guard for Wave tasks.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+pub struct WaveLifecycle {
+    generation_id: u64,
+    cancel_token: Arc<AtomicBool>,
+    pub stale_tasks_cancelled: usize,
+}
+
+impl WaveLifecycle {
+    pub fn new() -> Self {
+        Self {
+            generation_id: 0,
+            cancel_token: Arc::new(AtomicBool::new(false)),
+            stale_tasks_cancelled: 0,
+        }
+    }
+
+    pub fn current_generation(&self) -> u64 {
+        self.generation_id
+    }
+
+    pub fn begin_generation(&mut self) -> (u64, Arc<AtomicBool>) {
+        self.cancel_token.store(true, Ordering::Release);
+        self.generation_id += 1;
+        let next = Arc::new(AtomicBool::new(false));
+        self.cancel_token = Arc::clone(&next);
+        (self.generation_id, next)
+    }
+
+    pub fn cancel_active(&mut self) {
+        self.cancel_token.store(true, Ordering::Release);
+        self.generation_id += 1;
+    }
+
+    pub fn is_current(&self, gen_id: u64) -> bool {
+        self.generation_id == gen_id
+    }
+
+    pub fn record_stale_discarded(&mut self) {
+        self.stale_tasks_cancelled += 1;
+    }
+}
+
+impl Default for WaveLifecycle {
+    fn default() -> Self {
+        Self::new()
+    }
+}

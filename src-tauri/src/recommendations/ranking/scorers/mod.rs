@@ -1,4 +1,4 @@
-//! Modular Scorer components for Phase 4 Ranking Engine.
+//! Modular Scorer components for Ranking Engine.
 
 pub mod genre;
 pub mod long_term;

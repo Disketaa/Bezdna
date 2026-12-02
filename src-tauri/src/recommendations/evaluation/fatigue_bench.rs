@@ -1,4 +1,4 @@
-//! Phase 5 Fatigue Benchmark: compares Ranking without Fatigue,
+//! Fatigue Benchmark: compares Ranking without Fatigue,
 //! Ranking with Fixed Cooldown, and Ranking with Adaptive Fatigue Engine
 //! across 13 scenarios.
 
@@ -53,7 +53,7 @@ pub struct SequenceItem {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Phase5BenchmarkReport {
+pub struct FatigueBenchmarkReport {
     pub scenarios_run: usize,
     pub variants: Vec<FatigueVariantMetrics>,
     pub latency_p50_ms: f64,
@@ -302,7 +302,7 @@ fn simulate_auto_sequence(
     (out, exhausted, t0.elapsed().as_micros())
 }
 
-pub fn run_phase5_benchmark_suite() -> Phase5BenchmarkReport {
+pub fn run_fatigue_benchmark_suite() -> FatigueBenchmarkReport {
     let now: i64 = 1_760_000_000;
     let pool_200 = make_pool(200, now);
     let small_pool = make_pool(12, now);
@@ -418,7 +418,7 @@ pub fn run_phase5_benchmark_suite() -> Phase5BenchmarkReport {
     let p95 = latencies_us[((latencies_us.len() as f64 * 0.95) as usize).min(latencies_us.len() - 1)] as f64 / 1000.0;
     let p99 = latencies_us[latencies_us.len() - 1] as f64 / 1000.0;
 
-    Phase5BenchmarkReport {
+    FatigueBenchmarkReport {
         scenarios_run: 13,
         variants: vec![avg(&agg_none), avg(&agg_fixed), avg(&agg_adaptive)],
         latency_p50_ms: p50,
@@ -434,10 +434,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn phase5_fatigue_benchmark_reduces_concentration_and_repeats() {
-        let report = run_phase5_benchmark_suite();
+    fn fatigue_benchmark_reduces_concentration_and_repeats() {
+        let report = run_fatigue_benchmark_suite();
         println!(
-            "PHASE5_BENCH={}",
+            "FATIGUE_BENCH={}",
             serde_json::to_string(&report).unwrap()
         );
         assert_eq!(report.scenarios_run, 13);

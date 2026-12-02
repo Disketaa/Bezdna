@@ -22,6 +22,7 @@ pub mod providers;
 pub mod ranking;
 pub mod storage;
 pub mod types;
+pub mod wave;
 
 pub use engine::{FoundationEngine, RecommendationEngine, RecommendationSettingsSnapshot};
 pub use enrich::{GenreEnricher, ResolvedGenre};

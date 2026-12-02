@@ -1,4 +1,4 @@
-//! Phase 4 Ranking Benchmark: compares 4 ranking algorithms on 150-candidate pools
+//! Ranking Benchmark: compares 4 ranking algorithms on 150-candidate pools
 //! across 11 scenarios + ablation tests + P50/P95/P99 latency measurements.
 
 use std::collections::HashSet;
@@ -52,7 +52,7 @@ pub struct Top20Entry {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Phase4BenchmarkReport {
+pub struct RankingBenchmarkReport {
     pub pool_size: usize,
     pub scenarios_count: usize,
     pub summary_by_algorithm: Vec<AlgorithmMetrics>,
@@ -293,7 +293,7 @@ fn eval_order(
     }
 }
 
-pub fn run_phase4_benchmark_suite() -> Phase4BenchmarkReport {
+pub fn run_ranking_benchmark_suite() -> RankingBenchmarkReport {
     let now: i64 = 1_760_000_000;
     let pool = make_pool_150(now);
     let cfg = RecommendationEngineConfig::default();
@@ -511,7 +511,7 @@ pub fn run_phase4_benchmark_suite() -> Phase4BenchmarkReport {
     let p95 = latencies_us[((latencies_us.len() as f64 * 0.95) as usize).min(latencies_us.len() - 1)] as f64 / 1000.0;
     let p99 = latencies_us[latencies_us.len() - 1] as f64 / 1000.0;
 
-    Phase4BenchmarkReport {
+    RankingBenchmarkReport {
         pool_size: pool.items.len(),
         scenarios_count: scenarios.len(),
         summary_by_algorithm,
@@ -529,10 +529,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn phase4_ranking_benchmark_beats_rotor_and_meets_latency_target() {
-        let report = run_phase4_benchmark_suite();
+    fn ranking_benchmark_beats_rotor_and_meets_latency_target() {
+        let report = run_ranking_benchmark_suite();
         println!(
-            "PHASE4_BENCH={}",
+            "RANKING_BENCH={}",
             serde_json::to_string(&report).unwrap()
         );
         let rotor_ndcg = report.summary_by_algorithm[0].ndcg_at_10;

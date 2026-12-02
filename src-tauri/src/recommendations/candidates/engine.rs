@@ -1,8 +1,8 @@
-//! Phase 3 Candidate Engine: context-aware multi-strategy pool builder.
+//! Candidate Engine: context-aware multi-strategy pool builder.
 //!
-//! Uses the three independent Phase 2 profiles (Long-term, Short-term, Session)
+//! Uses the three independent profiles (Long-term, Short-term, Session)
 //! and provider-agnostic `RegisteredProvider` traits without calling Yandex API
-//! directly and without implementing Phase 4/5 ranking or fatigue algorithms.
+//! directly and without implementing /5 ranking or fatigue algorithms.
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};

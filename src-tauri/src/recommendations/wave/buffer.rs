@@ -1,0 +1,217 @@
+//! Unified playback queue buffer respecting Manual / Playlist / Album / Wave origins.
+//!
+//! Supports 1000+ items, never deletes or reorders manual entries, never interrupts
+//! the currently playing track, and preserves played history for `Previous`.
+
+use serde::{Deserialize, Serialize};
+
+use crate::recommendations::discovery::DiscoveryDecision;
+use crate::recommendations::models::TrackIdentity;
+use crate::recommendations::wave::state::{RepeatMode, TrackLifecycleStage};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QueueItemOrigin {
+    Manual,
+    Playlist,
+    Album,
+    Wave,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QueueEntry {
+    pub entry_id: String,
+    pub track: TrackIdentity,
+    pub origin: QueueItemOrigin,
+    pub pinned: bool,
+    pub stage: TrackLifecycleStage,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub discovery: Option<DiscoveryDecision>,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+pub struct UnifiedQueue {
+    pub items: Vec<QueueEntry>,
+    pub current_index: Option<usize>,
+    pub played_history: Vec<QueueEntry>,
+    pub repeat_mode: RepeatMode,
+    pub shuffle: bool,
+    pub paused: bool,
+    next_seq: u64,
+}
+
+impl UnifiedQueue {
+    fn next_entry_id(&mut self, prefix: &str) -> String {
+        self.next_seq += 1;
+        format!("{prefix}-{}", self.next_seq)
+    }
+
+    pub fn push_user_track(&mut self, track: TrackIdentity, origin: QueueItemOrigin) -> String {
+        let id = self.next_entry_id("user");
+        let entry = QueueEntry {
+            entry_id: id.clone(),
+            track,
+            origin,
+            pinned: true,
+            stage: TrackLifecycleStage::Buffered,
+            discovery: None,
+        };
+        // Insert user-added manual/playlist/album items ahead of unpinned future Wave buffer
+        let insert_pos = self.future_wave_start_index();
+        self.items.insert(insert_pos, entry);
+        if self.current_index.is_none() && !self.items.is_empty() {
+            self.current_index = Some(0);
+        }
+        id
+    }
+
+    pub fn push_user_batch(&mut self, tracks: Vec<TrackIdentity>, origin: QueueItemOrigin) {
+        let mut insert_pos = self.future_wave_start_index();
+        for track in tracks {
+            let id = self.next_entry_id("user");
+            self.items.insert(
+                insert_pos,
+                QueueEntry {
+                    entry_id: id,
+                    track,
+                    origin,
+                    pinned: true,
+                    stage: TrackLifecycleStage::Buffered,
+                    discovery: None,
+                },
+            );
+            insert_pos += 1;
+        }
+        if self.current_index.is_none() && !self.items.is_empty() {
+            self.current_index = Some(0);
+        }
+    }
+
+    /// Index where unpinned future `Wave` items begin (strictly after current & manual items).
+    fn future_wave_start_index(&self) -> usize {
+        let after_current = self.current_index.map(|i| i + 1).unwrap_or(0);
+        let mut idx = after_current.min(self.items.len());
+        while idx < self.items.len() {
+            let item = &self.items[idx];
+            if item.origin == QueueItemOrigin::Wave && !item.pinned {
+                break;
+            }
+            idx += 1;
+        }
+        idx
+    }
+
+    pub fn current_track(&self) -> Option<&QueueEntry> {
+        self.current_index.and_then(|i| self.items.get(i))
+    }
+
+    pub fn future_wave_count(&self) -> usize {
+        let after_current = self.current_index.map(|i| i + 1).unwrap_or(0);
+        self.items
+            .iter()
+            .skip(after_current)
+            .filter(|e| e.origin == QueueItemOrigin::Wave && !e.pinned)
+            .count()
+    }
+
+    pub fn manual_count(&self) -> usize {
+        self.items
+            .iter()
+            .filter(|e| e.origin != QueueItemOrigin::Wave || e.pinned)
+            .count()
+    }
+
+    /// Appends Wave buffer items up to `target_buffer` without touching Manual/Playlist/Album
+    /// items or the currently playing track.
+    pub fn fill_wave_buffer(&mut self, decisions: Vec<DiscoveryDecision>, target_buffer: usize) {
+        let cap = target_buffer.clamp(3, 5);
+        for dec in decisions {
+            if self.future_wave_count() >= cap {
+                break;
+            }
+            let key = &dec.item.item.candidate.track.canonical_key;
+            if self
+                .items
+                .iter()
+                .any(|e| &e.track.canonical_key == key)
+            {
+                continue;
+            }
+            let id = self.next_entry_id("wave");
+            let track = dec.item.item.candidate.track.clone();
+            self.items.push(QueueEntry {
+                entry_id: id,
+                track,
+                origin: QueueItemOrigin::Wave,
+                pinned: false,
+                stage: TrackLifecycleStage::Buffered,
+                discovery: Some(dec),
+            });
+        }
+        if self.current_index.is_none() && !self.items.is_empty() {
+            self.current_index = Some(0);
+        }
+    }
+
+    /// Replaces only unpinned future Wave items when profile shifts significantly.
+    pub fn replace_future_wave_buffer(&mut self, decisions: Vec<DiscoveryDecision>, target_buffer: usize) {
+        self.remove_future_wave_items();
+        self.fill_wave_buffer(decisions, target_buffer);
+    }
+
+    /// Removes ONLY unpinned future Wave items (called on `wave_disable`).
+    pub fn remove_future_wave_items(&mut self) {
+        let after_current = self.current_index.map(|i| i + 1).unwrap_or(0);
+        if after_current >= self.items.len() {
+            return;
+        }
+        let mut kept = self.items[..after_current].to_vec();
+        for item in self.items.drain(after_current..) {
+            if item.origin != QueueItemOrigin::Wave || item.pinned {
+                kept.push(item);
+            }
+        }
+        self.items = kept;
+    }
+
+    /// Pin/move a Wave item when the user manually moves or pins it.
+    pub fn pin_entry(&mut self, entry_id: &str) -> bool {
+        if let Some(entry) = self.items.iter_mut().find(|e| e.entry_id == entry_id) {
+            entry.pinned = true;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Advances playback respecting `RepeatTrack` and `RepeatQueue`.
+    pub fn advance_next(&mut self) -> Option<&QueueEntry> {
+        let curr = self.current_index?;
+        if self.repeat_mode == RepeatMode::RepeatTrack {
+            return self.items.get(curr);
+        }
+        if let Some(played) = self.items.get(curr).cloned() {
+            self.played_history.push(played);
+        }
+        if curr + 1 < self.items.len() {
+            self.current_index = Some(curr + 1);
+            self.items.get(curr + 1)
+        } else if self.repeat_mode == RepeatMode::RepeatQueue && !self.items.is_empty() {
+            self.current_index = Some(0);
+            self.items.get(0)
+        } else {
+            None
+        }
+    }
+
+    /// Moves to previous track using played history without generating new recommendations.
+    pub fn go_previous(&mut self) -> Option<&QueueEntry> {
+        if let Some(curr) = self.current_index {
+            if curr > 0 {
+                self.current_index = Some(curr - 1);
+                return self.items.get(curr - 1);
+            }
+        }
+        self.played_history.last()
+    }
+}

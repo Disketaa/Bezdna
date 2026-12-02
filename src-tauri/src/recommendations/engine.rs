@@ -60,6 +60,7 @@ pub struct RecommendationEngine {
     intelligence: Arc<std::sync::Mutex<crate::recommendations::intelligence::ListeningIntelligenceEngine>>,
     playback_seq: Arc<std::sync::atomic::AtomicU64>,
     active_playback_id: Arc<std::sync::Mutex<Option<String>>>,
+    wave: crate::recommendations::wave::WaveController,
 }
 
 impl RecommendationEngine {
@@ -98,6 +99,8 @@ impl RecommendationEngine {
             .unwrap_or_else(|_| crate::recommendations::intelligence::ListeningIntelligenceEngine::new(intel_cfg)),
         ));
 
+        let wave = crate::recommendations::wave::WaveController::new(db.clone(), Arc::clone(&intelligence), None);
+        wave.attach_radio_queue(queue.clone());
         Self {
             db,
             pool,
@@ -114,6 +117,7 @@ impl RecommendationEngine {
             intelligence,
             playback_seq: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             active_playback_id: Arc::new(std::sync::Mutex::new(None)),
+            wave,
         }
     }
 
@@ -140,6 +144,8 @@ impl RecommendationEngine {
             )
             .unwrap_or_else(|_| crate::recommendations::intelligence::ListeningIntelligenceEngine::new(intel_cfg)),
         ));
+        let wave = crate::recommendations::wave::WaveController::new(db.clone(), Arc::clone(&intelligence), None);
+        wave.attach_radio_queue(queue.clone());
         Self {
             db,
             pool,
@@ -156,6 +162,7 @@ impl RecommendationEngine {
             intelligence,
             playback_seq: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             active_playback_id: Arc::new(std::sync::Mutex::new(None)),
+            wave,
         }
     }
 
@@ -176,6 +183,10 @@ impl RecommendationEngine {
         &self,
     ) -> &Arc<std::sync::Mutex<crate::recommendations::intelligence::ListeningIntelligenceEngine>> {
         &self.intelligence
+    }
+
+    pub fn wave(&self) -> &crate::recommendations::wave::WaveController {
+        &self.wave
     }
 
     pub fn queue(&self) -> &RadioQueue {
@@ -1081,7 +1092,7 @@ impl RecommendationEngine {
 }
 
 
-/// Provider-agnostic Phase 1 Foundation Engine.
+/// Provider-agnostic Foundation Engine.
 ///
 /// Orchestrates `RegisteredProvider` instances using capability flags without
 /// ever calling any specific music provider's HTTP API directly.

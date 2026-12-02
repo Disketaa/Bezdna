@@ -1,4 +1,4 @@
-//! Offline benchmark runner over `MockMusicProvider` and Phase 1 scenarios.
+//! Offline benchmark runner over `MockMusicProvider` and scenarios.
 
 use std::time::Instant;
 
@@ -106,7 +106,7 @@ mod tests {
             assert!(s.candidate_count > 0, "scenario {} returned 0", s.scenario);
             assert!(s.metrics.api_requests_count.unwrap_or(0) >= 1);
             assert!(s.metrics.queue_refill_latency_ms.is_some());
-            // Phase 1 does not fabricate taste/novelty scores
+            // does not fabricate taste/novelty scores
             assert!(s.metrics.novelty.is_none());
         }
     }

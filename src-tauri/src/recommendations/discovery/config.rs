@@ -1,4 +1,4 @@
-//! Configuration for Phase 6 Discovery Engine.
+//! Configuration for Discovery Engine.
 
 use serde::{Deserialize, Serialize};
 

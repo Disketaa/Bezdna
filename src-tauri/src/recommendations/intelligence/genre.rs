@@ -158,7 +158,7 @@ impl GenreProfileSnapshot {
     }
 }
 
-/// Extension point for future external metadata enrichment (disabled in Phase 2).
+/// Extension point for future external metadata enrichment (disabled in ).
 pub trait GenreEnrichmentHook: Send + Sync {
     fn enrich_offline(&self, _track: &TrackIdentity) -> Vec<String> {
         Vec::new()

@@ -1,4 +1,4 @@
-//! Phase 2 Feedback Engine: converts user actions into weighted taste signals.
+//! Feedback Engine: converts user actions into weighted taste signals.
 
 use serde::{Deserialize, Serialize};
 

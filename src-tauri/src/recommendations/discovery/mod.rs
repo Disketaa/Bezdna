@@ -1,4 +1,4 @@
-//! Discovery Engine modules (Phase 6 + Phase 1 FoundationEngine compatibility).
+//! Discovery Engine modules (+ FoundationEngine compatibility).
 
 pub mod artist_graph;
 pub mod confidence;
@@ -18,13 +18,13 @@ pub use familiarity::FamiliarityCategory;
 
 use crate::recommendations::models::{RecommendationCandidate, RecommendationContext};
 
-/// Phase 1 FoundationEngine trait boundary.
+/// FoundationEngine trait boundary.
 pub trait DiscoveryPolicy: Send + Sync {
     fn target_novelty_ratio(&self, context: &RecommendationContext) -> f64;
     fn tag_novelty(&self, candidates: Vec<RecommendationCandidate>) -> Vec<RecommendationCandidate>;
 }
 
-/// Phase 1 baseline discovery policy.
+/// baseline discovery policy.
 #[derive(Debug, Default, Clone)]
 pub struct BaselineDiscoveryPolicy;
 

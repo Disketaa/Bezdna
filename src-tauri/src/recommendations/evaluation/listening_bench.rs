@@ -1,4 +1,4 @@
-//! Phase 2 Offline Benchmark Suite: 10 behavioral & resilience scenarios
+//! Offline Benchmark Suite: 10 behavioral & resilience scenarios
 //! measuring profile update latency, session adaptation, long-term stability,
 //! single-skip impact, deduplication resilience, time-decay accuracy, and
 //! SQLite rebuild time.
@@ -27,7 +27,7 @@ pub struct AffinityPoint {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Phase2ScenarioResult {
+pub struct ListeningScenarioResult {
     pub scenario: String,
     pub events_processed: usize,
     pub update_latency_us: u128,
@@ -37,8 +37,8 @@ pub struct Phase2ScenarioResult {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Phase2BenchmarkReport {
-    pub scenarios: Vec<Phase2ScenarioResult>,
+pub struct ListeningBenchmarkReport {
+    pub scenarios: Vec<ListeningScenarioResult>,
     pub sqlite_rebuild_us: u128,
     pub dedup_resilience_passed: bool,
     pub decay_accuracy_ratio: f64,
@@ -95,7 +95,7 @@ fn ev(
     }
 }
 
-pub fn run_phase2_benchmark_suite() -> Phase2BenchmarkReport {
+pub fn run_listening_benchmark_suite() -> ListeningBenchmarkReport {
     let cfg = RecommendationEngineConfig::default();
     let catalog = offline_catalog_tracks();
     let base_ts: i64 = 1_760_000_000;
@@ -114,7 +114,7 @@ pub fn run_phase2_benchmark_suite() -> Phase2BenchmarkReport {
             let a = engine.artists().artists.get("bzd:artist:mock:cyn-1").unwrap();
             dynamics.push(AffinityPoint { step: i + 1, long_term: a.long_term_affinity, short_term: a.short_term_affinity, session: a.session_affinity });
         }
-        results.push(Phase2ScenarioResult {
+        results.push(ListeningScenarioResult {
             scenario: "1_manual_10_same_artist".into(),
             events_processed: 20,
             update_latency_us: t0.elapsed().as_micros(),
@@ -142,7 +142,7 @@ pub fn run_phase2_benchmark_suite() -> Phase2BenchmarkReport {
             let a = engine.artists().artists.get("bzd:artist:mock:amb-a").unwrap();
             dynamics.push(AffinityPoint { step: i + 1, long_term: a.long_term_affinity, short_term: a.short_term_affinity, session: a.session_affinity });
         }
-        results.push(Phase2ScenarioResult {
+        results.push(ListeningScenarioResult {
             scenario: "2_breakcore_to_ambient_shift".into(),
             events_processed: 15,
             update_latency_us: t0.elapsed().as_micros(),
@@ -165,7 +165,7 @@ pub fn run_phase2_benchmark_suite() -> Phase2BenchmarkReport {
         if let Some(first_artist) = engine.artists().artists.values().next() {
             single_skip_disliked = first_artist.is_disliked();
         }
-        results.push(Phase2ScenarioResult {
+        results.push(ListeningScenarioResult {
             scenario: "3_five_consecutive_skips".into(),
             events_processed: 5,
             update_latency_us: t0.elapsed().as_micros(),
@@ -187,7 +187,7 @@ pub fn run_phase2_benchmark_suite() -> Phase2BenchmarkReport {
             let a = engine.artists().artists.get(&fav.artists[0].id.0).unwrap();
             dynamics.push(AffinityPoint { step: i + 1, long_term: a.long_term_affinity, short_term: a.short_term_affinity, session: a.session_affinity });
         }
-        results.push(Phase2ScenarioResult {
+        results.push(ListeningScenarioResult {
             scenario: "4_repeat_favorite_track".into(),
             events_processed: 6,
             update_latency_us: t0.elapsed().as_micros(),
@@ -211,7 +211,7 @@ pub fn run_phase2_benchmark_suite() -> Phase2BenchmarkReport {
         decay_ratio = if before > 0.0 { decayed / before } else { 0.0 };
         let t0 = Instant::now();
         engine.ingest_event(ev("ret-2", tr, ListeningEventKind::PlaybackEnd, PlaybackOrigin::ManualSearch, after_30d + 10, 0.95, InterruptionReason::None), after_30d + 10);
-        results.push(Phase2ScenarioResult {
+        results.push(ListeningScenarioResult {
             scenario: "5_return_after_30_days".into(),
             events_processed: 2,
             update_latency_us: t0.elapsed().as_micros(),
@@ -232,7 +232,7 @@ pub fn run_phase2_benchmark_suite() -> Phase2BenchmarkReport {
             count += 1;
         }
         engine.recalculate_decay(base_ts);
-        results.push(Phase2ScenarioResult {
+        results.push(ListeningScenarioResult {
             scenario: "6_history_30_and_90_days".into(),
             events_processed: count,
             update_latency_us: t0.elapsed().as_micros(),
@@ -245,7 +245,7 @@ pub fn run_phase2_benchmark_suite() -> Phase2BenchmarkReport {
     // 7. Empty new user
     {
         let engine = ListeningIntelligenceEngine::new(cfg.clone());
-        results.push(Phase2ScenarioResult {
+        results.push(ListeningScenarioResult {
             scenario: "7_empty_new_user".into(),
             events_processed: 0,
             update_latency_us: 0,
@@ -270,7 +270,7 @@ pub fn run_phase2_benchmark_suite() -> Phase2BenchmarkReport {
         dedup_ok = matches!(r_net, EventAcceptResult::IgnoredNonNegativeInterruption)
             && matches!(a1, EventAcceptResult::Accepted { .. })
             && matches!(a2, EventAcceptResult::DuplicateIgnored);
-        results.push(Phase2ScenarioResult {
+        results.push(ListeningScenarioResult {
             scenario: "8_network_error_and_dedup".into(),
             events_processed: 1,
             update_latency_us: t0.elapsed().as_micros(),
@@ -285,7 +285,7 @@ pub fn run_phase2_benchmark_suite() -> Phase2BenchmarkReport {
         let mut engine = ListeningIntelligenceEngine::new(cfg.clone());
         let t0 = Instant::now();
         engine.ingest_event(ev("ma-1", catalog[4].clone(), ListeningEventKind::PlaybackEnd, PlaybackOrigin::ManualSearch, base_ts, 0.95, InterruptionReason::None), base_ts);
-        results.push(Phase2ScenarioResult {
+        results.push(ListeningScenarioResult {
             scenario: "9_multi_artist_track".into(),
             events_processed: 1,
             update_latency_us: t0.elapsed().as_micros(),
@@ -300,7 +300,7 @@ pub fn run_phase2_benchmark_suite() -> Phase2BenchmarkReport {
         let mut engine = ListeningIntelligenceEngine::new(cfg.clone());
         let t0 = Instant::now();
         engine.ingest_event(ev("ng-1", catalog[12].clone(), ListeningEventKind::PlaybackEnd, PlaybackOrigin::ManualSearch, base_ts, 0.95, InterruptionReason::None), base_ts);
-        results.push(Phase2ScenarioResult {
+        results.push(ListeningScenarioResult {
             scenario: "10_missing_genre_metadata".into(),
             events_processed: 1,
             update_latency_us: t0.elapsed().as_micros(),
@@ -319,7 +319,7 @@ pub fn run_phase2_benchmark_suite() -> Phase2BenchmarkReport {
     let _reloaded = ListeningIntelligenceEngine::load_or_rebuild(&db, cfg, base_ts).unwrap();
     let sqlite_rebuild_us = t_rebuild.elapsed().as_micros();
 
-    Phase2BenchmarkReport {
+    ListeningBenchmarkReport {
         scenarios: results,
         sqlite_rebuild_us,
         dedup_resilience_passed: dedup_ok,
@@ -333,10 +333,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn phase2_benchmark_suite_runs_all_10_scenarios() {
-        let report = run_phase2_benchmark_suite();
+    fn listening_benchmark_suite_runs_all_10_scenarios() {
+        let report = run_listening_benchmark_suite();
         println!(
-            "PHASE2_BENCH={}",
+            "LISTENING_BENCH={}",
             serde_json::to_string(&report).unwrap()
         );
         assert_eq!(report.scenarios.len(), 10);

@@ -1,4 +1,4 @@
-//! Configuration & adaptive weights for Phase 4 Ranking Engine.
+//! Configuration & adaptive weights for Ranking Engine.
 
 use serde::{Deserialize, Serialize};
 

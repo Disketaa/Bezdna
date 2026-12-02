@@ -1,4 +1,4 @@
-//! Familiarity classification for Phase 6 Discovery Engine.
+//! Familiarity classification for Discovery Engine.
 //!
 //! Distinguishes user familiarity from track release year: an old track can
 //! still be a brand-new discovery for the user.

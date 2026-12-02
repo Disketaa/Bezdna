@@ -241,4 +241,34 @@ impl RadioQueue {
             regenerating: guard.regenerating,
         }
     }
+
+    /// Synchronizes future unplayed items from `WaveController` into the existing
+    /// playback queue without interrupting the currently playing track.
+    pub fn sync_wave_items(&self, wave_items: Vec<RadioTrackItem>) {
+        let mut guard = self.inner.lock().expect("radio queue lock");
+        let keep_len = guard.current_index.map(|i| i + 1).unwrap_or(0);
+        guard.items.truncate(keep_len);
+        for item in wave_items {
+            if !guard
+                .items
+                .iter()
+                .any(|e| e.canonical_key == item.canonical_key)
+            {
+                guard.items.push(item);
+            }
+        }
+        if guard.current_index.is_none() && !guard.items.is_empty() {
+            guard.current_index = Some(0);
+        }
+        guard.regenerating = false;
+    }
+
+    /// Removes future unplayed Wave items when Wave is disabled.
+    pub fn clear_future_wave_items(&self) {
+        let mut guard = self.inner.lock().expect("radio queue lock");
+        let keep_len = guard.current_index.map(|i| i + 1).unwrap_or(0);
+        guard.items.truncate(keep_len);
+        guard.pending_candidates.clear();
+        guard.regenerating = false;
+    }
 }

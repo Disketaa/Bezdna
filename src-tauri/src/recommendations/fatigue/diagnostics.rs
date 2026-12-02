@@ -1,4 +1,4 @@
-//! Diagnostics for Phase 5 Fatigue Engine.
+//! Diagnostics for Fatigue Engine.
 
 use serde::{Deserialize, Serialize};
 

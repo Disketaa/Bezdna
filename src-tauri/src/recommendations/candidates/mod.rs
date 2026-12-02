@@ -1,4 +1,4 @@
-//! Candidate generation modules (Phase 3 + legacy Wave compatibility).
+//! Candidate generation modules (+ legacy Wave compatibility).
 
 pub mod cache;
 pub mod deduplication;

@@ -1,4 +1,4 @@
-//! Diagnostics & explainability types for Phase 6 Discovery Engine.
+//! Diagnostics & explainability types for Discovery Engine.
 
 use serde::{Deserialize, Serialize};
 

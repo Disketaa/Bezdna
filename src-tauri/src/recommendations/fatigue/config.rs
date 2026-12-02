@@ -1,4 +1,4 @@
-//! Configuration for Phase 5 Fatigue Engine.
+//! Configuration for Fatigue Engine.
 
 use serde::{Deserialize, Serialize};
 

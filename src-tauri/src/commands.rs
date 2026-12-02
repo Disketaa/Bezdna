@@ -725,6 +725,46 @@ pub fn audio_settings_set(
     Ok(clean)
 }
 
+
+#[tauri::command]
+pub async fn wave_enable(
+    state: State<'_, AppState>,
+    seed_track: Option<(String, String)>,
+    seed_genre: Option<String>,
+) -> Result<crate::recommendations::wave::WaveState, AppError> {
+    state.recommendations.queue().cancel_current();
+    Ok(state
+        .recommendations
+        .wave()
+        .enable(seed_track, seed_genre, crate::db::now_epoch())
+        .await)
+}
+
+#[tauri::command]
+pub fn wave_disable(state: State<'_, AppState>) -> crate::recommendations::wave::WaveState {
+    state.recommendations.wave().disable()
+}
+
+#[tauri::command]
+pub fn wave_get_state(state: State<'_, AppState>) -> crate::recommendations::wave::WaveState {
+    state.recommendations.wave().get_state()
+}
+
+#[tauri::command]
+pub fn wave_get_diagnostics(
+    state: State<'_, AppState>,
+) -> crate::recommendations::wave::WaveDiagnostics {
+    state.recommendations.wave().get_diagnostics()
+}
+
+#[tauri::command]
+pub fn wave_update_config(
+    state: State<'_, AppState>,
+    config: crate::recommendations::wave::WaveConfig,
+) -> crate::recommendations::wave::WaveConfig {
+    state.recommendations.wave().update_config(config)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,4 +1,4 @@
-//! Fatigue Engine modules (Phase 5 + Phase 1 FoundationEngine compatibility).
+//! Fatigue Engine modules (+ FoundationEngine compatibility).
 
 pub mod artist;
 pub mod config;
@@ -21,7 +21,7 @@ pub use exposure::ExposureKind;
 
 use crate::recommendations::models::{BezdnaArtistId, BezdnaTrackId, RecommendationCandidate};
 
-/// Phase 1 FoundationEngine trait boundary.
+/// FoundationEngine trait boundary.
 pub trait FatiguePolicy: Send + Sync {
     fn is_track_fatigued(&self, track_id: &BezdnaTrackId) -> bool;
     fn artist_repeat_penalty(&self, artist_id: &BezdnaArtistId) -> f64;
@@ -31,7 +31,7 @@ pub trait FatiguePolicy: Send + Sync {
     ) -> Vec<RecommendationCandidate>;
 }
 
-/// Phase 1 pass-through fatigue policy.
+/// pass-through fatigue policy.
 #[derive(Debug, Default, Clone)]
 pub struct PassthroughFatiguePolicy;
 

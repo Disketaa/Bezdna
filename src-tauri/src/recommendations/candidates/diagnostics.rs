@@ -1,4 +1,4 @@
-//! Diagnostics and source attribution for Phase 3 Candidate Engine.
+//! Diagnostics and source attribution for Candidate Engine.
 
 use serde::{Deserialize, Serialize};
 

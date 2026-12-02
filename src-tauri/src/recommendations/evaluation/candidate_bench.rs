@@ -1,4 +1,4 @@
-//! Phase 3 Offline Candidate Engine Benchmark Suite (12 scenarios).
+//! Offline Candidate Engine Benchmark Suite (12 scenarios).
 
 use std::collections::HashSet;
 use std::sync::atomic::AtomicBool;
@@ -21,7 +21,7 @@ use crate::recommendations::providers::{ProviderCapabilities, RegisteredProvider
 use crate::sources::Track;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Phase3ScenarioReport {
+pub struct CandidateScenarioReport {
     pub scenario: String,
     pub pool_size: usize,
     pub unique_track_count: usize,
@@ -53,8 +53,8 @@ pub struct PoolSampleItem {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Phase3BenchmarkReport {
-    pub scenarios: Vec<Phase3ScenarioReport>,
+pub struct CandidateBenchmarkReport {
+    pub scenarios: Vec<CandidateScenarioReport>,
     pub sample_pool: Vec<PoolSampleItem>,
 }
 
@@ -153,7 +153,7 @@ async fn run_one(
     seed_track: Option<(String, String)>,
     seed_genre: Option<String>,
     now: i64,
-) -> (Phase3ScenarioReport, Vec<PoolSampleItem>) {
+) -> (CandidateScenarioReport, Vec<PoolSampleItem>) {
     let ce = CandidateEngine::new(
         SchedulerConfig {
             target_pool_size: 120,
@@ -259,7 +259,7 @@ async fn run_one(
         })
         .collect();
 
-    let report = Phase3ScenarioReport {
+    let report = CandidateScenarioReport {
         scenario: name.to_string(),
         pool_size: diag.pool_size,
         unique_track_count: diag.unique_track_count,
@@ -283,7 +283,7 @@ async fn run_one(
     (report, sample)
 }
 
-pub async fn run_phase3_benchmark_suite() -> Phase3BenchmarkReport {
+pub async fn run_candidate_benchmark_suite() -> CandidateBenchmarkReport {
     let (tracks, artists) = large_offline_catalog();
     let cfg = RecommendationEngineConfig::default();
     let now: i64 = 1_760_000_000;
@@ -420,7 +420,7 @@ pub async fn run_phase3_benchmark_suite() -> Phase3BenchmarkReport {
         reports.push(r);
     }
 
-    Phase3BenchmarkReport {
+    CandidateBenchmarkReport {
         scenarios: reports,
         sample_pool,
     }
@@ -431,11 +431,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn phase3_candidate_benchmark_runs_all_12_scenarios() {
+    fn candidate_benchmark_runs_all_12_scenarios() {
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let report = rt.block_on(run_phase3_benchmark_suite());
+        let report = rt.block_on(run_candidate_benchmark_suite());
         println!(
-            "PHASE3_BENCH={}",
+            "CANDIDATE_BENCH={}",
             serde_json::to_string(&report).unwrap()
         );
         assert_eq!(report.scenarios.len(), 12);

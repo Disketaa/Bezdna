@@ -1,4 +1,4 @@
-//! Phase 5 Fatigue Engine: adjusts ranked relevance scores for track, artist,
+//! Fatigue Engine: adjusts ranked relevance scores for track, artist,
 //! recording, and exposure fatigue without altering user taste profiles.
 
 use std::collections::{HashSet, VecDeque};

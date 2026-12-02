@@ -1,4 +1,4 @@
-//! Listening Event Pipeline (Phase 2).
+//! Listening Event Pipeline ().
 //!
 //! Captures playback lifecycle, explicit actions, and navigation signals,
 //! deduplicates repeated reports for the same playback, manages 30-minute

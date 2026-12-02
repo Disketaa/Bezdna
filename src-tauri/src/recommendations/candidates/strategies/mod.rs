@@ -1,4 +1,4 @@
-//! Modular Candidate Strategies for Phase 3 Candidate Engine.
+//! Modular Candidate Strategies for Candidate Engine.
 
 pub mod artist_catalog;
 pub mod artist_radio;

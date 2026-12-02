@@ -1,4 +1,4 @@
-//! Candidate Pool data structures for Phase 3 Candidate Engine.
+//! Candidate Pool data structures for Candidate Engine.
 
 use serde::{Deserialize, Serialize};
 

@@ -1,4 +1,4 @@
-//! Phase 2: Listening Intelligence Engine.
+//! Listening Intelligence Engine.
 //!
 //! Models user taste across three independent timescales (Long-term, Short-term,
 //! Session), per-artist intelligence, genre hierarchy, and cold-start stages.

@@ -1,7 +1,7 @@
-//! Phase 6 Discovery Engine: controlled exploration over Fatigue-adjusted
+//! Discovery Engine: controlled exploration over Fatigue-adjusted
 //! recommendations without mutating user taste profiles or bypassing Fatigue.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use crate::recommendations::discovery::artist_graph::DiscoveryArtistGraph;
 use crate::recommendations::discovery::confidence::evaluate_discovery_confidence;
@@ -50,6 +50,7 @@ pub struct DiscoveryEngine {
     graph: DiscoveryArtistGraph,
     exploration: AdaptiveExplorationState,
     progressive: ProgressiveArtistDiscovery,
+    recent_is_discovery: VecDeque<bool>,
 }
 
 impl DiscoveryEngine {
@@ -61,6 +62,7 @@ impl DiscoveryEngine {
             graph,
             exploration,
             progressive: ProgressiveArtistDiscovery::default(),
+            recent_is_discovery: VecDeque::with_capacity(20),
         }
     }
 
@@ -197,21 +199,37 @@ impl DiscoveryEngine {
         let mut new_artist_batch_counts: HashMap<String, usize> = HashMap::new();
         let mut selected = Vec::with_capacity(limit.min(pool.len()));
         let mut diag = DiscoveryDiagnostics::default();
+        let recent_disc = self.recent_is_discovery.iter().filter(|&&d| d).count();
+        let recent_len = self.recent_is_discovery.len();
+        let mut new_artist_slots_used = 0usize;
 
         while selected.len() < limit && !pool.is_empty() {
+            let has_familiar_left = pool.iter().any(|c| {
+                matches!(
+                    c.cat,
+                    FamiliarityCategory::FamiliarTrack | FamiliarityCategory::NewTrackFamiliarArtist
+                )
+            });
+            let total_window = (recent_len + selected.len() + 1) as f64;
+            let disc_so_far = (recent_disc + new_artist_slots_used + 1) as f64;
+            let would_exceed_budget = (disc_so_far / total_window) > self.config.max_exploration_ratio;
             let best_idx = pool
                 .iter()
                 .enumerate()
                 .filter(|(_, c)| {
-                    // Progressive Artist Discovery: do not dump multiple tracks of an
-                    // unadopted new artist in a single batch.
-                    if matches!(
+                    let is_new_art = matches!(
                         c.cat,
                         FamiliarityCategory::RelatedArtist
                             | FamiliarityCategory::NewArtist
                             | FamiliarityCategory::AdjacentGenre
                             | FamiliarityCategory::UnexploredTerritory
-                    ) {
+                    );
+                    if is_new_art && has_familiar_left && would_exceed_budget {
+                        return false;
+                    }
+                    // Progressive Artist Discovery: do not dump multiple tracks of an
+                    // unadopted new artist in a single batch.
+                    if is_new_art {
                         if let Some(aid) = c.item.item.candidate.track.primary_artist_id() {
                             if !self.progressive.adopted_artists.contains(&aid.0)
                                 && new_artist_batch_counts.get(&aid.0).copied().unwrap_or(0) >= 1
@@ -238,13 +256,19 @@ impl DiscoveryEngine {
             let chosen = pool.remove(idx);
             *counts.entry(chosen.bucket).or_insert(0) += 1;
 
-            if matches!(
+            let is_new_chosen = matches!(
                 chosen.cat,
                 FamiliarityCategory::RelatedArtist
                     | FamiliarityCategory::NewArtist
                     | FamiliarityCategory::AdjacentGenre
                     | FamiliarityCategory::UnexploredTerritory
-            ) {
+            );
+            if self.recent_is_discovery.len() >= 20 {
+                self.recent_is_discovery.pop_front();
+            }
+            self.recent_is_discovery.push_back(is_new_chosen);
+            if is_new_chosen {
+                new_artist_slots_used += 1;
                 if let Some(aid) = chosen.item.item.candidate.track.primary_artist_id() {
                     *new_artist_batch_counts.entry(aid.0.clone()).or_insert(0) += 1;
                 }

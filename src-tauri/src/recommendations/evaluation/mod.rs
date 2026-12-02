@@ -2,13 +2,14 @@
 
 pub mod fixtures;
 pub mod metrics;
-pub mod phase2;
-pub mod phase3;
-pub mod phase4;
-pub mod phase5;
-pub mod phase6;
+pub mod listening_bench;
+pub mod candidate_bench;
+pub mod ranking_bench;
+pub mod fatigue_bench;
+pub mod discovery_bench;
 pub mod runner;
 pub mod scenarios;
+pub mod wave_bench;
 
 pub use metrics::BenchmarkMetrics;
 pub use runner::{BenchmarkRunner, BenchmarkSuiteReport, ScenarioReport};

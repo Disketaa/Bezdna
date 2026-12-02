@@ -1,4 +1,4 @@
-//! Filtering & Deduplication for Phase 3 Candidate Pool.
+//! Filtering & Deduplication for Candidate Pool.
 //!
 //! Excludes unavailable tracks, explicitly blocked tracks, invalid/empty IDs,
 //! and exact duplicates while preserving tracks with missing genres and keeping
