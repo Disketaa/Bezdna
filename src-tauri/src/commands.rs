@@ -664,6 +664,44 @@ pub fn recommendation_set_token(
 }
 
 #[tauri::command]
+pub fn listenbrainz_open_page(page: String) -> Result<(), String> {
+    let url = match page.as_str() {
+        "register" => "https://musicbrainz.org/register",
+        "settings" => "https://listenbrainz.org/settings/",
+        _ => return Err("Unknown ListenBrainz page".into()),
+    };
+    open::that(url).map_err(|_| "Could not open the default browser".into())
+}
+
+#[tauri::command]
+pub async fn listenbrainz_validate_token(
+    state: State<'_, AppState>,
+    token: String,
+) -> Result<bool, String> {
+    let token = token.trim();
+    if token.is_empty() || token.len() > 256 || token.chars().any(char::is_control) {
+        return Ok(false);
+    }
+    let response = state
+        .pool
+        .client()
+        .get("https://api.listenbrainz.org/1/validate-token")
+        .header(reqwest::header::AUTHORIZATION, format!("Token {token}"))
+        .send()
+        .await
+        .map_err(|_| "Could not validate the token")?
+        .error_for_status()
+        .map_err(|_| "Could not validate the token")?;
+    let result: serde_json::Value = response
+        .json()
+        .await
+        .map_err(|_| "Could not validate the token")?;
+    result["valid"]
+        .as_bool()
+        .ok_or_else(|| "Could not validate the token".into())
+}
+
+#[tauri::command]
 pub fn audio_settings_get(state: State<'_, AppState>) -> AudioSettings {
     state.engine.loudness_settings.load()
 }

@@ -77,6 +77,10 @@ function show(target: HTMLElement, immediate = false): void {
   else timer = window.setTimeout(reveal, 400);
 }
 
+export function showTooltip(target: HTMLElement): void {
+  show(target, true);
+}
+
 document.addEventListener("pointerover", (event) => {
   if (event.pointerType === "touch" || !(event.target instanceof Element)) return;
   const target = event.target.closest<HTMLElement>("[data-tooltip], [data-shortcut]");

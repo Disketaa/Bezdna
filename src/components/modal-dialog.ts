@@ -61,6 +61,18 @@ export function createModalButton(options: ModalButtonOptions): HTMLButtonElemen
   return button;
 }
 
+export function createModalCloseButton(
+  dialog: ModalDialog,
+  options: Omit<ModalButtonOptions, "label" | "onClick"> = {},
+): HTMLButtonElement {
+  return createModalButton({
+    label: t("close"),
+    shortcut: "Esc",
+    ...options,
+    onClick: () => dialog.close(),
+  });
+}
+
 export class ModalDialog extends Component {
   static observedAttributes = ["open", "heading", "subtitle", "badge", "badge-meta", "icon", "loading"];
 
@@ -110,8 +122,10 @@ export class ModalDialog extends Component {
 
     if (event.key === "Enter" || event.code === "Space") {
       event.preventDefault();
-      const primary = this.footerContainer?.querySelector<HTMLButtonElement>(".modal-dialog__btn--primary");
+      const primary = this.panelEl?.querySelector<HTMLButtonElement>(".modal-dialog__btn--primary");
       if (target instanceof HTMLButtonElement && this.panelEl?.contains(target)) {
+        target.click();
+      } else if (target instanceof HTMLAnchorElement && this.panelEl?.contains(target)) {
         target.click();
       } else if (primary) {
         if (!primary.disabled) primary.click();
@@ -266,6 +280,7 @@ export class ModalDialog extends Component {
       const label = t("close");
       this.closeBtn.setAttribute("aria-label", label);
       this.closeBtn.dataset.tooltip = label;
+      this.closeBtn.dataset.shortcut = "Esc";
     }
   }
 

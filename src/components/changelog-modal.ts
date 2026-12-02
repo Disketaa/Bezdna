@@ -6,10 +6,10 @@ import trashUrl from "../assets/icons/trash.svg?url";
 import xUrl from "../assets/icons/x.svg?url";
 import { Component } from "../core/component";
 import { getLanguage, t } from "../core/i18n";
-import { animateHeightFrom, animatePageTransition, animateRiseIn } from "../core/page-transition";
+import { animateHeightFrom, animatePageTransition } from "../core/page-transition";
 import { APP_VERSION, formatDisplayVersion } from "../core/version";
-import { createModalButton, ModalDialog } from "./modal-dialog";
-import "../styles/glint.css";
+import { animateModalReveal, createModalHero, createModalSectionHeader, prefersReducedMotion } from "./modal-content";
+import { createModalButton, createModalCloseButton, ModalDialog } from "./modal-dialog";
 import "./changelog-modal.css";
 
 interface ChangelogRelease {
@@ -60,10 +60,6 @@ function writeCachedReleases(releases: ChangelogRelease[], localPublishedAt?: st
   } catch {
     // ignore storage quota errors
   }
-}
-
-function prefersReducedMotion(): boolean {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 export interface ChangelogSection {
@@ -597,67 +593,30 @@ export class ChangelogModal extends Component {
       this.dialog.removeAttribute("badge-meta");
     }
 
-    const hero = document.createElement("div");
-    hero.className = "changelog-modal__hero";
-
     const screenshotUrl = this.content.screenshotUrl ?? release?.screenshotUrl ?? DEFAULT_SCREENSHOT_URL;
-    if (screenshotUrl) {
-      const img = document.createElement("img");
-      img.className = "changelog-modal__hero-img";
-      img.src = screenshotUrl;
-      img.alt = this.content.screenshotTitle ?? t("changelogTitle");
-      if (!img.complete) {
-        hero.classList.add("cover-loading");
-        const finishLoad = (loaded: boolean): void => {
-          const prevHeroHeight = hero.isConnected ? hero.getBoundingClientRect().height : 0;
-          hero.classList.remove("cover-loading");
-          if (loaded) {
-            if (prevHeroHeight > 0) animateHeightFrom(hero, prevHeroHeight, 240);
-            animateRiseIn(img, 8, 240);
-          }
-        };
-        img.addEventListener("load", () => finishLoad(true), { once: true });
-        img.addEventListener("error", () => finishLoad(false), { once: true });
-      }
-      hero.appendChild(img);
-    }
+    const hero = createModalHero(screenshotUrl, this.content.screenshotTitle ?? t("changelogTitle"));
 
     const sectionsContainer = document.createElement("div");
-    sectionsContainer.className = "changelog-modal__sections";
+    sectionsContainer.className = "modal-sections";
 
     for (const section of this.content.sections ?? getSections(entry)) {
       if (!section.items.length) continue;
 
       const sectionEl = document.createElement("section");
-      sectionEl.className = "changelog-modal__section";
+      sectionEl.className = "modal-section";
 
-      const divider = document.createElement("div");
-      divider.className = section.danger
-        ? "section-divider section-divider--left section-divider--danger"
-        : "section-divider section-divider--left";
-      if (section.icon) {
-        const iconEl = document.createElement("span");
-        iconEl.className = section.iconRotate
-          ? "changelog-modal__section-icon mask-icon changelog-modal__section-icon--plus"
-          : "changelog-modal__section-icon mask-icon";
-        iconEl.setAttribute("aria-hidden", "true");
-        const mask = `url("${section.icon}")`;
-        iconEl.style.maskImage = mask;
-        iconEl.style.webkitMaskImage = mask;
-        divider.appendChild(iconEl);
-      }
-      const titleEl = document.createElement("span");
-      titleEl.className = "glint-text";
-      titleEl.textContent = section.title;
-      titleEl.dataset.text = section.title;
-      titleEl.style.setProperty("--glint-index", String(sectionsContainer.childElementCount));
-      divider.appendChild(titleEl);
+      const divider = createModalSectionHeader({
+        title: section.title,
+        icon: section.icon,
+        iconRotate: section.iconRotate,
+        danger: section.danger,
+        glintIndex: sectionsContainer.childElementCount,
+      });
 
       const list = document.createElement("ol");
-      list.className = "changelog-modal__list";
+      list.className = "modal-numbered-list";
       for (const itemText of section.items) {
         const li = document.createElement("li");
-        li.className = "changelog-modal__item";
         const textEl = document.createElement("span");
         renderHighlightedText(textEl, itemText);
         li.appendChild(textEl);
@@ -668,15 +627,13 @@ export class ChangelogModal extends Component {
       sectionsContainer.appendChild(sectionEl);
     }
 
-    const closeBtn = createModalButton({
-      label: t("close"),
+    const closeBtn = createModalCloseButton(this.dialog, {
       variant: "primary",
       shortcut: "Esc | Enter | Space",
-      onClick: () => this.close(),
     });
 
     const page = document.createElement("div");
-    page.className = "changelog-modal__page";
+    page.className = "modal-page";
     page.append(hero, sectionsContainer);
     const dir = this.transitionDir;
     this.transitionDir = 0;
@@ -686,22 +643,16 @@ export class ChangelogModal extends Component {
     this.bodyAnimation = null;
     this.dialog.setBody(page);
     if (body) body.scrollTop = 0;
-    if (!prefersReducedMotion()) {
-      animateRiseIn(this.dialog.querySelector<HTMLElement>(".modal-dialog__title"), 6, 220);
-      animateRiseIn(this.dialog.querySelector<HTMLElement>(".modal-dialog__meta"), 6, 220, 35);
-      if (dir !== 0) {
-        const anim = prevHeight > 0 ? animateHeightFrom(body, prevHeight, 220) : null;
-        if (anim) {
-          this.bodyAnimation = anim;
-          anim.addEventListener("finish", () => {
-            if (this.bodyAnimation === anim) this.bodyAnimation = null;
-          }, { once: true });
-        }
-        animatePageTransition(page, dir);
+    animateModalReveal(this.dialog, sectionsContainer.children);
+    if (!prefersReducedMotion() && dir !== 0) {
+      const anim = prevHeight > 0 ? animateHeightFrom(body, prevHeight, 220) : null;
+      if (anim) {
+        this.bodyAnimation = anim;
+        anim.addEventListener("finish", () => {
+          if (this.bodyAnimation === anim) this.bodyAnimation = null;
+        }, { once: true });
       }
-      Array.from(sectionsContainer.children).forEach((section, index) => {
-        animateRiseIn(section as HTMLElement, 8, 240, index * 35);
-      });
+      animatePageTransition(page, dir);
     }
     if ((this.releases.length > 1 || this.loadingRemote) && release) {
       const nav = this.createVersionSwitcher();

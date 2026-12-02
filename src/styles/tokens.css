@@ -88,6 +88,7 @@
   --color-mica: #202232;
   --color-acrylic: color-mix(in srgb, var(--color-interaction) 10%, #282a3b);
   --color-hairline: color-mix(in srgb, var(--color-interaction) 14%, #3c3e52);
+  --color-divider: color-mix(in srgb, var(--color-hairline) 50%, transparent);
   --color-interaction: #cebafa;
   --color-primary: #f4f1fc;
   --color-secondary: color-mix(in srgb, var(--color-interaction) 18%, #a6a6bc);

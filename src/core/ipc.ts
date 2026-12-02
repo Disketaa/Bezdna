@@ -234,6 +234,8 @@ export const player = {
   yandexAuthStatus: () => invoke<YandexAuthStatus>("yandex_auth_status"),
   yandexAuthOpenBrowser: () => invoke<void>("yandex_auth_open_browser"),
   yandexAuthDisconnect: () => invoke<YandexAuthStatus>("yandex_auth_disconnect"),
+  listenBrainzOpenPage: (page: "register" | "settings") => invoke<void>("listenbrainz_open_page", { page }),
+  listenBrainzValidateToken: (token: string) => invoke<boolean>("listenbrainz_validate_token", { token }),
   search: (query: string, limit: number) =>
     invoke<Track[]>("search", { query, limit }),
   searchStream: (query: string, searchId: string) =>

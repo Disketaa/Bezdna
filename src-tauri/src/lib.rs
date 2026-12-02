@@ -182,6 +182,8 @@ pub fn run() {
             auth::yandex_auth_status,
             auth::yandex_auth_open_browser,
             auth::yandex_auth_disconnect,
+            commands::listenbrainz_open_page,
+            commands::listenbrainz_validate_token,
             commands::search,
             commands::search_stream,
             commands::search_artist_popular,
