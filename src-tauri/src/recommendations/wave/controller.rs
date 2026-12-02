@@ -11,7 +11,9 @@ use crate::recommendations::candidates::pool::CandidatePool;
 use crate::recommendations::candidates::{CandidateEngine, SchedulerConfig};
 use crate::recommendations::discovery::diagnostics::DiscoveryRejectionReason;
 use crate::recommendations::discovery::{DiscoveryConfig, DiscoveryEngine, FamiliarityCategory};
-use crate::recommendations::enrich::{GenreEnricher, ResolvedGenre};
+use crate::recommendations::enrich::{
+    has_microgenre, needs_enrichment, GenreEnricher, ResolvedGenre,
+};
 use crate::recommendations::fatigue::config::FatigueConfig;
 use crate::recommendations::fatigue::{ExposureKind, FatigueEngine};
 use crate::recommendations::intelligence::genre::classify_genre;
@@ -38,7 +40,7 @@ use crate::recommendations::wave::state::{RepeatMode, SessionAnchor, WaveSeedCon
 /// genres for the current anchor. Deliberately weaker than a real listen so a
 /// lookup cannot outweigh playback behaviour.
 const ENRICHMENT_GENRE_WEIGHT: f64 = 0.25;
-const MAX_CANDIDATE_GENRE_LOOKUPS: usize = 4;
+const MAX_CANDIDATE_GENRE_LOOKUPS: usize = 5;
 const CANDIDATE_GENRE_LOOKUP_CONCURRENCY: usize = 2;
 
 fn needs_pool_refill(state: &WaveState, pool_size: usize, threshold: usize) -> bool {
@@ -175,13 +177,17 @@ fn apply_resolved_metadata(
     if resolved.genres.is_empty() {
         return;
     }
-    track.genres = resolved.genres.clone();
+    // A broad provider label must not erase a more precise existing genre.
+    let would_downgrade = has_microgenre(&track.genres) && !has_microgenre(&resolved.genres);
+    if !would_downgrade {
+        track.genres = resolved.genres.clone();
+        track.genre_source = Some(resolved.source.clone());
+        track.genre_source_level = None;
+        track.genre_confidence = resolved.confidence;
+    }
     if track.tags.is_empty() && !resolved.tags.is_empty() {
         track.tags = resolved.tags.clone();
     }
-    track.genre_source = Some(resolved.source.clone());
-    track.genre_source_level = None;
-    track.genre_confidence = resolved.confidence;
 }
 
 fn ranking_context_for_seed(seed: &WaveSeedContext) -> RankingContext {
@@ -569,7 +575,19 @@ impl WaveController {
         g.last_refill_at = None;
         g.last_refill_yield = 0;
         let before = g.queue.items.clone();
-        g.queue.remove_future_wave_items();
+        // Drop every Wave-sourced entry so candidates from a previous anchor
+        // revision cannot leak into the new context. Manual/Playlist/Album entries
+        // and the played history are preserved. The current track is dropped too
+        // when it is a Wave item from the old context; otherwise a subsequent
+        // `next`/`take_buffered_track` would resurrect a stale candidate.
+        g.queue
+            .items
+            .retain(|item| item.origin != QueueItemOrigin::Wave);
+        if let Some(idx) = g.queue.current_index {
+            if idx >= g.queue.items.len() {
+                g.queue.current_index = None;
+            }
+        }
         let mut len = before.len();
         for (index, entry) in before.iter().enumerate().rev() {
             if !g.queue.items.iter().any(|e| e.entry_id == entry.entry_id) {
@@ -1041,8 +1059,13 @@ impl WaveController {
                 item.track.duration_ms,
                 None,
             ) {
-                cached_keys.insert(key);
                 apply_resolved_metadata(&mut item.track, &resolved);
+                // Only a cached result that is already specific enough should
+                // suppress the network lookup. A cached broad/weak result still
+                // leaves the candidate eligible for refinement.
+                if !needs_enrichment(&item.track) {
+                    cached_keys.insert(key);
+                }
             }
         }
 
@@ -1058,7 +1081,7 @@ impl WaveController {
             .rank(pool, snap, &ranking_context_for_seed(seed));
         let candidates: Vec<_> = ranked
             .into_iter()
-            .filter(|item| item.candidate.track.genres.is_empty())
+            .filter(|item| needs_enrichment(&item.candidate.track))
             .filter(|item| {
                 !cached_keys.contains(&item.candidate.track.canonical_key)
                     && item.candidate.playable
@@ -2711,6 +2734,100 @@ mod tests {
         assert!(queue.future_wave_count() > 0);
     }
 
+    /// Test: metadata that arrives after the initial buffer was ranked must
+    /// update the candidate and cause the future buffer to be re-ranked.
+    #[test]
+    fn late_candidate_genre_updates_future_buffer() {
+        let wave = controller();
+        let anchor = track(
+            "test:anchor",
+            "Anchor Artist",
+            "Anchor Track",
+            &["Breakcore"],
+        );
+        wave.set_seed_context(WaveSeedContext::from_track(Some(&anchor)));
+
+        {
+            let mut g = wave.inner.lock().unwrap();
+            g.state = WaveState::Active;
+            g.queue.items.push(QueueEntry {
+                entry_id: "current".into(),
+                track: identity("test:current", "Manual", "Current", &[]),
+                origin: QueueItemOrigin::Manual,
+                pinned: true,
+                stage: TrackLifecycleStage::Buffered,
+                discovery: None,
+            });
+            g.queue.current_index = Some(0);
+            g.pool
+                .items
+                .push(candidate("test:late", "Late Track", &["house"]));
+            // The candidate exists before its genre is resolved, so the future
+            // buffer cannot choose it yet.
+            assert_eq!(g.queue.future_wave_count(), 0);
+        }
+
+        let result = wave.apply_enrichment(
+            &EnrichmentContext {
+                track_id: Some("test:late".into()),
+                playback_id: None,
+                revision: Some(wave.anchor_revision()),
+            },
+            "Candidate Artist",
+            "Late Track",
+            &resolved(&["Breakcore"]),
+            2,
+        );
+
+        assert!(!result.stale);
+        assert!(!result.seed_updated);
+        assert_eq!(result.pool_updated, 1);
+        let g = wave.inner.lock().unwrap();
+        assert!(g.queue.future_wave_count() > 0);
+        assert!(g.queue.items.iter().any(|entry| {
+            entry.entry_id != "current"
+                && entry.track.genres.iter().any(|genre| genre == "Breakcore")
+        }));
+    }
+
+    /// A failed ListenBrainz lookup yields an empty `ResolvedGenre`. Applying
+    /// it must be a no-op and must not interrupt playback.
+    #[test]
+    fn listenbrainz_enrichment_failure_does_not_stop_playback() {
+        let wave = controller();
+        let anchor = track("test:anchor", "Anchor Artist", "Anchor Track", &[]);
+        wave.set_seed_context(WaveSeedContext::from_track(Some(&anchor)));
+
+        let failed = ResolvedGenre {
+            genres: Vec::new(),
+            tags: Vec::new(),
+            source: "unknown".into(),
+            confidence: None,
+            recording_mbid: None,
+        };
+        let result = wave.apply_enrichment(
+            &EnrichmentContext {
+                track_id: Some(anchor.id.clone()),
+                playback_id: None,
+                revision: Some(wave.anchor_revision()),
+            },
+            &anchor.artist,
+            &anchor.title,
+            &failed,
+            1,
+        );
+        assert!(!result.stale);
+        assert!(!result.seed_updated);
+
+        let accepted = wave
+            .try_on_playback_event(playback_event("pb-after-error", &anchor), None, 2)
+            .unwrap();
+        assert!(matches!(
+            accepted,
+            crate::recommendations::listening::EventAcceptResult::Accepted { .. }
+        ));
+    }
+
     #[test]
     fn enrichment_without_revision_does_not_change_context() {
         let wave = controller();
@@ -3001,5 +3118,75 @@ mod tests {
                 .iter()
                 .any(|entry| entry.entry_id == "stale-breakcore"));
         }
+    }
+
+    /// Regression test: clearing the queue and starting a new track via search
+    /// must remove ALL Wave items from the buffer (including the current track
+    /// when it is a Wave item from the previous anchor), so that pressing Next
+    /// cannot resurrect a candidate from the old anchor revision.
+    #[test]
+    fn context_switch_removes_all_wave_items_including_current() {
+        let wave = controller();
+        let anchor = track(
+            "test:anchor",
+            "Anchor Artist",
+            "Anchor Track",
+            &["Breakcore"],
+        );
+        wave.set_seed_context(WaveSeedContext::from_track(Some(&anchor)));
+        let first_revision = wave.anchor_revision();
+
+        // Simulate the old context: the current track is a Wave item from the
+        // previous anchor, with another Wave item queued after it.
+        {
+            let mut g = wave.inner.lock().unwrap();
+            g.state = WaveState::Active;
+            g.queue.items.push(QueueEntry {
+                entry_id: "old-current".into(),
+                track: identity(
+                    "test:old-current",
+                    "Old Artist",
+                    "Old Track",
+                    &["Breakcore"],
+                ),
+                origin: QueueItemOrigin::Wave,
+                pinned: false,
+                stage: TrackLifecycleStage::Buffered,
+                discovery: None,
+            });
+            g.queue.items.push(QueueEntry {
+                entry_id: "old-future".into(),
+                track: identity(
+                    "test:old-future",
+                    "Old Artist 2",
+                    "Old Track 2",
+                    &["Breakcore"],
+                ),
+                origin: QueueItemOrigin::Wave,
+                pinned: false,
+                stage: TrackLifecycleStage::Buffered,
+                discovery: None,
+            });
+            g.queue.current_index = Some(0);
+            assert_eq!(g.queue.items.len(), 2);
+            assert_eq!(g.queue.current_index, Some(0));
+        }
+
+        // Switch context to a new anchor (as `wave_set_seed` does from search).
+        wave.set_seed_context(WaveSeedContext {
+            genre: Some("Ambient".into()),
+            genres: vec!["Ambient".into()],
+            ..WaveSeedContext::default()
+        });
+
+        let g = wave.inner.lock().unwrap();
+        // All Wave items must be gone, including the current one.
+        assert_eq!(g.queue.items.len(), 0);
+        assert_eq!(g.queue.current_index, None);
+        assert!(g.pool.items.is_empty());
+        // Anchor revision must have advanced.
+        assert!(wave.anchor_revision() > first_revision);
+        let anchor = wave.session_anchor().expect("ambient anchor");
+        assert_eq!(anchor.genres, vec!["Ambient".to_string()]);
     }
 }

@@ -1006,23 +1006,25 @@ impl RecommendationProvider for ListenBrainzClient {
         let mut known_mbid: Option<String> = None;
         let mut lb_tags = Vec::new();
         let mut lb_source = "listenbrainz";
-        if let Some((rec_mbid, _, _, _, lb_duration, tags, source)) =
+        if let Some((Some(id), _, _, _, lb_duration, tags, source)) =
             self.lookup_lb_metadata(artist, title, true, cancel).await
         {
-            if let Some(id) = rec_mbid {
-                known_mbid = Some(id);
-                if tags_have_compatible_duration(duration_ms, lb_duration) {
-                    if !tags.is_empty() {
-                        return Ok(Some(ProviderGenreMeta {
-                            recording_mbid: known_mbid,
-                            duration_ms: lb_duration,
-                            tags,
-                            source,
-                        }));
-                    }
-                    lb_tags = tags;
-                    lb_source = source;
+            known_mbid = Some(id);
+            if tags_have_compatible_duration(duration_ms, lb_duration) && !tags.is_empty() {
+                // Recording- and release-group-level tags are specific
+                // enough to trust immediately. Artist-level tags are a
+                // weak fallback: keep them, but still ask MusicBrainz
+                // for a more precise recording-level genre.
+                if source != "listenbrainz_artist" {
+                    return Ok(Some(ProviderGenreMeta {
+                        recording_mbid: known_mbid,
+                        duration_ms: lb_duration,
+                        tags,
+                        source,
+                    }));
                 }
+                lb_tags = tags;
+                lb_source = source;
             }
         }
 
@@ -1093,10 +1095,6 @@ impl RecommendationProvider for ListenBrainzClient {
 
         let mut tags = extract_mb_genres_and_tags(&lookup_val);
         let mut source = "musicbrainz";
-        if !lb_tags.is_empty() {
-            tags = lb_tags;
-            source = lb_source;
-        }
         let artist_mbid = lookup_val
             .get("artist-credit")
             .and_then(|v| v.as_array())
@@ -1132,6 +1130,13 @@ impl RecommendationProvider for ListenBrainzClient {
                     source = "musicbrainz_artist";
                 }
             }
+        }
+
+        // Only use weakly-attributed ListenBrainz artist tags when neither the
+        // recording nor the MusicBrainz artist supplied anything better.
+        if tags.is_empty() && !lb_tags.is_empty() {
+            tags = lb_tags;
+            source = lb_source;
         }
 
         Ok(Some(ProviderGenreMeta {
@@ -1585,6 +1590,43 @@ mod tests {
             assert_eq!(result.tags, vec!["trip hop"]);
             assert_eq!(result.source, "listenbrainz_release_group");
         }
+    }
+
+    #[test]
+    fn weak_listenbrainz_artist_tags_do_not_mask_recording_genres() {
+        let url = spawn_mock_server(vec![
+            (
+                200,
+                "".into(),
+                r#"{"recording_mbid":"rec-1","artist_credit_name":"Artist","recording_name":"Track","recording_length":192000,"metadata":{"tag":{"recording":[],"release_group":[],"artist":[{"count":7,"tag":"electronic"}]}}}"#.into(),
+            ),
+            (
+                200,
+                "".into(),
+                r#"{"id":"rec-1","title":"Track","length":192000,"genres":[{"name":"breakcore"}],"tags":[],"artist-credit":[{"name":"Artist","artist":{"id":"artist-1","name":"Artist"}}]}"#.into(),
+            ),
+        ]);
+        let db = Database::open_in_memory().unwrap();
+        let pool = HttpPool::new().unwrap();
+        let client = ListenBrainzClient::new(
+            &pool,
+            ListenBrainzConfig {
+                api_url: url.clone(),
+                musicbrainz_url: url,
+                ..Default::default()
+            },
+            Some("test-token".into()),
+            ResponseCache::new(db, 3600),
+        );
+        let cancel = Arc::new(AtomicBool::new(false));
+
+        let result = pool
+            .runtime()
+            .block_on(client.genre_metadata("Artist", "Track", Some(192_000), &cancel))
+            .unwrap()
+            .unwrap();
+        assert_eq!(result.tags, vec!["breakcore".to_string()]);
+        assert_eq!(result.source, "musicbrainz");
     }
 
     #[test]

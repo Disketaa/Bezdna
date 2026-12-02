@@ -13,7 +13,11 @@ use tokio::sync::Mutex as AsyncMutex;
 
 use crate::db::{now_epoch, Database};
 use crate::genre::normalize_genres;
+use crate::recommendations::intelligence::genre::{classify_genre, GenreLevel};
+use crate::recommendations::models::TrackIdentity;
+use crate::recommendations::ranking::features::genre_source_confidence;
 use crate::recommendations::types::RecommendationProvider;
+use crate::sources::GenreSourceLevel;
 
 const POSITIVE_TTL_SECS: i64 = 60 * 60 * 24 * 30; // 30 days
 const NEGATIVE_TTL_SECS: i64 = 60 * 60 * 12; // 12 hours
@@ -41,6 +45,49 @@ impl ResolvedGenre {
             recording_mbid: None,
         }
     }
+}
+
+/// Returns `true` when the list contains at least one recognized microgenre.
+///
+/// Broad categories (e.g. `Electronic`) and unmapped labels do not count: they
+/// are not specific enough to drive a contextual genre comparison.
+pub fn has_microgenre(genres: &[String]) -> bool {
+    genres
+        .iter()
+        .filter_map(|genre| classify_genre(genre))
+        .any(|classified| classified.level == GenreLevel::Micro)
+}
+
+/// Decides whether genre metadata is too weak for contextual comparison.
+///
+/// A candidate needs enrichment when it has no genres, only broad categories,
+/// or genres that come exclusively from a weak source (artist-level metadata or
+/// an explicit low confidence). Reliable microgenres are left alone.
+pub fn genres_need_enrichment(
+    genres: &[String],
+    source_level: Option<GenreSourceLevel>,
+    source: Option<&str>,
+    confidence: Option<f64>,
+) -> bool {
+    let normalized = normalize_genres(genres.iter().cloned());
+    if normalized.is_empty() {
+        return true;
+    }
+    if !has_microgenre(&normalized) {
+        return true;
+    }
+    genre_source_confidence(source_level, source, confidence) < 0.5
+}
+
+/// Candidate-level helper used by the Wave controller before selecting tracks
+/// for asynchronous metadata refinement.
+pub fn needs_enrichment(track: &TrackIdentity) -> bool {
+    genres_need_enrichment(
+        &track.genres,
+        track.genre_source_level,
+        track.genre_source.as_deref(),
+        track.genre_confidence,
+    )
 }
 
 #[derive(Clone)]
@@ -238,9 +285,16 @@ impl GenreEnricher {
         if let Some((meta_mbid, meta_tags, meta_source, _)) = provider_meta {
             let normalized = normalize_genres(meta_tags.iter().cloned());
             if !normalized.is_empty() {
-                genres = normalized;
-                source = meta_source;
-                confidence = Some(0.8);
+                // Never trade an exact microgenre for a broad category. A
+                // provider may only return "Electronic" for a track we already
+                // know is Breakcore; keeping the specific genre is strictly
+                // more useful for contextual ranking.
+                let downgrade = has_microgenre(&genres) && !has_microgenre(&normalized);
+                if !downgrade {
+                    genres = normalized;
+                    source = meta_source;
+                    confidence = Some(0.8);
+                }
             }
             if resolved_mbid.is_none() {
                 resolved_mbid = meta_mbid;
@@ -903,6 +957,89 @@ mod tests {
                 ])
             );
             assert!(enricher.get_cached(&key).is_none());
+        });
+    }
+
+    fn candidate_track(
+        genres: &[&str],
+        source: Option<&str>,
+        level: Option<GenreSourceLevel>,
+        confidence: Option<f64>,
+    ) -> TrackIdentity {
+        let mut track = crate::recommendations::evaluation::fixtures::offline_catalog_tracks()
+            .into_iter()
+            .next()
+            .expect("fixture track");
+        track.genres = genres.iter().map(|genre| genre.to_string()).collect();
+        track.genre_source = source.map(str::to_string);
+        track.genre_source_level = level;
+        track.genre_confidence = confidence;
+        track
+    }
+
+    #[test]
+    fn broad_electronic_candidate_needs_enrichment() {
+        let track = candidate_track(
+            &["Electronic"],
+            Some("musicbrainz"),
+            Some(GenreSourceLevel::Track),
+            Some(1.0),
+        );
+        assert!(needs_enrichment(&track));
+    }
+
+    #[test]
+    fn reliable_breakcore_candidate_does_not_need_enrichment() {
+        let track = candidate_track(
+            &["Breakcore"],
+            Some("musicbrainz"),
+            Some(GenreSourceLevel::Track),
+            Some(1.0),
+        );
+        assert!(!needs_enrichment(&track));
+    }
+
+    #[test]
+    fn weak_source_microgenre_still_needs_enrichment() {
+        let track = candidate_track(
+            &["Breakcore"],
+            Some("musicbrainz_artist"),
+            Some(GenreSourceLevel::Artist),
+            Some(0.9),
+        );
+        assert!(needs_enrichment(&track));
+    }
+
+    #[test]
+    fn missing_genres_need_enrichment() {
+        assert!(needs_enrichment(&candidate_track(&[], None, None, None)));
+    }
+
+    #[test]
+    fn broad_provider_genres_do_not_replace_existing_microgenre() {
+        let pool = HttpPool::new().unwrap();
+        pool.runtime().block_on(async {
+            let enricher = GenreEnricher::new(Database::open_in_memory().unwrap());
+            let provider = StubProvider {
+                meta: Some(meta(&["electronic"])),
+                fail: false,
+            };
+            let cancel = Arc::new(AtomicBool::new(false));
+            let resolved = enricher
+                .resolve(
+                    &provider,
+                    "C418",
+                    "Sweden",
+                    Some(192_000),
+                    Some("soundcloud"),
+                    &["Breakcore".to_string()],
+                    &[],
+                    Some("mbid-1"),
+                    &cancel,
+                )
+                .await;
+            assert_eq!(resolved.genres, vec!["Breakcore".to_string()]);
+            assert_eq!(resolved.source, "soundcloud");
         });
     }
 
