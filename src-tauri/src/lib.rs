@@ -156,6 +156,33 @@ pub fn run() {
                 config.clone(),
                 Arc::clone(&source),
             );
+            let detailed_trace_enabled = matches!(
+                config
+                    .general
+                    .log_level
+                    .trim()
+                    .to_ascii_lowercase()
+                    .as_str(),
+                "debug" | "trace"
+            ) || tracing::enabled!(
+                target: "recommendations::trace",
+                tracing::Level::DEBUG
+            );
+            if detailed_trace_enabled {
+                match config::Config::dive_trace_path() {
+                    Some(path) => {
+                        if let Err(error) = recommendations.wave().enable_detailed_trace(path) {
+                            tracing::warn!(%error, "failed to enable detailed Wave trace");
+                        } else {
+                            tracing::info!(
+                                path = ?config::Config::dive_trace_path(),
+                                "detailed Wave trace enabled"
+                            );
+                        }
+                    }
+                    None => tracing::warn!("could not resolve detailed Wave trace directory"),
+                }
+            }
             if config.sources.yandex_enabled {
                 let ym_prov = Arc::new(
                     recommendations::providers::yandex::YandexRecommendationProvider::new(
@@ -256,6 +283,7 @@ pub fn run() {
             commands::playback_queue_replace,
             commands::wave_get_diagnostics,
             commands::wave_export_trace,
+            commands::wave_export_dive_trace,
             commands::wave_update_config,
             commands::audio_settings_get,
             commands::audio_settings_set,

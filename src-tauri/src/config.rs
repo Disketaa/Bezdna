@@ -296,6 +296,10 @@ impl Config {
         Self::project_dirs().map(|dirs| dirs.data_local_dir().join("bezdna.db"))
     }
 
+    pub fn dive_trace_path() -> Option<PathBuf> {
+        Self::project_dirs().map(|dirs| dirs.data_local_dir().join("logs").join("dive-trace.jsonl"))
+    }
+
     pub fn load() -> Self {
         let Some(path) = Self::config_path() else {
             tracing::warn!("could not resolve config directory; using defaults");

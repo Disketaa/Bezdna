@@ -347,34 +347,16 @@ npm run build
 
 ## Этап 9 — Diagnostics (Задача 9)
 
-**Файлы:** `recommendations/trace.rs`, `wave/diagnostics.rs`, `candidates/diagnostics.rs`, `ranking/explanation.rs`
+**Файлы:** `recommendations/trace.rs`, `recommendations/wave/controller.rs`, `recommendations/discovery/*`, `config.rs`, `commands.rs`, `lib.rs`
 
-- [ ] Для каждого выбранного кандидата писать:
-  - [ ] Anchor Track;
-  - [ ] Anchor Artists;
-  - [ ] Anchor Genres;
-  - [ ] Anchor Revision;
-  - [ ] Candidate Genres;
-  - [ ] Genre Match;
-  - [ ] Context Compatibility;
-  - [ ] Original Relevance;
-  - [ ] Fatigue Penalty;
-  - [ ] Discovery Category;
-  - [ ] Candidate Origin;
-  - [ ] Reason (accepted/rejected);
-  - [ ] Fallback state.
-- [ ] Формат близкий к примеру:
-  ```text
-  Candidate: Artist — Track
-  Anchor: Video Game / Soundtrack
-  GenreMatch: Unknown
-  ContextCompatibility: 0.72
-  Origin: TrackRadio
-  Decision: Accepted
-  Reason: Confirmed relationship to anchor track
-  ```
-- [ ] Не писать секреты и OAuth-токены.
-- [ ] Тест сериализации трассы (без секретов).
+- [x] Краткие решения, выбранные треки, ошибки источников и refill-события выводятся через существующий `tracing` в stderr/терминал с префиксами `[DIVE]`, `[ACCEPT]`, `[REJECT]`, `[REFILL]`.
+- [x] Подробная JSONL-трасса хранится в `<data_local_dir>/logs/dive-trace.jsonl`; включается при `general.log_level = "debug"` или соответствующем `RUST_LOG`.
+- [x] Записываются принятые и отклонённые кандидаты: Anchor Track/Artists/Genres, Anchor Revision, Candidate Genres, Genre Match, Context Compatibility, Original Relevance, Fatigue Penalty, Discovery Category, Origin, Decision/Reason и fallback state.
+- [x] Запись асинхронная через ограниченную неблокирующую очередь; при переполнении предупреждение выводится через `tracing`.
+- [x] Ротация ограничена пятью файлами по 10 МБ каждый.
+- [x] Добавлена IPC-команда `wave_export_dive_trace` для экспорта JSONL; отдельный диагностический интерфейс не создавался.
+- [x] Поля трассы закрыты и типизированы; внешние текстовые значения проходят `safe_text`, ошибки провайдера сохраняются только как имена источников, токены и URL не записываются.
+- [x] Добавлены тесты JSONL-сериализации, ротации/лимита размера и отбрасывания секретных метаданных; запуск — в этапе 10.
 
 **Готово когда:** по трассе можно объяснить каждое решение.
 
@@ -524,5 +506,5 @@ npm run build
 | 6 Context Gate | ✅ реализован (2026-12-02; Tests F/H ждут этапа 10) |
 | 7 Replenishment | ✅ реализован (2026-12-02; Test I ждёт этапа 10) |
 | 8 Genre Radio validation | ✅ реализован; Test J ждёт этапа 10 |
-| 9 Diagnostics | ⬜ не начат |
+| 9 Diagnostics | ✅ реализован; тесты ждут этапа 10 |
 | 10 Tests D/E + финал | ⬜ не начат |

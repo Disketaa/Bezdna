@@ -6,6 +6,12 @@
 //! Expiration is enforced on access, not by a background deletion task.
 
 use std::collections::VecDeque;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
+use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
@@ -13,6 +19,10 @@ use serde::Serialize;
 const MAX_EVENTS: usize = 10_000;
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 const MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+const JSONL_QUEUE_CAPACITY: usize = 4096;
+const JSONL_MAX_FILES: usize = 5;
+const JSONL_MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
+static JSONL_QUEUE_WARNED: AtomicBool = AtomicBool::new(false);
 
 /// Hard limits apply even when larger values are requested.
 #[derive(Debug, Clone, Copy)]
@@ -66,6 +76,22 @@ impl GenerationId {
 }
 
 impl Default for GenerationId {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct SessionId([u8; 16]);
+
+impl SessionId {
+    pub fn new() -> Self {
+        Self(*uuid::Uuid::new_v4().as_bytes())
+    }
+}
+
+impl Default for SessionId {
     fn default() -> Self {
         Self::new()
     }
@@ -180,6 +206,14 @@ pub enum QueueOperation {
     Clear,
 }
 
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RefillState {
+    Started,
+    Completed,
+    Failed,
+}
+
 /// Candidate ordinals are local to the generation; ranks and positions are zero-based.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -208,6 +242,13 @@ pub enum TraceDetail {
         queue_len_before: u32,
         queue_len_after: u32,
     },
+    Refill {
+        state: RefillState,
+        pool_size: u32,
+        buffer_size: u32,
+        candidate_count: u32,
+        failed_sources: Vec<String>,
+    },
     SeedData {
         track_id: Option<String>,
         track_label: Option<String>,
@@ -228,6 +269,9 @@ pub enum TraceDetail {
 #[derive(Debug, Clone, Serialize)]
 pub struct CandidateTraceData {
     pub candidate_ordinal: u32,
+    pub anchor_track: Option<String>,
+    pub anchor_artists: Vec<String>,
+    pub anchor_genres: Vec<String>,
     pub track_id: Option<String>,
     pub title: Option<String>,
     pub artists: Vec<String>,
@@ -249,9 +293,33 @@ pub struct CandidateTraceData {
     pub source: crate::recommendations::models::CandidateSourceKind,
     pub source_rank: u32,
     pub playable: bool,
+    pub context_compatibility: f64,
+    pub genre_match: Option<crate::recommendations::ranking::GenreMatch>,
+    pub original_relevance: Option<f64>,
+    pub discovery_category: Option<crate::recommendations::discovery::FamiliarityCategory>,
+    pub decision: Option<CandidateTraceDecision>,
     pub ranking: Option<RankingData>,
     pub fatigue: Option<FatigueData>,
     pub discovery: Option<DiscoveryData>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CandidateTraceDecision {
+    pub accepted: bool,
+    pub reason: CandidateDecisionReason,
+    pub fallback_state: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CandidateDecisionReason {
+    DiscoverySelected,
+    Unavailable,
+    UserDislike,
+    Cooldown,
+    ContextGate,
+    RelevanceFloor,
+    BufferLimit,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -346,7 +414,9 @@ pub fn safe_text(value: &str) -> Option<String> {
 /// Counts and durations must not encode identifiers or secrets.
 #[derive(Debug, Clone, Serialize)]
 pub struct TraceEvent {
+    pub session_id: SessionId,
     pub generation_id: GenerationId,
+    pub anchor_revision: u64,
     pub playback_id: Option<PlaybackId>,
     pub stage: TraceStage,
     pub outcome: TraceOutcome,
@@ -356,10 +426,45 @@ pub struct TraceEvent {
     pub detail: Option<TraceDetail>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct RecordedEvent {
-    timestamp_unix_secs: u64,
+    timestamp_unix_ms: u64,
     event: TraceEvent,
+}
+
+enum JsonlCommand {
+    Event(RecordedEvent),
+    Flush(SyncSender<io::Result<()>>),
+}
+
+struct JsonlSink {
+    sender: SyncSender<JsonlCommand>,
+    path: PathBuf,
+}
+
+#[derive(Clone)]
+pub struct JsonlTraceExport {
+    sender: SyncSender<JsonlCommand>,
+    path: PathBuf,
+}
+
+impl JsonlTraceExport {
+    pub fn export(&self) -> io::Result<String> {
+        let (reply, result) = sync_channel(1);
+        self.sender
+            .send(JsonlCommand::Flush(reply))
+            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "trace writer stopped"))?;
+        result.recv_timeout(Duration::from_secs(5)).map_err(|_| {
+            io::Error::new(io::ErrorKind::TimedOut, "trace writer flush timed out")
+        })??;
+
+        let mut output = String::new();
+        for index in (1..JSONL_MAX_FILES).rev() {
+            append_jsonl_file(&mut output, &rotated_path(&self.path, index))?;
+        }
+        append_jsonl_file(&mut output, &self.path)?;
+        Ok(output)
+    }
 }
 
 struct Entry {
@@ -368,11 +473,12 @@ struct Entry {
     event: RecordedEvent,
 }
 
-/// Local, non-persistent trace buffer. Synchronization, if needed, belongs to the caller.
+/// Bounded in-memory trace with an optional asynchronous JSONL sink.
 pub struct RecommendationTrace {
     limits: TraceLimits,
     events: VecDeque<Entry>,
     bytes: usize,
+    jsonl: Option<JsonlSink>,
 }
 
 impl RecommendationTrace {
@@ -386,26 +492,52 @@ impl RecommendationTrace {
             },
             events: VecDeque::new(),
             bytes: 0,
+            jsonl: None,
         }
+    }
+
+    pub fn enable_jsonl(&mut self, path: PathBuf) -> io::Result<()> {
+        let parent = path.parent().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "trace path has no parent directory",
+            )
+        })?;
+        fs::create_dir_all(parent)?;
+        OpenOptions::new().create(true).append(true).open(&path)?;
+
+        let (sender, receiver) = sync_channel(JSONL_QUEUE_CAPACITY);
+        let writer_path = path.clone();
+        thread::Builder::new()
+            .name("wave-dive-trace".to_string())
+            .spawn(move || {
+                if let Err(error) = write_jsonl(writer_path, receiver) {
+                    tracing::error!(
+                        target: "recommendations::trace",
+                        %error,
+                        "Wave JSONL trace writer stopped"
+                    );
+                }
+            })?;
+        self.jsonl = Some(JsonlSink { sender, path });
+        Ok(())
     }
 
     /// Returns false if the event cannot be retained under the configured limits.
     pub fn record(&mut self, event: TraceEvent) -> bool {
         let now = Instant::now();
-        let timestamp = SystemTime::now()
+        let timestamp_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
-            .as_secs();
-        self.record_at(event, now, timestamp)
+            .as_millis()
+            .min(u64::MAX as u128) as u64;
+        self.record_at(event, now, timestamp_ms)
     }
 
-    fn record_at(&mut self, event: TraceEvent, now: Instant, timestamp: u64) -> bool {
+    fn record_at(&mut self, event: TraceEvent, now: Instant, timestamp_ms: u64) -> bool {
         self.prune(now);
-        if self.limits.max_events == 0 || self.limits.max_age.is_zero() {
-            return false;
-        }
         let event = RecordedEvent {
-            timestamp_unix_secs: timestamp,
+            timestamp_unix_ms: timestamp_ms,
             event,
         };
         // The closed schema contains only bounded, typed values.
@@ -413,6 +545,22 @@ impl RecommendationTrace {
             Ok(json) => json.len(),
             Err(_) => return false,
         };
+        if let Some(sink) = &self.jsonl {
+            match sink.sender.try_send(JsonlCommand::Event(event.clone())) {
+                Ok(()) => {}
+                Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => {
+                    if !JSONL_QUEUE_WARNED.swap(true, Ordering::Relaxed) {
+                        tracing::warn!(
+                            target: "recommendations::trace",
+                            "Wave JSONL trace writer is unavailable or behind; diagnostic events may be dropped"
+                        );
+                    }
+                }
+            }
+        }
+        if self.limits.max_events == 0 || self.limits.max_age.is_zero() {
+            return false;
+        }
         if json_bytes > self.limits.max_bytes {
             return false;
         }
@@ -440,8 +588,26 @@ impl RecommendationTrace {
             events: Vec<&'a RecordedEvent>,
         }
         serde_json::to_string(&Export {
-            version: 3,
+            version: 4,
             events: self.events.iter().map(|entry| &entry.event).collect(),
+        })
+    }
+
+    /// Flush and export the current and rotated JSONL files oldest first.
+    pub fn export_jsonl(&self) -> io::Result<String> {
+        self.jsonl_exporter()?.export()
+    }
+
+    pub fn jsonl_exporter(&self) -> io::Result<JsonlTraceExport> {
+        let sink = self.jsonl.as_ref().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                "detailed Wave tracing is not enabled",
+            )
+        })?;
+        Ok(JsonlTraceExport {
+            sender: sink.sender.clone(),
+            path: sink.path.clone(),
         })
     }
 
@@ -466,6 +632,91 @@ impl RecommendationTrace {
     }
 }
 
+fn append_jsonl_file(output: &mut String, path: &Path) -> io::Result<()> {
+    match fs::read_to_string(path) {
+        Ok(contents) => {
+            if !output.is_empty() && !output.ends_with('\n') {
+                output.push('\n');
+            }
+            output.push_str(&contents);
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    Ok(())
+}
+
+fn rotated_path(path: &Path, index: usize) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(format!(".{index}"));
+    PathBuf::from(name)
+}
+
+fn rotate_jsonl_files(path: &Path) -> io::Result<()> {
+    let oldest = rotated_path(path, JSONL_MAX_FILES - 1);
+    if oldest.exists() {
+        fs::remove_file(oldest)?;
+    }
+    for index in (1..JSONL_MAX_FILES - 1).rev() {
+        let from = rotated_path(path, index);
+        if from.exists() {
+            fs::rename(from, rotated_path(path, index + 1))?;
+        }
+    }
+    if path.exists() {
+        fs::rename(path, rotated_path(path, 1))?;
+    }
+    Ok(())
+}
+
+fn jsonl_file_would_exceed_limit(file_bytes: u64, next_record_bytes: u64) -> bool {
+    file_bytes.saturating_add(next_record_bytes) > JSONL_MAX_FILE_BYTES
+}
+
+fn write_jsonl(path: PathBuf, receiver: Receiver<JsonlCommand>) -> io::Result<()> {
+    let parent = path.parent().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "trace path has no parent directory",
+        )
+    })?;
+    fs::create_dir_all(parent)?;
+    if fs::metadata(&path)
+        .map(|metadata| metadata.len() >= JSONL_MAX_FILE_BYTES)
+        .unwrap_or(false)
+    {
+        rotate_jsonl_files(&path)?;
+    }
+    let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
+    let mut bytes = file.metadata()?.len();
+
+    while let Ok(command) = receiver.recv() {
+        match command {
+            JsonlCommand::Event(event) => {
+                let mut line = serde_json::to_vec(&event)
+                    .map_err(|error| io::Error::other(error.to_string()))?;
+                line.push(b'\n');
+                if line.len() as u64 > JSONL_MAX_FILE_BYTES {
+                    continue;
+                }
+                if jsonl_file_would_exceed_limit(bytes, line.len() as u64) {
+                    file.flush()?;
+                    drop(file);
+                    rotate_jsonl_files(&path)?;
+                    file = OpenOptions::new().create(true).append(true).open(&path)?;
+                    bytes = 0;
+                }
+                file.write_all(&line)?;
+                bytes += line.len() as u64;
+            }
+            JsonlCommand::Flush(reply) => {
+                let _ = reply.send(file.flush());
+            }
+        }
+    }
+    file.flush()
+}
+
 impl Default for RecommendationTrace {
     fn default() -> Self {
         Self::new(TraceLimits::default())
@@ -478,7 +729,9 @@ mod tests {
 
     fn event(count: u32) -> TraceEvent {
         TraceEvent {
+            session_id: SessionId([2; 16]),
             generation_id: GenerationId([1; 16]),
+            anchor_revision: 3,
             playback_id: None,
             stage: TraceStage::Candidates,
             outcome: TraceOutcome::Completed,
@@ -504,20 +757,21 @@ mod tests {
         assert!(trace.record(event(2)));
         assert!(trace.record(event(3)));
         let json: serde_json::Value = serde_json::from_str(&trace.export_json().unwrap()).unwrap();
-        assert_eq!(json["version"], 3);
+        assert_eq!(json["version"], 4);
         let events = json["events"].as_array().unwrap();
         assert_eq!(events.len(), 2);
         assert_eq!(events[0]["event"]["input_count"], 2);
         assert_eq!(events[1]["event"]["stage"], "candidates");
         assert_eq!(events[1].as_object().unwrap().len(), 2);
-        assert_eq!(events[1]["event"].as_object().unwrap().len(), 8);
+        assert_eq!(events[1]["event"].as_object().unwrap().len(), 10);
+        assert_eq!(events[1]["event"]["anchor_revision"], 3);
     }
 
     #[test]
     fn evicts_by_serialized_size_and_rejects_oversized_event() {
         let now = Instant::now();
         let size = serde_json::to_vec(&RecordedEvent {
-            timestamp_unix_secs: 1,
+            timestamp_unix_ms: 1,
             event: event(1),
         })
         .unwrap()
@@ -688,5 +942,81 @@ mod tests {
             assert!(safe_text(value).is_none());
         }
         assert_eq!(safe_text("Artist - Track"), Some("Artist - Track".into()));
+    }
+
+    #[test]
+    fn serialized_trace_does_not_contain_rejected_secret_metadata() {
+        let mut trace = RecommendationTrace::new(limits());
+        let mut item = event(1);
+        item.detail = Some(TraceDetail::SeedData {
+            track_id: safe_text("ym:12345"),
+            track_label: safe_text("token=private-value"),
+            artist_ids: vec![],
+            genre: safe_text("Breakcore"),
+            genres: vec![],
+        });
+        assert!(trace.record(item));
+        let json = trace.export_json().unwrap();
+        assert!(json.contains("ym:12345"));
+        assert!(!json.contains("private-value"));
+        assert!(!json.contains("token"));
+    }
+
+    #[test]
+    fn rotation_keeps_only_the_configured_file_count() {
+        let directory = std::env::temp_dir().join(format!("bezdna-trace-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("dive-trace.jsonl");
+
+        for generation in 0..7 {
+            fs::write(&path, generation.to_string()).unwrap();
+            rotate_jsonl_files(&path).unwrap();
+        }
+        fs::write(&path, "current").unwrap();
+
+        assert_eq!(fs::read_to_string(rotated_path(&path, 1)).unwrap(), "6");
+        assert_eq!(fs::read_to_string(rotated_path(&path, 4)).unwrap(), "3");
+        assert!(!rotated_path(&path, JSONL_MAX_FILES).exists());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "current");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn jsonl_rotation_threshold_is_ten_megabytes() {
+        assert!(!jsonl_file_would_exceed_limit(
+            JSONL_MAX_FILE_BYTES - 64,
+            64
+        ));
+        assert!(jsonl_file_would_exceed_limit(JSONL_MAX_FILE_BYTES - 63, 64));
+    }
+
+    #[test]
+    fn asynchronous_writer_emits_one_json_object_per_line() {
+        let directory = std::env::temp_dir().join(format!("bezdna-trace-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("dive-trace.jsonl");
+        let (sender, receiver) = sync_channel(4);
+        let writer_path = path.clone();
+        let writer = thread::spawn(move || write_jsonl(writer_path, receiver).unwrap());
+
+        sender
+            .send(JsonlCommand::Event(RecordedEvent {
+                timestamp_unix_ms: 123,
+                event: event(7),
+            }))
+            .unwrap();
+        let (reply, result) = sync_channel(1);
+        sender.send(JsonlCommand::Flush(reply)).unwrap();
+        result.recv().unwrap().unwrap();
+        drop(sender);
+        writer.join().unwrap();
+
+        let contents = fs::read_to_string(&path).unwrap();
+        assert_eq!(contents.lines().count(), 1);
+        let json: serde_json::Value = serde_json::from_str(contents.trim()).unwrap();
+        assert_eq!(json["timestamp_unix_ms"], 123);
+        assert_eq!(json["event"]["session_id"][0], 2);
+        assert_eq!(json["event"]["generation_id"][0], 1);
+        fs::remove_dir_all(directory).unwrap();
     }
 }

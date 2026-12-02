@@ -949,6 +949,15 @@ pub fn wave_export_trace(state: State<'_, AppState>) -> Result<String, AppError>
 }
 
 #[tauri::command]
+pub fn wave_export_dive_trace(state: State<'_, AppState>) -> Result<String, AppError> {
+    state
+        .recommendations
+        .wave()
+        .export_detailed_trace_jsonl()
+        .map_err(AppError::from)
+}
+
+#[tauri::command]
 pub fn wave_update_config(
     state: State<'_, AppState>,
     config: crate::recommendations::wave::WaveConfig,

@@ -7,7 +7,8 @@ use crate::recommendations::discovery::artist_graph::DiscoveryArtistGraph;
 use crate::recommendations::discovery::confidence::evaluate_discovery_confidence;
 use crate::recommendations::discovery::config::DiscoveryConfig;
 use crate::recommendations::discovery::diagnostics::{
-    DiscoveryDecision, DiscoveryDiagnostics, DiscoveryReason,
+    DiscoveryDecision, DiscoveryDiagnostics, DiscoveryReason, DiscoveryRejection,
+    DiscoveryRejectionReason,
 };
 use crate::recommendations::discovery::exploration::AdaptiveExplorationState;
 use crate::recommendations::discovery::familiarity::{classify_familiarity, FamiliarityCategory};
@@ -23,6 +24,7 @@ use crate::recommendations::ranking::scoring::ContextCompatibility;
 
 pub struct DiscoveryResult {
     pub decisions: Vec<DiscoveryDecision>,
+    pub rejections: Vec<DiscoveryRejection>,
     pub diagnostics: DiscoveryDiagnostics,
 }
 
@@ -337,6 +339,7 @@ impl DiscoveryEngine {
             fallback_tier: FallbackTier,
         }
 
+        let mut rejections = Vec::new();
         let mut pool: Vec<ScoredCand> = fatigue_res
             .items
             .into_iter()
@@ -350,13 +353,21 @@ impl DiscoveryEngine {
                 let explicit_preference = snap
                     .liked_tracks
                     .contains_key(&item.item.candidate.track.canonical_key);
-                let context_tier = context_selection_tier(
+                let Some(context_tier) = context_selection_tier(
                     &item.item.breakdown.context_compatibility,
                     cat,
                     explicit_preference,
                     anchor_is_informative,
                     &self.config,
-                )?;
+                ) else {
+                    rejections.push(DiscoveryRejection {
+                        item,
+                        category: cat,
+                        reason: DiscoveryRejectionReason::ContextGate,
+                        fallback_state: Some("context_gate".into()),
+                    });
+                    return None;
+                };
                 let has_origin = |kind| {
                     item.item.candidate.primary_origin.source_kind == kind
                         || item
@@ -384,6 +395,12 @@ impl DiscoveryEngine {
                     &self.config,
                 );
                 if !conf_res.passes_relevance_floor {
+                    rejections.push(DiscoveryRejection {
+                        item,
+                        category: cat,
+                        reason: DiscoveryRejectionReason::RelevanceFloor,
+                        fallback_state: Some(format!("{fallback_tier:?}")),
+                    });
                     return None;
                 }
                 let prog_boost = item
@@ -407,6 +424,7 @@ impl DiscoveryEngine {
                 })
             })
             .collect();
+        let eligible_count = pool.len();
 
         let target_for = |b: QuotaBucket| -> f64 {
             let share = match b {
@@ -547,13 +565,21 @@ impl DiscoveryEngine {
                 item: chosen.item,
                 category: chosen.cat,
                 reason,
+                fallback_state: format!("{:?}", chosen.fallback_tier),
                 confidence: chosen.conf,
                 exploration_mode: self.exploration.mode,
                 novelty: chosen.novelty,
                 explanation,
             });
         }
+        rejections.extend(pool.into_iter().map(|candidate| DiscoveryRejection {
+            item: candidate.item,
+            category: candidate.cat,
+            reason: DiscoveryRejectionReason::BufferLimit,
+            fallback_state: Some(format!("{:?}", candidate.fallback_tier)),
+        }));
 
+        diag.eligible_count = eligible_count;
         diag.selected_count = selected.len();
         let new_disc = diag.related_artist_count
             + diag.new_artist_count
@@ -568,6 +594,7 @@ impl DiscoveryEngine {
 
         DiscoveryResult {
             decisions: selected,
+            rejections,
             diagnostics: diag,
         }
     }

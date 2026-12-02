@@ -9,6 +9,7 @@ use crate::db::Database;
 use crate::recommendations::candidates::expansion::ArtistExpansionConfig;
 use crate::recommendations::candidates::pool::CandidatePool;
 use crate::recommendations::candidates::{CandidateEngine, SchedulerConfig};
+use crate::recommendations::discovery::diagnostics::DiscoveryRejectionReason;
 use crate::recommendations::discovery::{DiscoveryConfig, DiscoveryEngine, FamiliarityCategory};
 use crate::recommendations::enrich::ResolvedGenre;
 use crate::recommendations::fatigue::config::FatigueConfig;
@@ -19,7 +20,8 @@ use crate::recommendations::listening::{EventAcceptResult, RichListeningEvent};
 use crate::recommendations::providers::RegisteredProvider;
 use crate::recommendations::ranking::{BezdnaRankingEngine, RankingContext, RankingV2Config};
 use crate::recommendations::trace::{
-    self, GenerationId, TraceDetail, TraceEvent, TraceOutcome, TraceStage,
+    self, CandidateDecisionReason, CandidateTraceDecision, GenerationId, SessionId, TraceDetail,
+    TraceEvent, TraceOutcome, TraceStage,
 };
 use crate::recommendations::types::canonical_track_key;
 use crate::recommendations::wave::buffer::{QueueEntry, QueueItemOrigin, UnifiedQueue};
@@ -38,6 +40,91 @@ const ENRICHMENT_GENRE_WEIGHT: f64 = 0.25;
 
 fn needs_pool_refill(state: &WaveState, pool_size: usize, threshold: usize) -> bool {
     matches!(state, WaveState::Degraded) || pool_size < threshold
+}
+
+fn safe_log_text(value: &str) -> String {
+    trace::safe_text(value).unwrap_or_else(|| "[redacted]".to_string())
+}
+
+fn genre_match_label(value: Option<crate::recommendations::ranking::GenreMatch>) -> String {
+    value
+        .map(|genre_match| format!("{genre_match:?}"))
+        .unwrap_or_else(|| "Unknown".to_string())
+}
+
+fn decision_reason_label(reason: CandidateDecisionReason) -> &'static str {
+    match reason {
+        CandidateDecisionReason::DiscoverySelected => "discovery_selected",
+        CandidateDecisionReason::Unavailable => "unavailable",
+        CandidateDecisionReason::UserDislike => "user_dislike",
+        CandidateDecisionReason::Cooldown => "cooldown",
+        CandidateDecisionReason::ContextGate => "context_gate",
+        CandidateDecisionReason::RelevanceFloor => "relevance_floor",
+        CandidateDecisionReason::BufferLimit => "buffer_limit",
+    }
+}
+
+fn classify_source_error(error: &str) -> &'static str {
+    let error = error.to_ascii_lowercase();
+    if error.contains("401") || error.contains("unauthorized") || error.contains("auth") {
+        "authentication"
+    } else if error.contains("429") || error.contains("rate limit") {
+        "rate_limited"
+    } else if error.contains("timeout") || error.contains("timed out") {
+        "timeout"
+    } else {
+        "provider_error"
+    }
+}
+
+fn log_candidate_accept(
+    decision: &crate::recommendations::discovery::diagnostics::DiscoveryDecision,
+) {
+    let ranked = &decision.item.item;
+    let candidate = &ranked.candidate;
+    tracing::info!(
+        target: "dive",
+        "[ACCEPT] {} — {} | Context: {:.2} | Genre: {} | Fatigue: {:.2} | Origin: {:?}",
+        safe_log_text(candidate.track.primary_artist_name()),
+        safe_log_text(&candidate.track.title),
+        ranked.breakdown.context_compatibility.score,
+        genre_match_label(ranked.breakdown.context_compatibility.genre_match.clone()),
+        decision.item.fatigue.total_fatigue_penalty,
+        candidate.primary_origin.source_kind
+    );
+}
+
+fn log_candidate_rejection(
+    item: &crate::recommendations::ranking::RankedPoolItem,
+    reason: CandidateDecisionReason,
+    fatigue_penalty: Option<f64>,
+) {
+    let candidate = &item.candidate;
+    let fatigue = fatigue_penalty
+        .map(|penalty| format!("{penalty:.2}"))
+        .unwrap_or_else(|| "-".to_string());
+    tracing::info!(
+        target: "dive",
+        "[REJECT] {} — {} | Context: {:.2} | Genre: {} | Fatigue: {} | Reason: {}",
+        safe_log_text(candidate.track.primary_artist_name()),
+        safe_log_text(&candidate.track.title),
+        item.breakdown.context_compatibility.score,
+        genre_match_label(item.breakdown.context_compatibility.genre_match.clone()),
+        fatigue,
+        decision_reason_label(reason)
+    );
+}
+
+fn log_anchor(seed: &WaveSeedContext, revision: u64) {
+    let anchor = seed
+        .track
+        .as_ref()
+        .map(|track| safe_log_text(&track.label))
+        .or_else(|| seed.artist_name.as_deref().map(safe_log_text))
+        .or_else(|| seed.genres.first().map(|genre| safe_log_text(genre)))
+        .or_else(|| seed.genre.as_deref().map(safe_log_text))
+        .unwrap_or_else(|| "none".to_string());
+    tracing::info!(target: "dive", "[DIVE] Anchor: {anchor} | Revision: {revision}");
 }
 
 /// Freshness token carried through an asynchronous genre lookup.
@@ -99,6 +186,7 @@ struct WaveInner {
     last_refill_at: Option<i64>,
     last_refill_yield: usize,
     shown_keys: HashSet<String>,
+    trace_session_id: SessionId,
     trace_generation: Option<GenerationId>,
     trace_ordinals: HashMap<String, u32>,
     /// Incremented only when the explicit anchor changes. Used to discard
@@ -176,6 +264,7 @@ impl WaveController {
                 last_refill_at: None,
                 last_refill_yield: 0,
                 shown_keys: HashSet::new(),
+                trace_session_id: SessionId::new(),
                 trace_generation: None,
                 trace_ordinals: HashMap::new(),
                 anchor_revision: 0,
@@ -324,6 +413,22 @@ impl WaveController {
         self.trace.lock().expect("wave trace lock").export_json()
     }
 
+    pub fn enable_detailed_trace(&self, path: std::path::PathBuf) -> std::io::Result<()> {
+        self.trace
+            .lock()
+            .map_err(|_| std::io::Error::other("wave trace lock poisoned"))?
+            .enable_jsonl(path)
+    }
+
+    pub fn export_detailed_trace_jsonl(&self) -> std::io::Result<String> {
+        let exporter = self
+            .trace
+            .lock()
+            .map_err(|_| std::io::Error::other("wave trace lock poisoned"))?
+            .jsonl_exporter()?;
+        exporter.export()
+    }
+
     fn invalidate_locked(&self, g: &mut WaveInner) {
         g.lifecycle.cancel_active();
         g.pool.items.clear();
@@ -395,6 +500,7 @@ impl WaveController {
             self.invalidate_locked(&mut g);
             g.seed = next;
             Self::update_anchor_locked(&mut g, crate::db::now_epoch());
+            log_anchor(&g.seed, g.anchor_revision);
         }
     }
 
@@ -433,6 +539,7 @@ impl WaveController {
                 Self::update_anchor_locked(&mut g, now);
             }
             let (gen_id, cancel) = g.lifecycle.begin_generation();
+            g.trace_session_id = SessionId::new();
             g.trace_generation = Some(GenerationId::new());
             g.trace_ordinals.clear();
             g.config.use_infinite_wave = true;
@@ -440,6 +547,7 @@ impl WaveController {
             (gen_id, cancel, g.config.clone(), g.seed.clone())
         };
 
+        log_anchor(&seed, self.anchor_revision());
         self.refill_pool_internal(seed, gen_id, cancel, cfg, now)
             .await;
         self.get_state()
@@ -495,12 +603,42 @@ impl WaveController {
         cfg: WaveConfig,
         now: i64,
     ) {
+        tracing::info!(
+            target: "dive",
+            "[REFILL] Generation {gen_id} started"
+        );
+        {
+            let g = self.inner.lock().expect("wave lock");
+            self.trace_event(
+                &g,
+                TraceStage::Candidates,
+                TraceDetail::Refill {
+                    state: trace::RefillState::Started,
+                    pool_size: g.pool.items.len().min(u32::MAX as usize) as u32,
+                    buffer_size: g.queue.future_wave_count().min(u32::MAX as usize) as u32,
+                    candidate_count: 0,
+                    failed_sources: Vec::new(),
+                },
+            );
+        }
         let provider_opt = self.provider.read().ok().and_then(|g| g.clone());
         let Some(provider) = provider_opt else {
+            tracing::error!(target: "dive", "[DIVE] No active recommendation provider");
             let mut g = self.inner.lock().expect("wave lock");
             if g.lifecycle.is_current(gen_id) {
                 g.state = WaveState::Error("no active music provider".into());
             }
+            self.trace_event(
+                &g,
+                TraceStage::Candidates,
+                TraceDetail::Refill {
+                    state: trace::RefillState::Failed,
+                    pool_size: g.pool.items.len().min(u32::MAX as usize) as u32,
+                    buffer_size: g.queue.future_wave_count().min(u32::MAX as usize) as u32,
+                    candidate_count: 0,
+                    failed_sources: vec!["provider_unavailable".into()],
+                },
+            );
             return;
         };
 
@@ -560,6 +698,29 @@ impl WaveController {
             g.lifecycle.record_stale_discarded();
             return;
         };
+        let failed_sources: Vec<String> = out
+            .diagnostics
+            .contributions
+            .iter()
+            .filter(|contribution| contribution.error.is_some())
+            .filter_map(|contribution| {
+                let source = trace::safe_text(&contribution.strategy)?;
+                let kind = classify_source_error(contribution.error.as_deref()?);
+                Some(format!("{source}:{kind}"))
+            })
+            .take(32)
+            .collect();
+        for contribution in &out.diagnostics.contributions {
+            if let Some(error) = &contribution.error {
+                tracing::warn!(
+                    target: "dive",
+                    "[DIVE] Candidate source failed: {} ({})",
+                    safe_log_text(&contribution.strategy),
+                    classify_source_error(error)
+                );
+            }
+        }
+        let candidate_count = out.pool.items.len().min(u32::MAX as usize) as u32;
 
         let mut g = self.inner.lock().expect("wave lock");
         if !g.lifecycle.is_current(out.generation_id) || matches!(g.state, WaveState::Disabled) {
@@ -572,7 +733,9 @@ impl WaveController {
                 ProfileSummary, TraceDetail, TraceEvent, TraceOutcome, TraceStage,
             };
             trace.record(TraceEvent {
+                session_id: g.trace_session_id,
                 generation_id: g.trace_generation.expect("active trace generation"),
+                anchor_revision: g.anchor_revision,
                 playback_id: None,
                 stage: TraceStage::Candidates,
                 outcome: if out.pool.items.is_empty() {
@@ -596,7 +759,9 @@ impl WaveController {
                 }),
             });
             trace.record(TraceEvent {
+                session_id: g.trace_session_id,
                 generation_id: g.trace_generation.expect("active trace generation"),
+                anchor_revision: g.anchor_revision,
                 playback_id: None,
                 stage: TraceStage::Candidates,
                 outcome: TraceOutcome::Completed,
@@ -641,6 +806,17 @@ impl WaveController {
         }
 
         self.refresh_buffer_locked(&mut g, &snap, now);
+        self.trace_event(
+            &g,
+            TraceStage::Candidates,
+            TraceDetail::Refill {
+                state: trace::RefillState::Completed,
+                pool_size: g.pool.items.len().min(u32::MAX as usize) as u32,
+                buffer_size: g.queue.future_wave_count().min(u32::MAX as usize) as u32,
+                candidate_count,
+                failed_sources,
+            },
+        );
         let _ = WavePersistence::save(
             &self.db,
             &WavePersistedState {
@@ -702,6 +878,11 @@ impl WaveController {
             ..RankingContext::default()
         };
         let ranked = self.ranking_engine.rank(&g.pool, snap, &ranking_ctx);
+        let pool_size = ranked.len();
+        let ranked_keys: Vec<String> = ranked
+            .iter()
+            .map(|item| item.candidate.track.canonical_key.clone())
+            .collect();
         let ranks: HashMap<_, _> = ranked
             .iter()
             .enumerate()
@@ -712,26 +893,44 @@ impl WaveController {
                 )
             })
             .collect();
+        let mut logged_rejections = 0usize;
         for item in &ranked {
+            let reason = if !item.candidate.playable {
+                Some((
+                    trace::ExclusionReason::Unavailable,
+                    CandidateDecisionReason::Unavailable,
+                ))
+            } else if snap
+                .explicit_dislikes
+                .contains(&item.candidate.track.canonical_key)
+            {
+                Some((
+                    trace::ExclusionReason::Filtered,
+                    CandidateDecisionReason::UserDislike,
+                ))
+            } else {
+                None
+            };
+            let decision = reason.map(|(_, reason)| CandidateTraceDecision {
+                accepted: false,
+                reason,
+                fallback_state: None,
+            });
             self.trace_candidate(
                 g,
                 item,
                 ranks[&item.candidate.track.canonical_key],
                 None,
                 None,
+                None,
+                decision.clone(),
             );
-            let reason = if !item.candidate.playable {
-                Some(trace::ExclusionReason::Unavailable)
-            } else if snap
-                .explicit_dislikes
-                .contains(&item.candidate.track.canonical_key)
-            {
-                Some(trace::ExclusionReason::Filtered)
-            } else {
-                None
-            };
-            if let Some(reason) = reason {
-                self.trace_exclusion(g, &item.candidate.track.canonical_key, reason);
+            if let Some((exclusion, reason)) = reason {
+                self.trace_exclusion(g, &item.candidate.track.canonical_key, exclusion);
+                if logged_rejections < 3 {
+                    log_candidate_rejection(item, reason, None);
+                    logged_rejections += 1;
+                }
             }
         }
         // Discovery may reject candidates by context, so fatigue must not truncate
@@ -744,15 +943,54 @@ impl WaveController {
             fatigue_candidate_limit,
             now,
         );
+        let fatigue_keys: HashSet<String> = fat_res
+            .items
+            .iter()
+            .map(|item| item.item.candidate.track.canonical_key.clone())
+            .collect();
+        for key in ranked_keys
+            .iter()
+            .filter(|key| !fatigue_keys.contains(*key))
+        {
+            if !snap.explicit_dislikes.contains(key)
+                && g.pool
+                    .items
+                    .iter()
+                    .any(|candidate| candidate.track.canonical_key == *key && candidate.playable)
+            {
+                self.trace_exclusion(g, key, trace::ExclusionReason::BelowThreshold);
+            }
+        }
         for item in &fat_res.items {
             let key = &item.item.candidate.track.canonical_key;
-            self.trace_candidate(g, &item.item, ranks[key], Some(&item.fatigue), None);
-            if matches!(
+            let cooldown = matches!(
                 item.fatigue.cooldown_status,
                 crate::recommendations::fatigue::CooldownStatus::Relaxed { .. }
                     | crate::recommendations::fatigue::CooldownStatus::Active { .. }
-            ) {
+            );
+            self.trace_candidate(
+                g,
+                &item.item,
+                ranks[key],
+                Some(&item.fatigue),
+                None,
+                None,
+                cooldown.then_some(CandidateTraceDecision {
+                    accepted: false,
+                    reason: CandidateDecisionReason::Cooldown,
+                    fallback_state: Some("cooldown".into()),
+                }),
+            );
+            if cooldown {
                 self.trace_exclusion(g, key, trace::ExclusionReason::Cooldown);
+                if logged_rejections < 3 {
+                    log_candidate_rejection(
+                        &item.item,
+                        CandidateDecisionReason::Cooldown,
+                        Some(item.fatigue.total_fatigue_penalty),
+                    );
+                    logged_rejections += 1;
+                }
             }
         }
         fat_res.items.retain(|item| {
@@ -763,6 +1001,13 @@ impl WaveController {
             )
         });
         if fat_res.items.is_empty() {
+            tracing::warn!(
+                target: "dive",
+                "[REFILL] Eligible candidates exhausted | Pool: {} | Buffer: {}/{}",
+                pool_size,
+                g.queue.future_wave_count(),
+                g.config.buffer_size
+            );
             g.state = WaveState::Exhausted;
             g.buffer_starvation_count += 1;
             g.pool.items.clear();
@@ -787,8 +1032,60 @@ impl WaveController {
                 ranks[key],
                 Some(&decision.item.fatigue),
                 Some(decision),
+                Some(decision.category),
+                Some(CandidateTraceDecision {
+                    accepted: true,
+                    reason: CandidateDecisionReason::DiscoverySelected,
+                    fallback_state: Some(decision.fallback_state.clone()),
+                }),
+            );
+            log_candidate_accept(decision);
+        }
+        for rejection in &dres.rejections {
+            let key = &rejection.item.item.candidate.track.canonical_key;
+            let reason = match rejection.reason {
+                DiscoveryRejectionReason::ContextGate => CandidateDecisionReason::ContextGate,
+                DiscoveryRejectionReason::RelevanceFloor => CandidateDecisionReason::RelevanceFloor,
+                DiscoveryRejectionReason::BufferLimit => CandidateDecisionReason::BufferLimit,
+            };
+            self.trace_candidate(
+                g,
+                &rejection.item.item,
+                ranks[key],
+                Some(&rejection.item.fatigue),
+                None,
+                Some(rejection.category),
+                Some(CandidateTraceDecision {
+                    accepted: false,
+                    reason,
+                    fallback_state: rejection.fallback_state.clone(),
+                }),
+            );
+            let exclusion = match rejection.reason {
+                DiscoveryRejectionReason::ContextGate
+                | DiscoveryRejectionReason::RelevanceFloor => {
+                    trace::ExclusionReason::BelowThreshold
+                }
+                DiscoveryRejectionReason::BufferLimit => trace::ExclusionReason::Other,
+            };
+            self.trace_exclusion(g, key, exclusion);
+            if logged_rejections < 3 {
+                log_candidate_rejection(
+                    &rejection.item.item,
+                    reason,
+                    Some(rejection.item.fatigue.total_fatigue_penalty),
+                );
+                logged_rejections += 1;
+            }
+        }
+        if logged_rejections == 3 && !dres.rejections.is_empty() {
+            tracing::info!(
+                target: "dive",
+                "[DIVE] Additional rejected candidates omitted from terminal summary"
             );
         }
+        let eligible_count = dres.diagnostics.eligible_count;
+        let needs_replenishment = dres.diagnostics.needs_candidate_replenishment;
         let chosen_keys: HashSet<String> = dres
             .decisions
             .iter()
@@ -808,10 +1105,22 @@ impl WaveController {
                 index + 1,
             );
         }
+        tracing::info!(
+            target: "dive",
+            "[DIVE] Pool: {} | Eligible: {} | Buffer: {}/{}",
+            pool_size,
+            eligible_count,
+            g.queue.future_wave_count(),
+            g.config.buffer_size
+        );
         g.pool
             .items
             .retain(|c| !chosen_keys.contains(&c.track.canonical_key));
-        if g.queue.future_wave_count() < g.config.buffer_size.clamp(3, 5) {
+        if needs_replenishment || g.queue.future_wave_count() < g.config.buffer_size.clamp(3, 5) {
+            tracing::warn!(
+                target: "dive",
+                "[REFILL] Eligible candidates exhausted"
+            );
             if !matches!(g.state, WaveState::Degraded) {
                 g.buffer_starvation_count += 1;
             }
@@ -916,6 +1225,7 @@ impl WaveController {
             }
             if changed {
                 g.session_anchor = SessionAnchor::from_seed(&g.seed, now, g.anchor_revision);
+                log_anchor(&g.seed, g.anchor_revision);
             }
             result.seed_updated = changed;
         }
@@ -958,11 +1268,24 @@ impl WaveController {
 
     fn trace_event(&self, g: &WaveInner, stage: TraceStage, detail: TraceDetail) {
         if let (Some(generation_id), Ok(mut trace)) = (g.trace_generation, self.trace.lock()) {
+            let outcome = if matches!(
+                &detail,
+                TraceDetail::Refill {
+                    state: trace::RefillState::Failed,
+                    ..
+                }
+            ) {
+                TraceOutcome::Failed
+            } else {
+                TraceOutcome::Completed
+            };
             trace.record(TraceEvent {
+                session_id: g.trace_session_id,
                 generation_id,
+                anchor_revision: g.anchor_revision,
                 playback_id: None,
                 stage,
-                outcome: TraceOutcome::Completed,
+                outcome,
                 input_count: None,
                 output_count: None,
                 duration_ms: None,
@@ -978,6 +1301,8 @@ impl WaveController {
         rank: u32,
         fatigue: Option<&crate::recommendations::fatigue::FatigueBreakdown>,
         discovery: Option<&crate::recommendations::discovery::DiscoveryDecision>,
+        discovery_category: Option<FamiliarityCategory>,
+        decision: Option<CandidateTraceDecision>,
     ) {
         let c = &item.candidate;
         let Some(&candidate_ordinal) = g.trace_ordinals.get(&c.track.canonical_key) else {
@@ -996,6 +1321,33 @@ impl WaveController {
             stage,
             TraceDetail::CandidateData(Box::new(trace::CandidateTraceData {
                 candidate_ordinal,
+                anchor_track: g
+                    .seed
+                    .track
+                    .as_ref()
+                    .and_then(|track| trace::safe_text(&track.label)),
+                anchor_artists: g
+                    .seed
+                    .artist_name
+                    .iter()
+                    .chain(g.seed.artist_ids.iter())
+                    .filter_map(|artist| trace::safe_text(artist))
+                    .take(32)
+                    .collect(),
+                anchor_genres: if g.seed.genres.is_empty() {
+                    g.seed
+                        .genre
+                        .iter()
+                        .filter_map(|genre| trace::safe_text(genre))
+                        .collect()
+                } else {
+                    g.seed
+                        .genres
+                        .iter()
+                        .filter_map(|genre| trace::safe_text(genre))
+                        .take(32)
+                        .collect()
+                },
                 track_id: trace::safe_text(&c.track.id.0),
                 title: trace::safe_text(&c.track.title),
                 artists: c
@@ -1058,6 +1410,15 @@ impl WaveController {
                 source: c.primary_origin.source_kind,
                 source_rank: c.source_rank.min(u32::MAX as usize) as u32,
                 playable: c.playable,
+                context_compatibility: b.context_compatibility.score,
+                genre_match: b.context_compatibility.genre_match.clone(),
+                original_relevance: Some(
+                    fatigue
+                        .map(|f| f.original_relevance_score)
+                        .unwrap_or(b.final_score),
+                ),
+                discovery_category: discovery.map(|item| item.category).or(discovery_category),
+                decision,
                 ranking: Some(trace::RankingData {
                     rank,
                     final_score: b.final_score,
@@ -1254,7 +1615,9 @@ impl WaveController {
         );
         if let (Some(generation_id), Ok(mut trace)) = (g.trace_generation, self.trace.lock()) {
             trace.record(TraceEvent {
+                session_id: g.trace_session_id,
                 generation_id,
+                anchor_revision: g.anchor_revision,
                 playback_id: trace_playback,
                 stage: TraceStage::Playback,
                 outcome: if matches!(res, EventAcceptResult::Accepted { .. }) {
