@@ -217,6 +217,7 @@ if (app) {
   let lastStatus: PlaybackStatus = "idle";
   let isPlaying = false;
   let waveEnabled = false;
+  const GENRE_ENRICHMENT_DEBOUNCE_MS = 1500;
   let waveRequest = 0;
   let waveTrackPending = false;
   let waveTrackAutoplay = false;
@@ -556,15 +557,9 @@ if (app) {
     const initialGenre = track.genres?.find((genre) => genre.trim()) || t("music");
     const requestId = ++coverRequestId;
     const isCurrentGenreRequest = (): boolean => requestId === coverRequestId && currentTrack === track;
-    cover.setAttribute("genre", "");
+    cover.setAttribute("genre", initialGenre);
     if (track.release_year) cover.setAttribute("year", String(track.release_year));
     else cover.removeAttribute("year");
-    const hasListenBrainzToken = player.getRecommendationSettings()
-      .then((settings) => settings.has_optional_token)
-      .catch(() => false);
-    void hasListenBrainzToken.then((hasToken) => {
-      if (!hasToken && isCurrentGenreRequest()) cover.setAttribute("genre", initialGenre);
-    });
     meta.removeAttribute("year");
     meta.removeAttribute("tracks");
     exploreView.setCurrentTrackFeedbackVisible(true);
@@ -587,7 +582,6 @@ if (app) {
       const requestTrackId = track.id;
       const requestPlaybackId = currentPlaybackId;
       let requestRevision: number | undefined;
-      let genreResolved = false;
       void waveSeedReady
         .then((ready) => ready ? player.waveAnchorRevision() : undefined)
         .catch(() => undefined)
@@ -630,12 +624,7 @@ if (app) {
             track.recording_mbid = resolved.recording_mbid;
           }
           if (isCurrentGenreRequest()) {
-            const hasToken = await hasListenBrainzToken;
-            if (!isCurrentGenreRequest()) return;
-            if (hasToken) {
-              cover.setAttribute("genre", usableGenres[0] || initialGenre);
-            }
-            genreResolved = true;
+            if (usableGenres.length > 0) cover.setAttribute("genre", usableGenres[0]!);
             if (genresChanged && requestPlaybackId && requestPlaybackId === currentPlaybackId &&
                 requestRevision !== undefined &&
                 await player.waveAnchorRevision() === requestRevision &&
@@ -645,10 +634,8 @@ if (app) {
             }
           }
         })
-        .catch(() => {
-          if (!genreResolved && isCurrentGenreRequest()) cover.setAttribute("genre", initialGenre);
-        });
-    }, track.wave_generated ? 0 : 1500);
+        .catch((error) => console.error("genre enrichment failed", error));
+    }, track.wave_generated ? 0 : GENRE_ENRICHMENT_DEBOUNCE_MS);
     nowPlaying.removeAttribute("cover");
     nowPlaying.removeAttribute("avatar");
     cover.setAttribute("alt", track.title);
@@ -995,21 +982,38 @@ if (app) {
         preparedCurrent = true;
         return;
       }
-      if (preloadOnly && currentTrack) {
+        if (preloadOnly && currentTrack) {
         managedWavePreload = waveEntryId;
-        void player.getRecommendationSettings().then((settings) => {
-          if (!settings.has_optional_token || managedWavePreload !== waveEntryId) return;
-          return player.enrichTrackGenre({
-            artist: track.artist,
-            title: track.title,
-            durationMs: track.duration_ms,
-            genreSource: track.genre_source ?? null,
-            genres: track.genres ?? [],
-            tags: track.tags ?? [],
-            recordingMbid: track.recording_mbid ?? null,
-            trackId: track.id,
-          });
-        }).catch(() => {});
+        void player.getRecommendationSettings()
+            .then((settings) => {
+                if (!settings.has_optional_token || managedWavePreload !== waveEntryId) return;
+                return player.enrichTrackGenre({
+                    artist: track.artist,
+                    title: track.title,
+                    durationMs: track.duration_ms,
+                    genreSource: track.genre_source ?? null,
+                    genres: track.genres ?? [],
+                    tags: track.tags ?? [],
+                    recordingMbid: track.recording_mbid ?? null,
+                    trackId: track.id,
+                });
+            })
+            .then((resolved) => {
+                if (!resolved || managedWavePreload !== waveEntryId) return;
+                const usableGenres = resolved.genres.filter((genre) => genre.trim());
+                if (usableGenres.length > 0) {
+                    track.genres = usableGenres;
+                    track.genre_source = resolved.source;
+                    track.genre_confidence = resolved.confidence ?? undefined;
+                }
+                if (resolved.tags.length > 0 && (!track.tags || track.tags.length === 0)) {
+                    track.tags = resolved.tags;
+                }
+                if (resolved.recording_mbid && !track.recording_mbid) {
+                    track.recording_mbid = resolved.recording_mbid;
+                }
+            })
+            .catch(() => {});
         syncStreamQueue();
         prefetchNext();
         saveSession();
