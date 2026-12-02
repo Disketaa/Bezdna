@@ -155,6 +155,10 @@ export interface IpcEventMap {
   "updater:progress": UpdateProgress;
 }
 
+export type WaveState =
+  | { state: "disabled" | "initializing" | "active" | "refilling" | "degraded" | "exhausted" }
+  | { state: "error"; detail: string };
+
 async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   const api = (
     window as unknown as {
@@ -277,6 +281,12 @@ export const player = {
   radioSkipUnavailable: (trackId: string) =>
     invoke<RadioQueueSnapshot>("radio_skip_unavailable", { trackId }),
   radioCancel: () => invoke<void>("radio_cancel"),
+
+  waveEnable: (seedTrack: [string, string] | null) =>
+    invoke<WaveState>("wave_enable", { seedTrack, seedGenre: null }),
+  waveDisable: () => invoke<WaveState>("wave_disable"),
+  waveGetState: () => invoke<WaveState>("wave_get_state"),
+  waveTakeTrack: () => invoke<Track | null>("wave_take_track"),
 
   submitFeedback: (params: {
     trackId?: string;

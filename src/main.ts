@@ -171,6 +171,10 @@ if (app) {
   let lastSavedPositionMs = lastPositionMs;
   let lastStatus: PlaybackStatus = "idle";
   let isPlaying = false;
+  let waveEnabled = false;
+  let waveRequest = 0;
+  let waveTrackPending = false;
+  let waveTrackAutoplay = false;
   let prefetchedForIndex = -1;
   let pendingRestorePlay = Boolean(currentTrack);
   let pendingRestoreSeekMs: number | null = null;
@@ -183,7 +187,7 @@ if (app) {
     const single = queue.length === 1 && !!currentTrack;
     (transport as TransportControls).setNavigationAvailable(
       single || previousIndex >= 0,
-      single || queue.some((track, i) => i > index && track.playable !== false),
+      waveEnabled || single || queue.some((track, i) => i > index && track.playable !== false),
     );
   };
   const cancelQueuedSkip = (): void => {
@@ -663,6 +667,8 @@ if (app) {
     currentTrackFailed = false;
     actualListenedMs = 0;
     playTickWallMs = null;
+    isPlaying = true;
+    transport.toggleAttribute("playing", true);
     setNowPlaying(track);
     lastPositionMs = initialPositionMs;
     stream.setPosition(initialPositionMs);
@@ -682,6 +688,8 @@ if (app) {
       const reason = String(error);
       console.error("playback failed", reason);
       currentTrackFailed = true;
+      isPlaying = false;
+      transport.toggleAttribute("playing", false);
       searchView.setPlaybackState(track, false);
       progress.toggleAttribute("loading", false);
       transport.toggleAttribute("error", true);
@@ -764,6 +772,51 @@ if (app) {
     }
   };
 
+  const prepareWaveTrack = (autoplay = false): void => {
+    if (!waveEnabled || (!autoplay && isPlaying) || nextIndex(false) >= 0) return;
+    if (waveTrackPending) {
+      waveTrackAutoplay ||= autoplay;
+      return;
+    }
+    waveTrackPending = true;
+    waveTrackAutoplay = autoplay;
+    const request = ++waveRequest;
+    const expectedTrack = currentTrack;
+    const expectedQueue = queue;
+    const expectedLength = queue.length;
+    const expectedIndex = queueIndex;
+    void player.waveTakeTrack().then((track) => {
+      if (!track || !waveEnabled || request !== waveRequest || (!waveTrackAutoplay && isPlaying) ||
+          currentTrack !== expectedTrack || queue !== expectedQueue ||
+          queue.length !== expectedLength || queueIndex !== expectedIndex || nextIndex(false) >= 0) return;
+      isRadioQueue = false;
+      stream.markWaveTrack(track);
+      queue.push(track);
+      if (waveTrackAutoplay) {
+        if (isPlaying && currentTrack) submitCurrentListen(true, currentTrackFailed);
+        playAtIndex(queue.length - 1, true, 0);
+        return;
+      }
+      queueIndex = queue.length - 1;
+      currentTrack = track;
+      pendingRestorePlay = true;
+      lastPositionMs = 0;
+      prefetchedForIndex = -1;
+      transport.toggleAttribute("playing", false);
+      setNowPlaying(track);
+      progress.setAttribute("position", "0");
+      progress.setAttribute("duration", String(Math.round(track.duration_ms / 1000)));
+      stream.setPosition(0);
+      searchView.setActiveTrackId(track.id);
+      searchView.setPlaybackState(track, false);
+      syncStreamQueue();
+      saveSession();
+    }).catch((error) => console.error("wave track request failed", error)).finally(() => {
+      waveTrackPending = false;
+      if (request !== waveRequest && waveEnabled && (!currentTrack || lastStatus === "ended")) prepareWaveTrack();
+    });
+  };
+
   const startRadioSession = (mode: RadioMode, depth?: number): void => {
     consecutiveRadioSkips = 0;
     exploreView.setLoading(true);
@@ -814,6 +867,8 @@ if (app) {
             actualListenedMs = 0;
             playTickWallMs = null;
             playAtIndex(nextIdx, false);
+          } else if (waveEnabled) {
+            prepareWaveTrack(true);
           }
         }
       })
@@ -881,7 +936,8 @@ if (app) {
     if (detail.track.playable === false) return;
     if (detail.index === queueIndex) {
       if (!isPlaying && currentTrack) {
-        void player.resume();
+        if (pendingRestorePlay) playTrackItem(currentTrack, 0, lastPositionMs);
+        else void player.resume();
       }
       return;
     }
@@ -961,6 +1017,7 @@ if (app) {
     syncStreamQueue();
     stream.showQueueNotification(t("queueCleared"), "trash");
     saveSession();
+    prepareWaveTrack();
   });
 
   stream.addEventListener("queue-remove", (event) => {
@@ -1003,6 +1060,7 @@ if (app) {
       saveSession();
       syncStreamQueue();
       stream.notifyTracksRemoved(1);
+      prepareWaveTrack();
       return;
     }
 
@@ -1110,7 +1168,7 @@ if (app) {
         detail.playing ? "play" : "pause",
       );
     if (detail.playing) {
-      if (pendingRestorePlay && currentTrack && lastStatus === "idle") {
+      if (pendingRestorePlay && currentTrack) {
         resumeRestoredTrack();
       } else {
         void player.resume();
@@ -1142,7 +1200,7 @@ if (app) {
     stream.showQueueNotification(t(isPlaying ? "pause" : "playback"), isPlaying ? "pause" : "play");
     if (isPlaying) {
       void player.pause();
-    } else if (pendingRestorePlay && lastStatus === "idle") {
+    } else if (pendingRestorePlay) {
       resumeRestoredTrack();
     } else {
       void player.resume();
@@ -1159,6 +1217,11 @@ if (app) {
   }
 
   const queueSkip = (dir: 1 | -1): void => {
+    if (dir === 1 && waveEnabled && !pendingSkip && nextIndex(false) < 0) {
+      stream.showQueueNotification(t("nextTrack"), "skip_next");
+      prepareWaveTrack(true);
+      return;
+    }
     if (queue.length === 0) return;
     if (queue.length === 1 && currentTrack) {
       cancelQueuedSkip();
@@ -1470,6 +1533,9 @@ if (app) {
     ) {
       event.preventDefault();
       transport.querySelector<HTMLElement>(".transport-shuffle")?.click();
+    } else if (!event.repeat && !event.shiftKey && is("KeyT")) {
+      event.preventDefault();
+      transport.querySelector<HTMLElement>(".transport-wave")?.click();
     } else if (!event.repeat && is("Backquote")) {
       event.preventDefault();
       toggleTab("settings");
@@ -1574,6 +1640,56 @@ if (app) {
     repeat = (event as CustomEvent<{ active: boolean }>).detail.active;
     stream.showQueueNotification(t(repeat ? "repeatOn" : "repeatOff"), "repeat");
     saveSession();
+  });
+
+  const waveButton = transport.querySelector<HTMLElement>(".transport-wave");
+  const applyWaveState = (state: { state: string }): void => {
+    waveEnabled = state.state !== "disabled";
+    waveButton?.toggleAttribute("toggled", waveEnabled);
+    transport.setWaveEnabled(waveEnabled);
+    renderStreamQueue(queueIndex);
+  };
+  waveButton?.setAttribute("disabled", "");
+  void player.waveGetState().then((state) => {
+    applyWaveState(state);
+    if (waveEnabled && !currentTrack) prepareWaveTrack();
+  }).catch(() => {}).finally(() => {
+    waveButton?.removeAttribute("disabled");
+  });
+  transport.addEventListener("transport-wave", () => {
+    waveButton?.setAttribute("disabled", "");
+    const wasEnabled = waveEnabled;
+    if (wasEnabled) waveRequest += 1;
+    const request = waveEnabled
+      ? player.waveDisable()
+      : player.waveEnable(currentTrack ? [currentTrack.artist, currentTrack.title] : null);
+    void request
+      .then(async (state) => {
+        applyWaveState(state);
+        if (state.state === "error") stream.showQueueNotification(t("waveError"), "trash");
+        else {
+          stream.showQueueNotification(t(waveEnabled ? "waveOn" : "waveOff"), waveEnabled ? "wave_on" : "wave_off");
+          if (waveEnabled && (!currentTrack || lastStatus === "ended")) prepareWaveTrack();
+          if (!wasEnabled && waveEnabled && !document.documentElement.hasAttribute("data-no-glint") && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            document.querySelector(".wave-activation-glint")?.remove();
+            const glint = document.createElement("div");
+            glint.className = "wave-activation-glint";
+            glint.setAttribute("aria-hidden", "true");
+            glint.addEventListener("animationend", () => glint.remove(), { once: true });
+            document.body.appendChild(glint);
+          }
+        }
+        if (isRadioQueue) applyRadioSnapshot(await player.radioSnapshot(), false);
+      })
+      .catch(async () => {
+        stream.showQueueNotification(t("waveError"), "trash");
+        try {
+          applyWaveState(await player.waveGetState());
+        } catch {
+          // Keep the last known state if the backend is unavailable.
+        }
+      })
+      .finally(() => waveButton?.removeAttribute("disabled"));
   });
 
   progress.addEventListener("track-seek", (event) => {
@@ -1760,7 +1876,8 @@ if (app) {
       if (repeat) {
         playAtIndex(queueIndex, false);
       } else {
-        playNext(false, false);
+        if (nextIndex(false) < 0 && waveEnabled) prepareWaveTrack(true);
+        else playNext(false, false);
       }
     }
     lastStatus = state.status;

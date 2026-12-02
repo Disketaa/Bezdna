@@ -8,14 +8,16 @@ transport-controls {
   gap: var(--space-4);
 }
 
-.transport-toggle-wrap {
+.transport-toggle-wrap,
+.transport-wave-wrap {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
-.transport-toggle-wrap > .transport-toggle {
+.transport-toggle-wrap > .transport-toggle,
+.transport-wave-wrap > .transport-wave {
   position: relative;
   z-index: 1;
 }
@@ -28,13 +30,20 @@ transport-controls {
   color: var(--color-canvas);
 }
 
-.transport-toggle__glow {
+.transport-toggle__glow,
+.transport-wave__glow {
   --glow-inset: 0;
   --glow-radius: 50%;
   --glow-blur: var(--space-4);
   --glow-fallback: var(--color-interaction);
 
   transition: opacity var(--motion-base) var(--ease-standard);
+}
+
+.transport-wave__glow {
+  --glow-blur: var(--space-2);
+
+  filter: blur(calc(var(--glow-blur) * var(--blur-factor))) saturate(1.2) opacity(0.35);
 }
 
 transport-controls icon-button[disabled] .icon-button,

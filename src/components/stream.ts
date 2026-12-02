@@ -21,7 +21,7 @@ const EXIT_DURATION_MS = 240;
 const ENTER_STAGGER_MS = 35;
 const SLIDE_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 
-type QueueNotificationIcon = "shuffle" | "play" | "pause" | "trash" | "repeat" | "send" | "volume" | "volume_mute" | "heart" | "heart_filled" | "broken_heart" | "broken_heart_filled" | "skip_next" | "skip_previous" | "profile";
+type QueueNotificationIcon = "shuffle" | "play" | "pause" | "trash" | "repeat" | "send" | "volume" | "volume_mute" | "heart" | "heart_filled" | "broken_heart" | "broken_heart_filled" | "skip_next" | "skip_previous" | "profile" | "wave_on" | "wave_off";
 
 interface DragSession {
   pointerId: number;
@@ -93,6 +93,7 @@ export class Stream extends Component {
   private virtualRange = { start: 0, end: 0, top: 0, bottom: 0 };
 
   private mountedCards = new Map<string, MusicCard>();
+  private waveGlintTracks = new WeakSet<Track>();
   private lastSlots: Array<{ key: string; index: number }> = [];
   private lastActiveKey: string | null = null;
   private drag: DragSession | null = null;
@@ -262,6 +263,10 @@ export class Stream extends Component {
       return;
     }
     this.syncQueue();
+  }
+
+  markWaveTrack(track: Track): void {
+    this.waveGlintTracks.add(track);
   }
 
   setPosition(positionMs: number): void {
@@ -1227,6 +1232,13 @@ export class Stream extends Component {
       card.dataset.cardKey = key;
       card.dataset.queueIndex = String(index);
       card.setTrack(track);
+      if (this.waveGlintTracks.has(track)) {
+        this.waveGlintTracks.delete(track);
+        card.classList.add("music-card--wave-glint");
+        card.addEventListener("animationend", (event) => {
+          if (event.animationName === "wave-card-glint") card.classList.remove("music-card--wave-glint");
+        });
+      }
       card.toggleAttribute("active", isActive);
       card.toggleAttribute("data-queue-past", this.activeIndex >= 0 && index < this.activeIndex);
       card.setPlaying(this.playing && isActive);

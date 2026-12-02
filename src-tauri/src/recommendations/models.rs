@@ -178,6 +178,10 @@ pub struct TrackIdentity {
     pub album: Option<AlbumIdentity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_url: Option<String>,
     #[serde(default)]
     pub genres: Vec<String>,
     #[serde(default)]
@@ -236,6 +240,8 @@ impl TrackIdentity {
             artists,
             album: None,
             duration_ms: (track.duration_ms > 0).then_some(track.duration_ms),
+            thumbnail_url: track.thumbnail_url.clone(),
+            avatar_url: track.avatar_url.clone(),
             genres: track.genres.clone(),
             tags: track.tags.clone(),
             release_year: track.release_year,

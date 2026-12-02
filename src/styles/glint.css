@@ -35,12 +35,92 @@
   }
 }
 
+:root {
+  --glint-rainbow-gradient: linear-gradient(
+    110deg,
+    var(--color-interaction) 0%,
+    var(--color-interaction) 25%,
+    var(--color-rainbow-rose) 36%,
+    var(--color-rainbow-amber) 43%,
+    var(--color-rainbow-green) 50%,
+    var(--color-rainbow-cyan) 57%,
+    var(--color-rainbow-violet) 64%,
+    var(--color-interaction) 75%,
+    var(--color-interaction) 100%
+  );
+}
+
+:root:not([data-no-glint])
+  .glint-rainbow[toggled]:not([disabled])
+  .icon-button__icon:not(.icon-button__icon--active),
+:root:not([data-no-glint]) .glint-rainbow-glow[toggled] {
+  background-image: var(--glint-rainbow-gradient);
+  background-size: 300% 100%;
+  background-position: 100% 0;
+  animation: text-glint 4.8s ease-in-out infinite;
+}
+
 :root[data-no-glint] .glint-text::after {
   display: none;
 }
 
+.wave-activation-glint {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  padding: 0;
+  pointer-events: none;
+  border-radius: var(--radius-sm);
+  background: var(--glint-rainbow-gradient);
+  background-size: 300% 100%;
+  -webkit-mask:
+    linear-gradient(var(--color-primary) 0 0) content-box,
+    linear-gradient(var(--color-primary) 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(var(--color-primary) 0 0) content-box,
+    linear-gradient(var(--color-primary) 0 0);
+  mask-composite: exclude;
+  animation: wave-activation-glint 1.8s ease-in-out forwards;
+}
+
+@keyframes wave-activation-glint {
+  0% {
+    padding: 0;
+    opacity: 0;
+    background-position: 100% 0;
+  }
+
+  45% {
+    padding: calc(var(--space-1) + var(--border-width));
+    opacity: 0.8;
+  }
+
+  100% {
+    padding: 0;
+    opacity: 0;
+    background-position: 0 0;
+  }
+}
+
+:root[data-no-glint] .wave-activation-glint {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .wave-activation-glint {
+    display: none;
+  }
+
   .glint-text::after {
+    animation: none;
+  }
+
+  :root:not([data-no-glint])
+    .glint-rainbow[toggled]:not([disabled])
+    .icon-button__icon:not(.icon-button__icon--active),
+  :root:not([data-no-glint]) .glint-rainbow-glow[toggled] {
+    background-image: none;
     animation: none;
   }
 }

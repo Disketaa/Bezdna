@@ -274,6 +274,40 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
   mask: url("../assets/icons/repeat.svg") center / contain no-repeat;
 }
 
+.stream__queue-summary:is([data-notification-icon="wave_on"], [data-notification-icon="wave_off"])
+  .stream__queue-notification-icon {
+  mask: url("../assets/icons/signal.svg") center / contain no-repeat;
+}
+
+:root:not([data-no-glint])
+  .stream__queue-summary[data-notification-icon="wave_on"]
+  .stream__queue-notification {
+  background-image: var(--glint-rainbow-gradient);
+  background-size: 300% 100%;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: none;
+  filter: drop-shadow(
+    0 0 var(--space-2) color-mix(in srgb, var(--color-rainbow-violet) 70%, transparent)
+  );
+  animation: text-glint 2.4s ease-in-out infinite;
+}
+
+.stream__queue-summary[data-notification-icon="wave_on"] .stream__queue-notification-icon {
+  background-color: var(--color-rainbow-violet);
+  filter: drop-shadow(0 0 var(--space-1) var(--color-rainbow-violet));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-no-glint])
+    .stream__queue-summary[data-notification-icon="wave_on"]
+    .stream__queue-notification {
+    background-image: none;
+    -webkit-text-fill-color: currentcolor;
+    animation: none;
+  }
+}
+
 .stream__queue-summary[data-notification-icon="send"] .stream__queue-notification-icon {
   mask: url("../assets/icons/send.svg") center / contain no-repeat;
 }

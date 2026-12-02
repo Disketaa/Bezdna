@@ -245,6 +245,7 @@ pub fn run() {
             commands::wave_enable,
             commands::wave_disable,
             commands::wave_get_state,
+            commands::wave_take_track,
             commands::wave_get_diagnostics,
             commands::wave_update_config,
             commands::audio_settings_get,

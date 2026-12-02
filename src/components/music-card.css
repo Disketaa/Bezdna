@@ -74,6 +74,55 @@ music-card:not([active]) .music-card__glow {
   transition: opacity var(--motion-base) var(--ease-standard);
 }
 
+:root:not([data-no-glint]) .music-card--wave-glint .music-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    var(--color-rainbow-rose) 35%,
+    var(--color-rainbow-amber) 42%,
+    var(--color-rainbow-green) 49%,
+    var(--color-rainbow-cyan) 56%,
+    var(--color-rainbow-violet) 63%,
+    transparent 78%
+  );
+  background-size: 300% 100%;
+  opacity: 0;
+  mix-blend-mode: screen;
+  animation: wave-card-glint 1.5s ease-in-out forwards;
+}
+
+@keyframes wave-card-glint {
+  0% {
+    background-position: 100% 0;
+    opacity: 0;
+  }
+
+  25% {
+    opacity: 0.3;
+  }
+
+  75% {
+    opacity: 0.3;
+  }
+
+  100% {
+    background-position: 0 0;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .music-card--wave-glint .music-card::after {
+    display: none;
+  }
+}
+
 .music-card__bg--visible {
   opacity: 1;
 }

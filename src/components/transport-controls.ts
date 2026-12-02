@@ -4,6 +4,7 @@ import nextUrl from "../assets/icons/skip_next.svg?url";
 import prevUrl from "../assets/icons/skip_previous.svg?url";
 import shuffleUrl from "../assets/icons/shuffle.svg?url";
 import repeatUrl from "../assets/icons/repeat.svg?url";
+import signalUrl from "../assets/icons/signal.svg?url";
 import { Component } from "../core/component";
 import { t } from "../core/i18n";
 import type { AudioPeaks } from "../core/ipc";
@@ -11,6 +12,7 @@ import { applyAmbientGlow, DEFAULT_GLOW_ENVELOPE, GlowEnvelopeLoop } from "../co
 import type { PauseSpectrum } from "./pause-spectrum";
 import { animatePress } from "../core/press";
 import "../styles/ambient-glow.css";
+import "../styles/glint.css";
 import "./icon-button";
 import "./pause-spectrum";
 import "./transport-controls.css";
@@ -26,6 +28,10 @@ template.innerHTML = `
     </div>
     <icon-button class="transport-next" ghost shortcut="→" label="${t("next")}"></icon-button>
     <icon-button class="transport-repeat" ghost label="${t("repeat")}" label-active="${t("disableRepeat")}"></icon-button>
+    <div class="transport-wave-wrap">
+      <span class="transport-wave__glow ambient-glow glint-rainbow-glow" aria-hidden="true"></span>
+      <icon-button class="transport-wave glint-rainbow" ghost shortcut="T" label="${t("enableWave")}" label-active="${t("disableWave")}"></icon-button>
+    </div>
   </div>
 `;
 
@@ -35,6 +41,8 @@ export class TransportControls extends Component {
   private toggle: HTMLElement | null = null;
   private spectrum: PauseSpectrum | null = null;
   private glowEl: HTMLElement | null = null;
+  private waveGlowEl: HTMLElement | null = null;
+  private waveEnabled = false;
   private prev: HTMLElement | null = null;
   private next: HTMLElement | null = null;
   private shuffle: HTMLElement | null = null;
@@ -42,7 +50,10 @@ export class TransportControls extends Component {
   private playing = false;
   private spectrumEnabled = true;
   private glowLoop = new GlowEnvelopeLoop(
-    (glow, reduced) => applyAmbientGlow(this.glowEl, glow, this.playing, reduced),
+    (glow, reduced) => {
+      applyAmbientGlow(this.glowEl, glow, this.playing, reduced);
+      applyAmbientGlow(this.waveGlowEl, glow, this.waveEnabled, reduced);
+    },
     DEFAULT_GLOW_ENVELOPE,
   );
 
@@ -51,6 +62,7 @@ export class TransportControls extends Component {
     this.appendChild(fragment);
     this.toggle = this.querySelector<HTMLElement>(".transport-toggle");
     this.glowEl = this.querySelector<HTMLElement>(".transport-toggle__glow");
+    this.waveGlowEl = this.querySelector<HTMLElement>(".transport-wave__glow");
     this.prev = this.querySelector<HTMLElement>(".transport-prev");
     this.next = this.querySelector<HTMLElement>(".transport-next");
     this.shuffle = this.querySelector<HTMLElement>(".transport-shuffle");
@@ -59,6 +71,8 @@ export class TransportControls extends Component {
     this.next?.setAttribute("icon", nextUrl);
     this.shuffle?.setAttribute("icon", shuffleUrl);
     this.repeat?.setAttribute("icon", repeatUrl);
+    const wave = this.querySelector<HTMLElement>(".transport-wave");
+    wave?.setAttribute("icon", signalUrl);
     this.playing = this.isPlayingAttribute();
     this.toggle?.addEventListener("click", () => this.togglePlayback());
     this.prev?.addEventListener("click", () => { if (!this.prev?.hasAttribute("disabled")) this.dispatch("transport-prev"); });
@@ -68,6 +82,9 @@ export class TransportControls extends Component {
       this.dispatch("transport-shuffle");
     });
     this.repeat?.addEventListener("click", () => this.toggleFlag(this.repeat, "transport-repeat"));
+    wave?.addEventListener("click", () => {
+      if (!wave.hasAttribute("disabled")) this.dispatch("transport-wave");
+    });
     this.sync();
   }
 
@@ -143,6 +160,12 @@ export class TransportControls extends Component {
 
   setFlashEnabled(enabled: boolean): void {
     this.glowLoop.setEnabled(enabled);
+  }
+
+  setWaveEnabled(enabled: boolean): void {
+    this.waveEnabled = enabled;
+    this.waveGlowEl?.toggleAttribute("toggled", enabled);
+    this.glowLoop.emit();
   }
 
   setNavigationAvailable(previous: boolean, next: boolean): void {

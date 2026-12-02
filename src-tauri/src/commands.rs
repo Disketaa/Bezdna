@@ -757,6 +757,19 @@ pub fn wave_get_state(state: State<'_, AppState>) -> crate::recommendations::wav
 }
 
 #[tauri::command]
+pub async fn wave_take_track(
+    state: State<'_, AppState>,
+) -> Result<Option<crate::sources::Track>, AppError> {
+    let wave = state.recommendations.wave();
+    let now = crate::db::now_epoch();
+    if let Some(track) = wave.take_buffered_track(now) {
+        return Ok(Some(track));
+    }
+    wave.refill_if_needed(None, None, now).await;
+    Ok(wave.take_buffered_track(crate::db::now_epoch()))
+}
+
+#[tauri::command]
 pub fn wave_get_diagnostics(
     state: State<'_, AppState>,
 ) -> crate::recommendations::wave::WaveDiagnostics {

@@ -66,14 +66,15 @@ impl WaveController {
     ) -> Self {
         let persisted = WavePersistence::load(&db).ok().flatten();
         let (config, initial_state) = match persisted {
-            Some(p) => (
-                p.config,
-                if matches!(p.state, WaveState::Disabled) {
-                    WaveState::Disabled
+            Some(p) => {
+                let state = if p.config.use_infinite_wave && !matches!(p.state, WaveState::Disabled)
+                {
+                    WaveState::Initializing
                 } else {
                     WaveState::Disabled
-                },
-            ),
+                };
+                (p.config, state)
+            }
             None => (WaveConfig::default(), WaveState::Disabled),
         };
 
@@ -159,8 +160,8 @@ impl WaveController {
                     artist: e.track.primary_artist_name().to_string(),
                     duration_ms: e.track.duration_ms.unwrap_or(0),
                     release_year: e.track.release_year,
-                    thumbnail_url: None,
-                    avatar_url: None,
+                    thumbnail_url: e.track.thumbnail_url.clone(),
+                    avatar_url: e.track.avatar_url.clone(),
                     artist_id: e
                         .track
                         .artists
@@ -553,6 +554,49 @@ impl WaveController {
             self.refresh_buffer_locked(&mut g, &snap, now);
         }
         next
+    }
+
+    pub fn take_buffered_track(&self, now: i64) -> Option<crate::sources::Track> {
+        let snap = self.intelligence.lock().expect("intel lock").snapshot();
+        let mut g = self.inner.lock().expect("wave lock");
+        if matches!(g.state, WaveState::Disabled) {
+            return None;
+        }
+        let index = g
+            .queue
+            .items
+            .iter()
+            .position(|item| item.origin == QueueItemOrigin::Wave)?;
+        let entry = g.queue.items.remove(index);
+        g.queue.current_index = None;
+        self.refresh_buffer_locked(&mut g, &snap, now);
+        let identity = entry.track;
+        let external = identity.external_refs.first();
+        Some(crate::sources::Track {
+            id: external
+                .map(|r| r.external_id.clone())
+                .unwrap_or_else(|| identity.id.0.clone()),
+            title: identity.title.clone(),
+            artist: identity.primary_artist_name().to_string(),
+            duration_ms: identity.duration_ms.unwrap_or(0),
+            release_year: identity.release_year,
+            thumbnail_url: identity.thumbnail_url.clone(),
+            avatar_url: identity.avatar_url.clone(),
+            artist_id: identity
+                .artists
+                .first()
+                .and_then(|a| a.external_refs.first())
+                .map(|r| r.external_id.clone()),
+            permalink_url: external.and_then(|r| r.url.clone()),
+            playable: true,
+            unavailable_kind: None,
+            unavailable_reason: None,
+            genres: identity.genres.clone(),
+            tags: identity.tags.clone(),
+            genre_source: None,
+            genre_confidence: None,
+            recording_mbid: None,
+        })
     }
 
     pub fn previous_track(&self) -> Option<QueueEntry> {
