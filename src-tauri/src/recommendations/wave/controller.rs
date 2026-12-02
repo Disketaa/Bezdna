@@ -667,8 +667,34 @@ impl WaveController {
         // Rank against the current anchor genres. This is the existing
         // `GenreScorer`, fed with the freshly enriched seed context; no second
         // genre ranker is introduced here.
+        let anchor_track_id = g
+            .seed
+            .track
+            .as_ref()
+            .map(|track| track.provider_track_id.clone());
+        let anchor_provider = anchor_track_id
+            .as_deref()
+            .map(crate::recommendations::models::provider_for_track_id)
+            .unwrap_or("local");
+        let anchor_artist_refs = g
+            .seed
+            .artist_ids
+            .iter()
+            .map(|artist_id| {
+                crate::recommendations::models::ExternalRef::new(anchor_provider, artist_id)
+            })
+            .collect();
+        let anchor_artist_ids = g
+            .seed
+            .artist_ids
+            .iter()
+            .map(|artist_id| format!("bzd:artist:{anchor_provider}:{artist_id}"))
+            .collect();
         let ranking_ctx = RankingContext {
             seed_genres: g.seed.genres.clone(),
+            anchor_track_id,
+            anchor_artist_ids,
+            anchor_artist_refs,
             ..RankingContext::default()
         };
         let ranked = self.ranking_engine.rank(&g.pool, snap, &ranking_ctx);
@@ -1109,11 +1135,7 @@ impl WaveController {
     ) {
         let g = self.inner.lock().expect("wave lock");
         let ordinal = |entry: &crate::queue::PlaybackEntry| {
-            let provider = if entry.track.id.starts_with("ym:") {
-                "yandex"
-            } else {
-                "local"
-            };
+            let provider = crate::recommendations::models::provider_for_track_id(&entry.track.id);
             let identity = crate::recommendations::models::TrackIdentity::from_source_track(
                 &entry.track,
                 provider,
@@ -1290,11 +1312,7 @@ impl WaveController {
                 ),
             );
         }
-        let provider = if track.id.starts_with("ym:") {
-            "yandex"
-        } else {
-            "local"
-        };
+        let provider = crate::recommendations::models::provider_for_track_id(&track.id);
         let identity =
             crate::recommendations::models::TrackIdentity::from_source_track(track, provider);
         let mut g = self.inner.lock().expect("wave lock");
@@ -1332,10 +1350,8 @@ impl WaveController {
         let is_excluded = |track: &crate::recommendations::models::TrackIdentity| {
             excluded_keys.contains(&track.canonical_key)
                 || track.external_refs.iter().any(|reference| {
-                    let id = reference
-                        .external_id
-                        .strip_prefix("ym:")
-                        .unwrap_or(&reference.external_id);
+                    let id =
+                        crate::recommendations::models::external_track_id(&reference.external_id);
                     excluded_keys.contains(&format!("provider:{}:{id}", reference.provider))
                 })
         };

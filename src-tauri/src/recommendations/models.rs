@@ -344,6 +344,22 @@ impl TrackIdentity {
     }
 }
 
+pub fn provider_for_track_id(track_id: &str) -> &str {
+    match track_id.split_once(':').map(|(prefix, _)| prefix) {
+        Some("ym") => "yandex",
+        Some("sc") => "soundcloud",
+        Some(prefix) if !prefix.is_empty() => prefix,
+        _ => "local",
+    }
+}
+
+pub fn external_track_id(track_id: &str) -> &str {
+    track_id
+        .strip_prefix("ym:")
+        .or_else(|| track_id.strip_prefix("sc:"))
+        .unwrap_or(track_id)
+}
+
 /// Split common multi-artist display strings while preserving single names.
 fn split_artist_names(raw: &str) -> Vec<String> {
     let parts: Vec<String> = raw
@@ -526,6 +542,16 @@ pub struct UserFeedback {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn provider_track_ids_resolve_provider_and_external_id() {
+        assert_eq!(provider_for_track_id("ym:123"), "yandex");
+        assert_eq!(external_track_id("ym:123"), "123");
+        assert_eq!(provider_for_track_id("sc:456"), "soundcloud");
+        assert_eq!(external_track_id("sc:456"), "456");
+        assert_eq!(provider_for_track_id("mock:789"), "mock");
+        assert_eq!(external_track_id("plain-id"), "plain-id");
+    }
 
     fn make_track(id: &str, artist: &str, title: &str, genres: Vec<&str>) -> Track {
         Track {

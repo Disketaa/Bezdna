@@ -15,4 +15,6 @@ pub use config::{
 pub use engine::BezdnaRankingEngine;
 pub use legacy::{RankedCandidate, Ranker};
 pub use scorers::genre::GenreMatch;
-pub use scoring::{EffectiveWeights, RankedPoolItem, RankingContext, ScoreBreakdownV2};
+pub use scoring::{
+    ContextCompatibility, EffectiveWeights, RankedPoolItem, RankingContext, ScoreBreakdownV2,
+};

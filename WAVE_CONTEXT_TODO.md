@@ -2,7 +2,7 @@
 
 **Проект:** `C:\Bezdna`  
 **Ветка:** `feat/recommendation-wave`  
-**Режим:** по этапам, один этап за раз. Тесты — только в самом конце (этап 10), чтобы не тратить время на каждый шаг.
+**Режим:** по этапам, один этап за раз. Для каждого этапа добавлять профильные тесты; запуск тестов — на этапе 10.
 
 ---
 
@@ -13,12 +13,12 @@
 - Не менять текущую композицию автоматически и не ломать ручную очередь.
 - Не увеличивать сетевые запросы без лимитов (request budget, backoff сохраняются).
 - Не считать проблему закрытой по одним unit-тестам: нужен прогон на реальном воспроизведении.
-- Каждый этап = отдельный логический коммит. Тесты после каждого этапа **не гоняем** (слишком долго).
-- Полный прогон Rust/TS-тестов — только на этапе 10. До этого допускается `cargo check`/`npm run typecheck` по необходимости.
+- Каждый этап = отдельный логический коммит. Добавлять затронутые unit-/frontend-тесты вместе с реализацией.
+- Тесты не запускать до этапа 10; до этого допускаются форматирование, typecheck и compile/check.
 
-## Команды проверки (только для этапа 10)
+## Команды проверки
 
-> По решению от 2026-12-02 тесты запускаются только в самом конце. Ниже — команды финального прогона.
+> Профильные фильтры запускаются по мере выполнения этапов; ниже также перечислены команды финального прогона.
 
 ```powershell
 # Rust
@@ -223,22 +223,42 @@ npm run build
 
 **Файлы:** `ranking/scoring.rs`, `ranking/features.rs`, `ranking/scorers/genre.rs`, `ranking/config.rs`, `wave/controller.rs`
 
-- [ ] Оставить существующий Original Relevance Score без изменений.
-- [ ] Дополнительно вычислять:
+- [x] Оставить существующий Original Relevance Score без изменений.
+- [x] Дополнительно вычислять:
   ```text
   ContextCompatibility =
       0.60 × GenreCompatibility
     + 0.25 × ArtistRelationship
     + 0.15 × SeedRelationship
   ```
-- [ ] Все компоненты clamp в `[0, 1]`.
-- [ ] `ArtistRelationship` — только подтверждённые связи исполнителей.
-- [ ] `SeedRelationship` — происхождение кандидата (Track Radio, Artist Radio и подтверждённые источники).
-- [ ] Не давать высокий `SeedRelationship` только за `PersonalWave`.
-- [ ] При отсутствии признака — учитывать неопределённость, не подставлять максимум.
-- [ ] Нормализовать повторяющиеся связи (не считать один и тот же факт дважды).
-- [ ] `Video Game` и подобные тематические категории — отдельное доказательство близости, не Exact музыкального жанра.
-- [ ] Unit-тесты формулы и границ.
+- [x] Все компоненты clamp в `[0, 1]`; нечисловые значения получают нейтральное/неуверенное значение.
+- [x] `ArtistRelationship` — только подтверждённые identity IDs или proof от Similar Artists, связанный с Anchor.
+- [x] `SeedRelationship` подтверждает Track Radio / Artist Radio / artist-origin только при совпадении seed reference; Genre Radio помогает лишь при неизвестных жанрах.
+- [x] `PersonalWave` не получает высокий `SeedRelationship`.
+- [x] При отсутствии признака сохраняются нейтральный score и нулевая уверенность.
+- [x] Повторяющиеся artist IDs и origins дедуплицируются; одна и та же artist-связь не учитывается повторно в SeedRelationship.
+- [x] Добавлен отдельный `Thematic` GenreMatch для Video Game / Soundtrack-подобных категорий.
+- [x] Добавлены unit-тесты формулы, границ, подтверждённых отношений, происхождения и thematic match.
+
+**Проверки:** `cargo fmt --check`, `cargo check --all-targets`, `npm run typecheck` — чисто; frontend queue tests — 13 passed. Rust all-target тест был запущен до последнего решения о переносе тестов и его результат не проверялся; новые Rust unit-тесты ожидают этапа 10.
+
+**Дополнительно:** исправляется повторное добавление Wave-трека: при запросе исключаются все записи playback queue и отдельный `currentTrack`; очередь также проверяет canonical key и provider external ref. Поиск через SoundCloud/ListenBrainz не включается и не меняется.
+
+### 2026-12-02 — Этап 5: Anchor Relevance
+
+**Изменено:** `src-tauri/src/recommendations/ranking/{scoring,features,engine,config,mod}.rs`, `src-tauri/src/recommendations/ranking/scorers/genre.rs`, `src-tauri/src/recommendations/wave/{controller,buffer}.rs`, `src-tauri/src/recommendations/models.rs`, `src-tauri/src/commands.rs`, `src/core/{playback-queue.ts,playback-queue.test.mjs}`, `src/main.ts`
+
+- `ScoreBreakdownV2` теперь дополнительно содержит `ContextCompatibility`; формула и компоненты clamp-ятся в `[0, 1]`, а существующий `final_score` не менялся.
+- Artist evidence учитывает точные canonical artist IDs и подтверждённые Similar Artists proofs; radio/origin evidence принимается только при совпадении seed reference и provider.
+- Повторяющиеся artist IDs/origins не усиливают оценку повторно; совпадение artist identity не засчитывается второй раз как Artist Radio seed evidence.
+- Добавлен отдельный `Thematic` GenreMatch для Video Game / Soundtrack-подобных категорий.
+- Wave теперь исключает все треки playback queue при запросе следующего; текущий трек учитывается даже если его нет в queue snapshot. Сравнение backend дополнительно использует provider external refs.
+- Провайдерная идентификация переиспользует provider prefix; это не включает поиск SoundCloud или ListenBrainz.
+- Добавлены тесты формулы/границ/отношений и queue exclusions.
+
+**Проверки:** `cargo fmt --check`, `cargo check --all-targets`, `npm run typecheck` — чисто; frontend queue tests — 13 passed. Новые Rust unit-тесты и прочие Rust tests отложены до этапа 10 согласно последнему решению. Rust all-target тест, запущенный до этого решения, был оставлен без повторного запуска.
+
+**Дальше:** этап 6 — Context Relevance Gate.
 
 **Готово когда:** Context Compatibility считается рядом с Original Relevance и не искажает его.
 
@@ -483,7 +503,7 @@ npm run build
 | 2 Async enrichment | ✅ готово (2026-12-02, тесты B/C ждут этапа 10) |
 | 3 Session Anchor | ✅ готово (2026-12-02, Test G ждёт этапа 10) |
 | 4 GenreMatch | ✅ готово (2026-12-02, unit-тесты ждут этапа 10) |
-| 5 Anchor Relevance | ⬜ не начат |
+| 5 Anchor Relevance | ✅ реализован (2026-12-02; Rust tests ждут этапа 10) |
 | 6 Context Gate | ⬜ не начат |
 | 7 Replenishment | ⬜ не начат |
 | 8 Genre Radio validation | ⬜ не начат |

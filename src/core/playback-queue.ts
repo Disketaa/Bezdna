@@ -23,6 +23,17 @@ export interface PlaybackQueueTransport {
 
 export type QueueIntent = (state: PlaybackState) => PlaybackReplacement | null;
 
+export function tracksToExcludeFromWave(
+  queue: readonly Track[],
+  currentTrack?: Track | null,
+): Track[] {
+  const tracks = [...queue];
+  if (currentTrack && !tracks.some((track) => track.id === currentTrack.id)) {
+    tracks.push(currentTrack);
+  }
+  return tracks;
+}
+
 export class QueueIntentUnavailable extends Error {
   constructor() {
     super("Queue intent no longer applies to the confirmed snapshot");

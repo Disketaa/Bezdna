@@ -1148,12 +1148,7 @@ impl RecommendationEngine {
     }
 
     fn intelligence_provider(track_id: &str) -> &str {
-        match track_id.split_once(':').map(|(prefix, _)| prefix) {
-            Some("ym") => "yandex",
-            Some("sc") => "soundcloud",
-            Some(prefix) if !prefix.is_empty() => prefix,
-            _ => "local",
-        }
+        crate::recommendations::models::provider_for_track_id(track_id)
     }
 
     #[allow(clippy::too_many_arguments)]

@@ -13,6 +13,7 @@ import {
   selectAndDiscardFutureWave,
   selectEntry,
   shuffleUpcomingEntries,
+  tracksToExcludeFromWave,
 } from "./playback-queue.ts";
 
 const entry = (id, trackId = id) => ({
@@ -39,6 +40,21 @@ function backend(entries = [entry("a"), entry("b"), entry("c")]) {
     },
   };
 }
+
+test("wave exclusions cover the full queue and a current track outside it", () => {
+  const previous = entry("previous").track;
+  const upcoming = entry("upcoming").track;
+  const current = entry("current").track;
+
+  assert.deepEqual(
+    tracksToExcludeFromWave([previous, upcoming], current).map((track) => track.id),
+    ["previous", "upcoming", "current"],
+  );
+  assert.deepEqual(
+    tracksToExcludeFromWave([current], current).map((track) => track.id),
+    ["current"],
+  );
+});
 
 test("serializes concurrent intents and preserves occurrence identity and cursor", async () => {
   const store = backend([entry("a", "same"), entry("b", "same"), entry("c")]);

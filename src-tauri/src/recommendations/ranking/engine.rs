@@ -16,7 +16,8 @@ use crate::recommendations::ranking::scorers::session::SessionScorer;
 use crate::recommendations::ranking::scorers::short_term::ShortTermScorer;
 use crate::recommendations::ranking::scorers::CandidateScorer;
 use crate::recommendations::ranking::scoring::{
-    EffectiveWeights, RankedPoolItem, RankingContext, ScoreBreakdownV2,
+    artist_relationship, seed_relationship, ContextCompatibility, EffectiveWeights, RankedPoolItem,
+    RankingContext, ScoreBreakdownV2,
 };
 
 pub struct BezdnaRankingEngine {
@@ -101,6 +102,19 @@ impl BezdnaRankingEngine {
                 let lt_out = self.long_term_scorer.score(&features, &enriched_ctx, snap);
                 let g_out = self.genre_scorer.score(&features, &enriched_ctx, snap);
                 let p_out = self.provider_scorer.score(&features, &enriched_ctx, snap);
+                let (artist_score, artist_confidence) =
+                    artist_relationship(&features, &enriched_ctx);
+                let (seed_score, seed_confidence) =
+                    seed_relationship(&features, &enriched_ctx, g_out.genre_match);
+                let context_compatibility = ContextCompatibility::calculate(
+                    g_out.score,
+                    artist_score,
+                    seed_score,
+                    g_out.confidence,
+                    artist_confidence,
+                    seed_confidence,
+                    g_out.genre_match,
+                );
 
                 let final_score = weights.session * s_out.score
                     + weights.short_term * st_out.score
@@ -139,6 +153,7 @@ impl BezdnaRankingEngine {
                         genre_score: g_out.score,
                         provider_score: p_out.score,
                         confidence: overall_confidence,
+                        context_compatibility,
                         effective_weights: weights.clone(),
                         missing_features: features.missing_features,
                         reasons,

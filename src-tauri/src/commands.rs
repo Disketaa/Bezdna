@@ -784,11 +784,7 @@ pub fn wave_set_seed(
                 InterruptionReason, ListeningEventKind, PlaybackOrigin, RichListeningEvent,
             };
             let now = crate::db::now_epoch();
-            let provider = if track.id.starts_with("ym:") {
-                "yandex"
-            } else {
-                "local"
-            };
+            let provider = crate::recommendations::models::provider_for_track_id(&track.id);
             let identity =
                 crate::recommendations::models::TrackIdentity::from_source_track(track, provider);
             let nonce = std::time::SystemTime::now()
@@ -838,11 +834,7 @@ pub fn wave_playback_start(
         InterruptionReason, ListeningEventKind, PlaybackOrigin, RichListeningEvent,
     };
     let now = crate::db::now_epoch();
-    let provider = if track.id.starts_with("ym:") {
-        "yandex"
-    } else {
-        "local"
-    };
+    let provider = crate::recommendations::models::provider_for_track_id(&track.id);
     let identity =
         crate::recommendations::models::TrackIdentity::from_source_track(&track, provider);
     state.recommendations.wave().try_on_playback_event(
@@ -890,12 +882,8 @@ pub async fn wave_take_track(
     let excluded: std::collections::HashSet<String> = queued_tracks
         .iter()
         .flat_map(|track| {
-            let provider = if track.id.starts_with("ym:") {
-                "yandex"
-            } else {
-                "local"
-            };
-            let id = track.id.strip_prefix("ym:").unwrap_or(&track.id);
+            let provider = crate::recommendations::models::provider_for_track_id(&track.id);
+            let id = crate::recommendations::models::external_track_id(&track.id);
             [
                 crate::recommendations::models::TrackIdentity::from_source_track(track, provider)
                     .canonical_key,

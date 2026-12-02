@@ -1,14 +1,18 @@
 //! Feature extraction from `PooledCandidate` + `UserTasteSnapshot` (zero network I/O).
 
+use std::collections::HashSet;
+
 use crate::recommendations::candidates::pool::PooledCandidate;
 use crate::recommendations::intelligence::genre::extract_track_genres;
 use crate::recommendations::intelligence::persistence::UserTasteSnapshot;
-use crate::recommendations::models::CandidateSourceKind;
+use crate::recommendations::models::{CandidateOrigin, CandidateSourceKind};
 
 #[derive(Debug, Clone)]
 pub struct CandidateFeatures {
     pub track_key: String,
     pub artist_ids: Vec<String>,
+    pub similar_artist_source_ids: Vec<String>,
+    pub origins: Vec<CandidateOrigin>,
     pub direct_genres: Vec<String>,
     pub broad_genres: Vec<String>,
     pub session_artist_raw: f64,
@@ -28,8 +32,40 @@ pub struct CandidateFeatures {
 impl CandidateFeatures {
     pub fn extract(cand: &PooledCandidate, snap: &UserTasteSnapshot) -> Self {
         let track_key = cand.track.canonical_key.clone();
-        let artist_ids: Vec<String> = cand.track.artists.iter().map(|a| a.id.0.clone()).collect();
+        let mut seen_artist_ids = HashSet::new();
+        let artist_ids: Vec<String> = cand
+            .track
+            .artists
+            .iter()
+            .map(|artist| artist.id.0.clone())
+            .filter(|id| seen_artist_ids.insert(id.clone()))
+            .collect();
         let (direct_genres, broad_genres) = extract_track_genres(&cand.track, &[]);
+        let mut seen_origins = HashSet::new();
+        let origins: Vec<CandidateOrigin> = std::iter::once(&cand.primary_origin)
+            .chain(cand.all_origins.iter())
+            .filter(|origin| {
+                seen_origins.insert((
+                    origin.provider.clone(),
+                    origin.source_kind,
+                    origin.seed_ref.clone(),
+                ))
+            })
+            .cloned()
+            .collect();
+        let has_similar_artist_origin = origins
+            .iter()
+            .any(|origin| origin.source_kind == CandidateSourceKind::SimilarArtists);
+        let similar_artist_source_ids = if has_similar_artist_origin {
+            cand.profile_link
+                .as_ref()
+                .and_then(|link| link.matched_via.strip_prefix("similar_artists:"))
+                .filter(|id| !id.is_empty())
+                .map(|id| vec![id.to_string()])
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
 
         let mut session_artist_raw = 0.0;
         let mut short_term_artist_raw = 0.0;
@@ -98,6 +134,8 @@ impl CandidateFeatures {
         Self {
             track_key,
             artist_ids,
+            similar_artist_source_ids,
+            origins,
             direct_genres,
             broad_genres,
             session_artist_raw,

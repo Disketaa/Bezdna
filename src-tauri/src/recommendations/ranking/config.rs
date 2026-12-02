@@ -17,6 +17,7 @@ pub struct RankingWeightsV2 {
 pub struct GenreMatchScores {
     pub exact: f64,
     pub related: f64,
+    pub thematic: f64,
     pub broad_match: f64,
     pub unknown: f64,
     pub mismatch: f64,
@@ -27,6 +28,7 @@ impl Default for GenreMatchScores {
         Self {
             exact: 1.0,
             related: 0.75,
+            thematic: 0.55,
             broad_match: 0.55,
             unknown: 0.40,
             mismatch: 0.15,

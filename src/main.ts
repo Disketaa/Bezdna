@@ -26,6 +26,7 @@ import {
   selectAndDiscardFutureWave,
   selectEntry,
   shuffleUpcomingEntries,
+  tracksToExcludeFromWave,
 } from "./core/playback-queue";
 import { stepScroll } from "./core/scroll-fade";
 import { animatePageTransition } from "./core/page-transition";
@@ -922,7 +923,7 @@ if (app) {
     const expectedRevision = playbackState.revision;
     let preparedCurrent = false;
     void waveSeedReady.then((ready) => ready && request === waveRequest && waveEnabled
-      ? player.waveTakeTrack(queue.slice(Math.max(0, queueIndex)))
+      ? player.waveTakeTrack(tracksToExcludeFromWave(queue, currentTrack))
       : null).then(async (track) => {
       if (!track || !waveEnabled || request !== waveRequest || (!waveTrackAutoplay && !preloadOnly && isPlaying) ||
           currentTrack !== expectedTrack || playbackState.revision !== expectedRevision || nextIndex(false) >= 0) return;

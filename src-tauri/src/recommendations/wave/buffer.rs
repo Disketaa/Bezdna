@@ -112,6 +112,18 @@ impl UnifiedQueue {
             .count()
     }
 
+    fn contains_track(&self, track: &TrackIdentity) -> bool {
+        self.items.iter().any(|entry| {
+            entry.track.canonical_key == track.canonical_key
+                || entry.track.external_refs.iter().any(|existing| {
+                    track.external_refs.iter().any(|candidate| {
+                        existing.provider == candidate.provider
+                            && existing.external_id == candidate.external_id
+                    })
+                })
+        })
+    }
+
     pub fn manual_count(&self) -> usize {
         self.items
             .iter()
@@ -127,12 +139,12 @@ impl UnifiedQueue {
             if self.future_wave_count() >= cap {
                 break;
             }
-            let key = &dec.item.item.candidate.track.canonical_key;
-            if self.items.iter().any(|e| &e.track.canonical_key == key) {
+            let track = &dec.item.item.candidate.track;
+            if self.contains_track(track) {
                 continue;
             }
             let id = self.next_entry_id("wave");
-            let track = dec.item.item.candidate.track.clone();
+            let track = track.clone();
             self.items.push(QueueEntry {
                 entry_id: id,
                 track,
@@ -217,6 +229,7 @@ impl UnifiedQueue {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::recommendations::models::ExternalRef;
 
     fn entry(id: &str, origin: QueueItemOrigin, pinned: bool) -> QueueEntry {
         let track = serde_json::from_value(serde_json::json!({
@@ -255,5 +268,26 @@ mod tests {
             .collect();
         assert_eq!(ids, ["current", "manual", "pinned", "album"]);
         assert_eq!(queue.current_index, Some(0));
+    }
+
+    #[test]
+    fn queue_recognizes_same_track_by_canonical_key_or_provider_reference() {
+        let existing = entry("canonical-track", QueueItemOrigin::Wave, false);
+        let mut queue = UnifiedQueue {
+            items: vec![existing],
+            current_index: Some(0),
+            ..UnifiedQueue::default()
+        };
+
+        let same_canonical = entry("canonical-track", QueueItemOrigin::Wave, false);
+        assert!(queue.contains_track(&same_canonical.track));
+
+        queue.items[0].track.external_refs = vec![ExternalRef::new("yandex", "ym:42")];
+        let mut same_provider_track = entry("different-canonical", QueueItemOrigin::Wave, false);
+        same_provider_track.track.external_refs = vec![ExternalRef::new("yandex", "ym:42")];
+        assert!(queue.contains_track(&same_provider_track.track));
+
+        let different_track = entry("another-track", QueueItemOrigin::Wave, false);
+        assert!(!queue.contains_track(&different_track.track));
     }
 }

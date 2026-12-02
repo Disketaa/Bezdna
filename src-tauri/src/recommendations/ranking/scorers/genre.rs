@@ -14,6 +14,7 @@ use crate::recommendations::ranking::scoring::RankingContext;
 pub enum GenreMatch {
     Exact,
     Related,
+    Thematic,
     BroadMatch,
     Mismatch,
     Unknown,
@@ -44,12 +45,29 @@ fn is_adjacent_genre(a: &str, b: &str) -> bool {
     )
 }
 
+fn is_thematic_category(genre: &str) -> bool {
+    matches!(
+        genre.to_lowercase().as_str(),
+        "video game"
+            | "game soundtrack"
+            | "soundtrack"
+            | "original soundtrack"
+            | "film score"
+            | "movie soundtrack"
+            | "television soundtrack"
+            | "anime soundtrack"
+    )
+}
+
 fn classify_pair(candidate: &str, target: &str) -> GenreMatch {
     let (Some(candidate), Some(target)) = (classify_genre(candidate), classify_genre(target))
     else {
         return GenreMatch::Unknown;
     };
 
+    if is_thematic_category(&candidate.name) && is_thematic_category(&target.name) {
+        return GenreMatch::Thematic;
+    }
     if candidate.name.eq_ignore_ascii_case(&target.name) {
         return GenreMatch::Exact;
     }
@@ -91,6 +109,7 @@ impl GenreScorer {
         let score = match genre_match {
             GenreMatch::Exact => self.scores.exact,
             GenreMatch::Related => self.scores.related,
+            GenreMatch::Thematic => self.scores.thematic,
             GenreMatch::BroadMatch => self.scores.broad_match,
             GenreMatch::Mismatch => self.scores.mismatch,
             GenreMatch::Unknown => self.scores.unknown,
@@ -144,6 +163,7 @@ impl GenreScorer {
             match genre_match {
                 GenreMatch::Exact => 0.85,
                 GenreMatch::Related => 0.75,
+                GenreMatch::Thematic => 0.65,
                 GenreMatch::BroadMatch => 0.65,
                 GenreMatch::Mismatch => 0.65,
                 GenreMatch::Unknown => 0.25,
@@ -152,6 +172,7 @@ impl GenreScorer {
         let reasons = match genre_match {
             GenreMatch::Exact => vec!["Exact genre/microgenre match".to_string()],
             GenreMatch::Related => vec!["Related genre/microgenre match".to_string()],
+            GenreMatch::Thematic => vec!["Shared thematic music category".to_string()],
             GenreMatch::BroadMatch => vec!["Broad genre family match".to_string()],
             GenreMatch::Mismatch => vec!["Known genre mismatch".to_string()],
             GenreMatch::Unknown => Vec::new(),
@@ -252,5 +273,20 @@ mod tests {
         let unclassified = evaluate(&["microgenre-x"], &["Breakcore"]);
         assert_eq!(unclassified.genre_match, Some(GenreMatch::Unknown));
         assert_eq!(unclassified.score, 0.40);
+    }
+
+    #[test]
+    fn thematic_categories_are_not_exact_musical_genre_matches() {
+        for (candidate, target) in [
+            (&["Video Game"][..], &["Video Game"][..]),
+            (&["Game Soundtrack"][..], &["Soundtrack"][..]),
+        ] {
+            let result = evaluate(candidate, target);
+            assert_eq!(result.genre_match, Some(GenreMatch::Thematic));
+            assert_eq!(result.score, 0.55);
+        }
+
+        let unrelated_music = evaluate(&["Breakcore"], &["Video Game"]);
+        assert_eq!(unrelated_music.genre_match, Some(GenreMatch::Unknown));
     }
 }
