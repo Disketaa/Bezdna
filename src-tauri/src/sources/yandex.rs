@@ -8,8 +8,8 @@ use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
 
 use super::{
-    CatalogSearch, MusicSource, SearchAlbum, SearchArtist, SearchItem, StreamFailureKind,
-    StreamInfo, Track,
+    ArtistCredit, CatalogSearch, GenreSourceLevel, MusicSource, SearchAlbum, SearchArtist,
+    SearchItem, StreamFailureKind, StreamInfo, Track,
 };
 use crate::error::AppError;
 
@@ -105,6 +105,18 @@ fn parse_track(value: &Value) -> Option<Track> {
                 .join(", ")
         })
         .unwrap_or_default();
+    let artist_credits = value["artists"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|artist| {
+            let name = artist["name"].as_str()?.trim();
+            (!name.is_empty()).then(|| ArtistCredit {
+                name: name.to_owned(),
+                id: object_id(artist),
+            })
+        })
+        .collect();
     let thumbnail_url = value["coverUri"].as_str().and_then(|uri| {
         let url = format!("https://{}", uri.replace("%%", "200x200"));
         trusted_url(&url).map(|_| url)
@@ -123,6 +135,7 @@ fn parse_track(value: &Value) -> Option<Track> {
         .and_then(object_id);
     let genre = value["genre"]
         .as_str()
+        .map(|genre| (genre, GenreSourceLevel::Track))
         .or_else(|| {
             value["albums"]
                 .as_array()
@@ -132,14 +145,16 @@ fn parse_track(value: &Value) -> Option<Track> {
                     album["genre"]
                         .as_str()
                         .filter(|genre| !genre.trim().is_empty())
+                        .map(|genre| (genre, GenreSourceLevel::Album))
                 })
         })
-        .map(str::trim)
-        .filter(|genre| !genre.is_empty());
+        .map(|(genre, level)| (genre.trim(), level))
+        .filter(|(genre, _)| !genre.is_empty());
     Some(Track {
         id: format!("ym:{id}"),
         title: title.into(),
         artist,
+        artist_credits,
         duration_ms: value["durationMs"].as_u64().unwrap_or(0),
         release_year: value["albums"]
             .as_array()
@@ -155,7 +170,10 @@ fn parse_track(value: &Value) -> Option<Track> {
         playable: true,
         unavailable_kind: None,
         unavailable_reason: None,
-        genres: genre.into_iter().map(str::to_owned).collect(),
+        genres: genre
+            .into_iter()
+            .map(|(genre, _)| genre.to_owned())
+            .collect(),
         tags: vec![],
         genre_source: Some(
             if genre.is_some() {
@@ -165,6 +183,7 @@ fn parse_track(value: &Value) -> Option<Track> {
             }
             .into(),
         ),
+        genre_source_level: genre.map(|(_, level)| level),
         genre_confidence: None,
         recording_mbid: None,
     })
@@ -439,6 +458,7 @@ impl YandexSource {
                         if let Some(ref genre) = album_genre {
                             track.genres.push(genre.clone());
                             track.genre_source = Some("yandex".into());
+                            track.genre_source_level = Some(GenreSourceLevel::Album);
                         }
                     }
                     if track.playable && seen.insert(track.id.clone()) {
@@ -531,6 +551,7 @@ impl MusicSource for YandexSource {
                         if let Some(genre) = genre {
                             track.genres.push(genre.to_owned());
                             track.genre_source = Some("yandex".into());
+                            track.genre_source_level = Some(GenreSourceLevel::Album);
                         }
                     }
                     if track.playable && seen.insert(track.id.clone()) {
@@ -681,6 +702,47 @@ impl MusicSource for YandexSource {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn preserves_structured_artist_credits() {
+        let track = parse_track(&json!({
+            "id": 1, "title": "Song", "available": true,
+            "artists": [
+                {"id": 42, "name": "Earth, Wind & Fire"},
+                {"id": "99", "name": "Guest"},
+                {"name": "No ID"},
+                {"id": 100, "name": "  "}
+            ]
+        }))
+        .unwrap();
+        assert_eq!(track.artist_id.as_deref(), Some("42"));
+        assert_eq!(
+            track.artist_credits,
+            vec![
+                ArtistCredit {
+                    name: "Earth, Wind & Fire".into(),
+                    id: Some("42".into())
+                },
+                ArtistCredit {
+                    name: "Guest".into(),
+                    id: Some("99".into())
+                },
+                ArtistCredit {
+                    name: "No ID".into(),
+                    id: None
+                },
+            ]
+        );
+        let serialized = serde_json::to_value(&track).unwrap();
+        let restored: Track = serde_json::from_value(serialized).unwrap();
+        assert_eq!(restored.artist_credits, track.artist_credits);
+        let identity =
+            crate::recommendations::models::TrackIdentity::from_source_track(&track, "yandex");
+        assert_eq!(identity.artists.len(), 3);
+        assert_eq!(identity.artists[0].name, "Earth, Wind & Fire");
+        assert_eq!(identity.artists[1].id.0, "bzd:artist:yandex:99");
+        assert!(identity.artists[2].external_refs.is_empty());
+    }
 
     #[test]
     #[ignore = "requires Yandex Music credentials and network access"]
@@ -929,13 +991,32 @@ mod tests {
         .unwrap();
         assert_eq!(album_genre.genres, ["rock"]);
         assert_eq!(album_genre.genre_source.as_deref(), Some("yandex"));
+        assert_eq!(
+            album_genre.genre_source_level,
+            Some(GenreSourceLevel::Album)
+        );
         let track_genre = parse_track(&json!({"id":123,"title":"Song","available":true,
             "genre":"hip-hop", "albums":[{"genre":"rock"}]}))
         .unwrap();
         assert_eq!(track_genre.genres, ["hip-hop"]);
+        assert_eq!(
+            track_genre.genre_source_level,
+            Some(GenreSourceLevel::Track)
+        );
+        let identity = crate::recommendations::models::TrackIdentity::from_source_track(
+            &album_genre,
+            "yandex",
+        );
+        assert_eq!(identity.genre_source_level, Some(GenreSourceLevel::Album));
         let missing = parse_track(&json!({"id":123,"title":"Song","available":true})).unwrap();
         assert!(missing.genres.is_empty());
         assert_eq!(missing.genre_source.as_deref(), Some("unknown"));
+        assert_eq!(missing.genre_source_level, None);
+        let blank = parse_track(&json!({"id":123,"title":"Song","available":true,
+            "genre":" ", "albums":[{"genre":"rock"}]}))
+        .unwrap();
+        assert!(blank.genres.is_empty());
+        assert_eq!(blank.genre_source_level, None);
     }
 
     #[test]

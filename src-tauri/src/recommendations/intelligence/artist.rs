@@ -91,8 +91,13 @@ impl ArtistIntelligenceStore {
         if artists.is_empty() {
             return Vec::new();
         }
-        let share = 1.0 / artists.len() as f64;
-        artists.iter().map(|a| (a.id.0.clone(), share)).collect()
+        let mut seen = HashSet::new();
+        let unique: Vec<_> = artists.iter().filter(|a| seen.insert(&a.id.0)).collect();
+        let share = 1.0 / unique.len() as f64;
+        unique
+            .into_iter()
+            .map(|a| (a.id.0.clone(), share))
+            .collect()
     }
 
     pub fn record_event(
@@ -109,7 +114,11 @@ impl ArtistIntelligenceStore {
         }
         let ts = event.ended_at.max(event.started_at);
 
+        let mut seen = HashSet::new();
         for artist in artists {
+            if !seen.insert(&artist.id.0) {
+                continue;
+            }
             let entry = self
                 .artists
                 .entry(artist.id.0.clone())

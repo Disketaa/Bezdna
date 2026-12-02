@@ -1,24 +1,548 @@
 //! Replenishable radio playback queue with cancellation and prefetch support.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
 use crate::recommendations::ranking::RankedCandidate;
 use crate::recommendations::types::{RadioMode, RadioQueueSnapshot, RadioTrackItem};
+use crate::sources::Track;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QueueOrigin {
+    Manual,
+    Wave,
+}
+
+/// A playback occurrence, not a track identity. Duplicate tracks need distinct IDs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlaybackEntry {
+    pub id: String,
+    pub origin: QueueOrigin,
+    pub track: Track,
+}
+
+impl PlaybackEntry {
+    pub fn new(track: Track, origin: QueueOrigin) -> Self {
+        Self {
+            id: Uuid::new_v4().to_string(),
+            origin,
+            track,
+        }
+    }
+}
+
+/// The complete replacement payload. Exclusions are opaque caller-defined keys.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlaybackReplacement {
+    pub entries: Vec<PlaybackEntry>,
+    pub current_index: Option<usize>,
+    pub exclusions: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlaybackState {
+    pub revision: u64,
+    pub entries: Vec<PlaybackEntry>,
+    pub current_index: Option<usize>,
+    pub exclusions: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum PlaybackQueueError {
+    RevisionConflict { expected: u64, actual: u64 },
+    InvalidCurrentIndex,
+    EmptyEntryId,
+    DuplicateEntryId { id: String },
+    RevisionExhausted,
+}
+
+/// An independent store. It is not automatically synchronized with RadioQueue.
+#[derive(Clone)]
+pub struct PlaybackQueue {
+    inner: Arc<Mutex<PlaybackState>>,
+}
+
+impl Default for PlaybackQueue {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl PlaybackQueue {
+    pub fn new() -> Self {
+        Self {
+            inner: Arc::new(Mutex::new(PlaybackState {
+                revision: 0,
+                entries: Vec::new(),
+                current_index: None,
+                exclusions: Vec::new(),
+            })),
+        }
+    }
+
+    pub fn state(&self) -> PlaybackState {
+        self.inner.lock().expect("playback queue lock").clone()
+    }
+
+    /// Commits the entire supplied state if its revision is current. IDs are
+    /// supplied by the caller and are never inferred from Track IDs.
+    pub fn replace(
+        &self,
+        expected: u64,
+        replacement: PlaybackReplacement,
+    ) -> Result<PlaybackState, PlaybackQueueError> {
+        let mut state = self.inner.lock().expect("playback queue lock");
+        if state.revision != expected {
+            return Err(PlaybackQueueError::RevisionConflict {
+                expected,
+                actual: state.revision,
+            });
+        }
+        if replacement
+            .current_index
+            .map_or(false, |index| index >= replacement.entries.len())
+        {
+            return Err(PlaybackQueueError::InvalidCurrentIndex);
+        }
+        let mut ids = BTreeSet::new();
+        for entry in &replacement.entries {
+            if entry.id.is_empty() {
+                return Err(PlaybackQueueError::EmptyEntryId);
+            }
+            if !ids.insert(&entry.id) {
+                return Err(PlaybackQueueError::DuplicateEntryId {
+                    id: entry.id.clone(),
+                });
+            }
+        }
+        let revision = state
+            .revision
+            .checked_add(1)
+            .ok_or(PlaybackQueueError::RevisionExhausted)?;
+        *state = PlaybackState {
+            revision,
+            entries: replacement.entries,
+            current_index: replacement.current_index,
+            exclusions: replacement.exclusions,
+        };
+        Ok(state.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn track(id: &str) -> Track {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "title": "title", "artist": "artist", "duration_ms": 1000
+        }))
+        .unwrap()
+    }
+
+    fn playback_entry(id: &str, track_id: &str, origin: QueueOrigin) -> PlaybackEntry {
+        PlaybackEntry {
+            id: id.into(),
+            origin,
+            track: track(track_id),
+        }
+    }
+
+    #[test]
+    fn playback_serialization_round_trip_and_explicit_exclusions() {
+        let queue = PlaybackQueue::new();
+        let state = queue
+            .replace(
+                0,
+                PlaybackReplacement {
+                    entries: vec![playback_entry("entry", "track", QueueOrigin::Wave)],
+                    current_index: Some(0),
+                    exclusions: vec!["key".into()],
+                },
+            )
+            .unwrap();
+        let json = serde_json::to_value(&state).unwrap();
+        assert_eq!(json["entries"][0]["origin"], "wave");
+        assert_eq!(json["entries"][0]["track"]["id"], "track");
+        assert_eq!(
+            serde_json::from_value::<PlaybackState>(json).unwrap(),
+            state
+        );
+        let payload = PlaybackReplacement {
+            entries: state.entries,
+            current_index: Some(0),
+            exclusions: state.exclusions,
+        };
+        let json = serde_json::to_value(&payload).unwrap();
+        assert_eq!(
+            serde_json::from_value::<PlaybackReplacement>(json).unwrap(),
+            payload
+        );
+        assert!(serde_json::from_value::<PlaybackReplacement>(
+            serde_json::json!({"entries": [], "current_index": null})
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn playback_replacement_checks_revision_and_validates_atomically() {
+        let queue = PlaybackQueue::new();
+        let payload = PlaybackReplacement {
+            entries: vec![playback_entry("id", "track", QueueOrigin::Manual)],
+            current_index: Some(0),
+            exclusions: vec!["keep".into()],
+        };
+        let state = queue.replace(0, payload.clone()).unwrap();
+        assert_eq!(
+            queue.replace(0, payload.clone()).unwrap_err(),
+            PlaybackQueueError::RevisionConflict {
+                expected: 0,
+                actual: 1
+            }
+        );
+        let mut invalid = payload.clone();
+        invalid.current_index = Some(1);
+        assert_eq!(
+            queue.replace(1, invalid).unwrap_err(),
+            PlaybackQueueError::InvalidCurrentIndex
+        );
+        let mut invalid = payload.clone();
+        invalid.entries.push(invalid.entries[0].clone());
+        assert_eq!(
+            queue.replace(1, invalid).unwrap_err(),
+            PlaybackQueueError::DuplicateEntryId { id: "id".into() }
+        );
+        let mut invalid = payload;
+        invalid.entries[0].id.clear();
+        assert_eq!(
+            queue.replace(1, invalid).unwrap_err(),
+            PlaybackQueueError::EmptyEntryId
+        );
+        assert_eq!(queue.state(), state);
+        assert_eq!(
+            queue
+                .replace(
+                    1,
+                    PlaybackReplacement {
+                        entries: vec![],
+                        current_index: Some(0),
+                        exclusions: vec![]
+                    }
+                )
+                .unwrap_err(),
+            PlaybackQueueError::InvalidCurrentIndex
+        );
+    }
+
+    #[test]
+    fn playback_duplicate_tracks_keep_distinct_supplied_ids() {
+        let queue = PlaybackQueue::new();
+        let entries = vec![
+            playback_entry("one", "same", QueueOrigin::Manual),
+            playback_entry("two", "same", QueueOrigin::Wave),
+        ];
+        let state = queue
+            .replace(
+                0,
+                PlaybackReplacement {
+                    entries,
+                    current_index: Some(1),
+                    exclusions: vec![],
+                },
+            )
+            .unwrap();
+        let reordered = queue
+            .replace(
+                state.revision,
+                PlaybackReplacement {
+                    entries: vec![state.entries[1].clone(), state.entries[0].clone()],
+                    current_index: Some(0),
+                    exclusions: vec![],
+                },
+            )
+            .unwrap();
+        assert_eq!(reordered.entries[0].id, "two");
+        assert_eq!(reordered.entries[1].id, "one");
+        assert_eq!(reordered.entries[0].track.id, reordered.entries[1].track.id);
+    }
+
+    #[test]
+    fn playback_concurrent_replacement_and_deletion_conflict() {
+        let queue = PlaybackQueue::new();
+        let state = queue
+            .replace(
+                0,
+                PlaybackReplacement {
+                    entries: vec![playback_entry("old", "old", QueueOrigin::Manual)],
+                    current_index: Some(0),
+                    exclusions: vec!["excluded".into()],
+                },
+            )
+            .unwrap();
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+        let other_queue = queue.clone();
+        let other_barrier = barrier.clone();
+        let revision = state.revision;
+        let writer = std::thread::spawn(move || {
+            other_barrier.wait();
+            other_queue.replace(
+                revision,
+                PlaybackReplacement {
+                    entries: vec![playback_entry("new", "new", QueueOrigin::Wave)],
+                    current_index: Some(0),
+                    exclusions: vec!["excluded".into()],
+                },
+            )
+        });
+        barrier.wait();
+        let deletion = queue.replace(
+            revision,
+            PlaybackReplacement {
+                entries: vec![],
+                current_index: None,
+                exclusions: vec!["excluded".into()],
+            },
+        );
+        let write = writer.join().unwrap();
+        assert_ne!(deletion.is_ok(), write.is_ok());
+        let error = if let Err(error) = deletion {
+            error
+        } else {
+            write.unwrap_err()
+        };
+        assert_eq!(
+            error,
+            PlaybackQueueError::RevisionConflict {
+                expected: revision,
+                actual: revision + 1
+            }
+        );
+        let final_state = queue.state();
+        assert_eq!(final_state.revision, revision + 1);
+        assert_eq!(final_state.exclusions, vec!["excluded"]);
+        assert!(final_state.entries.is_empty() || final_state.entries[0].id == "new");
+    }
+
+    fn item(key: &str) -> RadioTrackItem {
+        serde_json::from_value(serde_json::json!({
+            "track": { "id": key, "title": key, "artist": "artist", "duration_ms": 1000 },
+            "canonical_key": key,
+            "tags": [], "discovery_tier": "close", "was_unheard": false,
+            "explanation": {
+                "kind": "cached_discovery", "summary": "", "evidence": [],
+                "channel": "cached_fallback", "tier": "close",
+                "scores": { "repetition_penalty": 0.0, "negative_feedback_penalty": 0.0,
+                    "overexposure_penalty": 0.0, "final_score": 0.0 }
+            }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn optimistic_edits_keep_identity_and_cursor() {
+        let queue = RadioQueue::new(50);
+        let a = queue.insert(0, 0, item("a"), QueueOrigin::Manual).unwrap();
+        let a_id = a.entries[0].id.clone();
+        let b = queue
+            .insert(a.revision, 1, item("b"), QueueOrigin::Manual)
+            .unwrap();
+        let b_id = b.entries[1].id.clone();
+        assert_ne!(a_id, b_id);
+        let selected = queue.select_entry(b.revision, &b_id).unwrap();
+        let moved = queue.move_entry(selected.revision, &a_id, 1).unwrap();
+        assert_eq!(moved.current_index, Some(0));
+        assert_eq!(moved.entries[0].id, b_id);
+        assert!(matches!(
+            queue.remove_entry(b.revision, &a_id),
+            Err(QueueError::RevisionConflict { .. })
+        ));
+        let removed = queue.remove_entry(moved.revision, &b_id).unwrap();
+        assert_eq!(removed.current_index, Some(0));
+        assert_eq!(removed.entries[0].id, a_id);
+        assert!(matches!(
+            queue.insert(removed.revision, 2, item("x"), QueueOrigin::Manual),
+            Err(QueueError::IndexOutOfBounds)
+        ));
+    }
+
+    #[test]
+    fn wave_sync_preserves_manual_entries_and_wave_ids() {
+        let queue = RadioQueue::new(50);
+        queue.sync_wave_items(vec![item("playing"), item("wave")]);
+        let state = queue.state();
+        let wave_id = state.entries[1].id.clone();
+        let state = queue
+            .insert(state.revision, 1, item("manual"), QueueOrigin::Manual)
+            .unwrap();
+        let manual_id = state.entries[1].id.clone();
+        queue.sync_wave_items(vec![item("wave"), item("new")]);
+        let state = queue.state();
+        assert_eq!(state.entries[1].id, manual_id);
+        assert_eq!(state.entries[2].id, wave_id);
+        queue.clear_future_wave_items();
+        assert_eq!(queue.state().entries[1].id, manual_id);
+        let (session, _) = queue.begin_session(RadioMode::ForYou, 50);
+        assert!(queue.finish_initial_load(session, vec![item("fresh")], vec![], None));
+        assert!(queue
+            .state()
+            .entries
+            .iter()
+            .any(|entry| entry.id == manual_id));
+    }
+
+    #[test]
+    fn exclusions_block_automatic_items_but_not_manual_ones() {
+        let queue = RadioQueue::new(50);
+        let state = queue.set_excluded(0, "excluded".into(), true).unwrap();
+        queue.sync_wave_items(vec![item("excluded")]);
+        let state2 = queue.state();
+        assert!(state2.entries.is_empty());
+        let state3 = queue
+            .insert(state2.revision, 0, item("excluded"), QueueOrigin::Manual)
+            .unwrap();
+        assert_eq!(state3.exclusions, vec!["excluded"]);
+        assert!(state3.revision > state.revision);
+    }
+
+    #[test]
+    fn stale_session_does_not_change_state() {
+        let queue = RadioQueue::new(50);
+        let (old, _) = queue.begin_session(RadioMode::ForYou, 50);
+        queue.begin_session(RadioMode::ForYou, 50);
+        let before = queue.state();
+        assert!(!queue.finish_initial_load(old, vec![item("stale")], vec![], None));
+        assert_eq!(queue.state().revision, before.revision);
+        assert!(queue.state().entries.is_empty());
+    }
+
+    #[test]
+    fn competing_writers_cannot_both_commit_same_revision() {
+        let queue = RadioQueue::new(50);
+        let other = queue.clone();
+        let thread =
+            std::thread::spawn(move || other.insert(0, 0, item("other"), QueueOrigin::Manual));
+        let result = queue.insert(0, 0, item("first"), QueueOrigin::Manual);
+        let other_result = thread.join().unwrap();
+        assert_ne!(result.is_ok(), other_result.is_ok());
+        assert_eq!(queue.state().entries.len(), 1);
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QueueEntry {
+    pub id: String,
+    pub origin: QueueOrigin,
+    pub item: RadioTrackItem,
+}
+
+impl QueueEntry {
+    fn new(item: RadioTrackItem, origin: QueueOrigin) -> Self {
+        Self {
+            id: Uuid::new_v4().to_string(),
+            origin,
+            item,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QueueState {
+    pub revision: u64,
+    pub entries: Vec<QueueEntry>,
+    pub current_index: Option<usize>,
+    pub exclusions: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum QueueError {
+    RevisionConflict { expected: u64, actual: u64 },
+    IndexOutOfBounds,
+    EntryNotFound,
+}
 
 #[derive(Debug)]
 struct QueueInner {
     session_id: u64,
     mode: RadioMode,
     discovery_depth: u8,
-    items: Vec<RadioTrackItem>,
+    items: Vec<QueueEntry>,
     current_index: Option<usize>,
+    revision: u64,
+    exclusions: BTreeSet<String>,
     pending_candidates: VecDeque<RankedCandidate>,
     cancel_token: Arc<AtomicBool>,
     regenerating: bool,
     status_message: Option<String>,
     generation_counter: u64,
+}
+
+impl QueueInner {
+    fn state(&self) -> QueueState {
+        QueueState {
+            revision: self.revision,
+            entries: self.items.clone(),
+            current_index: self.current_index,
+            exclusions: self.exclusions.iter().cloned().collect(),
+        }
+    }
+
+    fn check_revision(&self, expected: u64) -> Result<(), QueueError> {
+        if expected != self.revision {
+            return Err(QueueError::RevisionConflict {
+                expected,
+                actual: self.revision,
+            });
+        }
+        Ok(())
+    }
+
+    fn changed(&mut self) {
+        self.revision = self
+            .revision
+            .checked_add(1)
+            .expect("queue revision exhausted");
+    }
+
+    fn remove(&mut self, pos: usize) {
+        self.items.remove(pos);
+        if let Some(cur) = self.current_index {
+            self.current_index = if self.items.is_empty() {
+                None
+            } else if pos < cur {
+                Some(cur - 1)
+            } else if cur >= self.items.len() {
+                Some(self.items.len() - 1)
+            } else {
+                Some(cur)
+            };
+        }
+    }
+
+    fn retain_manual_and_played(&mut self, keep_played: bool) {
+        let current_id = self
+            .current_index
+            .and_then(|i| self.items.get(i))
+            .map(|e| e.id.clone());
+        let keep_len = if keep_played {
+            self.current_index.map(|i| i + 1).unwrap_or(0)
+        } else {
+            0
+        };
+        let mut index = 0;
+        self.items.retain(|entry| {
+            let keep = index < keep_len || entry.origin == QueueOrigin::Manual;
+            index += 1;
+            keep
+        });
+        self.current_index = current_id.and_then(|id| self.items.iter().position(|e| e.id == id));
+    }
 }
 
 #[derive(Clone)]
@@ -35,6 +559,8 @@ impl RadioQueue {
                 discovery_depth: default_depth.min(100),
                 items: Vec::new(),
                 current_index: None,
+                revision: 0,
+                exclusions: BTreeSet::new(),
                 pending_candidates: VecDeque::new(),
                 cancel_token: Arc::new(AtomicBool::new(false)),
                 regenerating: false,
@@ -42,6 +568,110 @@ impl RadioQueue {
                 generation_counter: 0,
             })),
         }
+    }
+
+    /// Returns entries, cursor and exclusions from one lock acquisition.
+    pub fn state(&self) -> QueueState {
+        self.inner.lock().expect("radio queue lock").state()
+    }
+
+    /// Mutations require the revision observed by the caller and return the new state.
+    pub fn insert(
+        &self,
+        expected: u64,
+        index: usize,
+        item: RadioTrackItem,
+        origin: QueueOrigin,
+    ) -> Result<QueueState, QueueError> {
+        let mut guard = self.inner.lock().expect("radio queue lock");
+        guard.check_revision(expected)?;
+        if index > guard.items.len() {
+            return Err(QueueError::IndexOutOfBounds);
+        }
+        guard.items.insert(index, QueueEntry::new(item, origin));
+        if let Some(current) = guard.current_index {
+            if index <= current {
+                guard.current_index = Some(current + 1);
+            }
+        }
+        guard.changed();
+        Ok(guard.state())
+    }
+
+    /// `index` is the destination in the final list, in 0..len.
+    pub fn move_entry(
+        &self,
+        expected: u64,
+        id: &str,
+        index: usize,
+    ) -> Result<QueueState, QueueError> {
+        let mut guard = self.inner.lock().expect("radio queue lock");
+        guard.check_revision(expected)?;
+        let from = guard
+            .items
+            .iter()
+            .position(|entry| entry.id == id)
+            .ok_or(QueueError::EntryNotFound)?;
+        if index >= guard.items.len() {
+            return Err(QueueError::IndexOutOfBounds);
+        }
+        if from != index {
+            let current_id = guard.current_index.map(|i| guard.items[i].id.clone());
+            let entry = guard.items.remove(from);
+            guard.items.insert(index, entry);
+            guard.current_index =
+                current_id.and_then(|id| guard.items.iter().position(|entry| entry.id == id));
+            guard.changed();
+        }
+        Ok(guard.state())
+    }
+
+    pub fn remove_entry(&self, expected: u64, id: &str) -> Result<QueueState, QueueError> {
+        let mut guard = self.inner.lock().expect("radio queue lock");
+        guard.check_revision(expected)?;
+        let pos = guard
+            .items
+            .iter()
+            .position(|entry| entry.id == id)
+            .ok_or(QueueError::EntryNotFound)?;
+        guard.remove(pos);
+        guard.changed();
+        Ok(guard.state())
+    }
+
+    pub fn select_entry(&self, expected: u64, id: &str) -> Result<QueueState, QueueError> {
+        let mut guard = self.inner.lock().expect("radio queue lock");
+        guard.check_revision(expected)?;
+        let index = guard
+            .items
+            .iter()
+            .position(|entry| entry.id == id)
+            .ok_or(QueueError::EntryNotFound)?;
+        if guard.current_index != Some(index) {
+            guard.current_index = Some(index);
+            guard.changed();
+        }
+        Ok(guard.state())
+    }
+
+    /// Exclusions are canonical keys; they prevent future automatic insertions only.
+    pub fn set_excluded(
+        &self,
+        expected: u64,
+        canonical_key: String,
+        excluded: bool,
+    ) -> Result<QueueState, QueueError> {
+        let mut guard = self.inner.lock().expect("radio queue lock");
+        guard.check_revision(expected)?;
+        let changed = if excluded {
+            guard.exclusions.insert(canonical_key)
+        } else {
+            guard.exclusions.remove(&canonical_key)
+        };
+        if changed {
+            guard.changed();
+        }
+        Ok(guard.state())
     }
 
     /// Cancels any in-flight generation and starts a new radio session.
@@ -52,8 +682,8 @@ impl RadioQueue {
         guard.session_id += 1;
         guard.mode = mode;
         guard.discovery_depth = discovery_depth.min(100);
-        guard.items.clear();
-        guard.current_index = None;
+        guard.retain_manual_and_played(false);
+        guard.changed();
         guard.pending_candidates.clear();
         guard.regenerating = true;
         guard.status_message = None;
@@ -85,12 +715,21 @@ impl RadioQueue {
         if guard.session_id != session_id {
             return false;
         }
-        guard.items = items;
-        guard.current_index = if guard.items.is_empty() {
-            None
-        } else {
-            Some(0)
-        };
+        guard.retain_manual_and_played(false);
+        for item in items {
+            if !guard.exclusions.contains(&item.canonical_key)
+                && !guard
+                    .items
+                    .iter()
+                    .any(|entry| entry.item.canonical_key == item.canonical_key)
+            {
+                guard.items.push(QueueEntry::new(item, QueueOrigin::Wave));
+            }
+        }
+        if guard.current_index.is_none() && !guard.items.is_empty() {
+            guard.current_index = Some(0);
+        }
+        guard.changed();
         guard.pending_candidates = VecDeque::from(remaining_candidates);
         guard.regenerating = false;
         guard.status_message = status_message;
@@ -109,12 +748,14 @@ impl RadioQueue {
             return false;
         }
         for item in new_items {
-            if !guard
-                .items
-                .iter()
-                .any(|existing| existing.canonical_key == item.canonical_key)
+            if !guard.exclusions.contains(&item.canonical_key)
+                && !guard
+                    .items
+                    .iter()
+                    .any(|existing| existing.item.canonical_key == item.canonical_key)
             {
-                guard.items.push(item);
+                guard.items.push(QueueEntry::new(item, QueueOrigin::Wave));
+                guard.changed();
             }
         }
         if let Some(pending) = new_pending {
@@ -145,8 +786,11 @@ impl RadioQueue {
     pub fn set_current_index(&self, index: usize) -> Option<RadioTrackItem> {
         let mut guard = self.inner.lock().expect("radio queue lock");
         if index < guard.items.len() {
-            guard.current_index = Some(index);
-            Some(guard.items[index].clone())
+            if guard.current_index != Some(index) {
+                guard.current_index = Some(index);
+                guard.changed();
+            }
+            Some(guard.items[index].item.clone())
         } else {
             None
         }
@@ -154,17 +798,9 @@ impl RadioQueue {
 
     pub fn remove_by_track_id(&self, track_id: &str) -> bool {
         let mut guard = self.inner.lock().expect("radio queue lock");
-        if let Some(pos) = guard.items.iter().position(|i| i.track.id == track_id) {
-            guard.items.remove(pos);
-            if let Some(cur) = guard.current_index {
-                if guard.items.is_empty() {
-                    guard.current_index = None;
-                } else if pos < cur {
-                    guard.current_index = Some(cur - 1);
-                } else if cur >= guard.items.len() {
-                    guard.current_index = Some(guard.items.len() - 1);
-                }
-            }
+        if let Some(pos) = guard.items.iter().position(|i| i.item.track.id == track_id) {
+            guard.remove(pos);
+            guard.changed();
             return true;
         }
         false
@@ -175,8 +811,11 @@ impl RadioQueue {
         if guard.session_id != session_id {
             return;
         }
-        let keep_len = guard.current_index.map(|i| i + 1).unwrap_or(0);
-        guard.items.truncate(keep_len);
+        let old_len = guard.items.len();
+        guard.retain_manual_and_played(true);
+        if guard.items.len() != old_len {
+            guard.changed();
+        }
         guard.pending_candidates.clear();
     }
 
@@ -234,7 +873,7 @@ impl RadioQueue {
             session_id: guard.session_id,
             mode: guard.mode.clone(),
             discovery_depth: guard.discovery_depth,
-            items: guard.items.clone(),
+            items: guard.items.iter().map(|entry| entry.item.clone()).collect(),
             current_index: guard.current_index,
             has_optional_token,
             status_message: guard.status_message.clone(),
@@ -246,28 +885,53 @@ impl RadioQueue {
     /// playback queue without interrupting the currently playing track.
     pub fn sync_wave_items(&self, wave_items: Vec<RadioTrackItem>) {
         let mut guard = self.inner.lock().expect("radio queue lock");
+        let current_id = guard.current_index.map(|i| guard.items[i].id.clone());
         let keep_len = guard.current_index.map(|i| i + 1).unwrap_or(0);
-        guard.items.truncate(keep_len);
-        for item in wave_items {
-            if !guard
-                .items
-                .iter()
-                .any(|e| e.canonical_key == item.canonical_key)
-            {
-                guard.items.push(item);
+        let old = std::mem::take(&mut guard.items);
+        let mut future_wave = Vec::new();
+        for (index, entry) in old.into_iter().enumerate() {
+            if index < keep_len || entry.origin == QueueOrigin::Manual {
+                guard.items.push(entry);
+            } else {
+                future_wave.push(entry);
             }
         }
+        for item in wave_items {
+            if !guard.exclusions.contains(&item.canonical_key)
+                && !guard
+                    .items
+                    .iter()
+                    .any(|e| e.item.canonical_key == item.canonical_key)
+            {
+                let entry = if let Some(index) = future_wave
+                    .iter()
+                    .position(|e| e.item.canonical_key == item.canonical_key)
+                {
+                    let mut entry = future_wave.remove(index);
+                    entry.item = item;
+                    entry
+                } else {
+                    QueueEntry::new(item, QueueOrigin::Wave)
+                };
+                guard.items.push(entry);
+            }
+        }
+        guard.current_index = current_id.and_then(|id| guard.items.iter().position(|e| e.id == id));
         if guard.current_index.is_none() && !guard.items.is_empty() {
             guard.current_index = Some(0);
         }
         guard.regenerating = false;
+        guard.changed();
     }
 
     /// Removes future unplayed Wave items when Wave is disabled.
     pub fn clear_future_wave_items(&self) {
         let mut guard = self.inner.lock().expect("radio queue lock");
-        let keep_len = guard.current_index.map(|i| i + 1).unwrap_or(0);
-        guard.items.truncate(keep_len);
+        let old_len = guard.items.len();
+        guard.retain_manual_and_played(true);
+        if guard.items.len() != old_len {
+            guard.changed();
+        }
         guard.pending_candidates.clear();
         guard.regenerating = false;
     }

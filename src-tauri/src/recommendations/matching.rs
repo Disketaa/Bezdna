@@ -480,6 +480,7 @@ mod tests {
             thumbnail_url: None,
             avatar_url: None,
             artist_id: None,
+            artist_credits: vec![],
             permalink_url: None,
             playable: true,
             unavailable_kind: None,
@@ -487,6 +488,7 @@ mod tests {
             genres: Vec::new(),
             tags: Vec::new(),
             genre_source: None,
+            genre_source_level: None,
             genre_confidence: None,
             recording_mbid: None,
         }

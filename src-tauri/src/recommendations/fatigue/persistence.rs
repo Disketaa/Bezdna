@@ -13,7 +13,7 @@ use crate::recommendations::intelligence::persistence::ProfilePersistence;
 use crate::recommendations::listening::ListeningEventKind;
 
 pub const FATIGUE_MODEL_VERSION: u32 = 1;
-const FATIGUE_SETTING_KEY: &str = "fatigue_state_v1";
+pub(crate) const FATIGUE_SETTING_KEY: &str = "fatigue_state_v1";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FatigueSnapshot {

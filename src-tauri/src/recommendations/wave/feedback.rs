@@ -1,7 +1,7 @@
 //! Real feedback bridge updating Listening Intelligence, Fatigue, and Discovery.
 
 use crate::recommendations::discovery::{DiscoveryEngine, FamiliarityCategory};
-use crate::recommendations::fatigue::{ExposureKind, FatigueEngine};
+use crate::recommendations::fatigue::FatigueEngine;
 use crate::recommendations::intelligence::ListeningIntelligenceEngine;
 use crate::recommendations::listening::{
     EventAcceptResult, ListeningEventKind, RichListeningEvent,
@@ -27,16 +27,6 @@ pub fn process_wave_feedback(
     }
 
     fatigue.record_listening_event(&event);
-
-    if matches!(
-        kind,
-        ListeningEventKind::PlaybackEnd
-            | ListeningEventKind::Skip
-            | ListeningEventKind::Like
-            | ListeningEventKind::Dislike
-    ) {
-        fatigue.record_exposure(&event.track.canonical_key, ExposureKind::Listened, now);
-    }
 
     let is_discovery = matches!(
         familiarity_hint,

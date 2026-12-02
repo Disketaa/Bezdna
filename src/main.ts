@@ -175,6 +175,9 @@ if (app) {
   let waveRequest = 0;
   let waveTrackPending = false;
   let waveTrackAutoplay = false;
+  let waveSeedReady: Promise<boolean> = Promise.resolve(true);
+  let currentPlaybackId: string | null = null;
+  const playbackStarts = new Map<string, Promise<void>>();
   let prefetchedForIndex = -1;
   let pendingRestorePlay = Boolean(currentTrack);
   let pendingRestoreSeekMs: number | null = null;
@@ -449,31 +452,39 @@ if (app) {
 
   const submitCurrentListen = (wasIntentionalSkip: boolean, isTechnicalFailure: boolean): void => {
     flushListeningTime();
-    if (!currentTrack || actualListenedMs < 500) {
+    if (!currentTrack || (actualListenedMs < 500 && loggedPlaySeq !== activePlaySeq)) {
       actualListenedMs = 0;
       return;
     }
     const rItem = currentRadioItem();
     const listened = Math.round(actualListenedMs);
+    const playbackId = currentPlaybackId;
     actualListenedMs = 0;
-    void player
-      .recordListen({
+    const payload = {
+        track: currentTrack,
+        playbackId,
         trackId: currentTrack.id,
         artist: currentTrack.artist,
         title: currentTrack.title,
-        recordingMbid: rItem?.recording_mbid ?? null,
+        recordingMbid: currentTrack.recording_mbid ?? rItem?.recording_mbid ?? null,
         artistMbid: rItem?.artist_mbid ?? null,
-        tags: rItem?.tags ?? [],
+        tags: [...new Set([...(currentTrack.genres ?? []), ...(currentTrack.tags ?? []), ...(rItem?.tags ?? [])])],
         actualListenedMs: listened,
         durationMs: currentTrack.duration_ms,
         wasIntentionalSkip,
         isTechnicalFailure,
-        radioMode: rItem ? radioSnapshot?.mode.mode : undefined,
+        radioMode: currentTrack.wave_generated ? "wave" : rItem ? radioSnapshot?.mode.mode : undefined,
         discoveryTier: rItem?.discovery_tier,
         popularityTier: rItem?.popularity_tier ?? null,
         wasDiscovery: rItem?.was_unheard ?? false,
-      })
-      .catch(() => {});
+      };
+    const start = playbackId ? playbackStarts.get(playbackId) : undefined;
+    void (start ?? Promise.resolve())
+      .then(() => player.recordListen(payload))
+      .catch((error) => console.error("listening event failed", error))
+      .finally(() => {
+        if (playbackId) playbackStarts.delete(playbackId);
+      });
   };
 
   const setNowPlaying = (track: Track): void => {
@@ -516,7 +527,14 @@ if (app) {
           recordingMbid: track.recording_mbid ?? rItem?.recording_mbid ?? null,
         })
         .then((resolved) => {
+          let genresChanged = false;
           if (resolved.genres.length > 0) {
+            if (resolved.genres.join("\0") !== (track.genres ?? []).join("\0")) {
+              genresChanged = true;
+              track.genre_source = resolved.source;
+              track.genre_source_level = undefined;
+              track.genre_confidence = resolved.confidence ?? undefined;
+            }
             track.genres = resolved.genres;
           }
           if (resolved.tags.length > 0 && (!track.tags || track.tags.length === 0)) {
@@ -527,6 +545,12 @@ if (app) {
           }
           if (requestId === coverRequestId && currentTrack?.id === track.id) {
             cover.setAttribute("genre", resolved.genres[0] || track.genres?.[0] || t("music"));
+            if (genresChanged && waveEnabled && !track.wave_generated && nextIndex(false) < 0) {
+              setManualWaveSeed(track, false);
+              discardFutureWaveTracks(queueIndex);
+              syncStreamQueue();
+              prepareWaveTrack(false, true);
+            }
           }
         })
         .catch(() => {});
@@ -660,6 +684,7 @@ if (app) {
   ): void => {
     cancelQueuedSkip();
     const playSeq = ++activePlaySeq;
+    currentPlaybackId = crypto.randomUUID();
     pendingRestorePlay = false;
     pendingRestoreSeekMs = initialPositionMs > 0 ? initialPositionMs : null;
     currentTrack = track;
@@ -723,6 +748,7 @@ if (app) {
       }
     }
     playTrackItem(track, crossfadeMs, initialPositionMs);
+    queueMicrotask(() => prepareWaveTrack(false, true));
   };
 
   const nextIndex = (wrap: boolean): number => {
@@ -749,6 +775,28 @@ if (app) {
     playAtIndex(idx);
   };
 
+  const setManualWaveSeed = (track: Track, manual = true): void => {
+    waveRequest += 1;
+    waveSeedReady = waveSeedReady.then(() => player.waveSetSeed(track, manual)).then(() => true).catch((error) => {
+      console.error("wave seed update failed", error);
+      return false;
+    });
+  };
+
+  const discardFutureWaveTracks = (selectedIndex: number): void => {
+    const oldToNew = new Map<number, number>();
+    queue = queue.filter((track, index) => {
+      const keep = index <= selectedIndex || index === queueIndex || !track.wave_generated;
+      if (keep) oldToNew.set(index, oldToNew.size);
+      return keep;
+    });
+    history = history.flatMap((index) => {
+      const mapped = oldToNew.get(index);
+      return mapped === undefined ? [] : [mapped];
+    });
+    queueIndex = oldToNew.get(queueIndex) ?? -1;
+  };
+
   const applyRadioSnapshot = (snap: RadioQueueSnapshot, startPlayingFirst: boolean): void => {
     radioSnapshot = snap;
     exploreView.setSnapshot(snap);
@@ -772,29 +820,45 @@ if (app) {
     }
   };
 
-  const prepareWaveTrack = (autoplay = false): void => {
-    if (!waveEnabled || (!autoplay && isPlaying) || nextIndex(false) >= 0) return;
+  const prepareWaveTrack = (autoplay = false, preloadOnly = false): void => {
+    if (!waveEnabled || (!autoplay && !preloadOnly && isPlaying) || nextIndex(false) >= 0) return;
     if (waveTrackPending) {
       waveTrackAutoplay ||= autoplay;
       return;
     }
     waveTrackPending = true;
+    stream.setWaveLoading(true);
     waveTrackAutoplay = autoplay;
     const request = ++waveRequest;
     const expectedTrack = currentTrack;
     const expectedQueue = queue;
     const expectedLength = queue.length;
     const expectedIndex = queueIndex;
-    void player.waveTakeTrack().then((track) => {
-      if (!track || !waveEnabled || request !== waveRequest || (!waveTrackAutoplay && isPlaying) ||
+    let preparedCurrent = false;
+    void waveSeedReady.then((ready) => ready && request === waveRequest && waveEnabled
+      ? player.waveTakeTrack(queue.slice(Math.max(0, queueIndex)))
+      : null).then((track) => {
+      if (!track || !waveEnabled || request !== waveRequest || (!waveTrackAutoplay && !preloadOnly && isPlaying) ||
           currentTrack !== expectedTrack || queue !== expectedQueue ||
           queue.length !== expectedLength || queueIndex !== expectedIndex || nextIndex(false) >= 0) return;
       isRadioQueue = false;
+      track.wave_generated = true;
+      track.wave_entry_id = crypto.randomUUID();
       stream.markWaveTrack(track);
       queue.push(track);
+      void player.waveRecordBuffered(track, track.wave_entry_id).catch((error) => {
+        console.error("wave exposure failed", error);
+      });
       if (waveTrackAutoplay) {
         if (isPlaying && currentTrack) submitCurrentListen(true, currentTrackFailed);
         playAtIndex(queue.length - 1, true, 0);
+        preparedCurrent = true;
+        return;
+      }
+      if (preloadOnly && currentTrack) {
+        syncStreamQueue();
+        prefetchNext();
+        saveSession();
         return;
       }
       queueIndex = queue.length - 1;
@@ -811,9 +875,12 @@ if (app) {
       searchView.setPlaybackState(track, false);
       syncStreamQueue();
       saveSession();
+      preparedCurrent = true;
     }).catch((error) => console.error("wave track request failed", error)).finally(() => {
       waveTrackPending = false;
-      if (request !== waveRequest && waveEnabled && (!currentTrack || lastStatus === "ended")) prepareWaveTrack();
+      stream.setWaveLoading(false);
+      if (request !== waveRequest && waveEnabled) prepareWaveTrack(false, Boolean(currentTrack));
+      else if (preparedCurrent) prepareWaveTrack(false, true);
     });
   };
 
@@ -839,6 +906,8 @@ if (app) {
     const targetTrack = currentTrack;
     void player
       .submitFeedback({
+        track: targetTrack ?? undefined,
+        playbackId: targetTrack?.id === currentTrack?.id ? currentPlaybackId : null,
         trackId: targetTrack.id,
         artist: targetTrack.artist,
         title: targetTrack.title,
@@ -850,12 +919,12 @@ if (app) {
         popularityTier: rItem?.popularity_tier ?? null,
       })
       .then((res) => {
-        if (syncLiked) {
+        if (syncLiked && currentTrack?.id === targetTrack.id) {
           nowPlaying.setLiked(res.explicit_state === "liked");
           nowPlaying.setDisliked(res.explicit_state === "disliked");
         }
         if (!settingsView.hidden) void settingsView.refresh();
-        if (isRadioQueue) {
+        if (isRadioQueue && currentTrack?.id === targetTrack.id) {
           radioSnapshot = res.snapshot;
           exploreView.setSnapshot(res.snapshot);
           queue = res.snapshot.items.map((i) => i.track);
@@ -864,8 +933,7 @@ if (app) {
         if (eventType === "dislike" && currentTrack?.id === targetTrack.id) {
           const nextIdx = isRadioQueue ? Math.min(queueIndex, queue.length - 1) : queueIndex + 1;
           if (nextIdx >= 0 && nextIdx < queue.length && queue[nextIdx]?.id !== targetTrack.id) {
-            actualListenedMs = 0;
-            playTickWallMs = null;
+            submitCurrentListen(true, currentTrackFailed);
             playAtIndex(nextIdx, false);
           } else if (waveEnabled) {
             prepareWaveTrack(true);
@@ -909,6 +977,7 @@ if (app) {
   searchView.addEventListener("track-select", (event) => {
     const detail = (event as CustomEvent<{ track: Track; queue?: Track[] }>).detail;
     if (detail.track.playable === false) return;
+    setManualWaveSeed(detail.track);
     if (currentTrack) {
       submitCurrentListen(true, currentTrackFailed);
     }
@@ -941,9 +1010,12 @@ if (app) {
       }
       return;
     }
+    const returningToPrevious = detail.index < queueIndex;
+    if (!returningToPrevious) setManualWaveSeed(detail.track);
     if (currentTrack) {
       submitCurrentListen(true, currentTrackFailed);
     }
+    if (!returningToPrevious) discardFutureWaveTracks(detail.index);
     playAtIndex(detail.index);
   });
 
@@ -1001,6 +1073,7 @@ if (app) {
   });
 
   stream.addEventListener("queue-clear", () => {
+    if (waveTrackPending) waveRequest += 1;
     if (currentTrack) submitCurrentListen(true, currentTrackFailed);
     if (isRadioQueue) void player.radioCancel().catch(() => {});
     isRadioQueue = false;
@@ -1023,6 +1096,7 @@ if (app) {
   stream.addEventListener("queue-remove", (event) => {
     const { index } = (event as CustomEvent<{ index: number; track?: Track }>).detail;
     if (index < 0 || index >= queue.length) return;
+    if (waveTrackPending) waveRequest += 1;
 
     const removedWasCurrent = index === queueIndex;
     if (removedWasCurrent && currentTrack) {
@@ -1055,6 +1129,7 @@ if (app) {
       currentTrack = null;
       isPlaying = false;
       prefetchedForIndex = -1;
+      activePlaySeq += 1;
       void player.stop().catch(() => {});
       clearNowPlaying();
       saveSession();
@@ -1081,6 +1156,7 @@ if (app) {
     saveSession();
     syncStreamQueue();
     stream.notifyTracksRemoved(1);
+    prepareWaveTrack(false, true);
   });
 
   exploreView.addEventListener("radio-start", (event) => {
@@ -1226,6 +1302,7 @@ if (app) {
     if (queue.length === 1 && currentTrack) {
       cancelQueuedSkip();
       submitCurrentListen(true, currentTrackFailed);
+      sendTrackFeedback("manual_replay", false);
       playAtIndex(queueIndex, false, 0);
       return;
     }
@@ -1254,6 +1331,7 @@ if (app) {
         history = target.history;
         playAtIndex(target.index, false);
       } else if (target.seekToStart) {
+        sendTrackFeedback("manual_replay", false);
         lastPositionMs = 0;
         stream.setPosition(0);
         progress.setAttribute("position", "0");
@@ -1645,6 +1723,7 @@ if (app) {
   const waveButton = transport.querySelector<HTMLElement>(".transport-wave");
   const applyWaveState = (state: { state: string }): void => {
     waveEnabled = state.state !== "disabled";
+    if (!waveEnabled) stream.setWaveLoading(false);
     waveButton?.toggleAttribute("toggled", waveEnabled);
     transport.setWaveEnabled(waveEnabled);
     renderStreamQueue(queueIndex);
@@ -1652,7 +1731,10 @@ if (app) {
   waveButton?.setAttribute("disabled", "");
   void player.waveGetState().then((state) => {
     applyWaveState(state);
-    if (waveEnabled && !currentTrack) prepareWaveTrack();
+    if (waveEnabled && currentTrack) {
+      setManualWaveSeed(currentTrack, false);
+      prepareWaveTrack(false, true);
+    } else if (waveEnabled) prepareWaveTrack();
   }).catch(() => {}).finally(() => {
     waveButton?.removeAttribute("disabled");
   });
@@ -1662,14 +1744,15 @@ if (app) {
     if (wasEnabled) waveRequest += 1;
     const request = waveEnabled
       ? player.waveDisable()
-      : player.waveEnable(currentTrack ? [currentTrack.artist, currentTrack.title] : null);
+      : player.waveEnable(currentTrack);
     void request
-      .then(async (state) => {
+      .then((state) => {
         applyWaveState(state);
         if (state.state === "error") stream.showQueueNotification(t("waveError"), "trash");
         else {
           stream.showQueueNotification(t(waveEnabled ? "waveOn" : "waveOff"), waveEnabled ? "wave_on" : "wave_off");
           if (waveEnabled && (!currentTrack || lastStatus === "ended")) prepareWaveTrack();
+          else if (waveEnabled) prepareWaveTrack(false, true);
           if (!wasEnabled && waveEnabled && !document.documentElement.hasAttribute("data-no-glint") && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
             document.querySelector(".wave-activation-glint")?.remove();
             const glint = document.createElement("div");
@@ -1679,7 +1762,6 @@ if (app) {
             document.body.appendChild(glint);
           }
         }
-        if (isRadioQueue) applyRadioSnapshot(await player.radioSnapshot(), false);
       })
       .catch(async () => {
         stream.showQueueNotification(t("waveError"), "trash");
@@ -1808,6 +1890,11 @@ if (app) {
     const playing = state.status === "playing";
     if (playing && currentTrack && state.play_seq !== loggedPlaySeq) {
       loggedPlaySeq = state.play_seq;
+      currentPlaybackId ??= crypto.randomUUID();
+      const start = player.wavePlaybackStart(currentTrack, currentPlaybackId).catch((error) => {
+        console.error("playback event failed", error);
+      });
+      playbackStarts.set(currentPlaybackId, start);
       console.log("Now playing", {
         track: { id: currentTrack.id, title: currentTrack.title, artist: currentTrack.artist },
         queue: isRadioQueue
@@ -1845,6 +1932,7 @@ if (app) {
     if (isVisualVisible()) renderPlayerState(state);
     if (playing && lastStatus !== "playing") {
       prefetchNext();
+      prepareWaveTrack(false, true);
     }
 
     if (

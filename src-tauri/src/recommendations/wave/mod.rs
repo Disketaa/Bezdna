@@ -14,4 +14,4 @@ pub use buffer::{QueueEntry, QueueItemOrigin, UnifiedQueue};
 pub use config::WaveConfig;
 pub use controller::WaveController;
 pub use diagnostics::WaveDiagnostics;
-pub use state::{RepeatMode, TrackLifecycleStage, WaveState};
+pub use state::{RepeatMode, TrackLifecycleStage, WaveSeedContext, WaveSeedTrack, WaveState};

@@ -1,7 +1,7 @@
 //! Infinite Wave Controller: coordinates Listening Intelligence, Candidate Engine,
 //! Ranking Engine, Fatigue Engine, Discovery Engine, and UnifiedQueue.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
@@ -17,6 +17,9 @@ use crate::recommendations::intelligence::ListeningIntelligenceEngine;
 use crate::recommendations::listening::{EventAcceptResult, RichListeningEvent};
 use crate::recommendations::providers::RegisteredProvider;
 use crate::recommendations::ranking::{BezdnaRankingEngine, RankingContext, RankingV2Config};
+use crate::recommendations::trace::{
+    self, GenerationId, TraceDetail, TraceEvent, TraceOutcome, TraceStage,
+};
 use crate::recommendations::wave::buffer::{QueueEntry, QueueItemOrigin, UnifiedQueue};
 use crate::recommendations::wave::config::WaveConfig;
 use crate::recommendations::wave::diagnostics::WaveDiagnostics;
@@ -24,7 +27,7 @@ use crate::recommendations::wave::feedback::process_wave_feedback;
 use crate::recommendations::wave::lifecycle::WaveLifecycle;
 use crate::recommendations::wave::persistence::{WavePersistedState, WavePersistence};
 use crate::recommendations::wave::refill::execute_pool_refill;
-use crate::recommendations::wave::state::{RepeatMode, WaveState};
+use crate::recommendations::wave::state::{RepeatMode, WaveSeedContext, WaveState};
 
 struct WaveInner {
     config: WaveConfig,
@@ -32,6 +35,7 @@ struct WaveInner {
     lifecycle: WaveLifecycle,
     queue: UnifiedQueue,
     pool: CandidatePool,
+    seed: WaveSeedContext,
     fatigue: FatigueEngine,
     discovery: DiscoveryEngine,
     favorites: HashSet<String>,
@@ -45,6 +49,8 @@ struct WaveInner {
     last_refill_at: Option<i64>,
     last_refill_yield: usize,
     shown_keys: HashSet<String>,
+    trace_generation: Option<GenerationId>,
+    trace_ordinals: HashMap<String, u32>,
 }
 
 #[derive(Clone)]
@@ -56,6 +62,7 @@ pub struct WaveController {
     ranking_engine: Arc<BezdnaRankingEngine>,
     provider: Arc<std::sync::RwLock<Option<Arc<RegisteredProvider>>>>,
     radio_queue: Arc<std::sync::RwLock<Option<crate::queue::RadioQueue>>>,
+    trace: Arc<Mutex<crate::recommendations::trace::RecommendationTrace>>,
 }
 
 impl WaveController {
@@ -99,6 +106,7 @@ impl WaveController {
                 lifecycle: WaveLifecycle::new(),
                 queue: UnifiedQueue::default(),
                 pool: CandidatePool::default(),
+                seed: WaveSeedContext::default(),
                 fatigue,
                 discovery,
                 favorites: HashSet::new(),
@@ -112,6 +120,8 @@ impl WaveController {
                 last_refill_at: None,
                 last_refill_yield: 0,
                 shown_keys: HashSet::new(),
+                trace_generation: None,
+                trace_ordinals: HashMap::new(),
             })),
             db,
             intelligence,
@@ -119,6 +129,9 @@ impl WaveController {
             ranking_engine,
             provider: Arc::new(std::sync::RwLock::new(provider)),
             radio_queue: Arc::new(std::sync::RwLock::new(None)),
+            trace: Arc::new(Mutex::new(
+                crate::recommendations::trace::RecommendationTrace::default(),
+            )),
         }
     }
 
@@ -132,93 +145,6 @@ impl WaveController {
         if let Ok(mut g) = self.radio_queue.write() {
             *g = Some(queue);
         }
-    }
-
-    fn sync_to_radio_queue(&self, queue_ref: &UnifiedQueue) {
-        let Ok(guard) = self.radio_queue.read() else {
-            return;
-        };
-        let Some(ref rq) = *guard else {
-            return;
-        };
-        let after_current = queue_ref.current_index.map(|i| i + 1).unwrap_or(0);
-        let mapped: Vec<crate::recommendations::types::RadioTrackItem> = queue_ref
-            .items
-            .iter()
-            .skip(after_current)
-            .filter(|e| e.origin == QueueItemOrigin::Wave)
-            .map(|e| {
-                let ext = e
-                    .track
-                    .external_refs
-                    .first()
-                    .map(|r| (r.external_id.clone(), r.url.clone()))
-                    .unwrap_or_else(|| (e.track.id.0.clone(), None));
-                let track = crate::sources::Track {
-                    id: ext.0,
-                    title: e.track.title.clone(),
-                    artist: e.track.primary_artist_name().to_string(),
-                    duration_ms: e.track.duration_ms.unwrap_or(0),
-                    release_year: e.track.release_year,
-                    thumbnail_url: e.track.thumbnail_url.clone(),
-                    avatar_url: e.track.avatar_url.clone(),
-                    artist_id: e
-                        .track
-                        .artists
-                        .first()
-                        .and_then(|a| a.external_refs.first())
-                        .map(|r| r.external_id.clone()),
-                    permalink_url: ext.1,
-                    playable: true,
-                    unavailable_kind: None,
-                    unavailable_reason: None,
-                    genres: e.track.genres.clone(),
-                    tags: e.track.tags.clone(),
-                    genre_source: None,
-                    genre_confidence: None,
-                    recording_mbid: None,
-                };
-                crate::recommendations::types::RadioTrackItem {
-                    track,
-                    canonical_key: e.track.canonical_key.clone(),
-                    recording_mbid: None,
-                    artist_mbid: None,
-                    tags: e.track.genres.clone(),
-                    discovery_tier: crate::recommendations::types::DiscoveryTier::Adjacent,
-                    popularity_tier: None,
-                    explanation: crate::recommendations::types::RecommendationExplanation {
-                        kind: crate::recommendations::types::RecommendationReasonKind::SimilarToLikedTrack,
-                        summary: e
-                            .discovery
-                            .as_ref()
-                            .map(|d| d.explanation.clone())
-                            .unwrap_or_else(|| "Infinite Wave".to_string()),
-                        evidence: vec![],
-                        channel: crate::recommendations::types::CandidateChannel::GenreDiscovery,
-                        tier: crate::recommendations::types::DiscoveryTier::Adjacent,
-                        scores: crate::recommendations::types::ScoreBreakdown {
-                            seed_similarity: None,
-                            long_term_affinity: None,
-                            session_affinity: None,
-                            novelty: None,
-                            genre_relevance: None,
-                            popularity_alignment: None,
-                            repetition_penalty: 0.0,
-                            negative_feedback_penalty: 0.0,
-                            overexposure_penalty: 0.0,
-                            final_score: e
-                                .discovery
-                                .as_ref()
-                                .map(|d| d.item.fatigue.adjusted_score)
-                                .unwrap_or(0.5),
-                        },
-                    },
-                    was_unheard: true,
-                    debug: None,
-                }
-            })
-            .collect();
-        rq.sync_wave_items(mapped);
     }
 
     pub fn get_state(&self) -> WaveState {
@@ -285,7 +211,23 @@ impl WaveController {
         origin: QueueItemOrigin,
     ) {
         let mut g = self.inner.lock().expect("wave lock");
+        let before: HashSet<_> = g.queue.items.iter().map(|e| e.entry_id.clone()).collect();
+        let mut len = g.queue.items.len();
         g.queue.push_user_batch(tracks, origin);
+        for (index, entry) in g.queue.items.iter().enumerate() {
+            if !before.contains(&entry.entry_id) {
+                self.trace_queue(
+                    &g,
+                    trace::QueueOperation::Insert,
+                    None,
+                    None,
+                    Some(index),
+                    len,
+                    len + 1,
+                );
+                len += 1;
+            }
+        }
     }
 
     pub fn set_repeat_mode(&self, mode: RepeatMode) {
@@ -299,17 +241,63 @@ impl WaveController {
         // Pause must never disable Wave
     }
 
-    pub fn disable(&self) -> WaveState {
-        let mut g = self.inner.lock().expect("wave lock");
+    pub fn seed_context(&self) -> WaveSeedContext {
+        self.inner.lock().expect("wave lock").seed.clone()
+    }
+
+    pub fn export_trace_json(&self) -> Result<String, serde_json::Error> {
+        self.trace.lock().expect("wave trace lock").export_json()
+    }
+
+    fn invalidate_locked(&self, g: &mut WaveInner) {
         g.lifecycle.cancel_active();
-        g.config.use_infinite_wave = false;
-        g.state = WaveState::Disabled;
+        g.pool.items.clear();
+        g.last_refill_at = None;
+        g.last_refill_yield = 0;
+        let before = g.queue.items.clone();
         g.queue.remove_future_wave_items();
-        if let Ok(rq_guard) = self.radio_queue.read() {
-            if let Some(ref rq) = *rq_guard {
-                rq.clear_future_wave_items();
+        let mut len = before.len();
+        for (index, entry) in before.iter().enumerate().rev() {
+            if !g.queue.items.iter().any(|e| e.entry_id == entry.entry_id) {
+                self.trace_queue(
+                    g,
+                    trace::QueueOperation::Remove,
+                    g.trace_ordinals.get(&entry.track.canonical_key).copied(),
+                    Some(index),
+                    None,
+                    len,
+                    len - 1,
+                );
+                len -= 1;
             }
         }
+        g.trace_generation = None;
+        g.trace_ordinals.clear();
+        if !matches!(g.state, WaveState::Disabled) {
+            g.state = WaveState::Initializing;
+        }
+    }
+
+    /// Cancel pending work and remove only unpinned future Wave items.
+    pub fn invalidate(&self) {
+        let mut g = self.inner.lock().expect("wave lock");
+        self.invalidate_locked(&mut g);
+    }
+
+    /// Replace the current context. A changed context invalidates old recommendations.
+    pub fn set_seed_context(&self, seed: WaveSeedContext) {
+        let mut g = self.inner.lock().expect("wave lock");
+        if g.seed != seed {
+            self.invalidate_locked(&mut g);
+            g.seed = seed;
+        }
+    }
+
+    pub fn disable(&self) -> WaveState {
+        let mut g = self.inner.lock().expect("wave lock");
+        self.invalidate_locked(&mut g);
+        g.config.use_infinite_wave = false;
+        g.state = WaveState::Disabled;
         let _ = WavePersistence::save(
             &self.db,
             &WavePersistedState {
@@ -326,15 +314,25 @@ impl WaveController {
         seed_genre: Option<String>,
         now: i64,
     ) -> WaveState {
-        let (gen_id, cancel, cfg) = {
+        self.enable_with_seed(WaveSeedContext::from_legacy(seed_track, seed_genre), now)
+            .await
+    }
+
+    /// Select a context and start a fresh Wave generation, even if it is unchanged.
+    pub async fn enable_with_seed(&self, seed: WaveSeedContext, now: i64) -> WaveState {
+        let (gen_id, cancel, cfg, seed) = {
             let mut g = self.inner.lock().expect("wave lock");
+            self.invalidate_locked(&mut g);
+            g.seed = seed;
             let (gen_id, cancel) = g.lifecycle.begin_generation();
+            g.trace_generation = Some(GenerationId::new());
+            g.trace_ordinals.clear();
             g.config.use_infinite_wave = true;
             g.state = WaveState::Initializing;
-            (gen_id, cancel, g.config.clone())
+            (gen_id, cancel, g.config.clone(), g.seed.clone())
         };
 
-        self.refill_pool_internal(seed_track, seed_genre, gen_id, cancel, cfg, now)
+        self.refill_pool_internal(seed, gen_id, cancel, cfg, now)
             .await;
         self.get_state()
     }
@@ -349,6 +347,13 @@ impl WaveController {
             let mut g = self.inner.lock().expect("wave lock");
             if matches!(g.state, WaveState::Disabled) {
                 return;
+            }
+            if seed_track.is_some() || seed_genre.is_some() {
+                let seed = WaveSeedContext::from_legacy(seed_track, seed_genre);
+                if g.seed != seed {
+                    self.invalidate_locked(&mut g);
+                    g.seed = seed;
+                }
             }
             let effective_threshold = if g.last_refill_yield > 0 {
                 g.config
@@ -366,12 +371,13 @@ impl WaveController {
                 }
             }
             let (gen_id, cancel) = g.lifecycle.begin_generation();
+            g.trace_generation = Some(GenerationId::new());
+            g.trace_ordinals.clear();
             g.state = WaveState::Refilling;
-            (gen_id, cancel, g.config.clone())
+            (gen_id, cancel, g.config.clone(), g.seed.clone())
         };
         self.refill_pool_internal(
-            seed_track,
-            seed_genre,
+            should_refill.3,
             should_refill.0,
             should_refill.1,
             should_refill.2,
@@ -382,8 +388,7 @@ impl WaveController {
 
     async fn refill_pool_internal(
         &self,
-        seed_track: Option<(String, String)>,
-        seed_genre: Option<String>,
+        seed: WaveSeedContext,
         gen_id: u64,
         cancel: Arc<AtomicBool>,
         cfg: WaveConfig,
@@ -400,12 +405,47 @@ impl WaveController {
 
         let snap = self.intelligence.lock().expect("intel lock").snapshot();
 
+        let trace_seed = crate::recommendations::trace::SeedContext {
+            kind: if seed.track.is_some() {
+                crate::recommendations::trace::SeedKind::Track
+            } else if !seed.artist_ids.is_empty() {
+                crate::recommendations::trace::SeedKind::Artist
+            } else if seed.genre.is_some() {
+                crate::recommendations::trace::SeedKind::Genre
+            } else {
+                crate::recommendations::trace::SeedKind::None
+            },
+            seed_count: (usize::from(seed.track.is_some())
+                + seed.artist_ids.len()
+                + usize::from(seed.genre.is_some())
+                + seed.genres.len())
+            .min(u32::MAX as usize) as u32,
+        };
+        let seed_detail = TraceDetail::SeedData {
+            track_id: seed
+                .track
+                .as_ref()
+                .and_then(|t| trace::safe_text(&t.provider_track_id)),
+            track_label: seed.track.as_ref().and_then(|t| trace::safe_text(&t.label)),
+            artist_ids: seed
+                .artist_ids
+                .iter()
+                .filter_map(|s| trace::safe_text(s))
+                .take(32)
+                .collect(),
+            genre: seed.genre.as_deref().and_then(trace::safe_text),
+            genres: seed
+                .genres
+                .iter()
+                .filter_map(|s| trace::safe_text(s))
+                .take(32)
+                .collect(),
+        };
         let outcome = execute_pool_refill(
             &self.candidate_engine,
             provider,
             &snap,
-            seed_track,
-            seed_genre,
+            seed,
             format!("wave-gen-{gen_id}"),
             gen_id,
             &cfg,
@@ -426,9 +466,61 @@ impl WaveController {
             return;
         }
 
+        if let Ok(mut trace) = self.trace.lock() {
+            use crate::recommendations::trace::{
+                ProfileSummary, TraceDetail, TraceEvent, TraceOutcome, TraceStage,
+            };
+            trace.record(TraceEvent {
+                generation_id: g.trace_generation.expect("active trace generation"),
+                playback_id: None,
+                stage: TraceStage::Candidates,
+                outcome: if out.pool.items.is_empty() {
+                    TraceOutcome::Empty
+                } else {
+                    TraceOutcome::Completed
+                },
+                input_count: Some(trace_seed.seed_count),
+                output_count: Some(out.pool.items.len().min(u32::MAX as usize) as u32),
+                duration_ms: Some(out.latency_ms.min(u32::MAX as u64) as u32),
+                detail: Some(TraceDetail::Generation {
+                    seed: trace_seed,
+                    profile: ProfileSummary {
+                        track_count: snap.timescales.session.tracks.len().min(u32::MAX as usize)
+                            as u32,
+                        artist_count: snap.artists.artists.len().min(u32::MAX as usize) as u32,
+                        genre_count: snap.timescales.session.genres.len().min(u32::MAX as usize)
+                            as u32,
+                        listening_events: snap.total_meaningful_events.min(u32::MAX as u64) as u32,
+                    },
+                }),
+            });
+            trace.record(TraceEvent {
+                generation_id: g.trace_generation.expect("active trace generation"),
+                playback_id: None,
+                stage: TraceStage::Candidates,
+                outcome: TraceOutcome::Completed,
+                input_count: Some(trace_seed.seed_count),
+                output_count: None,
+                duration_ms: None,
+                detail: Some(seed_detail),
+            });
+        }
+
         let before_len = g.pool.items.len();
         let blocked = snap.explicit_dislikes.clone();
         g.pool = CandidateEngine::refresh_pool_incremental(g.pool.clone(), out.pool, &blocked);
+        let keys: Vec<_> = g
+            .pool
+            .items
+            .iter()
+            .map(|item| item.track.canonical_key.clone())
+            .collect();
+        for key in keys {
+            if g.trace_ordinals.len() < 10_000 && !g.trace_ordinals.contains_key(&key) {
+                let ordinal = g.trace_ordinals.len().min(u32::MAX as usize) as u32;
+                g.trace_ordinals.insert(key, ordinal);
+            }
+        }
         g.last_refill_at = Some(now);
         g.last_refill_yield = g.pool.items.len().saturating_sub(before_len);
         g.refill_count += 1;
@@ -478,13 +570,69 @@ impl WaveController {
         let ranked = self
             .ranking_engine
             .rank(&g.pool, snap, &RankingContext::default());
-        let fat_res = g.fatigue.apply(
+        let ranks: HashMap<_, _> = ranked
+            .iter()
+            .enumerate()
+            .map(|(i, item)| {
+                (
+                    item.candidate.track.canonical_key.clone(),
+                    i.min(u32::MAX as usize) as u32,
+                )
+            })
+            .collect();
+        for item in &ranked {
+            self.trace_candidate(
+                g,
+                item,
+                ranks[&item.candidate.track.canonical_key],
+                None,
+                None,
+            );
+            let reason = if !item.candidate.playable {
+                Some(trace::ExclusionReason::Unavailable)
+            } else if snap
+                .explicit_dislikes
+                .contains(&item.candidate.track.canonical_key)
+            {
+                Some(trace::ExclusionReason::Filtered)
+            } else {
+                None
+            };
+            if let Some(reason) = reason {
+                self.trace_exclusion(g, &item.candidate.track.canonical_key, reason);
+            }
+        }
+        let mut fat_res = g.fatigue.apply(
             ranked,
             &g.favorites,
             &snap.explicit_dislikes,
             needed + 4,
             now,
         );
+        for item in &fat_res.items {
+            let key = &item.item.candidate.track.canonical_key;
+            self.trace_candidate(g, &item.item, ranks[key], Some(&item.fatigue), None);
+            if matches!(
+                item.fatigue.cooldown_status,
+                crate::recommendations::fatigue::CooldownStatus::Relaxed { .. }
+                    | crate::recommendations::fatigue::CooldownStatus::Active { .. }
+            ) {
+                self.trace_exclusion(g, key, trace::ExclusionReason::Cooldown);
+            }
+        }
+        fat_res.items.retain(|item| {
+            !matches!(
+                item.fatigue.cooldown_status,
+                crate::recommendations::fatigue::CooldownStatus::Relaxed { .. }
+                    | crate::recommendations::fatigue::CooldownStatus::Active { .. }
+            )
+        });
+        if fat_res.items.is_empty() {
+            g.state = WaveState::Exhausted;
+            g.buffer_starvation_count += 1;
+            g.pool.items.clear();
+            return;
+        }
         if matches!(
             fat_res.diagnostics.replenish_status,
             Some(PoolReplenishStatus::NeedsReplenishment { .. })
@@ -496,22 +644,247 @@ impl WaveController {
         }
 
         let dres = g.discovery.select(fat_res, snap, needed);
+        for decision in &dres.decisions {
+            let key = &decision.item.item.candidate.track.canonical_key;
+            self.trace_candidate(
+                g,
+                &decision.item.item,
+                ranks[key],
+                Some(&decision.item.fatigue),
+                Some(decision),
+            );
+        }
         let chosen_keys: HashSet<String> = dres
             .decisions
             .iter()
             .map(|d| d.item.item.candidate.track.canonical_key.clone())
             .collect();
-        for key in &chosen_keys {
-            if g.shown_keys.insert(key.clone()) {
-                g.fatigue.record_exposure(key, ExposureKind::Buffered, now);
-            }
-        }
+        let before_len = g.queue.items.len();
         g.queue
             .fill_wave_buffer(dres.decisions, g.config.buffer_size);
-        self.sync_to_radio_queue(&g.queue);
+        for (index, entry) in g.queue.items.iter().enumerate().skip(before_len) {
+            self.trace_queue(
+                g,
+                trace::QueueOperation::Insert,
+                g.trace_ordinals.get(&entry.track.canonical_key).copied(),
+                None,
+                Some(index),
+                index,
+                index + 1,
+            );
+        }
         g.pool
             .items
             .retain(|c| !chosen_keys.contains(&c.track.canonical_key));
+    }
+
+    fn trace_event(&self, g: &WaveInner, stage: TraceStage, detail: TraceDetail) {
+        if let (Some(generation_id), Ok(mut trace)) = (g.trace_generation, self.trace.lock()) {
+            trace.record(TraceEvent {
+                generation_id,
+                playback_id: None,
+                stage,
+                outcome: TraceOutcome::Completed,
+                input_count: None,
+                output_count: None,
+                duration_ms: None,
+                detail: Some(detail),
+            });
+        }
+    }
+
+    fn trace_candidate(
+        &self,
+        g: &WaveInner,
+        item: &crate::recommendations::ranking::RankedPoolItem,
+        rank: u32,
+        fatigue: Option<&crate::recommendations::fatigue::FatigueBreakdown>,
+        discovery: Option<&crate::recommendations::discovery::DiscoveryDecision>,
+    ) {
+        let c = &item.candidate;
+        let Some(&candidate_ordinal) = g.trace_ordinals.get(&c.track.canonical_key) else {
+            return;
+        };
+        let b = &item.breakdown;
+        let stage = if discovery.is_some() {
+            TraceStage::Discovery
+        } else if fatigue.is_some() {
+            TraceStage::Fatigue
+        } else {
+            TraceStage::Ranking
+        };
+        self.trace_event(
+            g,
+            stage,
+            TraceDetail::CandidateData {
+                candidate_ordinal,
+                track_id: trace::safe_text(&c.track.id.0),
+                title: trace::safe_text(&c.track.title),
+                artists: c
+                    .track
+                    .artists
+                    .iter()
+                    .filter_map(|a| trace::safe_text(&a.name))
+                    .take(32)
+                    .collect(),
+                artist_ids: c
+                    .track
+                    .artists
+                    .iter()
+                    .flat_map(|artist| artist.external_refs.iter())
+                    .filter_map(|reference| trace::safe_text(&reference.external_id))
+                    .take(32)
+                    .collect(),
+                genres: c
+                    .track
+                    .genres
+                    .iter()
+                    .filter_map(|s| trace::safe_text(s))
+                    .take(32)
+                    .collect(),
+                tags: c
+                    .track
+                    .tags
+                    .iter()
+                    .filter_map(|s| trace::safe_text(s))
+                    .take(32)
+                    .collect(),
+                genre_source: c.track.genre_source.as_deref().and_then(trace::safe_text),
+                genre_source_level: c.track.genre_source_level,
+                genre_confidence: c.track.genre_confidence,
+                duration_ms: c.track.duration_ms,
+                release_year: c.track.release_year,
+                version: c.track.version_kind,
+                provider: trace::safe_text(&c.primary_origin.provider),
+                raw_score: c.primary_origin.raw_score,
+                additional_sources: c
+                    .all_origins
+                    .iter()
+                    .map(|origin| origin.source_kind)
+                    .take(32)
+                    .collect(),
+                origins: c
+                    .all_origins
+                    .iter()
+                    .take(32)
+                    .map(|origin| trace::CandidateOriginData {
+                        provider: trace::safe_text(&origin.provider),
+                        source: origin.source_kind,
+                        station_id: origin.station_id.as_deref().and_then(trace::safe_text),
+                        seed_ref: origin.seed_ref.as_deref().and_then(trace::safe_text),
+                        raw_score: origin.raw_score,
+                    })
+                    .collect(),
+                seed_label: c.seed_label.as_deref().and_then(trace::safe_text),
+                fetched_at: c.fetched_at,
+                source: c.primary_origin.source_kind,
+                source_rank: c.source_rank.min(u32::MAX as usize) as u32,
+                playable: c.playable,
+                ranking: Some(trace::RankingData {
+                    rank,
+                    final_score: b.final_score,
+                    session: b.session_score,
+                    short_term: b.short_term_score,
+                    long_term: b.long_term_score,
+                    genre: b.genre_score,
+                    provider: b.provider_score,
+                    confidence: b.confidence,
+                    weights: b.effective_weights.clone(),
+                }),
+                fatigue: fatigue.map(|f| trace::FatigueData {
+                    adjusted_score: f.adjusted_score,
+                    track: f.track_fatigue,
+                    artist: f.artist_fatigue,
+                    recording: f.recording_fatigue,
+                    exposure: f.recent_exposure_fatigue,
+                    penalty: f.total_fatigue_penalty,
+                    cooldown: match &f.cooldown_status {
+                        crate::recommendations::fatigue::CooldownStatus::Clear => {
+                            trace::CooldownData::Clear
+                        }
+                        crate::recommendations::fatigue::CooldownStatus::Active { .. } => {
+                            trace::CooldownData::Active
+                        }
+                        crate::recommendations::fatigue::CooldownStatus::Relaxed { .. } => {
+                            trace::CooldownData::Relaxed
+                        }
+                    },
+                    recovery_secs: f.recovery_secs,
+                    track_exposures: None,
+                    artist_exposures: None,
+                }),
+                discovery: discovery.map(|d| trace::DiscoveryData {
+                    category: d.category,
+                    reason: d.reason,
+                    confidence: d.confidence,
+                    novelty: d.novelty,
+                    exploration_mode: d.exploration_mode,
+                }),
+            },
+        );
+    }
+
+    fn trace_exclusion(&self, g: &WaveInner, key: &str, reason: trace::ExclusionReason) {
+        if let Some(&candidate_ordinal) = g.trace_ordinals.get(key) {
+            self.trace_event(
+                g,
+                TraceStage::Selection,
+                TraceDetail::Exclusion {
+                    candidate_ordinal,
+                    reason,
+                },
+            );
+        }
+    }
+
+    fn trace_queue(
+        &self,
+        g: &WaveInner,
+        operation: trace::QueueOperation,
+        candidate_ordinal: Option<u32>,
+        from: Option<usize>,
+        to: Option<usize>,
+        before: usize,
+        after: usize,
+    ) {
+        let count = |n: usize| n.min(u32::MAX as usize) as u32;
+        self.trace_event(
+            g,
+            TraceStage::Selection,
+            TraceDetail::QueueMutation {
+                operation,
+                candidate_ordinal,
+                from_position: from.map(count),
+                to_position: to.map(count),
+                queue_len_before: count(before),
+                queue_len_after: count(after),
+            },
+        );
+    }
+
+    pub fn trace_playback_queue_change(
+        &self,
+        before: &crate::queue::PlaybackState,
+        after: &crate::queue::PlaybackState,
+    ) {
+        let g = self.inner.lock().expect("wave lock");
+        let ordinal = |entry: &crate::queue::PlaybackEntry| {
+            let provider = if entry.track.id.starts_with("ym:") { "yandex" } else { "local" };
+            let identity = crate::recommendations::models::TrackIdentity::from_source_track(&entry.track, provider);
+            g.trace_ordinals.get(&identity.canonical_key).copied()
+        };
+        for (index, entry) in before.entries.iter().enumerate().take(128) {
+            if !after.entries.iter().any(|next| next.id == entry.id) {
+                self.trace_queue(&g, trace::QueueOperation::Remove, ordinal(entry), Some(index), None, before.entries.len(), after.entries.len());
+            }
+        }
+        for (index, entry) in after.entries.iter().enumerate().take(128) {
+            match before.entries.iter().position(|old| old.id == entry.id) {
+                None => self.trace_queue(&g, trace::QueueOperation::Insert, ordinal(entry), None, Some(index), before.entries.len(), after.entries.len()),
+                Some(old) if old != index => self.trace_queue(&g, trace::QueueOperation::Move, ordinal(entry), Some(old), Some(index), before.entries.len(), after.entries.len()),
+                _ => {}
+            }
+        }
     }
 
     pub fn on_playback_event(
@@ -522,6 +895,21 @@ impl WaveController {
     ) -> EventAcceptResult {
         let mut intel_guard = self.intelligence.lock().expect("intel lock");
         let mut g = self.inner.lock().expect("wave lock");
+        let manual_selection = matches!(
+            event.kind,
+            crate::recommendations::listening::ListeningEventKind::ManualSelect
+        );
+        let trace_playback = event
+            .playback_id
+            .as_deref()
+            .and_then(trace::PlaybackId::from_uuid);
+        let trace_detail = TraceDetail::Playback {
+            event: event.kind,
+            track_id: trace::safe_text(&event.track.id.0),
+            actual_listened_ms: event.actual_listened_ms,
+            duration_ms: event.duration_ms,
+            interruption: event.interruption,
+        };
         let inner = &mut *g;
         let res = process_wave_feedback(
             &mut intel_guard,
@@ -531,19 +919,95 @@ impl WaveController {
             familiarity_hint,
             now,
         );
+        if let (Some(generation_id), Ok(mut trace)) = (g.trace_generation, self.trace.lock()) {
+            trace.record(TraceEvent {
+                generation_id,
+                playback_id: trace_playback,
+                stage: TraceStage::Playback,
+                outcome: if matches!(res, EventAcceptResult::Accepted { .. }) {
+                    TraceOutcome::Completed
+                } else {
+                    TraceOutcome::Failed
+                },
+                input_count: None,
+                output_count: None,
+                duration_ms: None,
+                detail: Some(trace_detail),
+            });
+        }
         if matches!(res, EventAcceptResult::DuplicateIgnored) {
             g.duplicate_count += 1;
+            if let Err(error) = self.persist_playback_state(&intel_guard, &g.fatigue) {
+                tracing::error!("failed to persist playback state after duplicate event: {error}");
+            }
             return res;
         }
-        if matches!(res, EventAcceptResult::Accepted { .. })
-            && !matches!(g.state, WaveState::Disabled)
-        {
-            let snap = intel_guard.snapshot();
-            self.refresh_buffer_locked(&mut g, &snap, now);
-            let _ = g.fatigue.save_to_db(&self.db);
-            let _ = intel_guard.save_to_db(&self.db);
+        if matches!(res, EventAcceptResult::Accepted { .. }) {
+            if !manual_selection && !matches!(g.state, WaveState::Disabled) {
+                let snap = intel_guard.snapshot();
+                self.refresh_buffer_locked(&mut g, &snap, now);
+            }
+            if let Err(error) = self.persist_playback_state(&intel_guard, &g.fatigue) {
+                tracing::error!("failed to persist playback state: {error}");
+            }
         }
         res
+    }
+
+    fn persist_playback_state(
+        &self,
+        intelligence: &ListeningIntelligenceEngine,
+        fatigue: &FatigueEngine,
+    ) -> Result<(), crate::error::AppError> {
+        if !intelligence.persistence_enabled() {
+            return Err(crate::error::AppError::Db(
+                "listening snapshot persistence disabled".into(),
+            ));
+        }
+        let profile_json = serde_json::to_string(&intelligence.snapshot())?;
+        let fatigue_json = serde_json::to_string(&fatigue.snapshot())?;
+        self.db.with_conn(|conn| {
+            let tx = conn.unchecked_transaction()?;
+            for (key, value) in [
+                (crate::recommendations::intelligence::persistence::SNAPSHOT_SETTING_KEY, &profile_json),
+                (crate::recommendations::fatigue::persistence::FATIGUE_SETTING_KEY, &fatigue_json),
+            ] {
+                tx.execute(
+                    "INSERT INTO app_settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    rusqlite::params![key, value],
+                )?;
+            }
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
+    pub fn record_buffered_track(
+        &self,
+        track: &crate::sources::Track,
+        entry_id: &str,
+        now: i64,
+    ) -> Result<(), crate::recommendations::error::RecommendationError> {
+        if entry_id.is_empty() || entry_id.len() > 128 {
+            return Err(
+                crate::recommendations::error::RecommendationError::InvalidSeed(
+                    "invalid queue entry id".into(),
+                ),
+            );
+        }
+        let provider = if track.id.starts_with("ym:") {
+            "yandex"
+        } else {
+            "local"
+        };
+        let identity =
+            crate::recommendations::models::TrackIdentity::from_source_track(track, provider);
+        let mut g = self.inner.lock().expect("wave lock");
+        if g.shown_keys.insert(entry_id.to_string()) {
+            g.fatigue
+                .record_exposure(&identity.canonical_key, ExposureKind::Buffered, now);
+        }
+        g.fatigue.save_to_db(&self.db)
     }
 
     pub fn next_track(&self, now: i64) -> Option<QueueEntry> {
@@ -557,18 +1021,86 @@ impl WaveController {
     }
 
     pub fn take_buffered_track(&self, now: i64) -> Option<crate::sources::Track> {
+        self.take_buffered_track_excluding(now, &std::collections::HashSet::new())
+    }
+
+    pub fn take_buffered_track_excluding(
+        &self,
+        now: i64,
+        excluded_keys: &std::collections::HashSet<String>,
+    ) -> Option<crate::sources::Track> {
         let snap = self.intelligence.lock().expect("intel lock").snapshot();
         let mut g = self.inner.lock().expect("wave lock");
         if matches!(g.state, WaveState::Disabled) {
             return None;
         }
+        let is_excluded = |track: &crate::recommendations::models::TrackIdentity| {
+            excluded_keys.contains(&track.canonical_key)
+                || track.external_refs.iter().any(|reference| {
+                    let id = reference
+                        .external_id
+                        .strip_prefix("ym:")
+                        .unwrap_or(&reference.external_id);
+                    excluded_keys.contains(&format!("provider:{}:{id}", reference.provider))
+                })
+        };
+        let current_entry = g.queue.current_track().map(|entry| entry.entry_id.clone());
+        let removed: Vec<_> = g
+            .queue
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| item.origin == QueueItemOrigin::Wave && is_excluded(&item.track))
+            .map(|(i, item)| (i, item.track.canonical_key.clone()))
+            .collect();
+        let mut queue_len = g.queue.items.len();
+        for (index, key) in removed.iter().rev() {
+            self.trace_exclusion(&g, key, trace::ExclusionReason::Filtered);
+            self.trace_queue(
+                &g,
+                trace::QueueOperation::Remove,
+                g.trace_ordinals.get(key).copied(),
+                Some(*index),
+                None,
+                queue_len,
+                queue_len - 1,
+            );
+            queue_len -= 1;
+        }
+        for item in &g.pool.items {
+            if is_excluded(&item.track) {
+                self.trace_exclusion(
+                    &g,
+                    &item.track.canonical_key,
+                    trace::ExclusionReason::Filtered,
+                );
+            }
+        }
+        g.queue
+            .items
+            .retain(|item| item.origin != QueueItemOrigin::Wave || !is_excluded(&item.track));
+        g.queue.current_index = current_entry
+            .as_ref()
+            .and_then(|id| g.queue.items.iter().position(|entry| &entry.entry_id == id));
+        g.pool.items.retain(|item| !is_excluded(&item.track));
         let index = g
             .queue
             .items
             .iter()
             .position(|item| item.origin == QueueItemOrigin::Wave)?;
         let entry = g.queue.items.remove(index);
-        g.queue.current_index = None;
+        self.trace_queue(
+            &g,
+            trace::QueueOperation::Remove,
+            g.trace_ordinals.get(&entry.track.canonical_key).copied(),
+            Some(index),
+            None,
+            g.queue.items.len() + 1,
+            g.queue.items.len(),
+        );
+        g.queue.current_index = current_entry
+            .as_ref()
+            .and_then(|id| g.queue.items.iter().position(|entry| &entry.entry_id == id));
         self.refresh_buffer_locked(&mut g, &snap, now);
         let identity = entry.track;
         let external = identity.external_refs.first();
@@ -582,6 +1114,20 @@ impl WaveController {
             release_year: identity.release_year,
             thumbnail_url: identity.thumbnail_url.clone(),
             avatar_url: identity.avatar_url.clone(),
+            artist_credits: identity
+                .artists
+                .iter()
+                .map(|artist| crate::sources::ArtistCredit {
+                    name: artist.name.clone(),
+                    id: artist
+                        .external_refs
+                        .iter()
+                        .find(|r| {
+                            external.is_some_and(|track_ref| r.provider == track_ref.provider)
+                        })
+                        .map(|r| r.external_id.clone()),
+                })
+                .collect(),
             artist_id: identity
                 .artists
                 .first()
@@ -593,8 +1139,9 @@ impl WaveController {
             unavailable_reason: None,
             genres: identity.genres.clone(),
             tags: identity.tags.clone(),
-            genre_source: None,
-            genre_confidence: None,
+            genre_source: identity.genre_source.clone(),
+            genre_source_level: identity.genre_source_level,
+            genre_confidence: identity.genre_confidence,
             recording_mbid: None,
         })
     }

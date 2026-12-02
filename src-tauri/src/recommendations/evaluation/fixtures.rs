@@ -25,6 +25,7 @@ fn fixture_track(
         thumbnail_url: None,
         avatar_url: None,
         artist_id: Some(artist_id.to_string()),
+        artist_credits: vec![],
         permalink_url: None,
         playable,
         unavailable_kind: None,
@@ -32,6 +33,7 @@ fn fixture_track(
         genres: genres.iter().map(|g| (*g).to_string()).collect(),
         tags: vec![],
         genre_source: Some("mock".into()),
+        genre_source_level: None,
         genre_confidence: Some(1.0),
         recording_mbid: None,
     };

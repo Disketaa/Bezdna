@@ -215,3 +215,45 @@ impl UnifiedQueue {
         self.played_history.last()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(id: &str, origin: QueueItemOrigin, pinned: bool) -> QueueEntry {
+        let track = serde_json::from_value(serde_json::json!({
+            "id": id, "canonical_key": id, "title": id, "normalized_title": id,
+            "artists": [], "version_kind": "original"
+        }))
+        .unwrap();
+        QueueEntry {
+            entry_id: id.into(),
+            track,
+            origin,
+            pinned,
+            stage: TrackLifecycleStage::Buffered,
+            discovery: None,
+        }
+    }
+
+    #[test]
+    fn invalidation_keeps_current_manual_and_pinned_entries_in_order() {
+        let mut queue = UnifiedQueue::default();
+        queue.items = vec![
+            entry("current", QueueItemOrigin::Wave, false),
+            entry("manual", QueueItemOrigin::Manual, true),
+            entry("wave", QueueItemOrigin::Wave, false),
+            entry("pinned", QueueItemOrigin::Wave, true),
+            entry("album", QueueItemOrigin::Album, true),
+        ];
+        queue.current_index = Some(0);
+        queue.remove_future_wave_items();
+        let ids: Vec<_> = queue
+            .items
+            .iter()
+            .map(|item| item.entry_id.as_str())
+            .collect();
+        assert_eq!(ids, ["current", "manual", "pinned", "album"]);
+        assert_eq!(queue.current_index, Some(0));
+    }
+}

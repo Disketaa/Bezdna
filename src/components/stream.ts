@@ -76,6 +76,7 @@ export class Stream extends Component {
   private queueNotificationTotal: { kind: "added" | "removed" | "seek"; value: number } | null = null;
   private layoutAnimations: Animation[] = [];
   private tracks: Track[] = [];
+  private waveLoading = false;
   private queueEntries: Array<{ track: Track; key: string }> = [];
   private nextQueueKey = 0;
   private activeIndex = -1;
@@ -269,6 +270,37 @@ export class Stream extends Component {
     this.waveGlintTracks.add(track);
   }
 
+  setWaveLoading(loading: boolean): void {
+    if (this.waveLoading === loading) return;
+    this.waveLoading = loading;
+    if (this.drag?.active) {
+      this.pendingSync = true;
+      return;
+    }
+    this.syncQueue();
+  }
+
+  private syncWaveLoading(): void {
+    const queue = this.queueEl;
+    if (!queue) return;
+    queue.setAttribute("aria-busy", String(this.waveLoading));
+    queue.style.setProperty("--wave-loading-columns", String(Math.max(1, this.visibleCardCount)));
+    queue.style.setProperty("--queue-loading-gap", getComputedStyle(queue).columnGap || "0px");
+    const visible = this.waveLoading && (this.tracks.length === 0 || !this.isQueueBodyHidden());
+    const existing = queue.querySelector<HTMLElement>(":scope > .stream__wave-loading");
+    if (!visible) {
+      existing?.remove();
+      return;
+    }
+    if (existing) return;
+    const row = document.createElement("div");
+    row.className = "stream__wave-loading";
+    row.setAttribute("aria-hidden", "true");
+    row.innerHTML = '<div class="music-card stream__wave-loading-card"><span class="music-card__bg cover-loading"></span><span class="music-card__title">&nbsp;</span><span class="music-card__author-row"><span class="music-card__author">&nbsp;</span></span></div>';
+    if (this.expanded) queue.insertBefore(row, queue.firstChild);
+    else queue.appendChild(row);
+  }
+
   setPosition(positionMs: number): void {
     this.queuePositionMs = Number.isFinite(positionMs) ? Math.max(0, positionMs) : 0;
     this.syncQueueSummary();
@@ -438,7 +470,7 @@ export class Stream extends Component {
       this.syncQueue();
       return true;
     }
-    if (!this.expanded && this.tracks.length <= this.visibleCardCount) {
+    if (!this.expanded && this.tracks.length + Number(this.waveLoading) <= this.visibleCardCount) {
       return this.toggleQueueHidden();
     }
     this.setExpanded(!this.expanded);
@@ -455,7 +487,7 @@ export class Stream extends Component {
   }
 
   private setExpanded(expanded: boolean): void {
-    if (expanded && this.tracks.length <= this.visibleCardCount) return;
+    if (expanded && this.tracks.length + Number(this.waveLoading) <= this.visibleCardCount) return;
     if (!expanded && this.drag?.expanded) this.onPointerEnd({ pointerId: this.drag.pointerId } as PointerEvent, true);
     let preGap = 0;
     let preRowHeight = 64;
@@ -478,7 +510,7 @@ export class Stream extends Component {
     }
     if (this.expanded && this.activeIndex >= 0 && this.queueEl) {
       const viewport = Math.min(window.innerHeight / 2, 336);
-      this.virtualScrollTarget = Math.max(0, Math.floor(this.activeIndex / this.visibleCardCount) * (preRowHeight + preGap) - viewport / 2);
+      this.virtualScrollTarget = Math.max(0, (Math.floor(this.activeIndex / this.visibleCardCount) + (this.waveLoading ? 1 : 0)) * (preRowHeight + preGap) - viewport / 2);
     } else {
       this.virtualScrollTarget = null;
     }
@@ -868,7 +900,8 @@ export class Stream extends Component {
     const maxViewport = Math.max(0, (typeof window === "undefined" ? 336 : Math.min(window.innerHeight / 2, 336)) - padY);
     const rawClient = this.queueEl?.clientHeight ? Math.max(0, this.queueEl.clientHeight - padY) : 0;
     const viewport = Math.max(rawClient, maxViewport);
-    return virtualQueueRange(this.tracks.length, this.visibleCardCount, this.virtualScrollTarget ?? this.queueEl?.scrollTop ?? 0, viewport, rowHeight, gap);
+    const scrollTop = this.virtualScrollTarget ?? this.queueEl?.scrollTop ?? 0;
+    return virtualQueueRange(this.tracks.length, this.visibleCardCount, Math.max(0, scrollTop - (this.waveLoading ? rowHeight + gap : 0)), viewport, rowHeight, gap);
   }
 
   setFlashEnabled(enabled: boolean): void {
@@ -952,9 +985,10 @@ export class Stream extends Component {
   }
 
   private hasOverflowCard(): boolean {
-    if (this.tracks.length <= this.visibleCardCount) return false;
+    const available = Math.max(0, this.visibleCardCount - Number(this.waveLoading));
+    if (available < 2 || this.tracks.length <= available) return false;
     if (this.activeIndex < 0 || this.activeIndex >= this.tracks.length) return true;
-    return this.tracks.length - this.activeIndex - 1 > Math.max(0, this.visibleCardCount - 2);
+    return this.tracks.length - this.activeIndex - 1 > available - 2;
   }
 
   private syncQueueEntries(): void {
@@ -1002,9 +1036,10 @@ export class Stream extends Component {
       const { start, end } = this.virtualRange;
       return this.queueEntries.slice(start, end).map((entry, offset) => ({ index: start + offset, key: `expanded:${entry.key}` }));
     }
+    const available = Math.max(0, this.visibleCardCount - Number(this.waveLoading));
     const targetCount = this.hasOverflowCard()
-      ? this.visibleCardCount - 1
-      : Math.min(this.visibleCardCount, this.tracks.length);
+      ? available - 1
+      : Math.min(available, this.tracks.length);
     const indices: number[] = [];
     const seen = new Set<number>();
     const pushIfNew = (idx: number): void => {
@@ -1049,12 +1084,14 @@ export class Stream extends Component {
 
   private syncQueue(): void {
     if (!this.queueEl) return;
+    this.queueEl.style.setProperty("--wave-loading-columns", String(Math.max(1, this.visibleCardCount)));
+    this.queueEl.style.setProperty("--queue-loading-gap", getComputedStyle(this.queueEl).columnGap || "0px");
     this.expandedBatchGen += 1;
     if (this.expandedBatchFrame !== null) {
       cancelAnimationFrame(this.expandedBatchFrame);
       this.expandedBatchFrame = null;
     }
-    const canExpand = this.tracks.length > this.visibleCardCount;
+    const canExpand = this.tracks.length + Number(this.waveLoading) > this.visibleCardCount;
     const showOverflow = !this.expanded && this.hasOverflowCard();
     const oldOverflow = this.queueEl.querySelector<HTMLElement>(":scope > .stream__queue-overflow");
     const oldOverflowCount = oldOverflow?.querySelector(".stream__queue-overflow-button span")?.textContent;
@@ -1123,7 +1160,9 @@ export class Stream extends Component {
         delete clearBtn.dataset.tooltip;
       }
     }
-    if (this.tracks.length === 0 || bodyHidden) {
+    if ((this.tracks.length === 0 && !this.waveLoading) || (this.tracks.length > 0 && bodyHidden)) {
+      this.queueEl.removeAttribute("data-wave-empty");
+      this.queueEl.setAttribute("aria-busy", String(this.waveLoading));
       const layoutElements = Array.from(this.querySelectorAll<HTMLElement>(":scope > .stream__row, :scope > album-metadata"));
       const oldPositions = layoutElements.map((element) => element.getBoundingClientRect().top);
       this.layoutAnimations.forEach((animation) => animation.cancel());
@@ -1296,12 +1335,13 @@ export class Stream extends Component {
 
     const sameSlots = nextSlots.length === this.lastSlots.length && nextSlots.every((slot, index) => slot.key === this.lastSlots[index]?.key);
     const nextOverflowCount = overflow?.querySelector(".stream__queue-overflow-button span")?.textContent;
-    if (this.expanded && !wasHidden && !fromDrag && this.queueHeader?.parentElement === this && sameSlots && nextActiveKey === prevActiveKey
+    const loadingMatches = Boolean(this.queueEl.querySelector(":scope > .stream__wave-loading")) === this.waveLoading;
+    if (this.expanded && loadingMatches && !wasHidden && !fromDrag && this.queueHeader?.parentElement === this && sameSlots && nextActiveKey === prevActiveKey
       && this.virtualRange.top === prevVirtualTop && this.virtualRange.bottom === prevVirtualBottom) {
       this.lastSlots = nextSlots;
       return;
     }
-    if (!this.expanded && !wasHidden && !fromDrag && this.queueHeader?.parentElement === this.queueEl && sameSlots && nextActiveKey === prevActiveKey
+    if (!this.expanded && loadingMatches && !wasHidden && !fromDrag && this.queueHeader?.parentElement === this.queueEl && sameSlots && nextActiveKey === prevActiveKey
       && Boolean(oldOverflow) === Boolean(overflow) && oldOverflowCount === nextOverflowCount) {
       this.lastSlots = nextSlots;
       return;
@@ -1309,14 +1349,16 @@ export class Stream extends Component {
 
     this.queueEl.removeAttribute("data-notification-only");
     this.queueEl.removeAttribute("data-queue-hidden");
-    const useFill = !this.expanded && this.tracks.length > 0 && !canExpand;
+    this.queueEl.toggleAttribute("data-wave-empty", this.tracks.length === 0);
+    if (this.tracks.length === 0) this.syncQueueSummary();
+    const useFill = !this.expanded && (this.tracks.length > 0 || this.waveLoading) && !canExpand;
     this.queueEl.classList.toggle("stream__queue--fill", useFill);
     if (useFill) {
-      this.queueEl.style.setProperty("--queue-fill-count", String(this.tracks.length));
+      this.queueEl.style.setProperty("--queue-fill-count", String(this.tracks.length + Number(this.waveLoading)));
     }
     if (showOverflow) {
       this.queueEl.style.setProperty("--queue-overflow-columns", this.visibleCardCount > 1
-        ? `repeat(${this.visibleCardCount - 1}, minmax(0, 1fr)) var(--space-10)`
+        ? `repeat(${this.visibleCardCount - 1 - Number(this.waveLoading)}, minmax(0, 1fr)) var(--space-10)${this.waveLoading ? " minmax(0, 1fr)" : ""}`
         : "minmax(0, 1fr)");
     }
 
@@ -1357,6 +1399,7 @@ export class Stream extends Component {
       ...(bottomSpacer ? [bottomSpacer] : []),
       ...outgoingClones.map((g) => g.el),
     );
+    this.syncWaveLoading();
     if (deferredCards.length > 0 && this.expanded) {
       const gen = this.expandedBatchGen;
       const perFrame = Math.max(4, cols);

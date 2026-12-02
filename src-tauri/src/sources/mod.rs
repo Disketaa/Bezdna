@@ -49,6 +49,23 @@ fn is_true(v: &bool) -> bool {
     *v
 }
 
+/// A source artist credit, in billing order.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ArtistCredit {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+}
+
+/// Entity whose metadata supplied the track's genre.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GenreSourceLevel {
+    Track,
+    Album,
+    Artist,
+}
+
 /// A playable (or annotated unavailable) track returned by a source.
 ///
 /// `id` is prefixed with the source key (e.g. `sc:12345`)
@@ -64,6 +81,8 @@ pub struct Track {
     pub id: String,
     pub title: String,
     pub artist: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artist_credits: Vec<ArtistCredit>,
     pub duration_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_year: Option<u16>,
@@ -92,6 +111,8 @@ pub struct Track {
     /// or `unknown`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub genre_source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub genre_source_level: Option<GenreSourceLevel>,
     /// Confidence in the resolved genres, `0.0..1.0`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub genre_confidence: Option<f64>,

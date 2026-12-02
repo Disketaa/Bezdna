@@ -1337,6 +1337,7 @@ fn parse_track(value: &Value) -> Option<Track> {
         thumbnail_url: artwork,
         avatar_url: avatar,
         artist_id: None,
+        artist_credits: vec![],
         permalink_url,
         playable,
         unavailable_kind,
@@ -1344,6 +1345,7 @@ fn parse_track(value: &Value) -> Option<Track> {
         genres,
         tags: raw_tags.unwrap_or_default(),
         genre_source,
+        genre_source_level: None,
         genre_confidence,
         recording_mbid: None,
     })

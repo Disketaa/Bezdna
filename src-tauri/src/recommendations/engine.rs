@@ -60,7 +60,6 @@ pub struct RecommendationEngine {
     intelligence:
         Arc<std::sync::Mutex<crate::recommendations::intelligence::ListeningIntelligenceEngine>>,
     playback_seq: Arc<std::sync::atomic::AtomicU64>,
-    active_playback_id: Arc<std::sync::Mutex<Option<String>>>,
     wave: crate::recommendations::wave::WaveController,
 }
 
@@ -97,8 +96,9 @@ impl RecommendationEngine {
                 intel_cfg.clone(),
                 now_epoch(),
             )
-            .unwrap_or_else(|_| {
-                crate::recommendations::intelligence::ListeningIntelligenceEngine::new(intel_cfg)
+            .unwrap_or_else(|err| {
+                tracing::error!(%err, "listening intelligence load failed; snapshot will be preserved");
+                crate::recommendations::intelligence::ListeningIntelligenceEngine::new_without_persistence(intel_cfg)
             }),
         ));
 
@@ -123,7 +123,6 @@ impl RecommendationEngine {
             enricher,
             intelligence,
             playback_seq: Arc::new(std::sync::atomic::AtomicU64::new(0)),
-            active_playback_id: Arc::new(std::sync::Mutex::new(None)),
             wave,
         }
     }
@@ -149,8 +148,9 @@ impl RecommendationEngine {
                 intel_cfg.clone(),
                 now_epoch(),
             )
-            .unwrap_or_else(|_| {
-                crate::recommendations::intelligence::ListeningIntelligenceEngine::new(intel_cfg)
+            .unwrap_or_else(|err| {
+                tracing::error!(%err, "listening intelligence load failed; snapshot will be preserved");
+                crate::recommendations::intelligence::ListeningIntelligenceEngine::new_without_persistence(intel_cfg)
             }),
         ));
         let wave = crate::recommendations::wave::WaveController::new(
@@ -174,22 +174,17 @@ impl RecommendationEngine {
             enricher,
             intelligence,
             playback_seq: Arc::new(std::sync::atomic::AtomicU64::new(0)),
-            active_playback_id: Arc::new(std::sync::Mutex::new(None)),
             wave,
         }
     }
 
     pub fn begin_playback(&self, track_id: &str) -> String {
         let seq = self.playback_seq.fetch_add(1, Ordering::Relaxed) + 1;
-        let pb_id = format!("pb-{track_id}-{seq}");
-        if let Ok(mut guard) = self.active_playback_id.lock() {
-            *guard = Some(pb_id.clone());
-        }
-        pb_id
-    }
-
-    fn current_playback_id(&self) -> Option<String> {
-        self.active_playback_id.lock().ok().and_then(|g| g.clone())
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        format!("pb-{track_id}-{nonce}-{seq}")
     }
 
     pub fn intelligence(
@@ -276,6 +271,10 @@ impl RecommendationEngine {
             }
             tx.execute(
                 "DELETE FROM app_settings WHERE key = 'wave_controller_state_v1'",
+                [],
+            )?;
+            tx.execute(
+                "DELETE FROM app_settings WHERE key = 'listening_intelligence_snapshot_v1'",
                 [],
             )?;
             tx.commit()?;
@@ -812,7 +811,47 @@ impl RecommendationEngine {
         popularity_tier: Option<PopularityTier>,
         was_discovery: bool,
     ) -> Result<(), AppError> {
-        self.record_intelligence_listen(
+        self.record_listening_session_with_context(
+            artist,
+            title,
+            provider_track_id,
+            recording_mbid,
+            artist_mbid,
+            tags,
+            actual_listened_ms,
+            duration_ms,
+            was_intentional_skip,
+            is_technical_failure,
+            radio_mode,
+            discovery_tier,
+            popularity_tier,
+            was_discovery,
+            None,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_listening_session_with_context(
+        &self,
+        artist: &str,
+        title: &str,
+        provider_track_id: Option<&str>,
+        recording_mbid: Option<String>,
+        artist_mbid: Option<String>,
+        tags: Vec<String>,
+        actual_listened_ms: u64,
+        duration_ms: u64,
+        was_intentional_skip: bool,
+        is_technical_failure: bool,
+        radio_mode: Option<String>,
+        discovery_tier: Option<String>,
+        popularity_tier: Option<PopularityTier>,
+        was_discovery: bool,
+        source_track: Option<&crate::sources::Track>,
+        playback_id: Option<&str>,
+    ) -> Result<(), AppError> {
+        let accepted = self.record_intelligence_listen(
             artist,
             title,
             provider_track_id,
@@ -822,7 +861,16 @@ impl RecommendationEngine {
             was_intentional_skip,
             is_technical_failure,
             radio_mode.as_deref(),
+            source_track,
+            playback_id,
         );
+
+        if matches!(
+            accepted,
+            crate::recommendations::listening::EventAcceptResult::DuplicateIgnored
+        ) {
+            return Ok(());
+        }
 
         if is_technical_failure {
             return Ok(());
@@ -874,12 +922,43 @@ impl RecommendationEngine {
         track_id: Option<&str>,
         artist: &str,
         title: &str,
+        recording_mbid: Option<String>,
+        artist_mbid: Option<String>,
+        tags: Vec<String>,
+        event_type: FeedbackType,
+        discovery_tier: Option<String>,
+        popularity_tier: Option<PopularityTier>,
+    ) -> Result<(ExplicitTrackState, bool), AppError> {
+        self.submit_feedback_with_context(
+            track_id,
+            artist,
+            title,
+            recording_mbid,
+            artist_mbid,
+            tags,
+            event_type,
+            discovery_tier,
+            popularity_tier,
+            None,
+            None,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn submit_feedback_with_context(
+        &self,
+        track_id: Option<&str>,
+        artist: &str,
+        title: &str,
         mut recording_mbid: Option<String>,
         mut artist_mbid: Option<String>,
         mut tags: Vec<String>,
         event_type: FeedbackType,
         discovery_tier: Option<String>,
         popularity_tier: Option<PopularityTier>,
+        source_track: Option<&crate::sources::Track>,
+        playback_id: Option<&str>,
     ) -> Result<(ExplicitTrackState, bool), AppError> {
         if self.has_optional_token()
             && !matches!(
@@ -924,7 +1003,15 @@ impl RecommendationEngine {
             }
         }
 
-        self.record_intelligence_feedback(track_id, artist, title, &tags, event_type);
+        self.record_intelligence_feedback(
+            track_id,
+            artist,
+            title,
+            &tags,
+            event_type,
+            source_track,
+            playback_id,
+        );
 
         let outcome = self.feedback.process(FeedbackRequest {
             artist: artist.to_string(),
@@ -970,7 +1057,9 @@ impl RecommendationEngine {
         was_intentional_skip: bool,
         is_technical_failure: bool,
         radio_mode: Option<&str>,
-    ) {
+        source_track: Option<&crate::sources::Track>,
+        playback_id: Option<&str>,
+    ) -> crate::recommendations::listening::EventAcceptResult {
         use crate::recommendations::listening::{
             InterruptionReason, ListeningEventKind, PlaybackOrigin, RichListeningEvent,
         };
@@ -978,12 +1067,11 @@ impl RecommendationEngine {
         use crate::sources::Track;
 
         let now = now_epoch();
-        let ext_id = provider_track_id.unwrap_or("unknown");
-        let provider = if ext_id.starts_with("ym:") {
-            "yandex"
-        } else {
-            "local"
-        };
+        let ext_id = source_track
+            .map(|t| t.id.as_str())
+            .or(provider_track_id)
+            .unwrap_or("unknown");
+        let provider = Self::intelligence_provider(ext_id);
         let raw = Track {
             id: ext_id.to_string(),
             title: title.to_string(),
@@ -993,6 +1081,7 @@ impl RecommendationEngine {
             thumbnail_url: None,
             avatar_url: None,
             artist_id: None,
+            artist_credits: vec![],
             permalink_url: None,
             playable: true,
             unavailable_kind: None,
@@ -1000,9 +1089,14 @@ impl RecommendationEngine {
             genres: tags.to_vec(),
             tags: tags.to_vec(),
             genre_source: None,
+            genre_source_level: None,
             genre_confidence: None,
             recording_mbid: None,
         };
+        let mut raw = source_track.cloned().unwrap_or(raw);
+        if raw.tags.is_empty() {
+            raw.tags = tags.to_vec();
+        }
         let track = TrackIdentity::from_source_track(&raw, provider);
         let ratio = if duration_ms > 0 {
             (actual_listened_ms as f64 / duration_ms as f64).clamp(0.0, 1.0)
@@ -1026,10 +1120,18 @@ impl RecommendationEngine {
         } else {
             PlaybackOrigin::ManualSearch
         };
-        let pb_id = self.current_playback_id();
+        let event_nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
         let ev = RichListeningEvent {
-            playback_id: pb_id,
-            event_id: format!("live-listen-{}-{}", track.id.0, now),
+            playback_id: playback_id.map(str::to_string),
+            event_id: format!(
+                "live-listen-{}-{}-{}",
+                track.id.0,
+                event_nonce,
+                self.playback_seq.fetch_add(1, Ordering::Relaxed)
+            ),
             kind,
             artists: track.artists.clone(),
             track,
@@ -1042,9 +1144,15 @@ impl RecommendationEngine {
             completion_ratio: ratio,
             interruption,
         };
-        if let Ok(mut guard) = self.intelligence.lock() {
-            guard.ingest_event(ev, now);
-            let _ = guard.save_to_db(&self.db);
+        self.wave.on_playback_event(ev, None, now)
+    }
+
+    fn intelligence_provider(track_id: &str) -> &str {
+        match track_id.split_once(':').map(|(prefix, _)| prefix) {
+            Some("ym") => "yandex",
+            Some("sc") => "soundcloud",
+            Some(prefix) if !prefix.is_empty() => prefix,
+            _ => "local",
         }
     }
 
@@ -1055,6 +1163,8 @@ impl RecommendationEngine {
         title: &str,
         tags: &[String],
         event_type: FeedbackType,
+        source_track: Option<&crate::sources::Track>,
+        playback_id: Option<&str>,
     ) {
         use crate::recommendations::listening::{
             InterruptionReason, ListeningEventKind, PlaybackOrigin, RichListeningEvent,
@@ -1075,12 +1185,11 @@ impl RecommendationEngine {
             }
         };
         let now = now_epoch();
-        let ext_id = track_id.unwrap_or("unknown");
-        let provider = if ext_id.starts_with("ym:") {
-            "yandex"
-        } else {
-            "local"
-        };
+        let ext_id = source_track
+            .map(|t| t.id.as_str())
+            .or(track_id)
+            .unwrap_or("unknown");
+        let provider = Self::intelligence_provider(ext_id);
         let raw = Track {
             id: ext_id.to_string(),
             title: title.to_string(),
@@ -1090,6 +1199,7 @@ impl RecommendationEngine {
             thumbnail_url: None,
             avatar_url: None,
             artist_id: None,
+            artist_credits: vec![],
             permalink_url: None,
             playable: true,
             unavailable_kind: None,
@@ -1097,14 +1207,28 @@ impl RecommendationEngine {
             genres: tags.to_vec(),
             tags: tags.to_vec(),
             genre_source: None,
+            genre_source_level: None,
             genre_confidence: None,
             recording_mbid: None,
         };
+        let mut raw = source_track.cloned().unwrap_or(raw);
+        if raw.tags.is_empty() {
+            raw.tags = tags.to_vec();
+        }
         let track = TrackIdentity::from_source_track(&raw, provider);
-        let pb_id = self.current_playback_id();
+        let event_nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
         let ev = RichListeningEvent {
-            playback_id: pb_id,
-            event_id: format!("live-fb-{}-{:?}-{}", track.id.0, kind, now),
+            playback_id: playback_id.map(str::to_string),
+            event_id: format!(
+                "live-fb-{}-{:?}-{}-{}",
+                track.id.0,
+                kind,
+                event_nonce,
+                self.playback_seq.fetch_add(1, Ordering::Relaxed)
+            ),
             kind,
             artists: track.artists.clone(),
             track,
@@ -1117,10 +1241,7 @@ impl RecommendationEngine {
             completion_ratio: 0.0,
             interruption: InterruptionReason::None,
         };
-        if let Ok(mut guard) = self.intelligence.lock() {
-            guard.ingest_event(ev, now);
-            let _ = guard.save_to_db(&self.db);
-        }
+        self.wave.on_playback_event(ev, None, now);
     }
 
     pub fn get_track_explicit_state(&self, artist: &str, title: &str) -> ExplicitTrackState {
@@ -1473,10 +1594,32 @@ mod foundation_tests {
         let pb1 = engine.begin_playback("ym:101");
         let pb2 = engine.begin_playback("ym:101");
         assert_ne!(pb1, pb2);
+        assert!(!engine.wave().is_enabled());
+        let track = crate::sources::Track {
+            id: "ym:101".into(),
+            title: "Song Y".into(),
+            artist: "Artist X, Artist Z".into(),
+            duration_ms: 190_000,
+            release_year: Some(2024),
+            thumbnail_url: None,
+            avatar_url: None,
+            artist_id: Some("artist-101".into()),
+            artist_credits: vec![],
+            permalink_url: None,
+            playable: true,
+            unavailable_kind: None,
+            unavailable_reason: None,
+            genres: vec!["ambient".into()],
+            tags: vec!["electronic".into()],
+            genre_source: Some("yandex".into()),
+            genre_source_level: None,
+            genre_confidence: None,
+            recording_mbid: None,
+        };
 
         for _ in 0..2 {
             engine
-                .record_listening_session(
+                .record_listening_session_with_context(
                     "Artist X",
                     "Song Y",
                     Some("ym:101"),
@@ -1491,6 +1634,8 @@ mod foundation_tests {
                     None,
                     None,
                     false,
+                    Some(&track),
+                    Some(&pb2),
                 )
                 .unwrap();
         }
@@ -1500,6 +1645,36 @@ mod foundation_tests {
             g.artists().artists.values().next().unwrap().play_count
         };
         assert_eq!(plays_before_restart, 1);
+        assert!(db.get_setting("fatigue_state_v1").unwrap().is_some());
+        {
+            let g = engine.intelligence().lock().unwrap();
+            let snap = g.snapshot();
+            let saved = &snap.events.as_ref().unwrap()[0].track;
+            assert_eq!(saved.genres, vec!["ambient"]);
+            assert_eq!(saved.artists.len(), 2);
+            assert_eq!(saved.artists[0].id.0, "bzd:artist:yandex:artist-101");
+        }
+
+        engine
+            .record_listening_session_with_context(
+                "Artist X",
+                "Song Y",
+                Some("ym:101"),
+                None,
+                None,
+                vec!["electronic".into()],
+                180_000,
+                190_000,
+                false,
+                false,
+                None,
+                None,
+                None,
+                false,
+                Some(&track),
+                Some(&pb1),
+            )
+            .unwrap();
 
         let restarted =
             RecommendationEngine::new(db, pool, Config::default(), Arc::new(NoopSource));
@@ -1507,6 +1682,6 @@ mod foundation_tests {
             let g = restarted.intelligence().lock().unwrap();
             g.artists().artists.values().next().unwrap().play_count
         };
-        assert_eq!(plays_after_restart, 1);
+        assert_eq!(plays_after_restart, 2);
     }
 }

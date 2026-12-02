@@ -165,7 +165,7 @@ pub struct AlbumIdentity {
 
 /// Unified track identity supporting multiple artists, missing metadata,
 /// cross-provider references, and version-aware deduplication.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TrackIdentity {
     pub id: BezdnaTrackId,
     /// Version-aware deduplication key: keeps originals separate from remixes/live/covers.
@@ -187,12 +187,70 @@ pub struct TrackIdentity {
     #[serde(default)]
     pub tags: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub genre_source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub genre_source_level: Option<crate::sources::GenreSourceLevel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub genre_confidence: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_year: Option<u16>,
     pub version_kind: TrackVersionKind,
-    #[serde(skip)]
+    #[serde(default, with = "version_flags_serde")]
     pub version_flags: VersionFlags,
     #[serde(default)]
     pub external_refs: Vec<ExternalRef>,
+}
+
+mod version_flags_serde {
+    use super::VersionFlags;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize, Default)]
+    #[serde(default)]
+    struct Flags {
+        remix: bool,
+        cover: bool,
+        live: bool,
+        sped_up: bool,
+        slowed: bool,
+        nightcore: bool,
+        mashup: bool,
+        karaoke: bool,
+        instrumental: bool,
+        preview_or_mix: bool,
+    }
+
+    pub fn serialize<S: Serializer>(v: &VersionFlags, s: S) -> Result<S::Ok, S::Error> {
+        Flags {
+            remix: v.remix,
+            cover: v.cover,
+            live: v.live,
+            sped_up: v.sped_up,
+            slowed: v.slowed,
+            nightcore: v.nightcore,
+            mashup: v.mashup,
+            karaoke: v.karaoke,
+            instrumental: v.instrumental,
+            preview_or_mix: v.preview_or_mix,
+        }
+        .serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<VersionFlags, D::Error> {
+        let v = Flags::deserialize(d)?;
+        Ok(VersionFlags {
+            remix: v.remix,
+            cover: v.cover,
+            live: v.live,
+            sped_up: v.sped_up,
+            slowed: v.slowed,
+            nightcore: v.nightcore,
+            mashup: v.mashup,
+            karaoke: v.karaoke,
+            instrumental: v.instrumental,
+            preview_or_mix: v.preview_or_mix,
+        })
+    }
 }
 
 impl TrackIdentity {
@@ -200,19 +258,28 @@ impl TrackIdentity {
     pub fn from_source_track(track: &Track, provider: &str) -> Self {
         let flags = VersionFlags::from_text(&track.title);
         let version_kind = TrackVersionKind::from_flags(&flags, &track.title);
-        let artist_names = split_artist_names(&track.artist);
-        let artists = artist_names
-            .into_iter()
-            .enumerate()
-            .map(|(idx, name)| {
-                let ext_id = if idx == 0 {
-                    track.artist_id.as_deref()
-                } else {
-                    None
-                };
-                ArtistIdentity::from_provider(provider, ext_id, name)
-            })
-            .collect::<Vec<_>>();
+        let artists = if track.artist_credits.is_empty() {
+            split_artist_names(&track.artist)
+                .into_iter()
+                .enumerate()
+                .map(|(idx, name)| {
+                    let ext_id = if idx == 0 {
+                        track.artist_id.as_deref()
+                    } else {
+                        None
+                    };
+                    ArtistIdentity::from_provider(provider, ext_id, name)
+                })
+                .collect::<Vec<_>>()
+        } else {
+            track
+                .artist_credits
+                .iter()
+                .map(|credit| {
+                    ArtistIdentity::from_provider(provider, credit.id.as_deref(), &credit.name)
+                })
+                .collect()
+        };
 
         let primary_artist = artists
             .first()
@@ -244,6 +311,9 @@ impl TrackIdentity {
             avatar_url: track.avatar_url.clone(),
             genres: track.genres.clone(),
             tags: track.tags.clone(),
+            genre_source: track.genre_source.clone(),
+            genre_source_level: track.genre_source_level,
+            genre_confidence: track.genre_confidence,
             release_year: track.release_year,
             version_kind,
             version_flags: flags,
@@ -467,6 +537,7 @@ mod tests {
             thumbnail_url: None,
             avatar_url: None,
             artist_id: Some("42".to_string()),
+            artist_credits: vec![],
             permalink_url: None,
             playable: true,
             unavailable_kind: None,
@@ -474,6 +545,7 @@ mod tests {
             genres: genres.into_iter().map(str::to_string).collect(),
             tags: vec![],
             genre_source: None,
+            genre_source_level: None,
             genre_confidence: None,
             recording_mbid: None,
         }
@@ -495,6 +567,50 @@ mod tests {
         assert_eq!(remix.version_kind, TrackVersionKind::Remix);
         assert_ne!(orig.canonical_key, remix.canonical_key);
         assert!(remix.genres.is_empty());
+    }
+
+    #[test]
+    fn legacy_tracks_deserialize_and_keep_artist_fallback() {
+        let track = make_track("ym:1", "First, Second", "Song", vec![]);
+        let json = serde_json::to_value(&track).unwrap();
+        assert!(json.get("artist_credits").is_none());
+        let restored: Track = serde_json::from_value(json).unwrap();
+        assert!(restored.artist_credits.is_empty());
+        let identity = TrackIdentity::from_source_track(&restored, "yandex");
+        assert_eq!(identity.artists.len(), 2);
+        assert_eq!(identity.artists[0].id.0, "bzd:artist:yandex:42");
+        assert!(identity.artists[1].external_refs.is_empty());
+    }
+
+    #[test]
+    fn genre_source_level_round_trips_and_defaults_for_legacy_data() {
+        use crate::sources::GenreSourceLevel;
+
+        let mut track = make_track("ym:1", "Artist", "Song", vec!["rock"]);
+        track.genre_source_level = Some(GenreSourceLevel::Album);
+        let json = serde_json::to_value(&track).unwrap();
+        assert_eq!(json["genre_source_level"], "album");
+        let restored: Track = serde_json::from_value(json).unwrap();
+        let identity = TrackIdentity::from_source_track(&restored, "yandex");
+        assert_eq!(identity.genre_source_level, Some(GenreSourceLevel::Album));
+        let mut json = serde_json::to_value(&identity).unwrap();
+        assert_eq!(json["genre_source_level"], "album");
+        json.as_object_mut().unwrap().remove("genre_source_level");
+        let legacy: TrackIdentity = serde_json::from_value(json).unwrap();
+        assert_eq!(legacy.genre_source_level, None);
+
+        let mut json = serde_json::to_value(&track).unwrap();
+        json.as_object_mut().unwrap().remove("genre_source_level");
+        let legacy: Track = serde_json::from_value(json).unwrap();
+        assert_eq!(legacy.genre_source_level, None);
+        assert_eq!(
+            serde_json::to_string(&GenreSourceLevel::Track).unwrap(),
+            "\"track\""
+        );
+        assert_eq!(
+            serde_json::to_string(&GenreSourceLevel::Artist).unwrap(),
+            "\"artist\""
+        );
     }
 
     #[test]

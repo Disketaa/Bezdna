@@ -122,3 +122,73 @@ test("expanded queue mounts only a small window of a thousand tracks", () => {
   assert.ok(stream.virtualRange.top > 0);
   assert.ok(stream.virtualRange.bottom > 0);
 });
+
+test("wave loading is independent of queue data and is idempotent", () => {
+  const stream = new Stream();
+  let syncs = 0;
+  stream.syncQueue = () => { syncs += 1; };
+  stream.setWaveLoading(true);
+  stream.setWaveLoading(true);
+  assert.equal(stream.waveLoading, true);
+  assert.deepEqual(stream.tracks, []);
+  assert.deepEqual(stream.queueEntries, []);
+  assert.equal(syncs, 1);
+  stream.setWaveLoading(false);
+  assert.equal(stream.waveLoading, false);
+  assert.equal(syncs, 2);
+});
+
+test("wave loading defers layout changes until drag completes", () => {
+  const stream = new Stream();
+  let loadingSyncs = 0;
+  stream.drag = { active: true };
+  stream.syncWaveLoading = () => { loadingSyncs += 1; };
+  stream.syncQueue = () => { throw new Error("must not replace cards during drag"); };
+  stream.setWaveLoading(true);
+  stream.setWaveLoading(false);
+  assert.equal(loadingSyncs, 0);
+  assert.equal(stream.pendingSync, true);
+});
+
+test("wave loading reserves the rightmost slot in a full collapsed queue", () => {
+  const stream = new Stream();
+  stream.tracks = Array.from({ length: 6 }, (_, id) => ({ id: String(id) }));
+  stream.visibleCardCount = 6;
+  stream.activeIndex = 5;
+  stream.previousIndex = 4;
+  assert.equal(stream.computeVisibleSlots().length, 6);
+  stream.waveLoading = true;
+  assert.deepEqual(stream.computeVisibleSlots().map((slot) => slot.index), [1, 2, 3, 4, 5]);
+  assert.equal(stream.hasOverflowCard(), false);
+});
+
+test("wave loading and overflow both reserve space for upcoming tracks", () => {
+  const stream = new Stream();
+  stream.tracks = Array.from({ length: 8 }, (_, id) => ({ id: String(id) }));
+  stream.visibleCardCount = 6;
+  stream.activeIndex = 0;
+  stream.waveLoading = true;
+  assert.equal(stream.hasOverflowCard(), true);
+  assert.deepEqual(stream.computeVisibleSlots().map((slot) => slot.index), [0, 1, 2, 3]);
+});
+
+test("one-column loading never creates an invalid overflow layout", () => {
+  const stream = new Stream();
+  stream.tracks = [{ id: "current" }, { id: "next" }];
+  stream.visibleCardCount = 1;
+  stream.activeIndex = 0;
+  stream.waveLoading = true;
+  assert.equal(stream.hasOverflowCard(), false);
+  assert.deepEqual(stream.computeVisibleSlots(), []);
+});
+
+test("expanded virtualization accounts for the wave loading row", () => {
+  const stream = new Stream();
+  stream.tracks = Array.from({ length: 1000 }, (_, id) => ({ id: String(id) }));
+  stream.visibleCardCount = 6;
+  stream.virtualScrollTarget = 6400;
+  const withoutLoading = stream.getVirtualRange();
+  stream.waveLoading = true;
+  stream.virtualScrollTarget += 64;
+  assert.deepEqual(stream.getVirtualRange(), withoutLoading);
+});

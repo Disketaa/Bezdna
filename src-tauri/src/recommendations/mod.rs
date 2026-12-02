@@ -21,6 +21,7 @@ pub mod profile;
 pub mod providers;
 pub mod ranking;
 pub mod storage;
+pub mod trace;
 pub mod types;
 pub mod wave;
 

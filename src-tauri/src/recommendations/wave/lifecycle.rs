@@ -49,3 +49,20 @@ impl Default for WaveLifecycle {
         Self::new()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invalidation_cancels_and_rejects_old_generation() {
+        let mut lifecycle = WaveLifecycle::new();
+        let (old_id, old_cancel) = lifecycle.begin_generation();
+        lifecycle.cancel_active();
+        assert!(old_cancel.load(Ordering::Acquire));
+        assert!(!lifecycle.is_current(old_id));
+        let (new_id, new_cancel) = lifecycle.begin_generation();
+        assert!(lifecycle.is_current(new_id));
+        assert!(!new_cancel.load(Ordering::Acquire));
+    }
+}

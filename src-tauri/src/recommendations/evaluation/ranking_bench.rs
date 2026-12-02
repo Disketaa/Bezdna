@@ -102,6 +102,7 @@ fn make_pool_150(now: i64) -> CandidatePool {
             thumbnail_url: None,
             avatar_url: None,
             artist_id: Some(aid),
+            artist_credits: vec![],
             permalink_url: None,
             playable: true,
             unavailable_kind: None,
@@ -109,6 +110,7 @@ fn make_pool_150(now: i64) -> CandidatePool {
             genres: g,
             tags: vec![],
             genre_source: Some("mock".into()),
+            genre_source_level: None,
             genre_confidence: Some(1.0),
             recording_mbid: None,
         };

@@ -10,6 +10,7 @@ use crate::recommendations::candidates::CandidateEngine;
 use crate::recommendations::intelligence::persistence::UserTasteSnapshot;
 use crate::recommendations::providers::RegisteredProvider;
 use crate::recommendations::wave::config::WaveConfig;
+use crate::recommendations::wave::state::WaveSeedContext;
 
 pub struct RefillOutcome {
     pub generation_id: u64,
@@ -22,8 +23,7 @@ pub async fn execute_pool_refill(
     candidate_engine: &CandidateEngine,
     provider: Arc<RegisteredProvider>,
     snapshot: &UserTasteSnapshot,
-    explicit_seed_track: Option<(String, String)>,
-    explicit_seed_genre: Option<String>,
+    seed: WaveSeedContext,
     session_id: String,
     generation_id: u64,
     cfg: &WaveConfig,
@@ -41,8 +41,10 @@ pub async fn execute_pool_refill(
             .generate_pool(
                 Arc::clone(&provider),
                 snapshot,
-                explicit_seed_track.clone(),
-                explicit_seed_genre.clone(),
+                seed.track
+                    .as_ref()
+                    .map(|track| (track.provider_track_id.clone(), track.label.clone())),
+                seed.genre.clone(),
                 session_id.clone(),
                 now,
                 cancel,

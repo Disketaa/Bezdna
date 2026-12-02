@@ -1,3 +1,5 @@
+import type { PlaybackReplacement, PlaybackState } from "./playback-queue";
+
 export type StreamFailureKind =
   | "unsupported_format"
   | "preview_only"
@@ -11,6 +13,7 @@ export interface Track {
   id: string;
   title: string;
   artist: string;
+  artist_credits?: Array<{ name: string; id?: string }>;
   duration_ms: number;
   release_year?: number;
   thumbnail_url?: string;
@@ -23,8 +26,11 @@ export interface Track {
   genres?: string[];
   tags?: string[];
   genre_source?: string;
+  genre_source_level?: "track" | "album" | "artist";
   genre_confidence?: number;
   recording_mbid?: string;
+  wave_generated?: boolean;
+  wave_entry_id?: string;
 }
 
 export interface ResolvedGenre {
@@ -282,13 +288,22 @@ export const player = {
     invoke<RadioQueueSnapshot>("radio_skip_unavailable", { trackId }),
   radioCancel: () => invoke<void>("radio_cancel"),
 
-  waveEnable: (seedTrack: [string, string] | null) =>
-    invoke<WaveState>("wave_enable", { seedTrack, seedGenre: null }),
+  waveEnable: (track: Track | null) => invoke<WaveState>("wave_enable", { track }),
+  waveSetSeed: (track: Track, manual: boolean) => invoke<void>("wave_set_seed", { track, manual }),
+  wavePlaybackStart: (track: Track, playbackId: string) =>
+    invoke<void>("wave_playback_start", { track, playbackId, recommended: Boolean(track.wave_generated) }),
   waveDisable: () => invoke<WaveState>("wave_disable"),
   waveGetState: () => invoke<WaveState>("wave_get_state"),
-  waveTakeTrack: () => invoke<Track | null>("wave_take_track"),
+  waveExportTrace: () => invoke<string>("wave_export_trace"),
+  waveTakeTrack: (queuedTracks: Track[]) => invoke<Track | null>("wave_take_track", { queuedTracks }),
+  waveRecordBuffered: (track: Track, entryId: string) => invoke<void>("wave_record_buffered", { track, entryId }),
+  playbackQueueGet: () => invoke<PlaybackState>("playback_queue_get"),
+  playbackQueueReplace: (expected: number, replacement: PlaybackReplacement) =>
+    invoke<PlaybackState>("playback_queue_replace", { expected, replacement }),
 
   submitFeedback: (params: {
+    track?: Track;
+    playbackId?: string | null;
     trackId?: string;
     artist: string;
     title: string;
@@ -301,6 +316,8 @@ export const player = {
   }) => invoke<FeedbackResponse>("feedback_submit", params),
 
   recordListen: (params: {
+    track?: Track;
+    playbackId?: string | null;
     trackId?: string;
     artist: string;
     title: string;

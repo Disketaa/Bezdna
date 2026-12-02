@@ -334,6 +334,7 @@ fn build_simulation_catalog(num_artists: usize, tracks_per_artist: usize) -> Vec
                 thumbnail_url: None,
                 avatar_url: None,
                 artist_id: Some(artist_id.clone()),
+                artist_credits: vec![],
                 permalink_url: None,
                 playable: true,
                 unavailable_kind: None,
@@ -341,6 +342,7 @@ fn build_simulation_catalog(num_artists: usize, tracks_per_artist: usize) -> Vec
                 genres,
                 tags: vec![],
                 genre_source: Some("mock".into()),
+                genre_source_level: None,
                 genre_confidence: Some(1.0),
                 recording_mbid: None,
             };

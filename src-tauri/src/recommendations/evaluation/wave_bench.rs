@@ -53,6 +53,7 @@ fn mock_catalog(n: usize) -> (Vec<TrackIdentity>, Vec<ArtistIdentity>) {
             thumbnail_url: None,
             avatar_url: None,
             artist_id: Some(format!("a-{a}")),
+            artist_credits: vec![],
             permalink_url: None,
             playable: true,
             unavailable_kind: None,
@@ -60,6 +61,7 @@ fn mock_catalog(n: usize) -> (Vec<TrackIdentity>, Vec<ArtistIdentity>) {
             genres: vec![genres[(a + i / 30) % genres.len()].to_string()],
             tags: vec![],
             genre_source: Some("mock".into()),
+            genre_source_level: None,
             genre_confidence: Some(1.0),
             recording_mbid: None,
         };
@@ -266,7 +268,7 @@ mod tests {
     }
 
     #[test]
-    fn small_pool_does_not_trigger_refill_storm_and_syncs_radio_queue() {
+    fn small_pool_does_not_trigger_refill_storm_or_mutate_radio_queue() {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
             let (tracks, artists) = mock_catalog(14);
@@ -292,8 +294,128 @@ mod tests {
             // Calling refill_if_needed immediately after enable must NOT trigger an API storm
             wc.refill_if_needed(None, None, now + 5).await;
             assert_eq!(wc.get_diagnostics().refill_count, refills_after_init);
-            // Existing RadioQueue must contain the projected Wave buffer
-            assert!(rq.snapshot(false).items.len() >= 3);
+            assert!(rq.snapshot(false).items.is_empty());
+            assert!(wc.queue_snapshot().items.len() >= 3);
+        });
+    }
+
+    #[test]
+    fn queued_track_is_excluded_after_repeated_refill() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let (tracks, artists) = mock_catalog(40);
+            let db = Database::open_in_memory().unwrap();
+            let intel = Arc::new(Mutex::new(ListeningIntelligenceEngine::new(
+                RecommendationEngineConfig::default(),
+            )));
+            let mock = Arc::new(MockMusicProvider::new(tracks, artists));
+            let reg = Arc::new(RegisteredProvider {
+                id: MOCK_PROVIDER_ID,
+                enabled: true,
+                catalog: mock.clone(),
+                recommendations: mock.clone(),
+                resolver: mock,
+            });
+            let wc = WaveController::new(db, intel, Some(reg));
+            let now = 1_760_000_000;
+            wc.enable(None, None, now).await;
+            let first = wc.take_buffered_track(now).expect("first recommendation");
+            let key = crate::recommendations::models::TrackIdentity::from_source_track(
+                &first,
+                MOCK_PROVIDER_ID,
+            )
+            .canonical_key;
+            let excluded = std::collections::HashSet::from([key]);
+            let mut found_alternative = false;
+            for offset in 1..=12 {
+                wc.refill_if_needed(None, None, now + offset * 120).await;
+                if let Some(track) = wc.take_buffered_track_excluding(now + offset * 120, &excluded)
+                {
+                    found_alternative = true;
+                    let candidate =
+                        crate::recommendations::models::TrackIdentity::from_source_track(
+                            &track,
+                            MOCK_PROVIDER_ID,
+                        );
+                    assert!(!excluded.contains(&candidate.canonical_key));
+                }
+            }
+            assert!(found_alternative);
+        });
+    }
+
+    #[test]
+    fn playback_snapshots_commit_together_and_retry_after_failure() {
+        let db = Database::open_in_memory().unwrap();
+        let intel = Arc::new(Mutex::new(ListeningIntelligenceEngine::new(
+            RecommendationEngineConfig::default(),
+        )));
+        let wc = WaveController::new(db.clone(), intel, None);
+        db.with_conn(|conn| {
+            conn.execute_batch("CREATE TRIGGER reject_fatigue BEFORE INSERT ON app_settings WHEN NEW.key = 'fatigue_state_v1' BEGIN SELECT RAISE(ABORT, 'injected failure'); END;")?;
+            Ok(())
+        }).unwrap();
+        let (tracks, _) = mock_catalog(1);
+        let event = ev(
+            "atomic",
+            tracks[0].clone(),
+            ListeningEventKind::PlaybackEnd,
+            1_760_000_000,
+            0.9,
+        );
+        wc.on_playback_event(event.clone(), None, 1_760_000_180);
+        assert!(db
+            .get_setting("listening_intelligence_snapshot_v1")
+            .unwrap()
+            .is_none());
+        assert!(db.get_setting("fatigue_state_v1").unwrap().is_none());
+        db.with_conn(|conn| {
+            conn.execute_batch("DROP TRIGGER reject_fatigue")?;
+            Ok(())
+        })
+        .unwrap();
+        wc.on_playback_event(event, None, 1_760_000_180);
+        assert!(db
+            .get_setting("listening_intelligence_snapshot_v1")
+            .unwrap()
+            .is_some());
+        assert!(db.get_setting("fatigue_state_v1").unwrap().is_some());
+    }
+
+    #[test]
+    fn buffered_exposure_is_recorded_only_after_queue_acceptance() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let db = Database::open_in_memory().unwrap();
+            let intel = Arc::new(Mutex::new(ListeningIntelligenceEngine::new(
+                RecommendationEngineConfig::default(),
+            )));
+            let (tracks, artists) = mock_catalog(40);
+            let mock = Arc::new(MockMusicProvider::new(tracks, artists));
+            let provider = Arc::new(RegisteredProvider {
+                id: MOCK_PROVIDER_ID,
+                enabled: true,
+                catalog: mock.clone(),
+                recommendations: mock.clone(),
+                resolver: mock,
+            });
+            let wc = WaveController::new(db.clone(), intel, Some(provider));
+            let now = 1_760_000_000;
+            wc.enable(None, None, now).await;
+            let track = wc.take_buffered_track(now).unwrap();
+            assert!(db.get_setting("fatigue_state_v1").unwrap().is_none());
+            wc.record_buffered_track(&track, "entry-1", now).unwrap();
+            wc.record_buffered_track(&track, "entry-1", now).unwrap();
+            let snapshot =
+                crate::recommendations::fatigue::persistence::FatiguePersistence::load_snapshot(
+                    &db,
+                )
+                .unwrap()
+                .unwrap();
+            let key =
+                crate::recommendations::models::TrackIdentity::from_source_track(&track, "local")
+                    .canonical_key;
+            assert_eq!(snapshot.exposure.records[&key].buffered_count, 1);
         });
     }
 

@@ -105,6 +105,7 @@ fn large_offline_catalog() -> (Vec<TrackIdentity>, Vec<ArtistIdentity>) {
                 thumbnail_url: None,
                 avatar_url: None,
                 artist_id: Some(aid.clone()),
+                artist_credits: vec![],
                 permalink_url: None,
                 playable: tid % 17 != 0,
                 unavailable_kind: None,
@@ -112,6 +113,7 @@ fn large_offline_catalog() -> (Vec<TrackIdentity>, Vec<ArtistIdentity>) {
                 genres: g,
                 tags: vec![],
                 genre_source: Some("mock".into()),
+                genre_source_level: None,
                 genre_confidence: Some(1.0),
                 recording_mbid: None,
             };

@@ -25,6 +25,7 @@ impl CandidateStrategy for GenreRadioStrategy {
     fn cache_key(&self, ctx: &StrategyContext) -> Option<String> {
         ctx.seed_genres
             .first()
+            .filter(|(g, _)| !g.trim().is_empty())
             .map(|(g, _)| format!("strat:genre_radio:{}", g.to_lowercase()))
     }
 
@@ -34,11 +35,16 @@ impl CandidateStrategy for GenreRadioStrategy {
         ctx: &StrategyContext,
         limit: usize,
     ) -> Result<StrategyOutput, RecommendationError> {
-        let genre = ctx
+        let Some((genre, _)) = ctx
             .seed_genres
             .first()
-            .map(|(g, _)| g.as_str())
-            .unwrap_or("electronic");
+            .filter(|(g, _)| !g.trim().is_empty())
+        else {
+            return Ok(StrategyOutput {
+                candidates: Vec::new(),
+                api_requests: 0,
+            });
+        };
         let cands = provider.recommendations.genre_radio(genre, limit).await?;
         Ok(StrategyOutput {
             candidates: wrap_candidates(cands, Some(genre.to_string()), None, ctx.now),

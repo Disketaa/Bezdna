@@ -2,6 +2,72 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Provider-specific track ID and its display label, not a canonical track ID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaveSeedTrack {
+    pub provider_track_id: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct WaveSeedContext {
+    pub track: Option<WaveSeedTrack>,
+    pub genre: Option<String>,
+    #[serde(default)]
+    pub artist_ids: Vec<String>,
+    #[serde(default)]
+    pub genres: Vec<String>,
+    #[serde(default)]
+    pub genre_source: Option<String>,
+    #[serde(default)]
+    pub genre_source_level: Option<crate::sources::GenreSourceLevel>,
+    #[serde(default)]
+    pub genre_confidence: Option<f64>,
+}
+
+impl WaveSeedContext {
+    pub(crate) fn from_legacy(track: Option<(String, String)>, genre: Option<String>) -> Self {
+        Self {
+            track: track.map(|(provider_track_id, label)| WaveSeedTrack {
+                provider_track_id,
+                label,
+            }),
+            genre,
+            artist_ids: Vec::new(),
+            genres: Vec::new(),
+            genre_source: None,
+            genre_source_level: None,
+            genre_confidence: None,
+        }
+    }
+
+    pub fn from_track(track: Option<&crate::sources::Track>) -> Self {
+        match track {
+            Some(track) => Self {
+                track: Some(WaveSeedTrack {
+                    provider_track_id: track.id.clone(),
+                    label: format!("{} - {}", track.artist, track.title),
+                }),
+                genre: track.genres.first().cloned(),
+                artist_ids: if track.artist_credits.is_empty() {
+                    track.artist_id.iter().cloned().collect()
+                } else {
+                    track
+                        .artist_credits
+                        .iter()
+                        .filter_map(|artist| artist.id.clone())
+                        .collect()
+                },
+                genres: track.genres.clone(),
+                genre_source: track.genre_source.clone(),
+                genre_source_level: track.genre_source_level,
+                genre_confidence: track.genre_confidence,
+            },
+            None => Self::default(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", content = "detail", rename_all = "snake_case")]
 pub enum WaveState {
@@ -32,4 +98,51 @@ pub enum TrackLifecycleStage {
     PlaybackStarted,
     Listened,
     Skipped,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seed_context_round_trips_and_preserves_provider_id() {
+        let seed = WaveSeedContext::from_legacy(
+            Some(("provider:123".into(), "Artist - Track".into())),
+            Some("jazz".into()),
+        );
+        let json = serde_json::to_string(&seed).unwrap();
+        let decoded: WaveSeedContext = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded, seed);
+        assert_eq!(decoded.track.unwrap().provider_track_id, "provider:123");
+    }
+
+    #[test]
+    fn source_track_seed_retains_provider_identity_and_genres() {
+        let track = crate::sources::Track {
+            id: "ym:122782071".into(),
+            title: "example".into(),
+            artist: "artist".into(),
+            duration_ms: 1000,
+            release_year: None,
+            thumbnail_url: None,
+            avatar_url: None,
+            artist_id: Some("8553938".into()),
+            artist_credits: vec![],
+            permalink_url: None,
+            playable: true,
+            unavailable_kind: None,
+            unavailable_reason: None,
+            genres: vec!["local-indie".into()],
+            tags: vec![],
+            genre_source: Some("yandex".into()),
+            genre_source_level: None,
+            genre_confidence: Some(0.8),
+            recording_mbid: None,
+        };
+        let seed = WaveSeedContext::from_track(Some(&track));
+        assert_eq!(seed.track.unwrap().provider_track_id, "ym:122782071");
+        assert_eq!(seed.artist_ids, vec!["8553938"]);
+        assert_eq!(seed.genres, vec!["local-indie"]);
+        assert_eq!(seed.genre_confidence, Some(0.8));
+    }
 }

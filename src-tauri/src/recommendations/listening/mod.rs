@@ -149,7 +149,15 @@ impl ListeningEventPipeline {
         // (while allowing distinct event kinds like PlaybackStart, Like, and
         // PlaybackEnd on the same playback_id). PlaybackEnd and Skip share a
         // completion slot so one playback cannot record both.
-        let dedup_key = if let Some(pid) = event.playback_id.as_ref() {
+        let is_playback_event = matches!(
+            event.kind,
+            ListeningEventKind::PlaybackStart
+                | ListeningEventKind::PlaybackEnd
+                | ListeningEventKind::Skip
+                | ListeningEventKind::Replay
+        );
+        let dedup_key = if let Some(pid) = event.playback_id.as_ref().filter(|_| is_playback_event)
+        {
             let slot = match event.kind {
                 ListeningEventKind::PlaybackEnd | ListeningEventKind::Skip => "Completion",
                 ListeningEventKind::PlaybackStart => "PlaybackStart",
@@ -346,6 +354,23 @@ mod tests {
             pipe.ingest(&mut end_dup),
             EventAcceptResult::DuplicateIgnored
         );
+    }
+
+    #[test]
+    fn repeated_like_actions_use_event_identity_not_playback_slot() {
+        let mut pipe = ListeningEventPipeline::default();
+        for (id, kind) in [
+            ("like-1", ListeningEventKind::Like),
+            ("unlike", ListeningEventKind::Unlike),
+            ("like-2", ListeningEventKind::Like),
+        ] {
+            let mut event = sample_event(id, Some("pb-1"), kind, 1000, InterruptionReason::None);
+            assert!(matches!(
+                pipe.ingest(&mut event),
+                EventAcceptResult::Accepted { .. }
+            ));
+            assert_eq!(pipe.ingest(&mut event), EventAcceptResult::DuplicateIgnored);
+        }
     }
 
     #[test]

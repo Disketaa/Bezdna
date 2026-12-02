@@ -33,6 +33,9 @@ use crate::recommendations::listening::{
     EventAcceptResult, ListeningEventKind, ListeningEventPipeline, RichListeningEvent,
 };
 
+const JOURNAL_MAX_EVENTS: usize = 256;
+const JOURNAL_MAX_BYTES: usize = 1024 * 1024;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LikeRecord {
     pub weight: f64,
@@ -53,6 +56,10 @@ pub struct ListeningIntelligenceEngine {
     untagged_events: u64,
     total_meaningful_events: u64,
     favorites_seed: Option<YandexFavoritesSeed>,
+    events: Vec<RichListeningEvent>,
+    journal_complete: bool,
+    seen_events: HashSet<String>,
+    persistence_enabled: bool,
 }
 
 impl ListeningIntelligenceEngine {
@@ -72,11 +79,27 @@ impl ListeningIntelligenceEngine {
             untagged_events: 0,
             total_meaningful_events: 0,
             favorites_seed: None,
+            events: Vec::new(),
+            journal_complete: true,
+            seen_events: HashSet::new(),
+            persistence_enabled: true,
         }
     }
 
     pub fn from_snapshot(config: RecommendationEngineConfig, snap: UserTasteSnapshot) -> Self {
-        let pipeline = ListeningEventPipeline::new(config.profile_timescales.session_gap_secs);
+        let mut pipeline = ListeningEventPipeline::new(config.profile_timescales.session_gap_secs);
+        let mut events = snap.events.unwrap_or_default();
+        let mut journal_complete = snap.journal_complete;
+        Self::trim_journal(&mut events, &mut journal_complete);
+        let mut seen_events = HashSet::new();
+        for event in &events {
+            seen_events.insert(Self::dedup_key(event));
+            if !event.event_id.is_empty() {
+                seen_events.insert(format!("event:{}", event.event_id));
+            }
+            let mut event = event.clone();
+            pipeline.ingest(&mut event);
+        }
         let feedback = FeedbackEngineV2::new(config.feedback_v2.clone());
         Self {
             config,
@@ -90,6 +113,66 @@ impl ListeningIntelligenceEngine {
             untagged_events: snap.untagged_events,
             total_meaningful_events: snap.total_meaningful_events,
             favorites_seed: snap.favorites_seed,
+            events,
+            journal_complete,
+            seen_events,
+            persistence_enabled: true,
+        }
+    }
+
+    /// Creates an in-memory-only instance after a failed load, preserving the stored snapshot.
+    pub fn new_without_persistence(config: RecommendationEngineConfig) -> Self {
+        let mut engine = Self::new(config);
+        engine.persistence_enabled = false;
+        engine
+    }
+
+    fn dedup_key(event: &RichListeningEvent) -> String {
+        let is_playback_event = matches!(
+            event.kind,
+            ListeningEventKind::PlaybackStart
+                | ListeningEventKind::PlaybackEnd
+                | ListeningEventKind::Skip
+                | ListeningEventKind::Replay
+        );
+        if let Some(pid) = event.playback_id.as_ref().filter(|_| is_playback_event) {
+            let slot = match event.kind {
+                ListeningEventKind::PlaybackEnd | ListeningEventKind::Skip => {
+                    "completion".to_string()
+                }
+                kind => format!("{kind:?}"),
+            };
+            format!("pb:{pid}:{slot}")
+        } else if matches!(
+            event.kind,
+            ListeningEventKind::PlaybackEnd | ListeningEventKind::Skip
+        ) {
+            format!("sig:{}:{}", event.track.id.0, event.started_at)
+        } else {
+            format!("evt:{}", event.event_id)
+        }
+    }
+
+    fn trim_journal(events: &mut Vec<RichListeningEvent>, complete: &mut bool) -> bool {
+        let mut changed = false;
+        while !events.is_empty()
+            && (events.len() > JOURNAL_MAX_EVENTS
+                || serde_json::to_vec(&events).map_or(true, |v| v.len() > JOURNAL_MAX_BYTES))
+        {
+            events.remove(0);
+            *complete = false;
+            changed = true;
+        }
+        changed
+    }
+
+    fn refresh_seen_events(&mut self) {
+        self.seen_events.clear();
+        for event in &self.events {
+            self.seen_events.insert(Self::dedup_key(event));
+            if !event.event_id.is_empty() {
+                self.seen_events.insert(format!("event:{}", event.event_id));
+            }
         }
     }
 
@@ -109,16 +192,37 @@ impl ListeningIntelligenceEngine {
     /// Incrementally processes one listening/feedback event with deduplication.
     /// Never performs network I/O.
     pub fn ingest_event(&mut self, mut event: RichListeningEvent, now: i64) -> EventAcceptResult {
+        let key = Self::dedup_key(&event);
+        let event_key = (!event.event_id.is_empty()).then(|| format!("event:{}", event.event_id));
+        if self.seen_events.contains(&key)
+            || event_key
+                .as_ref()
+                .map_or(false, |key| self.seen_events.contains(key))
+        {
+            return EventAcceptResult::DuplicateIgnored;
+        }
         let accept = self.pipeline.ingest(&mut event);
         let session_id = match &accept {
             EventAcceptResult::Accepted { session_id, .. } => session_id.clone(),
             _ => return accept,
         };
+        self.seen_events.insert(key);
+        if let Some(key) = event_key {
+            self.seen_events.insert(key);
+        }
+        self.events.push(event.clone());
+        if Self::trim_journal(&mut self.events, &mut self.journal_complete) {
+            self.refresh_seen_events();
+        }
 
-        let repeat_count = if matches!(
-            event.kind,
-            ListeningEventKind::PlaybackEnd | ListeningEventKind::Replay | ListeningEventKind::Skip
-        ) {
+        let repeat_count = if !(matches!(event.kind, ListeningEventKind::Replay)
+            && event.actual_listened_ms == 0)
+            && matches!(
+                event.kind,
+                ListeningEventKind::PlaybackEnd
+                    | ListeningEventKind::Replay
+                    | ListeningEventKind::Skip
+            ) {
             let c = self
                 .track_repeat_counts
                 .entry(event.track.canonical_key.clone())
@@ -293,11 +397,38 @@ impl ListeningIntelligenceEngine {
             total_meaningful_events: self.total_meaningful_events,
             favorites_seed: self.favorites_seed.clone(),
             liked_tracks: self.liked_tracks.clone(),
+            events: Some(self.events.clone()),
+            journal_complete: self.journal_complete,
+            journal_count: Some(self.events.len()),
         }
     }
 
     pub fn save_to_db(&self, db: &Database) -> Result<(), RecommendationError> {
+        if !self.persistence_enabled {
+            return Err(RecommendationError::Storage(
+                "snapshot persistence disabled after load failure".into(),
+            ));
+        }
         ProfilePersistence::save_snapshot(db, &self.snapshot())
+    }
+
+    pub(crate) fn persistence_enabled(&self) -> bool {
+        self.persistence_enabled
+    }
+
+    /// Ingest a complete caller-supplied event and persist the resulting snapshot.
+    /// On a save error the in-memory event remains accepted; retry `save_to_db`.
+    pub fn ingest_event_and_save(
+        &mut self,
+        db: &Database,
+        event: RichListeningEvent,
+        now: i64,
+    ) -> Result<EventAcceptResult, RecommendationError> {
+        let result = self.ingest_event(event, now);
+        if matches!(result, EventAcceptResult::Accepted { .. }) {
+            self.save_to_db(db)?;
+        }
+        Ok(result)
     }
 
     pub fn load_or_rebuild(
@@ -305,13 +436,34 @@ impl ListeningIntelligenceEngine {
         config: RecommendationEngineConfig,
         now: i64,
     ) -> Result<Self, RecommendationError> {
-        if let Some(snap) = ProfilePersistence::load_snapshot(db)? {
-            let mut engine = Self::from_snapshot(config, snap);
-            engine.recalculate_decay(now);
-            return Ok(engine);
+        match ProfilePersistence::load_snapshot(db) {
+            Ok(Some(mut snap)) => {
+                if let Some(events) = &mut snap.events {
+                    ProfilePersistence::recover_event_metadata(db, events)?;
+                }
+                let mut engine = Self::from_snapshot(config, snap);
+                engine.recalculate_decay(now);
+                return Ok(engine);
+            }
+            Err(error) => {
+                if let Some((mut events, favorites)) =
+                    ProfilePersistence::load_recovery_journal(db)?
+                {
+                    ProfilePersistence::recover_event_metadata(db, &mut events)?;
+                    let mut engine = Self::rebuild_from_events(config, events, now);
+                    engine.favorites_seed = favorites;
+                    return Ok(engine);
+                }
+                return Err(error);
+            }
+            Ok(None) => {}
         }
-        let events = ProfilePersistence::load_history_events(db, &config)?;
-        Ok(Self::rebuild_from_events(config, events, now))
+        let mut events = ProfilePersistence::load_history_events(db, &config)?;
+        ProfilePersistence::recover_event_metadata(db, &mut events)?;
+        let mut engine = Self::rebuild_from_events(config, events, now);
+        // Legacy history omits metadata and feedback; it is not a complete journal.
+        engine.journal_complete = !ProfilePersistence::has_legacy_history(db)?;
+        Ok(engine)
     }
 }
 
@@ -345,6 +497,119 @@ mod tests {
             completion_ratio: ratio,
             interruption: InterruptionReason::None,
         }
+    }
+
+    fn cache_mapping(db: &Database, event: &RichListeningEvent, confidence: f64) {
+        let reference = &event.track.external_refs[0];
+        let track = crate::sources::Track {
+            id: reference.external_id.clone(),
+            title: event.track.title.clone(),
+            artist: event.track.artists[0].name.clone(),
+            duration_ms: event.duration_ms,
+            release_year: None,
+            thumbnail_url: None,
+            avatar_url: None,
+            artist_id: None,
+            artist_credits: vec![],
+            permalink_url: None,
+            playable: true,
+            unavailable_kind: None,
+            unavailable_reason: None,
+            genres: vec![],
+            tags: vec![],
+            genre_source: None,
+            genre_source_level: None,
+            genre_confidence: None,
+            recording_mbid: Some("recording-1".into()),
+        };
+        db.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO provider_track_mappings (canonical_key, provider, status, provider_track_id, track_json, confidence, updated_at, expires_at, recording_mbid) VALUES (?1, ?2, 'matched', ?3, ?4, ?5, 0, ?6, 'recording-1')",
+                rusqlite::params![event.track.canonical_key, reference.provider, reference.external_id, serde_json::to_string(&track).unwrap(), confidence, crate::db::now_epoch() + 3600],
+            )?;
+            Ok(())
+        }).unwrap();
+    }
+
+    fn cache_genre(db: &Database, key: &str, confidence: f64) {
+        db.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO genre_cache (cache_key, artist, title, genres_json, tags_json, source, confidence, recording_mbid, fetched_at, expires_at) VALUES (?1, 'artist', 'title', '[\"techno\"]', '[]', 'musicbrainz', ?2, 'recording-1', 0, ?3)",
+                rusqlite::params![key, confidence, crate::db::now_epoch() + 3600],
+            )?;
+            Ok(())
+        }).unwrap();
+    }
+
+    #[test]
+    fn load_recovers_journal_metadata_without_replaying_or_overwriting_history() {
+        let db = Database::open_in_memory().unwrap();
+        let config = RecommendationEngineConfig::default();
+        let mut event = make_event(
+            "metadata",
+            0,
+            ListeningEventKind::PlaybackEnd,
+            1_000_000,
+            0.95,
+        );
+        event.track.genres.clear();
+        let mut engine = ListeningIntelligenceEngine::new(config.clone());
+        engine.ingest_event(event.clone(), 1_000_180);
+        engine.save_to_db(&db).unwrap();
+        let before = db
+            .get_setting("listening_intelligence_snapshot_v1")
+            .unwrap()
+            .unwrap();
+        cache_mapping(&db, &event, 0.95);
+        cache_genre(&db, "one", 0.95);
+        let mut loaded =
+            ListeningIntelligenceEngine::load_or_rebuild(&db, config, 1_000_180).unwrap();
+        let snapshot = loaded.snapshot();
+        assert_eq!(
+            snapshot.events.as_ref().unwrap()[0].track.genres,
+            vec!["techno"]
+        );
+        assert_eq!(snapshot.total_meaningful_events, 1);
+        assert_eq!(snapshot.untagged_events, 1);
+        assert!(snapshot.timescales.long_term.genres.is_empty());
+        assert_eq!(
+            loaded.ingest_event(event, 1_000_180),
+            EventAcceptResult::DuplicateIgnored
+        );
+        assert_eq!(
+            db.get_setting("listening_intelligence_snapshot_v1")
+                .unwrap()
+                .unwrap(),
+            before
+        );
+    }
+
+    #[test]
+    fn recovery_rejects_weak_and_ambiguous_cache_entries() {
+        let db = Database::open_in_memory().unwrap();
+        let mut event = make_event("weak", 0, ListeningEventKind::PlaybackEnd, 1_000_000, 0.95);
+        event.track.genres.clear();
+        cache_mapping(&db, &event, 0.5);
+        cache_genre(&db, "one", 0.95);
+        let mut events = vec![event.clone()];
+        ProfilePersistence::recover_event_metadata(&db, &mut events).unwrap();
+        assert!(events[0].track.genres.is_empty());
+        db.with_conn(|conn| {
+            conn.execute("UPDATE provider_track_mappings SET confidence = 0.95", [])?;
+            Ok(())
+        })
+        .unwrap();
+        cache_genre(&db, "two", 0.95);
+        ProfilePersistence::recover_event_metadata(&db, &mut events).unwrap();
+        assert!(events[0].track.genres.is_empty());
+        events[0].track.external_refs.clear();
+        db.with_conn(|conn| {
+            conn.execute("DELETE FROM genre_cache WHERE cache_key = 'two'", [])?;
+            Ok(())
+        })
+        .unwrap();
+        ProfilePersistence::recover_event_metadata(&db, &mut events).unwrap();
+        assert!(events[0].track.genres.is_empty());
     }
 
     #[test]
@@ -388,6 +653,29 @@ mod tests {
     }
 
     #[test]
+    fn manual_selection_updates_session_profile() {
+        let mut engine = ListeningIntelligenceEngine::new(RecommendationEngineConfig::default());
+        let event = make_event(
+            "manual",
+            0,
+            ListeningEventKind::ManualSelect,
+            1_000_000,
+            0.0,
+        );
+        let artist = event.artists[0].id.0.clone();
+        assert!(matches!(
+            engine.ingest_event(event, 1_000_180),
+            EventAcceptResult::Accepted { .. }
+        ));
+        assert!(engine
+            .snapshot()
+            .timescales
+            .session
+            .artists
+            .contains_key(&artist));
+    }
+
+    #[test]
     fn handles_tracks_without_genre_metadata_and_single_skip_gracefully() {
         let mut engine = ListeningIntelligenceEngine::new(RecommendationEngineConfig::default());
         // Track index 12 has empty genres
@@ -408,6 +696,114 @@ mod tests {
         engine.ingest_event(skip, 1_000_505);
         let a = engine.artists().artists.get(&artist_id).unwrap();
         assert!(!a.is_disliked());
+    }
+
+    #[test]
+    fn journal_recovers_missing_aggregates_and_deduplicates_after_restart() {
+        let db = Database::open_in_memory().unwrap();
+        let config = RecommendationEngineConfig::default();
+        let mut engine = ListeningIntelligenceEngine::new(config.clone());
+        let event = make_event(
+            "recovery",
+            4,
+            ListeningEventKind::PlaybackEnd,
+            1_000_000,
+            0.95,
+        );
+        engine
+            .ingest_event_and_save(&db, event.clone(), 1_000_180)
+            .unwrap();
+        let raw = db
+            .get_setting("listening_intelligence_snapshot_v1")
+            .unwrap()
+            .unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        value.as_object_mut().unwrap().remove("artists");
+        db.set_setting("listening_intelligence_snapshot_v1", &value.to_string())
+            .unwrap();
+        let mut recovered =
+            ListeningIntelligenceEngine::load_or_rebuild(&db, config, 1_000_180).unwrap();
+        assert_eq!(recovered.artists().artists.len(), 2);
+        assert_eq!(
+            recovered.ingest_event(event, 1_000_180),
+            EventAcceptResult::DuplicateIgnored
+        );
+        assert!(recovered
+            .artists()
+            .artists
+            .values()
+            .all(|artist| artist.play_count == 1));
+    }
+
+    #[test]
+    fn bounded_journal_keeps_aggregates_and_recent_dedup_after_restart() {
+        let db = Database::open_in_memory().unwrap();
+        let config = RecommendationEngineConfig::default();
+        let mut engine = ListeningIntelligenceEngine::new(config.clone());
+        for i in 0..=JOURNAL_MAX_EVENTS {
+            let event = make_event(
+                &format!("bounded-{i}"),
+                0,
+                ListeningEventKind::PlaybackEnd,
+                1_000_000 + i as i64 * 200,
+                0.95,
+            );
+            engine.ingest_event(event, 1_100_000);
+        }
+        let snapshot = engine.snapshot();
+        assert!(!snapshot.journal_complete);
+        assert!(snapshot.events.as_ref().unwrap().len() <= JOURNAL_MAX_EVENTS);
+        assert_eq!(
+            snapshot.artists.artists.values().next().unwrap().play_count,
+            257
+        );
+        engine.save_to_db(&db).unwrap();
+        let mut loaded =
+            ListeningIntelligenceEngine::load_or_rebuild(&db, config, 1_100_000).unwrap();
+        let recent = make_event(
+            "bounded-256",
+            0,
+            ListeningEventKind::PlaybackEnd,
+            1_000_000 + 256 * 200,
+            0.95,
+        );
+        assert_eq!(
+            loaded.ingest_event(recent, 1_100_000),
+            EventAcceptResult::DuplicateIgnored
+        );
+        assert_eq!(
+            loaded.artists().artists.values().next().unwrap().play_count,
+            257
+        );
+    }
+
+    #[test]
+    fn incomplete_legacy_snapshot_is_not_rebuilt_or_overwritten() {
+        let db = Database::open_in_memory().unwrap();
+        let mut engine = ListeningIntelligenceEngine::new(RecommendationEngineConfig::default());
+        engine.journal_complete = false;
+        engine.save_to_db(&db).unwrap();
+        let raw = db
+            .get_setting("listening_intelligence_snapshot_v1")
+            .unwrap()
+            .unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        value.as_object_mut().unwrap().remove("artists");
+        let damaged = value.to_string();
+        db.set_setting("listening_intelligence_snapshot_v1", &damaged)
+            .unwrap();
+        assert!(ListeningIntelligenceEngine::load_or_rebuild(
+            &db,
+            RecommendationEngineConfig::default(),
+            0
+        )
+        .is_err());
+        assert_eq!(
+            db.get_setting("listening_intelligence_snapshot_v1")
+                .unwrap()
+                .unwrap(),
+            damaged
+        );
     }
 
     #[test]

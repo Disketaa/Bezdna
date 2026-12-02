@@ -61,6 +61,9 @@ impl FatigueEngine {
     }
 
     pub fn record_listening_event(&mut self, event: &RichListeningEvent) {
+        if matches!(event.kind, ListeningEventKind::Replay) && event.actual_listened_ms == 0 {
+            return;
+        }
         if event.interruption.is_non_negative_interruption() {
             return;
         }
