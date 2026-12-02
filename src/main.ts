@@ -141,7 +141,10 @@ function loadSavedSession(): SavedSession | null {
   }
 }
 
+const WAVE_DEBUG_ENABLED = false;
+
 const waveDebug = (event: string, details: Record<string, unknown> = {}): void => {
+  if (!WAVE_DEBUG_ENABLED) return;
   let payload: string;
   try {
     payload = JSON.stringify(details, null, 2);

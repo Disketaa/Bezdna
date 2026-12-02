@@ -9,6 +9,7 @@ import {
   moveEntryBefore,
   removeEntry,
   replaceQueue,
+  replaceWaveEntry,
   restoreInitialQueue,
   selectAndDiscardFutureWave,
   selectEntry,
@@ -229,6 +230,39 @@ test("appendWaveEntry skips when manual tracks were added ahead", async () => {
   );
   assert.deepEqual(result2.entries.map((item) => item.id), ["a", "b", "w1"]);
   assert.equal(result2.current_index, 2);
+});
+
+test("replaceWaveEntry swaps a visible future preload in place", async () => {
+  const wave = (id) => ({ ...entry(id), origin: "wave" });
+  const store = backend([entry("a"), entry("current"), wave("old")]);
+  store.change((state) => ({ ...state, current_index: 1 }));
+  const result = await new PlaybackQueueExecutor(store).execute(
+    replaceWaveEntry("old", wave("new"), { selectNew: false }),
+  );
+  assert.deepEqual(result.entries.map((item) => item.id), ["a", "current", "new"]);
+  assert.equal(result.current_index, 1);
+
+  const selected = await new PlaybackQueueExecutor(store).execute(
+    replaceWaveEntry("new", wave("selected"), { selectNew: true }),
+  );
+  assert.deepEqual(selected.entries.map((item) => item.id), ["a", "current", "selected"]);
+  assert.equal(selected.current_index, 2);
+});
+
+test("replaceWaveEntry refuses current, missing, and non-wave entries", async () => {
+  const wave = (id) => ({ ...entry(id), origin: "wave" });
+  const store = backend([entry("a"), wave("current"), wave("future")]);
+  store.change((state) => ({ ...state, current_index: 1 }));
+  const executor = new PlaybackQueueExecutor(store);
+  const current = await executor.execute(
+    replaceWaveEntry("current", wave("replacement"), { selectNew: false }),
+  );
+  assert.deepEqual(current.entries.map((item) => item.id), ["a", "current", "future"]);
+
+  const missing = await executor.execute(
+    replaceWaveEntry("missing", wave("replacement"), { selectNew: false }),
+  );
+  assert.deepEqual(missing.entries.map((item) => item.id), ["a", "current", "future"]);
 });
 
 test("insertEntriesAfterCurrent and shuffleUpcomingEntries preserve current cursor and ids", async () => {

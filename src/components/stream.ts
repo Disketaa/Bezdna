@@ -274,12 +274,6 @@ export class Stream extends Component {
   markWaveTrack(track: Track, entryId = track.wave_entry_id): void {
     if (entryId) {
       this.waveGlintEntryIds.add(entryId);
-      console.log({
-        waveGlint: "marked",
-        entryId,
-        trackId: track.id,
-        title: track.title,
-      });
     }
   }
 
@@ -288,12 +282,10 @@ export class Stream extends Component {
       requestAnimationFrame(() => {
         const skeletonVisible = Boolean(this.queueEl?.querySelector(":scope > .stream__wave-loading"));
         if (skeletonVisible) {
-          console.log({ waveGlint: "deferred", reason: "skeleton-visible", entryId, title: card.track?.title });
           this.waveGlintEntryIds.add(entryId);
           return;
         }
         if (!card.isConnected) {
-          console.log({ waveGlint: "deferred", reason: "card-detached", entryId, title: card.track?.title });
           if (this.waveEntryIds.includes(entryId)) {
             this.waveGlintEntryIds.add(entryId);
           }
@@ -303,35 +295,13 @@ export class Stream extends Component {
         const queueIndex = Number(card.dataset.queueIndex);
         const cardEntryId = Number.isInteger(queueIndex) ? this.waveEntryIds[queueIndex] : null;
         if (!track || cardEntryId !== entryId) {
-          console.log({
-            waveGlint: "skipped",
-            reason: "entry-mismatch",
-            entryId,
-            cardEntryId,
-            title: track?.title,
-          });
           return;
         }
         const onTextGlintStart = (event: AnimationEvent): void => {
           if (event.animationName !== "wave-text-glint") return;
-          const target = event.target instanceof HTMLElement ? event.target : null;
-          console.log({
-            waveGlint: "text-started",
-            entryId,
-            animationName: event.animationName,
-            pseudoElement: event.pseudoElement,
-            element: target?.className,
-            text: target?.dataset.waveGlintText,
-          });
         };
         card.addEventListener("animationstart", onTextGlintStart);
         card.classList.add("music-card--wave-glint");
-        console.log({
-          waveGlint: "started",
-          entryId,
-          trackId: track.id,
-          title: track.title,
-        });
         const onGlintEnd = (event: AnimationEvent): void => {
           if (event.animationName !== "wave-card-glint") return;
           card.classList.remove("music-card--wave-glint");

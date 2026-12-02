@@ -224,6 +224,25 @@ export function appendWaveEntry(
   };
 }
 
+/** Swap an already visible future Wave preload without leaving a loading gap. */
+export function replaceWaveEntry(
+  previousId: string,
+  entry: PlaybackEntry,
+  options: { selectNew: boolean },
+): QueueIntent {
+  const captured = structuredClone(entry);
+  return (state) => {
+    const index = state.entries.findIndex((item) => item.id === previousId);
+    if (index < 0 || state.current_index === null || index <= state.current_index ||
+        state.entries[index]?.origin !== "wave") return null;
+    validateNewEntries(state.entries.filter((item) => item.id !== previousId), [captured]);
+    const next = state.entries.slice();
+    next.splice(index, 1, structuredClone(captured));
+    const selected = options.selectNew ? captured.id : currentId(state);
+    return replacement(state, next, selected);
+  };
+}
+
 function isConflict(error: unknown): boolean {
   return (
     typeof error === "object" &&
