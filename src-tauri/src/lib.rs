@@ -240,6 +240,7 @@ pub fn run() {
             commands::track_explicit_state,
             commands::enrich_track_genre,
             commands::recommendation_settings_get,
+            commands::recommendation_data_clear,
             commands::recommendation_set_token,
             commands::wave_enable,
             commands::wave_disable,

@@ -4,8 +4,12 @@ import { chevronUp } from "../components/chevron";
 import type { AppearanceSettings } from "../core/appearance-settings";
 
 type TextKey = Parameters<typeof t>[0];
-type BooleanAudioKey = { [K in keyof AudioSettings]: AudioSettings[K] extends boolean ? K : never }[keyof AudioSettings];
-type NumberAudioKey = { [K in keyof AudioSettings]: AudioSettings[K] extends number ? K : never }[keyof AudioSettings];
+type BooleanAudioKey = {
+  [K in keyof AudioSettings]: AudioSettings[K] extends boolean ? K : never;
+}[keyof AudioSettings];
+type NumberAudioKey = {
+  [K in keyof AudioSettings]: AudioSettings[K] extends number ? K : never;
+}[keyof AudioSettings];
 
 interface Option<T> {
   value: T;
@@ -13,15 +17,36 @@ interface Option<T> {
 }
 
 type SegmentedOption = { value: number; caption?: TextKey; tooltip?: string } & (
-  | { label: TextKey; literal?: false }
-  | { label: string; literal: true }
+  { label: TextKey; literal?: false } | { label: string; literal: true }
 );
 
 type Field =
   | { type: "language"; id: string; label: TextKey; options: Option<string>[] }
-  | { type: "toggle"; id: string; label: TextKey; hint: TextKey; key: BooleanAudioKey; enabledBy?: BooleanAudioKey }
-  | { type: "appearance-toggle"; id: string; label: TextKey; hint: TextKey; key: keyof AppearanceSettings; enabledBy?: keyof AppearanceSettings }
-  | { type: "segmented"; label: TextKey; hint?: TextKey; key: NumberAudioKey; tolerance: number; enabledBy?: BooleanAudioKey; options: SegmentedOption[] };
+  | {
+      type: "toggle";
+      id: string;
+      label: TextKey;
+      hint: TextKey;
+      key: BooleanAudioKey;
+      enabledBy?: BooleanAudioKey;
+    }
+  | {
+      type: "appearance-toggle";
+      id: string;
+      label: TextKey;
+      hint: TextKey;
+      key: keyof AppearanceSettings;
+      enabledBy?: keyof AppearanceSettings;
+    }
+  | {
+      type: "segmented";
+      label: TextKey;
+      hint?: TextKey;
+      key: NumberAudioKey;
+      tolerance: number;
+      enabledBy?: BooleanAudioKey;
+      options: SegmentedOption[];
+    };
 
 type SettingsIcon = "language" | "appearance" | "audio" | "services";
 
@@ -29,48 +54,170 @@ export const settingsSections: { title: TextKey; icon: SettingsIcon; fields: Fie
   {
     title: "general",
     icon: "language",
-    fields: [{ type: "language", id: "interface-language", label: "language", options: [
-      { value: "ru", label: "russian" },
-      { value: "en", label: "english" },
-    ] }],
+    fields: [
+      {
+        type: "language",
+        id: "interface-language",
+        label: "language",
+        options: [
+          { value: "ru", label: "russian" },
+          { value: "en", label: "english" },
+        ],
+      },
+    ],
   },
   {
     title: "appearance",
     icon: "appearance",
     fields: [
-      { type: "appearance-toggle", id: "appearance-design", label: "design", hint: "designHint", key: "design" },
-      { type: "appearance-toggle", id: "appearance-adaptive-color", label: "adaptiveColor", hint: "adaptiveColorHint", key: "adaptiveColor", enabledBy: "design" },
-      { type: "appearance-toggle", id: "appearance-background-gradient", label: "backgroundGradient", hint: "backgroundGradientHint", key: "backgroundGradient", enabledBy: "design" },
-      { type: "appearance-toggle", id: "appearance-blur", label: "blur", hint: "blurHint", key: "blur", enabledBy: "design" },
-      { type: "appearance-toggle", id: "appearance-flashlight", label: "flashlight", hint: "flashlightHint", key: "flashlight", enabledBy: "design" },
-      { type: "appearance-toggle", id: "appearance-glint", label: "glint", hint: "glintHint", key: "glint", enabledBy: "design" },
-      { type: "appearance-toggle", id: "appearance-tooltips", label: "tooltips", hint: "tooltipsHint", key: "tooltips", enabledBy: "design" },
-      { type: "appearance-toggle", id: "appearance-animation", label: "animation", hint: "animationHint", key: "animations" },
-      { type: "appearance-toggle", id: "appearance-cover-flash", label: "coverFlash", hint: "coverFlashHint", key: "coverFlash", enabledBy: "animations" },
-      { type: "appearance-toggle", id: "appearance-background-flash", label: "backgroundFlash", hint: "backgroundFlashHint", key: "backgroundFlash", enabledBy: "animations" },
-      { type: "appearance-toggle", id: "appearance-vinyl-spin", label: "vinylSpin", hint: "vinylSpinHint", key: "vinylSpin", enabledBy: "animations" },
-      { type: "appearance-toggle", id: "appearance-pause-spectrum", label: "pauseSpectrum", hint: "pauseSpectrumHint", key: "pauseSpectrum", enabledBy: "animations" },
+      {
+        type: "appearance-toggle",
+        id: "appearance-design",
+        label: "design",
+        hint: "designHint",
+        key: "design",
+      },
+      {
+        type: "appearance-toggle",
+        id: "appearance-adaptive-color",
+        label: "adaptiveColor",
+        hint: "adaptiveColorHint",
+        key: "adaptiveColor",
+        enabledBy: "design",
+      },
+      {
+        type: "appearance-toggle",
+        id: "appearance-background-gradient",
+        label: "backgroundGradient",
+        hint: "backgroundGradientHint",
+        key: "backgroundGradient",
+        enabledBy: "design",
+      },
+      {
+        type: "appearance-toggle",
+        id: "appearance-blur",
+        label: "blur",
+        hint: "blurHint",
+        key: "blur",
+        enabledBy: "design",
+      },
+      {
+        type: "appearance-toggle",
+        id: "appearance-flashlight",
+        label: "flashlight",
+        hint: "flashlightHint",
+        key: "flashlight",
+        enabledBy: "design",
+      },
+      {
+        type: "appearance-toggle",
+        id: "appearance-glint",
+        label: "glint",
+        hint: "glintHint",
+        key: "glint",
+        enabledBy: "design",
+      },
+      {
+        type: "appearance-toggle",
+        id: "appearance-tooltips",
+        label: "tooltips",
+        hint: "tooltipsHint",
+        key: "tooltips",
+        enabledBy: "design",
+      },
+      {
+        type: "appearance-toggle",
+        id: "appearance-animation",
+        label: "animation",
+        hint: "animationHint",
+        key: "animations",
+      },
+      {
+        type: "appearance-toggle",
+        id: "appearance-cover-flash",
+        label: "coverFlash",
+        hint: "coverFlashHint",
+        key: "coverFlash",
+        enabledBy: "animations",
+      },
+      {
+        type: "appearance-toggle",
+        id: "appearance-background-flash",
+        label: "backgroundFlash",
+        hint: "backgroundFlashHint",
+        key: "backgroundFlash",
+        enabledBy: "animations",
+      },
+      {
+        type: "appearance-toggle",
+        id: "appearance-vinyl-spin",
+        label: "vinylSpin",
+        hint: "vinylSpinHint",
+        key: "vinylSpin",
+        enabledBy: "animations",
+      },
+      {
+        type: "appearance-toggle",
+        id: "appearance-pause-spectrum",
+        label: "pauseSpectrum",
+        hint: "pauseSpectrumHint",
+        key: "pauseSpectrum",
+        enabledBy: "animations",
+      },
     ],
   },
   {
     title: "audio",
     icon: "audio",
     fields: [
-      { type: "toggle", id: "audio-norm-toggle", label: "normalization", hint: "normalizationHint", key: "normalization_enabled" },
-      { type: "segmented", label: "target", hint: "targetHint", key: "target_lufs", tolerance: 0.5, enabledBy: "normalization_enabled", options: [
-        { value: -19, label: "quiet", tooltip: "-19 LUFS" },
-        { value: -14, label: "balanced", tooltip: "-14 LUFS" },
-        { value: -11, label: "loud", tooltip: "-11 LUFS" },
-      ] },
-      { type: "segmented", label: "strength", hint: "strengthHint", key: "normalization_strength", tolerance: 0.05, enabledBy: "normalization_enabled", options: [
-        { value: 1, label: "full", tooltip: "100%" },
-        { value: 0.5, label: "gentle", tooltip: "50%" },
-        { value: 0.25, label: "subtle", tooltip: "25%" },
-      ] },
-      { type: "toggle", id: "audio-clip-toggle", label: "clipping", hint: "clippingHint", key: "prevent_clipping", enabledBy: "normalization_enabled" },
+      {
+        type: "toggle",
+        id: "audio-norm-toggle",
+        label: "normalization",
+        hint: "normalizationHint",
+        key: "normalization_enabled",
+      },
+      {
+        type: "segmented",
+        label: "target",
+        hint: "targetHint",
+        key: "target_lufs",
+        tolerance: 0.5,
+        enabledBy: "normalization_enabled",
+        options: [
+          { value: -19, label: "quiet", tooltip: "-19 LUFS" },
+          { value: -14, label: "balanced", tooltip: "-14 LUFS" },
+          { value: -11, label: "loud", tooltip: "-11 LUFS" },
+        ],
+      },
+      {
+        type: "segmented",
+        label: "strength",
+        hint: "strengthHint",
+        key: "normalization_strength",
+        tolerance: 0.05,
+        enabledBy: "normalization_enabled",
+        options: [
+          { value: 1, label: "full", tooltip: "100%" },
+          { value: 0.5, label: "gentle", tooltip: "50%" },
+          { value: 0.25, label: "subtle", tooltip: "25%" },
+        ],
+      },
+      {
+        type: "toggle",
+        id: "audio-clip-toggle",
+        label: "clipping",
+        hint: "clippingHint",
+        key: "prevent_clipping",
+        enabledBy: "normalization_enabled",
+      },
     ],
   },
 ];
+
+export function renderConfirmationControl(label: string, confirmLabel: string): string {
+  return `<span class="settings-view__language-value settings-view__confirmation-value"><span class="confirmation-label">${label}</span><span class="confirmation-prompt" aria-hidden="true">${confirmLabel}</span></span>`;
+}
 
 export function renderSettingsHeading(title: TextKey, icon: SettingsIcon): string {
   return `<h2 class="settings-view__title"><button type="button" class="settings-view__section-toggle" aria-expanded="true" aria-controls="settings-section-${icon}" data-tooltip="${t("collapseSection")}" data-tooltip-persist><span class="settings-view__title-icon settings-view__title-icon--${icon}" aria-hidden="true"></span><span>${t(title)}</span>${chevronUp("settings-view__chevron")}</button></h2>`;
@@ -94,42 +241,54 @@ export function renderSettingsRow(options: {
 }
 
 export function renderSettingsFields(): string {
-  return settingsSections.map((section) => `
+  return settingsSections
+    .map(
+      (section) => `
     <div class="settings-view__section" data-section="${section.icon}" data-search-keys="${section.title}">
       ${renderSettingsHeading(section.title, section.icon)}
       <div class="settings-view__section-body" id="settings-section-${section.icon}"><div class="settings-view__section-content">
-      ${section.fields.map((field) => {
-        if (field.type === "language") return renderSettingsRow({
-          tag: "button",
-          className: "settings-view__entry",
-          attributes: `type="button" id="${field.id}" data-search-keys="${field.label} ${field.options.map((option) => option.label).join(" ")}"`,
-          title: t(field.label),
-          hint: '<span class="settings-view__hint marquee-viewport settings-view__marquee"><span class="settings-view__language-current"></span></span>',
-          control: `<span class="settings-view__language-value">${t("switchLanguage")}</span>`,
-        });
-        if (field.type === "toggle" || field.type === "appearance-toggle") return renderSettingsRow({
-          tag: "label",
-          className: "settings-view__entry",
-          attributes: `data-enabled-by="${field.enabledBy ?? ""}" data-search-keys="${field.label} ${field.hint}" data-tooltip="${t("enable")}" data-tooltip-persist data-tooltip-anchor=".settings-view__switch-control"`,
-          title: t(field.label),
-          hint: `<span class="settings-view__hint marquee-viewport settings-view__marquee"><span>${t(field.hint)}</span></span>`,
-          control: `<span class="settings-view__switch-control"><input id="${field.id}" class="settings-view__switch" type="checkbox" data-${field.type === "toggle" ? "audio" : "appearance"}-key="${field.key}" />${field.type === "appearance-toggle" && section.fields.some((item) => "enabledBy" in item && item.enabledBy === field.key) ? chevronUp("settings-view__switch-chevron") : '<span class="settings-view__disc" aria-hidden="true"></span>'}</span>`,
-        });
-        return `
+      ${section.fields
+        .map((field) => {
+          if (field.type === "language")
+            return renderSettingsRow({
+              tag: "button",
+              className: "settings-view__entry",
+              attributes: `type="button" id="${field.id}" data-search-keys="${field.label} ${field.options.map((option) => option.label).join(" ")}"`,
+              title: t(field.label),
+              hint: '<span class="settings-view__hint marquee-viewport settings-view__marquee"><span class="settings-view__language-current"></span></span>',
+              control: `<span class="settings-view__language-value">${t("switchLanguage")}</span>`,
+            });
+          if (field.type === "toggle" || field.type === "appearance-toggle")
+            return renderSettingsRow({
+              tag: "label",
+              className: "settings-view__entry",
+              attributes: `data-enabled-by="${field.enabledBy ?? ""}" data-search-keys="${field.label} ${field.hint}" data-tooltip="${t("enable")}" data-tooltip-persist data-tooltip-anchor=".settings-view__switch-control"`,
+              title: t(field.label),
+              hint: `<span class="settings-view__hint marquee-viewport settings-view__marquee"><span>${t(field.hint)}</span></span>`,
+              control: `<span class="settings-view__switch-control"><input id="${field.id}" class="settings-view__switch" type="checkbox" data-${field.type === "toggle" ? "audio" : "appearance"}-key="${field.key}" />${field.type === "appearance-toggle" && section.fields.some((item) => "enabledBy" in item && item.enabledBy === field.key) ? chevronUp("settings-view__switch-chevron") : '<span class="settings-view__disc" aria-hidden="true"></span>'}</span>`,
+            });
+          return `
           <div class="settings-view__field settings-view__entry" data-enabled-by="${field.enabledBy ?? ""}" data-search-keys="${field.label} ${field.hint ?? ""} ${field.options.flatMap((option) => [option.literal ? "" : option.label, option.caption ?? ""]).join(" ")}">
             <div class="settings-view__toggle-copy">
               <span class="settings-view__label marquee-viewport settings-view__marquee"><span>${t(field.label)}</span></span>
               ${field.hint ? `<span class="settings-view__hint marquee-viewport settings-view__marquee"><span>${t(field.hint)}</span></span>` : ""}
             </div>
             <div class="settings-view__segmented" role="group" aria-label="${t(field.label)}">
-              ${field.options.map((option) => `
+              ${field.options
+                .map(
+                  (option) => `
                 <button type="button" class="settings-view__seg-btn surface-button" data-audio-key="${field.key}" data-value="${option.value}" ${option.tooltip ? `data-tooltip="${option.tooltip}"` : ""}>
                   <span>${option.literal ? option.label : t(option.label)}</span>
                   ${option.caption ? `<span class="settings-view__seg-sub">${t(option.caption)}</span>` : ""}
-                </button>`).join("")}
+                </button>`,
+                )
+                .join("")}
             </div>
           </div>`;
-      }).join("")}
+        })
+        .join("")}
       </div></div>
-    </div>`).join("");
+    </div>`,
+    )
+    .join("");
 }

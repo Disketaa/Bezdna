@@ -195,7 +195,8 @@ settings-view.scroll-container--inset {
   )
   .settings-view__label,
 .settings-view__toggle-row.is-connected .settings-view__label,
-.settings-view__entry[data-enabled-by] .settings-view__service.is-connected .settings-view__label {
+.settings-view__entry[data-enabled-by] .settings-view__service.is-connected .settings-view__label,
+.settings-view__entry[data-enabled-by] .settings-view__action:not(:disabled) .settings-view__label {
   color: color-mix(in srgb, var(--color-interaction) 85%, var(--color-canvas));
 }
 
@@ -302,9 +303,18 @@ settings-view.scroll-container--inset {
   font-weight: 500;
 }
 
-.settings-view__service.is-confirming .settings-view__language-value {
+.settings-view__service.is-confirming .settings-view__language-value,
+.settings-view__action.is-confirming .settings-view__language-value {
   background: color-mix(in srgb, var(--color-danger) 16%, transparent);
   color: var(--color-danger);
+}
+
+.settings-view__action:disabled {
+  cursor: default;
+}
+
+.settings-view__action:disabled .settings-view__language-value {
+  opacity: 0.45;
 }
 
 .settings-view__confirmation-value {
@@ -361,7 +371,8 @@ settings-view.scroll-container--inset {
     :has(.settings-view__switch:checked)
   ):not(:has(.settings-view__switch-chevron))
   .settings-view__toggle-copy,
-.settings-view__service:not(.is-connected) .settings-view__toggle-copy {
+.settings-view__service:not(.is-connected) .settings-view__toggle-copy,
+.settings-view__action:disabled .settings-view__toggle-copy {
   opacity: 0.55;
 }
 
@@ -369,12 +380,14 @@ settings-view.scroll-container--inset {
     :has(.settings-view__switch:checked)
   ):not(:has(.settings-view__switch-chevron))
   .settings-view__hint,
-.settings-view__service:not(.is-connected) .settings-view__hint {
+.settings-view__service:not(.is-connected) .settings-view__hint,
+.settings-view__action:disabled .settings-view__hint {
   opacity: 0.55;
 }
 
 .settings-view__toggle-row:has(.settings-view__switch:checked) .settings-view__hint,
-.settings-view__toggle-row.is-connected .settings-view__hint {
+.settings-view__toggle-row.is-connected .settings-view__hint,
+.settings-view__action:not(:disabled) .settings-view__hint {
   opacity: 0.75;
 }
 
@@ -628,4 +641,10 @@ settings-view.scroll-container--inset {
 .settings-view__hint {
   font-size: var(--font-size-caption);
   color: var(--color-secondary);
+}
+
+.settings-view__hint--stacked {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
 }

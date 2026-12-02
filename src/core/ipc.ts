@@ -36,12 +36,7 @@ export interface ResolvedGenre {
 }
 
 export type PlaybackStatus =
-  | "idle"
-  | "loading"
-  | "playing"
-  | "paused"
-  | "ended"
-  | { error: string };
+  "idle" | "loading" | "playing" | "paused" | "ended" | { error: string };
 
 export interface PlayerState {
   status: PlaybackStatus;
@@ -158,10 +153,7 @@ export interface IpcEventMap {
   "updater:progress": UpdateProgress;
 }
 
-async function invoke<T>(
-  command: string,
-  args?: Record<string, unknown>,
-): Promise<T> {
+async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   const api = (
     window as unknown as {
       __TAURI__?: {
@@ -185,10 +177,7 @@ function listen<K extends keyof IpcEventMap>(
     window as unknown as {
       __TAURI__?: {
         event?: {
-          listen: (
-            e: string,
-            h: (msg: { payload: unknown }) => void,
-          ) => Promise<() => void>;
+          listen: (e: string, h: (msg: { payload: unknown }) => void) => Promise<() => void>;
         };
       };
     }
@@ -205,9 +194,22 @@ function listen<K extends keyof IpcEventMap>(
   return () => unlisten?.();
 }
 
-export interface SearchArtist { id: string; name: string; image_url: string | null }
-export interface SearchAlbum { id: string; title: string; artist: string; image_url: string | null; year: number | null }
-export type SearchItem = { type: "track"; value: Track } | { type: "artist"; value: SearchArtist } | { type: "album"; value: SearchAlbum };
+export interface SearchArtist {
+  id: string;
+  name: string;
+  image_url: string | null;
+}
+export interface SearchAlbum {
+  id: string;
+  title: string;
+  artist: string;
+  image_url: string | null;
+  year: number | null;
+}
+export type SearchItem =
+  | { type: "track"; value: Track }
+  | { type: "artist"; value: SearchArtist }
+  | { type: "album"; value: SearchAlbum };
 
 export interface SearchUpdate {
   search_id: string;
@@ -222,9 +224,18 @@ export interface SearchUpdate {
 }
 
 export async function listenSearch(handler: (payload: SearchUpdate) => void): Promise<() => void> {
-  const api = (window as unknown as { __TAURI__?: { event?: {
-    listen: (event: string, callback: (message: { payload: SearchUpdate }) => void) => Promise<() => void>;
-  } } }).__TAURI__;
+  const api = (
+    window as unknown as {
+      __TAURI__?: {
+        event?: {
+          listen: (
+            event: string,
+            callback: (message: { payload: SearchUpdate }) => void,
+          ) => Promise<() => void>;
+        };
+      };
+    }
+  ).__TAURI__;
   if (!api?.event) throw new Error("Tauri event API unavailable");
   return api.event.listen("search:results", ({ payload }) => handler(payload));
 }
@@ -234,10 +245,11 @@ export const player = {
   yandexAuthStatus: () => invoke<YandexAuthStatus>("yandex_auth_status"),
   yandexAuthOpenBrowser: () => invoke<void>("yandex_auth_open_browser"),
   yandexAuthDisconnect: () => invoke<YandexAuthStatus>("yandex_auth_disconnect"),
-  listenBrainzOpenPage: (page: "register" | "settings") => invoke<void>("listenbrainz_open_page", { page }),
-  listenBrainzValidateToken: (token: string) => invoke<boolean>("listenbrainz_validate_token", { token }),
-  search: (query: string, limit: number) =>
-    invoke<Track[]>("search", { query, limit }),
+  listenBrainzOpenPage: (page: "register" | "settings") =>
+    invoke<void>("listenbrainz_open_page", { page }),
+  listenBrainzValidateToken: (token: string) =>
+    invoke<boolean>("listenbrainz_validate_token", { token }),
+  search: (query: string, limit: number) => invoke<Track[]>("search", { query, limit }),
   searchStream: (query: string, searchId: string) =>
     invoke<void>("search_stream", { query, searchId }),
   searchArtistPopular: (id: string) => invoke<Track[]>("search_artist_popular", { id }),
@@ -246,13 +258,11 @@ export const player = {
   fetchImage: (url: string) => invoke<ArrayBuffer>("fetch_image", { url }),
   playTrack: (trackId: string, durationMs: number, crossfadeMs?: number, playSeq?: number) =>
     invoke<void>("play_track", { trackId, durationMs, crossfadeMs, playSeq }),
-  prefetchTrack: (trackId: string) =>
-    invoke<void>("prefetch_track", { trackId }),
+  prefetchTrack: (trackId: string) => invoke<void>("prefetch_track", { trackId }),
   pause: () => invoke<void>("player_pause"),
   resume: () => invoke<void>("player_resume"),
   seek: (positionMs: number) => invoke<void>("player_seek", { positionMs }),
-  setVolume: (volume: number) =>
-    invoke<void>("player_set_volume", { volume }),
+  setVolume: (volume: number) => invoke<void>("player_set_volume", { volume }),
   stop: () => invoke<void>("player_stop"),
   toggleFullscreen: () => invoke<boolean>("toggle_fullscreen"),
 
@@ -260,8 +270,7 @@ export const player = {
     invoke<RadioQueueSnapshot>("radio_start", { mode, discoveryDepth }),
   radioSnapshot: () => invoke<RadioQueueSnapshot>("radio_snapshot"),
   radioSetDepth: (depth: number) => invoke<number>("radio_set_depth", { depth }),
-  radioPlayIndex: (index: number) =>
-    invoke<RadioTrackItem | null>("radio_play_index", { index }),
+  radioPlayIndex: (index: number) => invoke<RadioTrackItem | null>("radio_play_index", { index }),
   radioReplenish: () => invoke<RadioQueueSnapshot>("radio_replenish"),
   radioSkipUnavailable: (trackId: string) =>
     invoke<RadioQueueSnapshot>("radio_skip_unavailable", { trackId }),
@@ -310,6 +319,9 @@ export const player = {
   getRecommendationSettings: () =>
     invoke<RecommendationSettingsSnapshot>("recommendation_settings_get"),
 
+  clearRecommendationData: () =>
+    invoke<RecommendationSettingsSnapshot>("recommendation_data_clear"),
+
   setListenBrainzToken: (token: string | null) =>
     invoke<RecommendationSettingsSnapshot>("recommendation_set_token", { token }),
 
@@ -327,21 +339,15 @@ export const windowControls = {
   setTitle: (title: string) => invoke<void>("window_set_title", { title }),
 };
 
-export function onPlayerState(
-  handler: (state: PlayerState) => void,
-): () => void {
+export function onPlayerState(handler: (state: PlayerState) => void): () => void {
   return listen("player:state", handler);
 }
 
-export function onPlayerPeaks(
-  handler: (peaks: AudioPeaks) => void,
-): () => void {
+export function onPlayerPeaks(handler: (peaks: AudioPeaks) => void): () => void {
   return listen("player:peaks", handler);
 }
 
-export function onRadioUpdated(
-  handler: (snapshot: RadioQueueSnapshot) => void,
-): () => void {
+export function onRadioUpdated(handler: (snapshot: RadioQueueSnapshot) => void): () => void {
   return listen("radio:updated", handler);
 }
 
@@ -366,8 +372,6 @@ export const updater = {
   cancel: () => invoke<void>("updater_cancel"),
 };
 
-export function onUpdateProgress(
-  handler: (progress: UpdateProgress) => void,
-): () => void {
+export function onUpdateProgress(handler: (progress: UpdateProgress) => void): () => void {
   return listen("updater:progress", handler);
 }

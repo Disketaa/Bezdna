@@ -57,7 +57,8 @@ pub struct RecommendationEngine {
     source: Arc<dyn MusicSource>,
     queue: RadioQueue,
     enricher: GenreEnricher,
-    intelligence: Arc<std::sync::Mutex<crate::recommendations::intelligence::ListeningIntelligenceEngine>>,
+    intelligence:
+        Arc<std::sync::Mutex<crate::recommendations::intelligence::ListeningIntelligenceEngine>>,
     playback_seq: Arc<std::sync::atomic::AtomicU64>,
     active_playback_id: Arc<std::sync::Mutex<Option<String>>>,
     wave: crate::recommendations::wave::WaveController,
@@ -96,10 +97,16 @@ impl RecommendationEngine {
                 intel_cfg.clone(),
                 now_epoch(),
             )
-            .unwrap_or_else(|_| crate::recommendations::intelligence::ListeningIntelligenceEngine::new(intel_cfg)),
+            .unwrap_or_else(|_| {
+                crate::recommendations::intelligence::ListeningIntelligenceEngine::new(intel_cfg)
+            }),
         ));
 
-        let wave = crate::recommendations::wave::WaveController::new(db.clone(), Arc::clone(&intelligence), None);
+        let wave = crate::recommendations::wave::WaveController::new(
+            db.clone(),
+            Arc::clone(&intelligence),
+            None,
+        );
         wave.attach_radio_queue(queue.clone());
         Self {
             db,
@@ -142,9 +149,15 @@ impl RecommendationEngine {
                 intel_cfg.clone(),
                 now_epoch(),
             )
-            .unwrap_or_else(|_| crate::recommendations::intelligence::ListeningIntelligenceEngine::new(intel_cfg)),
+            .unwrap_or_else(|_| {
+                crate::recommendations::intelligence::ListeningIntelligenceEngine::new(intel_cfg)
+            }),
         ));
-        let wave = crate::recommendations::wave::WaveController::new(db.clone(), Arc::clone(&intelligence), None);
+        let wave = crate::recommendations::wave::WaveController::new(
+            db.clone(),
+            Arc::clone(&intelligence),
+            None,
+        );
         wave.attach_radio_queue(queue.clone());
         Self {
             db,
@@ -181,7 +194,8 @@ impl RecommendationEngine {
 
     pub fn intelligence(
         &self,
-    ) -> &Arc<std::sync::Mutex<crate::recommendations::intelligence::ListeningIntelligenceEngine>> {
+    ) -> &Arc<std::sync::Mutex<crate::recommendations::intelligence::ListeningIntelligenceEngine>>
+    {
         &self.intelligence
     }
 
@@ -241,6 +255,40 @@ impl RecommendationEngine {
             known_artists: artists,
             listening_events: history,
         }
+    }
+
+    pub fn clear_collected_data(&self) -> Result<RecommendationSettingsSnapshot, AppError> {
+        self.db.with_conn(|conn| {
+            let tx = conn.unchecked_transaction()?;
+            for table in [
+                "track_preferences",
+                "artist_affinities",
+                "tag_affinities",
+                "listening_history",
+                "exposure_history",
+                "feedback_events",
+                "exploration_stats",
+                "session_contexts",
+                "recommendation_sources",
+                "artist_stats",
+            ] {
+                tx.execute(&format!("DELETE FROM {table}"), [])?;
+            }
+            tx.execute(
+                "DELETE FROM app_settings WHERE key = 'wave_controller_state_v1'",
+                [],
+            )?;
+            tx.commit()?;
+            Ok(())
+        })?;
+        self.profile.reset_session(None);
+        if let Ok(mut guard) = self.intelligence.lock() {
+            *guard = crate::recommendations::intelligence::ListeningIntelligenceEngine::new(
+                crate::recommendations::config::RecommendationEngineConfig::default(),
+            );
+        }
+        self.queue.clear_future_wave_items();
+        Ok(self.settings_snapshot())
     }
 
     pub fn set_listenbrainz_token(
@@ -901,7 +949,6 @@ impl RecommendationEngine {
         Ok((outcome.explicit_state, queue_changed))
     }
 
-
     #[allow(clippy::too_many_arguments)]
     fn record_intelligence_listen(
         &self,
@@ -923,7 +970,11 @@ impl RecommendationEngine {
 
         let now = now_epoch();
         let ext_id = provider_track_id.unwrap_or("unknown");
-        let provider = if ext_id.starts_with("ym:") { "yandex" } else { "local" };
+        let provider = if ext_id.starts_with("ym:") {
+            "yandex"
+        } else {
+            "local"
+        };
         let raw = Track {
             id: ext_id.to_string(),
             title: title.to_string(),
@@ -949,7 +1000,9 @@ impl RecommendationEngine {
         } else {
             0.0
         };
-        let kind = if is_technical_failure || (was_intentional_skip && (actual_listened_ms < 5_000 || ratio < 0.15)) {
+        let kind = if is_technical_failure
+            || (was_intentional_skip && (actual_listened_ms < 5_000 || ratio < 0.15))
+        {
             ListeningEventKind::Skip
         } else {
             ListeningEventKind::PlaybackEnd
@@ -1011,7 +1064,11 @@ impl RecommendationEngine {
         };
         let now = now_epoch();
         let ext_id = track_id.unwrap_or("unknown");
-        let provider = if ext_id.starts_with("ym:") { "yandex" } else { "local" };
+        let provider = if ext_id.starts_with("ym:") {
+            "yandex"
+        } else {
+            "local"
+        };
         let raw = Track {
             id: ext_id.to_string(),
             title: title.to_string(),
@@ -1090,7 +1147,6 @@ impl RecommendationEngine {
             .await
     }
 }
-
 
 /// Provider-agnostic Foundation Engine.
 ///
@@ -1335,29 +1391,39 @@ mod foundation_tests {
         struct NoopSource;
         #[async_trait::async_trait]
         impl MusicSource for NoopSource {
-            async fn search(&self, _: &str, _: usize) -> Result<Vec<crate::sources::Track>, AppError> { Ok(vec![]) }
-            async fn resolve(&self, _: &str) -> Result<crate::sources::StreamInfo, AppError> { Err(AppError::Source("noop".into())) }
+            async fn search(
+                &self,
+                _: &str,
+                _: usize,
+            ) -> Result<Vec<crate::sources::Track>, AppError> {
+                Ok(vec![])
+            }
+            async fn resolve(&self, _: &str) -> Result<crate::sources::StreamInfo, AppError> {
+                Err(AppError::Source("noop".into()))
+            }
         }
 
         let db = Database::open_in_memory().unwrap();
         let pool = HttpPool::new(None).unwrap();
         let engine = RecommendationEngine::new(db, pool, Config::default(), Arc::new(NoopSource));
-        engine.record_listening_session(
-            "Cynthoni",
-            "Test Track",
-            Some("ym:12345"),
-            None,
-            None,
-            vec!["breakcore".into()],
-            180_000,
-            190_000,
-            false,
-            false,
-            None,
-            None,
-            None,
-            false,
-        ).unwrap();
+        engine
+            .record_listening_session(
+                "Cynthoni",
+                "Test Track",
+                Some("ym:12345"),
+                None,
+                None,
+                vec!["breakcore".into()],
+                180_000,
+                190_000,
+                false,
+                false,
+                None,
+                None,
+                None,
+                false,
+            )
+            .unwrap();
 
         let guard = engine.intelligence().lock().unwrap();
         assert_eq!(guard.artists().artists.len(), 1);
@@ -1371,35 +1437,50 @@ mod foundation_tests {
         struct NoopSource;
         #[async_trait::async_trait]
         impl MusicSource for NoopSource {
-            async fn search(&self, _: &str, _: usize) -> Result<Vec<crate::sources::Track>, AppError> { Ok(vec![]) }
-            async fn resolve(&self, _: &str) -> Result<crate::sources::StreamInfo, AppError> { Err(AppError::Source("noop".into())) }
+            async fn search(
+                &self,
+                _: &str,
+                _: usize,
+            ) -> Result<Vec<crate::sources::Track>, AppError> {
+                Ok(vec![])
+            }
+            async fn resolve(&self, _: &str) -> Result<crate::sources::StreamInfo, AppError> {
+                Err(AppError::Source("noop".into()))
+            }
         }
 
         let db = Database::open_in_memory().unwrap();
         let pool = HttpPool::new(None).unwrap();
-        let engine = RecommendationEngine::new(db.clone(), pool.clone(), Config::default(), Arc::new(NoopSource));
+        let engine = RecommendationEngine::new(
+            db.clone(),
+            pool.clone(),
+            Config::default(),
+            Arc::new(NoopSource),
+        );
 
         let pb1 = engine.begin_playback("ym:101");
         let pb2 = engine.begin_playback("ym:101");
         assert_ne!(pb1, pb2);
 
         for _ in 0..2 {
-            engine.record_listening_session(
-                "Artist X",
-                "Song Y",
-                Some("ym:101"),
-                None,
-                None,
-                vec!["electronic".into()],
-                180_000,
-                190_000,
-                false,
-                false,
-                None,
-                None,
-                None,
-                false,
-            ).unwrap();
+            engine
+                .record_listening_session(
+                    "Artist X",
+                    "Song Y",
+                    Some("ym:101"),
+                    None,
+                    None,
+                    vec!["electronic".into()],
+                    180_000,
+                    190_000,
+                    false,
+                    false,
+                    None,
+                    None,
+                    None,
+                    false,
+                )
+                .unwrap();
         }
 
         let plays_before_restart = {
@@ -1408,7 +1489,8 @@ mod foundation_tests {
         };
         assert_eq!(plays_before_restart, 1);
 
-        let restarted = RecommendationEngine::new(db, pool, Config::default(), Arc::new(NoopSource));
+        let restarted =
+            RecommendationEngine::new(db, pool, Config::default(), Arc::new(NoopSource));
         let plays_after_restart = {
             let g = restarted.intelligence().lock().unwrap();
             g.artists().artists.values().next().unwrap().play_count

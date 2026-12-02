@@ -1,4 +1,4 @@
-﻿use std::sync::atomic::Ordering;
+use std::sync::atomic::Ordering;
 
 use serde::Serialize;
 use tauri::{Emitter, State};
@@ -660,6 +660,13 @@ pub fn recommendation_settings_get(state: State<'_, AppState>) -> Recommendation
 }
 
 #[tauri::command]
+pub fn recommendation_data_clear(
+    state: State<'_, AppState>,
+) -> Result<RecommendationSettingsSnapshot, AppError> {
+    state.recommendations.clear_collected_data()
+}
+
+#[tauri::command]
 pub fn recommendation_set_token(
     state: State<'_, AppState>,
     token: Option<String>,
@@ -724,7 +731,6 @@ pub fn audio_settings_set(
         .send(EngineCommand::UpdateLoudnessSettings(clean));
     Ok(clean)
 }
-
 
 #[tauri::command]
 pub async fn wave_enable(
