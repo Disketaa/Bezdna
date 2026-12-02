@@ -7,6 +7,16 @@ use serde::{Deserialize, Serialize};
 pub struct WaveSeedTrack {
     pub provider_track_id: String,
     pub label: String,
+    #[serde(default)]
+    pub artist: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recording_mbid: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -47,6 +57,11 @@ impl WaveSeedContext {
             track: track.map(|(provider_track_id, label)| WaveSeedTrack {
                 provider_track_id,
                 label,
+                artist: String::new(),
+                title: String::new(),
+                duration_ms: None,
+                recording_mbid: None,
+                tags: Vec::new(),
             }),
             genre,
             artist_name: None,
@@ -64,6 +79,11 @@ impl WaveSeedContext {
                 track: Some(WaveSeedTrack {
                     provider_track_id: track.id.clone(),
                     label: format!("{} - {}", track.artist, track.title),
+                    artist: track.artist.clone(),
+                    title: track.title.clone(),
+                    duration_ms: (track.duration_ms > 0).then_some(track.duration_ms),
+                    recording_mbid: track.recording_mbid.clone(),
+                    tags: track.tags.clone(),
                 }),
                 genre: track.genres.first().cloned(),
                 artist_name: Some(track.artist.clone()),

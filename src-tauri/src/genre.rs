@@ -458,8 +458,16 @@ mod tests {
             assert_eq!(normalize_genre(tag), None);
         }
         assert_eq!(
-            normalize_genres(["atmospheric drum and bass", "  ATMOSPHERIC   DRUM AND BASS  ", "official audio", "uk hardcore"]
-                .into_iter().map(str::to_string)),
+            normalize_genres(
+                [
+                    "atmospheric drum and bass",
+                    "  ATMOSPHERIC   DRUM AND BASS  ",
+                    "official audio",
+                    "uk hardcore"
+                ]
+                .into_iter()
+                .map(str::to_string)
+            ),
             vec!["Atmospheric Drum and Bass", "UK Hardcore"]
         );
     }

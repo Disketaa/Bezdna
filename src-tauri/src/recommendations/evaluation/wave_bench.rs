@@ -134,7 +134,8 @@ pub async fn run_wave_integration_suite() -> WaveBenchmarkReport {
         wc.get_diagnostics()
     );
     assert!(
-        startup_queue.future_wave_count() >= crate::recommendations::wave::config::WaveConfig::default().buffer_size,
+        startup_queue.future_wave_count()
+            >= crate::recommendations::wave::config::WaveConfig::default().buffer_size,
         "startup must fill the configured future buffer"
     );
 

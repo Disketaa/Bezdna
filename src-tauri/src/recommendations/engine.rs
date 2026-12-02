@@ -107,6 +107,8 @@ impl RecommendationEngine {
             Arc::clone(&intelligence),
             None,
         );
+        wave.set_genre_provider(Arc::clone(&lb));
+        wave.set_genre_enricher(enricher.clone());
         wave.attach_radio_queue(queue.clone());
         Self {
             db,
@@ -158,6 +160,8 @@ impl RecommendationEngine {
             Arc::clone(&intelligence),
             None,
         );
+        wave.set_genre_provider(Arc::clone(&provider));
+        wave.set_genre_enricher(enricher.clone());
         wave.attach_radio_queue(queue.clone());
         Self {
             db,
@@ -316,6 +320,7 @@ impl RecommendationEngine {
             effective,
             self.cache.clone(),
         ));
+        self.wave.set_genre_provider(Arc::clone(&new_client));
         if let Ok(mut guard) = self.provider.write() {
             *guard = new_client;
         }
@@ -1288,7 +1293,7 @@ impl RecommendationEngine {
                 &cancel,
             )
             .await;
-        if resolved.source == provider.name()
+        if !resolved.genres.is_empty()
             && genre_source.as_deref() != Some(resolved.source.as_str())
         {
             self.wave.apply_enrichment(

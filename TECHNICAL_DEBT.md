@@ -27,3 +27,31 @@
 - Proxy settings were deliberately removed by the user. Do not restore them as
   a regression fix; deployments requiring an application-specific proxy no
   longer have the former `sources.proxy` / `BEZDNA_PROXY` configuration.
++- ListenBrainz identity matching for typical Yandex tracks without a recording
++  MBID remains disabled: name-based lookup cannot reliably distinguish versions
++  (e.g. S3RL 192 s vs 109 s), so its tags are not treated as track-specific.
++  Only confirmed recording MBID with matching artist/title/duration is accepted.
++  Vinyl genre prefetch for Wave tracks therefore falls back to source genre
++  until an MBID-backed ListenBrainz result is available.
+## Stage 10 status
+
+Stage 10 is technically passed but awaits user validation. Automated checks:
+- Rust lib tests: 206 passed, 0 failed, 12 ignored (ignored tests require
+  credentials/network or are long-running representative comparisons).
+- Frontend tests: 68/68 passed.
+- TypeScript typecheck, production build, strict Clippy: passed.
+- Live Yandex smoke test: Wave Active, 4 future tracks, stream URL resolved.
+- Simulation suite: stopped at 350/484 runs (72%) by user request due to long
+  runtime; representative Day30 FullBezdnaWave comparison passed with identical
+  track traces and metrics after journal optimization (~30% faster on sample).
+
+Outstanding user validation:
+- Real playback validation for three genre directions: Video Game Soundtrack,
+  Indie Rock / Alternative, Breakcore / Jungle. Capture 20 consecutive
+  recommendations per direction with context compatibility, origin, discovery
+  reason; compare with baseline at `1076895`.
+- Search and validate recording MBID for Yandex tracks so ListenBrainz
+  microgenre enrichment can be enabled safely.
+- Selective asynchronous enrichment of candidates (Wave queue prefetch
+  implemented; MBID-backed ListenBrainz path remains limited).
+- Long-duration stability testing: RAM and CPU over extended playback sessions.

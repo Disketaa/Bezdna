@@ -107,9 +107,10 @@ pub trait RecommendationProvider: Send + Sync {
         &self,
         artist: &str,
         title: &str,
+        duration_ms: Option<u64>,
         cancel: &Arc<AtomicBool>,
     ) -> Result<Option<ProviderGenreMeta>, AppError> {
-        let _ = (artist, title, cancel);
+        let _ = (artist, title, duration_ms, cancel);
         Ok(None)
     }
 }
@@ -117,8 +118,26 @@ pub trait RecommendationProvider: Send + Sync {
 #[derive(Debug, Clone)]
 pub struct ProviderGenreMeta {
     pub recording_mbid: Option<String>,
+    pub duration_ms: Option<u64>,
     pub tags: Vec<String>,
     pub source: &'static str,
+}
+
+pub(crate) fn recording_identity_matches(
+    artist: &str,
+    title: &str,
+    actual_artist: &str,
+    actual_title: &str,
+) -> bool {
+    let expected_flags = VersionFlags::from_text(title);
+    let actual_flags = VersionFlags::from_text(actual_title);
+    !artist.trim().is_empty()
+        && !title.trim().is_empty()
+        && !actual_artist.trim().is_empty()
+        && !actual_title.trim().is_empty()
+        && expected_flags == actual_flags
+        && normalize_artist(artist) == normalize_artist(actual_artist)
+        && normalize_title(title) == normalize_title(actual_title)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

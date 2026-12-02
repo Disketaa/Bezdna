@@ -594,6 +594,7 @@ fn simulate_single_run(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn simulate_single_run_with_snapshot_mode(
     horizon: SimulationHorizon,
     algorithm: BaselineAlgorithm,

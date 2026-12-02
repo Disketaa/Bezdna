@@ -58,6 +58,12 @@ impl CandidateEngine {
         }
     }
 
+    pub fn remaining_request_budget(&self, requests_used: usize) -> usize {
+        self.scheduler
+            .request_budget
+            .saturating_sub(requests_used)
+    }
+
     pub fn build_context(
         &self,
         snapshot: &UserTasteSnapshot,

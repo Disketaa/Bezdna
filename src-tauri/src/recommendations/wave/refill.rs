@@ -106,6 +106,11 @@ mod tests {
             seed.track = Some(WaveSeedTrack {
                 provider_track_id: id.into(),
                 label: String::new(),
+                artist: String::new(),
+                title: String::new(),
+                duration_ms: None,
+                recording_mbid: None,
+                tags: Vec::new(),
             });
             assert!(anchor_artist_ids(&seed, "yandex").is_empty(), "{id}");
         }

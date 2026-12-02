@@ -11,7 +11,7 @@ use crate::recommendations::candidates::pool::CandidatePool;
 use crate::recommendations::candidates::{CandidateEngine, SchedulerConfig};
 use crate::recommendations::discovery::diagnostics::DiscoveryRejectionReason;
 use crate::recommendations::discovery::{DiscoveryConfig, DiscoveryEngine, FamiliarityCategory};
-use crate::recommendations::enrich::ResolvedGenre;
+use crate::recommendations::enrich::{GenreEnricher, ResolvedGenre};
 use crate::recommendations::fatigue::config::FatigueConfig;
 use crate::recommendations::fatigue::{ExposureKind, FatigueEngine};
 use crate::recommendations::intelligence::ListeningIntelligenceEngine;
@@ -22,7 +22,7 @@ use crate::recommendations::trace::{
     self, CandidateDecisionReason, CandidateTraceDecision, GenerationId, SessionId, TraceDetail,
     TraceEvent, TraceOutcome, TraceStage,
 };
-use crate::recommendations::types::canonical_track_key;
+use crate::recommendations::types::{canonical_track_key, RecommendationProvider};
 use crate::recommendations::wave::buffer::{QueueEntry, QueueItemOrigin, UnifiedQueue};
 use crate::recommendations::wave::config::WaveConfig;
 use crate::recommendations::wave::diagnostics::WaveDiagnostics;
@@ -36,6 +36,8 @@ use crate::recommendations::wave::state::{RepeatMode, SessionAnchor, WaveSeedCon
 /// genres for the current anchor. Deliberately weaker than a real listen so a
 /// lookup cannot outweigh playback behaviour.
 const ENRICHMENT_GENRE_WEIGHT: f64 = 0.25;
+const MAX_CANDIDATE_GENRE_LOOKUPS: usize = 4;
+const CANDIDATE_GENRE_LOOKUP_CONCURRENCY: usize = 2;
 
 fn needs_pool_refill(state: &WaveState, pool_size: usize, threshold: usize) -> bool {
     matches!(state, WaveState::Degraded) || pool_size < threshold
@@ -180,6 +182,40 @@ fn apply_resolved_metadata(
     track.genre_confidence = resolved.confidence;
 }
 
+fn ranking_context_for_seed(seed: &WaveSeedContext) -> RankingContext {
+    let anchor_track_id = seed
+        .track
+        .as_ref()
+        .map(|track| track.provider_track_id.clone());
+    let anchor_provider = anchor_track_id
+        .as_deref()
+        .map(crate::recommendations::models::provider_for_track_id)
+        .unwrap_or("local");
+    let anchor_artist_refs = seed
+        .artist_ids
+        .iter()
+        .map(|artist_id| {
+            crate::recommendations::models::ExternalRef::new(anchor_provider, artist_id)
+        })
+        .collect();
+    let anchor_artist_ids = seed
+        .artist_ids
+        .iter()
+        .map(|artist_id| format!("bzd:artist:{anchor_provider}:{artist_id}"))
+        .collect();
+    RankingContext {
+        seed_genres: if seed.genres.is_empty() {
+            seed.genre.iter().cloned().collect()
+        } else {
+            seed.genres.clone()
+        },
+        anchor_track_id,
+        anchor_artist_ids,
+        anchor_artist_refs,
+        ..RankingContext::default()
+    }
+}
+
 struct WaveInner {
     config: WaveConfig,
     state: WaveState,
@@ -219,6 +255,8 @@ pub struct WaveController {
     candidate_engine: Arc<CandidateEngine>,
     ranking_engine: Arc<BezdnaRankingEngine>,
     provider: Arc<std::sync::RwLock<Option<Arc<RegisteredProvider>>>>,
+    genre_provider: Arc<std::sync::RwLock<Option<Arc<dyn RecommendationProvider>>>>,
+    genre_enricher: Arc<std::sync::RwLock<GenreEnricher>>,
     radio_queue: Arc<std::sync::RwLock<Option<crate::queue::RadioQueue>>>,
     trace: Arc<Mutex<crate::recommendations::trace::RecommendationTrace>>,
 }
@@ -229,6 +267,7 @@ impl WaveController {
         intelligence: Arc<Mutex<ListeningIntelligenceEngine>>,
         provider: Option<Arc<RegisteredProvider>>,
     ) -> Self {
+        let genre_enricher = GenreEnricher::new(db.clone());
         let persisted = WavePersistence::load(&db).ok().flatten();
         let (config, initial_state) = match persisted {
             Some(p) => {
@@ -295,6 +334,8 @@ impl WaveController {
             candidate_engine,
             ranking_engine,
             provider: Arc::new(std::sync::RwLock::new(provider)),
+            genre_provider: Arc::new(std::sync::RwLock::new(None)),
+            genre_enricher: Arc::new(std::sync::RwLock::new(genre_enricher)),
             radio_queue: Arc::new(std::sync::RwLock::new(None)),
             trace: Arc::new(Mutex::new(
                 crate::recommendations::trace::RecommendationTrace::default(),
@@ -306,6 +347,58 @@ impl WaveController {
         if let Ok(mut g) = self.provider.write() {
             *g = provider;
         }
+    }
+
+    pub fn set_genre_provider(&self, provider: Arc<dyn RecommendationProvider>) {
+        if let Ok(mut guard) = self.genre_provider.write() {
+            *guard = Some(provider);
+        }
+    }
+
+    pub fn set_genre_enricher(&self, enricher: GenreEnricher) {
+        if let Ok(mut guard) = self.genre_enricher.write() {
+            *guard = enricher;
+        }
+    }
+
+    fn genre_services(
+        &self,
+    ) -> Option<(GenreEnricher, Arc<dyn RecommendationProvider>)> {
+        let enricher = self.genre_enricher.read().ok()?.clone();
+        let provider = self.genre_provider.read().ok()?.clone()?;
+        Some((enricher, provider))
+    }
+
+    fn apply_cached_seed_genres(&self, seed: &mut WaveSeedContext) {
+        let Some(track) = seed.track.as_ref() else {
+            return;
+        };
+        if track.artist.trim().is_empty() || track.title.trim().is_empty() {
+            return;
+        }
+        let Some((enricher, provider)) = self.genre_services() else {
+            return;
+        };
+        let Some(resolved) = enricher.cached(
+            provider.name(),
+            &track.artist,
+            &track.title,
+            track.duration_ms,
+            seed.genre_source.as_deref(),
+            &seed.genres,
+            &track.tags,
+            track.recording_mbid.as_deref(),
+        ) else {
+            return;
+        };
+        if resolved.genres.is_empty() {
+            return;
+        }
+        seed.genres = resolved.genres.clone();
+        seed.genre = resolved.genres.first().cloned();
+        seed.genre_source = Some(resolved.source.clone());
+        seed.genre_confidence = resolved.confidence;
+        seed.genre_source_level = None;
     }
 
     pub fn attach_radio_queue(&self, queue: crate::queue::RadioQueue) {
@@ -494,10 +587,27 @@ impl WaveController {
     /// enrichment: the frontend often sends a seed built from a track object
     /// that predates the lookup, and that must not erase richer metadata.
     pub fn set_seed_context(&self, seed: WaveSeedContext) {
+        let mut seed = seed;
+        self.apply_cached_seed_genres(&mut seed);
         let mut g = self.inner.lock().expect("wave lock");
         let mut next = seed;
-        if let (Some(previous), Some(incoming)) = (&g.seed.track, &next.track) {
+        if let (Some(previous), Some(incoming)) = (g.seed.track.clone(), next.track.as_mut()) {
             if previous.provider_track_id == incoming.provider_track_id {
+                if incoming.artist.is_empty() {
+                    incoming.artist = previous.artist.clone();
+                }
+                if incoming.title.is_empty() {
+                    incoming.title = previous.title.clone();
+                }
+                if incoming.duration_ms.is_none() {
+                    incoming.duration_ms = previous.duration_ms;
+                }
+                if incoming.recording_mbid.is_none() {
+                    incoming.recording_mbid = previous.recording_mbid.clone();
+                }
+                if incoming.tags.is_empty() {
+                    incoming.tags = previous.tags.clone();
+                }
                 if next.genres.is_empty() {
                     next.genres = g.seed.genres.clone();
                 }
@@ -549,7 +659,8 @@ impl WaveController {
     }
 
     /// Select a context and start a fresh Wave generation, even if it is unchanged.
-    pub async fn enable_with_seed(&self, seed: WaveSeedContext, now: i64) -> WaveState {
+    pub async fn enable_with_seed(&self, mut seed: WaveSeedContext, now: i64) -> WaveState {
+        self.apply_cached_seed_genres(&mut seed);
         let (gen_id, cancel, cfg, seed) = {
             let mut g = self.inner.lock().expect("wave lock");
             self.invalidate_locked(&mut g);
@@ -705,7 +816,7 @@ impl WaveController {
             &self.candidate_engine,
             provider,
             &snap,
-            seed,
+            seed.clone(),
             format!("wave-gen-{gen_id}"),
             gen_id,
             &cfg,
@@ -714,11 +825,31 @@ impl WaveController {
         )
         .await;
 
-        let Some(out) = outcome else {
+        let Some(mut out) = outcome else {
             let mut g = self.inner.lock().expect("wave lock");
             g.lifecycle.record_stale_discarded();
             return;
         };
+        let enrichment_started = std::time::Instant::now();
+        let metadata_requests = self
+            .enrich_pool_before_selection(
+                &mut out.pool,
+                &snap,
+                &seed,
+                &cancel,
+                cfg.request_timeout_ms,
+                out.diagnostics.total_api_requests,
+            )
+            .await;
+        out.diagnostics.total_api_requests += metadata_requests;
+        out.latency_ms = out
+            .latency_ms
+            .saturating_add(enrichment_started.elapsed().as_millis() as u64);
+        if cancel.load(std::sync::atomic::Ordering::Acquire) {
+            let mut g = self.inner.lock().expect("wave lock");
+            g.lifecycle.record_stale_discarded();
+            return;
+        }
         let failed_sources: Vec<String> = out
             .diagnostics
             .contributions
@@ -863,6 +994,114 @@ impl WaveController {
         );
     }
 
+    async fn enrich_pool_before_selection(
+        &self,
+        pool: &mut CandidatePool,
+        snap: &crate::recommendations::intelligence::persistence::UserTasteSnapshot,
+        seed: &WaveSeedContext,
+        cancel: &Arc<AtomicBool>,
+        timeout_ms: u64,
+        requests_used: usize,
+    ) -> usize {
+        let Some((enricher, provider)) = self.genre_services() else {
+            return 0;
+        };
+        let mut cached_keys = HashSet::new();
+        for item in &mut pool.items {
+            let key = item.track.canonical_key.clone();
+            if let Some(resolved) = enricher.cached(
+                provider.name(),
+                item.track.primary_artist_name(),
+                &item.track.title,
+                item.track.duration_ms,
+                item.track.genre_source.as_deref(),
+                &item.track.genres,
+                &item.track.tags,
+                None,
+            ) {
+                cached_keys.insert(key);
+                apply_resolved_metadata(&mut item.track, &resolved);
+            }
+        }
+
+        let budget = self
+            .candidate_engine
+            .remaining_request_budget(requests_used)
+            .min(MAX_CANDIDATE_GENRE_LOOKUPS);
+        if budget == 0 || cancel.load(std::sync::atomic::Ordering::Acquire) {
+            return 0;
+        }
+        let ranked = self
+            .ranking_engine
+            .rank(pool, snap, &ranking_context_for_seed(seed));
+        let candidates: Vec<_> = ranked
+            .into_iter()
+            .filter(|item| item.candidate.track.genres.is_empty())
+            .filter(|item| {
+                !cached_keys.contains(&item.candidate.track.canonical_key)
+                    && item.candidate.playable
+            })
+            .take(budget)
+            .map(|item| item.candidate)
+            .collect();
+        let request_count = candidates.len();
+        let timeout = std::time::Duration::from_millis(timeout_ms.max(100));
+
+        for batch in candidates.chunks(CANDIDATE_GENRE_LOOKUP_CONCURRENCY) {
+            if cancel.load(std::sync::atomic::Ordering::Acquire) {
+                break;
+            }
+            let mut tasks = tokio::task::JoinSet::new();
+            for candidate in batch {
+                let enricher = enricher.clone();
+                let provider = Arc::clone(&provider);
+                let cancel = Arc::clone(cancel);
+                let track = candidate.track.clone();
+                let key = track.canonical_key.clone();
+                tasks.spawn(async move {
+                    let result = tokio::time::timeout(
+                        timeout,
+                        enricher.resolve(
+                            provider.as_ref(),
+                            track.primary_artist_name(),
+                            &track.title,
+                            track.duration_ms,
+                            track.genre_source.as_deref(),
+                            &track.genres,
+                            &track.tags,
+                            None,
+                            &cancel,
+                        ),
+                    )
+                    .await;
+                    (key, result)
+                });
+            }
+            while let Some(joined) = tasks.join_next().await {
+                match joined {
+                    Ok((key, Ok(resolved))) if !resolved.genres.is_empty() => {
+                        if let Some(candidate) = pool
+                            .items
+                            .iter_mut()
+                            .find(|candidate| candidate.track.canonical_key == key)
+                        {
+                            apply_resolved_metadata(&mut candidate.track, &resolved);
+                        }
+                    }
+                    Ok((_, Err(error))) => {
+                        tracing::debug!(%error, "candidate genre enrichment timed out");
+                    }
+                    Ok(_) => {}
+                    Err(error) if error.is_cancelled() => {}
+                    Err(error) => {
+                        tracing::warn!(%error, "candidate genre enrichment task failed");
+                    }
+                }
+            }
+        }
+        request_count
+    }
+
     fn refresh_buffer_locked(
         &self,
         g: &mut WaveInner,
@@ -888,40 +1127,7 @@ impl WaveController {
         // Rank against the current anchor genres. This is the existing
         // `GenreScorer`, fed with the freshly enriched seed context; no second
         // genre ranker is introduced here.
-        let anchor_track_id = g
-            .seed
-            .track
-            .as_ref()
-            .map(|track| track.provider_track_id.clone());
-        let anchor_provider = anchor_track_id
-            .as_deref()
-            .map(crate::recommendations::models::provider_for_track_id)
-            .unwrap_or("local");
-        let anchor_artist_refs = g
-            .seed
-            .artist_ids
-            .iter()
-            .map(|artist_id| {
-                crate::recommendations::models::ExternalRef::new(anchor_provider, artist_id)
-            })
-            .collect();
-        let anchor_artist_ids = g
-            .seed
-            .artist_ids
-            .iter()
-            .map(|artist_id| format!("bzd:artist:{anchor_provider}:{artist_id}"))
-            .collect();
-        let mut ranking_ctx = RankingContext {
-            seed_genres: if g.seed.genres.is_empty() {
-                g.seed.genre.iter().cloned().collect()
-            } else {
-                g.seed.genres.clone()
-            },
-            anchor_track_id,
-            anchor_artist_ids,
-            anchor_artist_refs,
-            ..RankingContext::default()
-        };
+        let mut ranking_ctx = ranking_context_for_seed(&g.seed);
         let pool_size = g.pool.items.len();
         let mut rankable_pool = g.pool.clone();
         let mut cooldown_count = 0;

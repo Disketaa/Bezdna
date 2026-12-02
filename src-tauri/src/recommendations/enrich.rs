@@ -17,6 +17,7 @@ use crate::recommendations::types::RecommendationProvider;
 
 const POSITIVE_TTL_SECS: i64 = 60 * 60 * 24 * 30; // 30 days
 const NEGATIVE_TTL_SECS: i64 = 60 * 60 * 12; // 12 hours
+const CACHE_VERSION: &str = "genre-v5";
 
 type InflightMap = Arc<Mutex<HashMap<String, Arc<AsyncMutex<()>>>>>;
 
@@ -56,6 +57,33 @@ impl GenreEnricher {
         }
     }
 
+    pub fn cached(
+        &self,
+        provider: &str,
+        artist: &str,
+        title: &str,
+        duration_ms: Option<u64>,
+        existing_source: Option<&str>,
+        existing_genres: &[String],
+        existing_tags: &[String],
+        recording_mbid: Option<&str>,
+    ) -> Option<ResolvedGenre> {
+        let key = cache_key(provider, artist, title, duration_ms, recording_mbid);
+        self.get_cached(&key).or_else(|| {
+            let recording_mbid = recording_mbid?;
+            let legacy_key = legacy_cache_key(
+                artist,
+                title,
+                duration_ms,
+                existing_source,
+                existing_genres,
+                existing_tags,
+                recording_mbid,
+            )?;
+            self.get_cached(&legacy_key)
+        })
+    }
+
     /// Resolve genre metadata for a track. Never blocks playback: callers should
     /// invoke this in a spawned task and apply the result when it arrives.
     #[allow(clippy::too_many_arguments)]
@@ -74,24 +102,18 @@ impl GenreEnricher {
         if artist.trim().is_empty() || title.trim().is_empty() {
             return ResolvedGenre::unknown(existing_tags.to_vec());
         }
-        if recording_mbid.is_none_or(|id| id.trim().is_empty()) {
-            return self.fallback(existing_genres, existing_tags, existing_source, None);
-        }
-        // Include source inputs and full version text; old name-only cache entries are unsafe.
-        let key = format!(
-            "genre-v4:{}",
-            serde_json::json!([
-                artist,
-                title,
-                duration_ms,
-                existing_source,
-                recording_mbid,
-                existing_genres,
-                existing_tags
-            ])
-        );
+        let key = cache_key(provider.name(), artist, title, duration_ms, recording_mbid);
 
-        if let Some(cached) = self.get_cached(&key) {
+        if let Some(cached) = self.cached(
+            provider.name(),
+            artist,
+            title,
+            duration_ms,
+            existing_source,
+            existing_genres,
+            existing_tags,
+            recording_mbid,
+        ) {
             return cached;
         }
 
@@ -107,7 +129,16 @@ impl GenreEnricher {
         };
         let _permit = inflight_guard.lock.lock().await;
 
-        if let Some(cached) = self.get_cached(&key) {
+        if let Some(cached) = self.cached(
+            provider.name(),
+            artist,
+            title,
+            duration_ms,
+            existing_source,
+            existing_genres,
+            existing_tags,
+            recording_mbid,
+        ) {
             return cached;
         }
 
@@ -157,46 +188,82 @@ impl GenreEnricher {
         let mut tags = existing_tags.to_vec();
         let mut lookup_succeeded = false;
 
-        let lookup = if let Some(mbid) = recording_mbid.filter(|id| !id.trim().is_empty()) {
-            provider
+        let mut provider_meta: Option<(Option<String>, Vec<String>, String, Option<u64>)> = None;
+        if let Some(mbid) = recording_mbid.filter(|id| !id.trim().is_empty()) {
+            match provider
                 .recording_metadata_batch(&[mbid.to_string()], cancel)
                 .await
-        } else {
-            Ok(Vec::new())
-        };
-        match lookup {
-            Ok(rows) => {
-                lookup_succeeded = true;
-                if let Some(meta) = rows
-                    .into_iter()
-                    .find(|row| row.recording_mbid.as_deref() == recording_mbid)
-                {
-                    if !crate::recommendations::matching::durations_compatible(
-                        duration_ms,
-                        meta.duration_ms,
-                    ) {
-                        return (
-                            self.fallback(existing_genres, existing_tags, existing_source, None),
-                            true,
-                        );
-                    }
-                    let normalized = normalize_genres(meta.tags.iter().cloned());
-                    if !normalized.is_empty() {
-                        // Recording-level metadata outranks uploader tags.
-                        genres = normalized;
-                        source = provider.name().to_string();
-                        confidence = Some(0.8);
-                    }
-                    if resolved_mbid.is_none() {
-                        resolved_mbid = meta.recording_mbid;
-                    }
-                    if tags.is_empty() {
-                        tags = meta.tags;
-                    }
+            {
+                Ok(rows) => {
+                    lookup_succeeded = true;
+                    provider_meta = rows
+                        .into_iter()
+                        .find(|row| {
+                            row.recording_mbid.as_deref() == Some(mbid)
+                                && crate::recommendations::types::recording_identity_matches(
+                                    artist,
+                                    title,
+                                    &row.artist,
+                                    &row.title,
+                                )
+                                && duration_is_verified(duration_ms, row.duration_ms)
+                        })
+                        .map(|meta| {
+                            (
+                                meta.recording_mbid,
+                                meta.tags,
+                                provider.name().to_string(),
+                                meta.duration_ms,
+                            )
+                        });
+                }
+                Err(err) => {
+                    tracing::debug!(error = %err, artist, title, "recording metadata lookup failed");
                 }
             }
-            Err(err) => {
-                tracing::debug!(error = %err, artist, title, "genre metadata lookup failed");
+        }
+
+        if provider_meta
+            .as_ref()
+            .map_or(true, |meta| normalize_genres(meta.1.iter().cloned()).is_empty())
+        {
+            match provider.genre_metadata(artist, title, duration_ms, cancel).await {
+                Ok(meta) => {
+                    lookup_succeeded = true;
+                    provider_meta = meta
+                        .filter(|meta| {
+                            let identity_ok = recording_mbid
+                                .filter(|id| !id.trim().is_empty())
+                                .map_or(true, |id| meta.recording_mbid.as_deref() == Some(id));
+                            identity_ok && duration_is_verified(duration_ms, meta.duration_ms)
+                        })
+                        .map(|meta| {
+                            (
+                                meta.recording_mbid,
+                                meta.tags,
+                                meta.source.to_string(),
+                                meta.duration_ms,
+                            )
+                        });
+                }
+                Err(err) => {
+                    tracing::debug!(error = %err, artist, title, "genre metadata lookup failed");
+                }
+            }
+        }
+
+        if let Some((meta_mbid, meta_tags, meta_source, _)) = provider_meta {
+            let normalized = normalize_genres(meta_tags.iter().cloned());
+            if !normalized.is_empty() {
+                genres = normalized;
+                source = meta_source;
+                confidence = Some(0.8);
+            }
+            if resolved_mbid.is_none() {
+                resolved_mbid = meta_mbid;
+            }
+            if tags.is_empty() {
+                tags = meta_tags;
             }
         }
 
@@ -322,6 +389,52 @@ impl GenreEnricher {
             )?;
             Ok(())
         });
+    }
+}
+
+fn cache_key(
+    provider: &str,
+    artist: &str,
+    title: &str,
+    duration_ms: Option<u64>,
+    recording_mbid: Option<&str>,
+) -> String {
+    format!(
+        "{CACHE_VERSION}:{}",
+        serde_json::json!([provider, artist, title, duration_ms, recording_mbid])
+    )
+}
+
+fn legacy_cache_key(
+    artist: &str,
+    title: &str,
+    duration_ms: Option<u64>,
+    existing_source: Option<&str>,
+    existing_genres: &[String],
+    existing_tags: &[String],
+    recording_mbid: &str,
+) -> Option<String> {
+    if recording_mbid.trim().is_empty() {
+        return None;
+    }
+    Some(format!(
+        "genre-v4:{}",
+        serde_json::json!([
+            artist,
+            title,
+            duration_ms,
+            existing_source,
+            recording_mbid,
+            existing_genres,
+            existing_tags
+        ])
+    ))
+}
+
+fn duration_is_verified(expected: Option<u64>, actual: Option<u64>) -> bool {
+    match (expected.filter(|&duration| duration > 0), actual.filter(|&duration| duration > 0)) {
+        (Some(_), None) => false,
+        (expected, actual) => crate::recommendations::matching::durations_compatible(expected, actual),
     }
 }
 
@@ -505,6 +618,7 @@ mod tests {
             &self,
             _a: &str,
             _t: &str,
+            _duration_ms: Option<u64>,
             _x: &Arc<AtomicBool>,
         ) -> Result<Option<ProviderGenreMeta>, crate::error::AppError> {
             if self.fail {
@@ -520,6 +634,7 @@ mod tests {
     fn meta(tags: &[&str]) -> ProviderGenreMeta {
         ProviderGenreMeta {
             recording_mbid: Some("mbid-1".to_string()),
+            duration_ms: Some(192_000),
             tags: tags.iter().map(|s| s.to_string()).collect(),
             source: "musicbrainz",
         }

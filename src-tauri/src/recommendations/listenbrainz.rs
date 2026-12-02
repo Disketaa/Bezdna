@@ -15,7 +15,7 @@ use crate::recommendations::cache::{parse_cache_control_ttl, ResponseCache};
 use crate::recommendations::types::{
     LbRadioMode, ProviderArtistRadioItem, ProviderArtistSim, ProviderGenreMeta, ProviderPopularity,
     ProviderRecordingMeta, ProviderRecordingSim, ProviderTagRecording, ProviderTagSim,
-    RecommendationProvider,
+    RecommendationProvider, recording_identity_matches,
 };
 
 const USER_AGENT: &str = concat!(
@@ -166,6 +166,7 @@ impl ListenBrainzClient {
         Option<String>,
         String,
         String,
+        Option<u64>,
         Vec<String>,
         &'static str,
     )> {
@@ -211,6 +212,11 @@ impl ListenBrainzClient {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string();
+        let duration_ms = val
+            .get("recording_length")
+            .or_else(|| val.get("duration_ms"))
+            .and_then(serde_json::Value::as_u64)
+            .filter(|&duration| duration > 0);
 
         if !recording_identity_matches(artist, title, &resolved_artist, &resolved_title) {
             return None;
@@ -245,6 +251,7 @@ impl ListenBrainzClient {
             artist_mbid,
             resolved_artist,
             resolved_title,
+            duration_ms,
             tags,
             tag_source,
         ))
@@ -838,7 +845,7 @@ impl RecommendationProvider for ListenBrainzClient {
         cancel: &Arc<AtomicBool>,
     ) -> Result<Option<ProviderRecordingMeta>, AppError> {
         // Prefer ListenBrainz metadata/lookup when optional user token is available
-        if let Some((Some(rec_mbid), art_mbid, art, tit, _, _)) =
+        if let Some((Some(rec_mbid), art_mbid, art, tit, _, _, _)) =
             self.lookup_lb_metadata(artist, title, false, cancel).await
         {
             return Ok(Some(ProviderRecordingMeta {
@@ -991,39 +998,45 @@ impl RecommendationProvider for ListenBrainzClient {
         &self,
         artist: &str,
         title: &str,
+        duration_ms: Option<u64>,
         cancel: &Arc<AtomicBool>,
     ) -> Result<Option<ProviderGenreMeta>, AppError> {
-        // 1. ListenBrainz metadata lookup (recording-level tags). Requires token.
+        // Resolve through ListenBrainz when available, but verify the recording
+        // against MusicBrainz before accepting tags for a duration-qualified track.
         let mut known_mbid: Option<String> = None;
-        if let Some((rec_mbid, _, _, _, tags, source)) =
+        let mut lb_tags = Vec::new();
+        let mut lb_source = "listenbrainz";
+        if let Some((rec_mbid, _, _, _, lb_duration, tags, source)) =
             self.lookup_lb_metadata(artist, title, true, cancel).await
         {
-            if !tags.is_empty() {
-                return Ok(Some(ProviderGenreMeta {
-                    recording_mbid: rec_mbid,
-                    tags,
-                    source,
-                }));
+            if let Some(id) = rec_mbid {
+                known_mbid = Some(id);
+                if tags_have_compatible_duration(duration_ms, lb_duration) {
+                    if !tags.is_empty() {
+                        return Ok(Some(ProviderGenreMeta {
+                            recording_mbid: known_mbid,
+                            duration_ms: lb_duration,
+                            tags,
+                            source,
+                        }));
+                    }
+                    lb_tags = tags;
+                    lb_source = source;
+                }
             }
-            known_mbid = rec_mbid;
         }
 
-        // 2. MusicBrainz fallback: use known recording MBID if available, else search.
+        // MusicBrainz fallback: use the resolved MBID or search by identity.
         let rec_id = match known_mbid {
             Some(id) => id,
             None => {
                 let parsed = self
-                    .search_mb_recordings(artist, title, "1", cancel)
+                    .search_mb_recordings(artist, title, "5", cancel)
                     .await?;
                 let Some(rec) = parsed.recordings.into_iter().find(|r| {
-                    r.artist_credit.first().is_some_and(|credit| {
-                        let name = if credit.name.is_empty() {
-                            &credit.artist.name
-                        } else {
-                            &credit.name
-                        };
-                        recording_identity_matches(artist, title, name, &r.title)
-                    })
+                    recording_artist_name(r)
+                        .is_some_and(|name| recording_identity_matches(artist, title, name, &r.title))
+                        && tags_have_compatible_duration(duration_ms, r.length)
                 }) else {
                     return Ok(None);
                 };
@@ -1052,8 +1065,38 @@ impl RecommendationProvider for ListenBrainzClient {
             )
             .await?;
 
+        let actual_title = lookup_val
+            .get("title")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        let actual_artist = lookup_val
+            .get("artist-credit")
+            .and_then(serde_json::Value::as_array)
+            .and_then(|credits| credits.first())
+            .and_then(|credit| {
+                credit
+                    .get("name")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|name| !name.is_empty())
+                    .or_else(|| credit.get("artist")?.get("name")?.as_str())
+            })
+            .unwrap_or("");
+        let actual_duration = lookup_val
+            .get("length")
+            .and_then(serde_json::Value::as_u64)
+            .filter(|&duration| duration > 0);
+        if !recording_identity_matches(artist, title, actual_artist, actual_title)
+            || !tags_have_compatible_duration(duration_ms, actual_duration)
+        {
+            return Ok(None);
+        }
+
         let mut tags = extract_mb_genres_and_tags(&lookup_val);
         let mut source = "musicbrainz";
+        if !lb_tags.is_empty() {
+            tags = lb_tags;
+            source = lb_source;
+        }
         let artist_mbid = lookup_val
             .get("artist-credit")
             .and_then(|v| v.as_array())
@@ -1093,6 +1136,7 @@ impl RecommendationProvider for ListenBrainzClient {
 
         Ok(Some(ProviderGenreMeta {
             recording_mbid: Some(rec_id),
+            duration_ms: actual_duration,
             tags,
             source,
         }))
@@ -1113,22 +1157,20 @@ fn extract_mb_genres_and_tags(val: &Value) -> Vec<String> {
     tags
 }
 
-fn recording_identity_matches(
-    artist: &str,
-    title: &str,
-    actual_artist: &str,
-    actual_title: &str,
-) -> bool {
-    use crate::recommendations::types::{normalize_artist, normalize_title, VersionFlags};
-    let expected_flags = VersionFlags::from_text(title);
-    let actual_flags = VersionFlags::from_text(actual_title);
-    !artist.trim().is_empty()
-        && !title.trim().is_empty()
-        && !actual_artist.trim().is_empty()
-        && !actual_title.trim().is_empty()
-        && expected_flags == actual_flags
-        && normalize_artist(artist) == normalize_artist(actual_artist)
-        && normalize_title(title) == normalize_title(actual_title)
+fn tags_have_compatible_duration(expected: Option<u64>, actual: Option<u64>) -> bool {
+    match (expected.filter(|&duration| duration > 0), actual.filter(|&duration| duration > 0)) {
+        (Some(_), None) => false,
+        (expected, actual) => crate::recommendations::matching::durations_compatible(expected, actual),
+    }
+}
+
+fn recording_artist_name(recording: &MbRecordingItem) -> Option<&str> {
+    let credit = recording.artist_credit.first()?;
+    if credit.name.is_empty() {
+        Some(&credit.artist.name)
+    } else {
+        Some(&credit.name)
+    }
 }
 
 fn push_unique(list: &mut Vec<String>, value: &str) {
@@ -1496,7 +1538,7 @@ mod tests {
 
         let meta1 = pool
             .runtime()
-            .block_on(client.genre_metadata("Artist 1", "Track 1", &cancel))
+            .block_on(client.genre_metadata("Artist 1", "Track 1", None, &cancel))
             .unwrap()
             .unwrap();
         assert_eq!(meta1.source, "musicbrainz_artist");
@@ -1507,7 +1549,7 @@ mod tests {
 
         let meta2 = pool
             .runtime()
-            .block_on(client.genre_metadata("Artist 2", "Track 2", &cancel))
+            .block_on(client.genre_metadata("Artist 2", "Track 2", None, &cancel))
             .unwrap()
             .unwrap();
         assert_eq!(meta2.tags, vec!["breakcore".to_string()]);
@@ -1532,7 +1574,7 @@ mod tests {
         for _ in 0..2 {
             let result = pool
                 .runtime()
-                .block_on(client.genre_metadata("Portishead", "Glory Box", &cancel))
+                .block_on(client.genre_metadata("Portishead", "Glory Box", None, &cancel))
                 .unwrap()
                 .unwrap();
             assert_eq!(result.tags, vec!["trip hop"]);
