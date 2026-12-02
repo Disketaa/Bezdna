@@ -241,6 +241,7 @@ pub fn run() {
             commands::feedback_record_listen,
             commands::track_explicit_state,
             commands::enrich_track_genre,
+            commands::wave_anchor_revision,
             commands::recommendation_settings_get,
             commands::recommendation_data_clear,
             commands::recommendation_set_token,

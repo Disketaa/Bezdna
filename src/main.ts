@@ -575,24 +575,32 @@ if (app) {
     genreTimer = window.setTimeout(() => {
       genreTimer = null;
       if (requestId !== coverRequestId) return;
+      const requestTrackId = track.id;
+      const requestPlaybackId = currentPlaybackId;
       void player
-        .enrichTrackGenre({
-          artist: track.artist,
-          title: track.title,
-          genres: track.genres ?? [],
-          tags: track.tags ?? rItem?.tags ?? [],
-          recordingMbid: track.recording_mbid ?? rItem?.recording_mbid ?? null,
-        })
+        .waveAnchorRevision()
+        .catch(() => undefined)
+        .then((revision) =>
+          player.enrichTrackGenre({
+            artist: track.artist,
+            title: track.title,
+            genres: track.genres ?? [],
+            tags: track.tags ?? rItem?.tags ?? [],
+            recordingMbid: track.recording_mbid ?? rItem?.recording_mbid ?? null,
+            trackId: requestTrackId,
+            playbackId: requestPlaybackId,
+            revision,
+          }),
+        )
         .then((resolved) => {
-          let genresChanged = false;
+          // The backend applies the result to the Wave context only when the
+          // anchor revision and playback still match. Here we only refresh the
+          // local track used for display and future listening events.
           if (resolved.genres.length > 0) {
-            if (resolved.genres.join("\0") !== (track.genres ?? []).join("\0")) {
-              genresChanged = true;
-              track.genre_source = resolved.source;
-              track.genre_source_level = undefined;
-              track.genre_confidence = resolved.confidence ?? undefined;
-            }
             track.genres = resolved.genres;
+            track.genre_source = resolved.source;
+            track.genre_source_level = undefined;
+            track.genre_confidence = resolved.confidence ?? undefined;
           }
           if (resolved.tags.length > 0 && (!track.tags || track.tags.length === 0)) {
             track.tags = resolved.tags;
@@ -602,22 +610,6 @@ if (app) {
           }
           if (requestId === coverRequestId && currentTrack?.id === track.id) {
             cover.setAttribute("genre", resolved.genres[0] || track.genres?.[0] || t("music"));
-            if (genresChanged && waveEnabled && !track.wave_generated && nextIndex(false) < 0) {
-              setManualWaveSeed(track, false);
-              const currentId = entryIdAt(queueIndex);
-              if (currentId) {
-                void queueExecutor
-                  .execute(selectAndDiscardFutureWave(currentId))
-                  .then((confirmed) => {
-                    applyConfirmedState(confirmed);
-                    syncStreamQueue();
-                    prepareWaveTrack(false, true);
-                  })
-                  .catch((error) => console.error("discard future wave failed", error));
-              } else {
-                prepareWaveTrack(false, true);
-              }
-            }
           }
         })
         .catch(() => {});

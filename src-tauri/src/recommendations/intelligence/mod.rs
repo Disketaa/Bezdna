@@ -356,6 +356,12 @@ impl ListeningIntelligenceEngine {
         accept
     }
 
+    /// Applies genre evidence from asynchronous metadata enrichment without
+    /// creating a listening event or touching track/artist affinity.
+    pub fn apply_genre_evidence(&mut self, genres: &[String], weight: f64, now: i64) {
+        self.timescales.apply_genre_evidence(genres, weight, now);
+    }
+
     pub fn recalculate_decay(&mut self, now: i64) {
         self.timescales.recalculate_decay(now);
         self.artists.refresh_affinities(&self.timescales, now);

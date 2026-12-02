@@ -112,32 +112,43 @@ npm run build
 
 ---
 
-## Этап 2 — Асинхронное обогащение метаданных (Задача 2) + Tests B, C
+## ✅ Этап 2 — Асинхронное обогащение метаданных (Задача 2) + Tests B, C — ВЫПОЛНЕНО
 
-**Файлы:** `src/main.ts`, `src-tauri/src/recommendations/enrich.rs`, `engine.rs`, `commands.rs`, `wave/controller.rs`, `wave/state.rs`
+**Файлы:** `src/main.ts`, `src/core/ipc.ts`, `src-tauri/src/recommendations/engine.rs`, `commands.rs`, `wave/controller.rs`, `wave/mod.rs`, `intelligence/mod.rs`, `intelligence/timescale.rs`, `lib.rs`
 
-- [ ] Воспроизведение по-прежнему не блокируется на enrichment.
-- [ ] После `GenreEnricher::resolve` пробрасывать в backend не только жанры, но и:
-  - [ ] `track_id` исходного запроса;
-  - [ ] `playback_id` исходного запроса;
-  - [ ] `revision` актуального Anchor/seed (для проверки актуальности).
-- [ ] Добавить backend-команду/метод применения результата:
-  - [ ] всегда писать в `genre_cache` (уже есть);
-  - [ ] проверить актуальность `track_id` + `playback_id` + `revision`;
-  - [ ] обновить метаданные трека в Candidate Pool / текущем треке;
-  - [ ] обновить Seed Context **только** если результат относится к актуальному seed;
-  - [ ] обновить профиль **без** нового события прослушивания;
-  - [ ] переранжировать оставшийся Candidate Pool;
-  - [ ] при необходимости заменить будущие Wave-треки (не текущий).
-- [ ] Если enrichment опоздал (пользователь уже переключился): сохранить в кеш, но не менять текущий контекст.
-- [ ] Не создавать `ListeningEvent` только ради жанра.
-- [ ] Убрать/скорректировать текущую ветку в `main.ts`, где поздний жанр вызывает `setManualWaveSeed` и сброс будущей очереди.
-- [ ] Тесты:
-  - [ ] **Test B:** буфер формируется до enrichment; после жанра Anchor обновляется, будущие рекомендации переранжируются.
-  - [ ] **Test C:** переключение Breakcore → Ambient до завершения enrichment; поздний результат не меняет новый Anchor.
-- [ ] Добавить тесты B/C; запуск — в этапе 10.
+- [x] Воспроизведение по-прежнему не блокируется на enrichment.
+- [x] После `GenreEnricher::resolve` в backend пробрасываются:
+  - [x] `track_id` исходного запроса;
+  - [x] `playback_id` исходного запроса;
+  - [x] `revision` актуального Anchor/seed (для проверки актуальности).
+- [x] Добавлен backend-метод применения результата `WaveController::apply_enrichment`:
+  - [x] всегда писать в `genre_cache` (существующий `GenreEnricher`);
+  - [x] проверять актуальность `revision` + `playback_id`;
+  - [x] обновлять метаданные трека в Candidate Pool и в элементах очереди (по provider id, чтобы не терять ремиксы);
+  - [x] обновлять Seed Context **только** если результат относится к актуальному seed;
+  - [x] обновлять профиль **без** нового события прослушивания (`apply_genre_evidence`, только genre-timescales);
+  - [x] переранжировать оставшийся Candidate Pool (существующий `GenreScorer` получает `seed_genres`);
+  - [x] при необходимости заменять только unpinned future Wave-треки (текущий, manual и pinned не трогаются).
+- [x] Если enrichment опоздал: результат остаётся в кеше, контекст не меняется (`stale = true`).
+- [x] `ListeningEvent` ради жанра не создаётся.
+- [x] Из `main.ts` убрана ветка, где поздний жанр вызывал `setManualWaveSeed` и сброс будущей очереди.
+- [x] `set_seed_context` при повторном выборе того же трека сохраняет уже обогащённые жанры.
+- [x] Добавлены `wave_anchor_revision` (команда + IPC) и `anchor_revision` в контроллере.
+- [x] Тесты:
+  - [x] **Test B** `enrichment_updates_seed_and_replaces_future_buffer`.
+  - [x] **Test C** `stale_enrichment_does_not_rewrite_new_anchor`.
+- [x] Запуск тестов B/C отложен до этапа 10 (по решению «тесты в конце»).
+- [x] `cargo check --all-targets` — чисто.
+- [x] `npm run typecheck` — чисто.
 
-**Готово когда:** поздний жанр применяется к актуальному seed и не ломает контекст при переключении.
+**Заметки:**
+- Freshness: `revision` сверяется с `anchor_revision`, `playback_id` — с последним записанным playback. Если playback ещё не записан, решает только revision (чтобы не терять легитимный результат).
+- `anchor_revision` увеличивается только при смене seed (`set_seed_context`, `enable_with_seed`, смена legacy seed в `refill_if_needed`) и не увеличивается при enrichment — это дополнение того же контекста.
+- Вес жанрового свидетельства из enrichment — `0.25`, только long/short-term genres; track/artist affinity не трогаются, чтобы не задвоить прослушивание.
+- `refresh_buffer_locked` теперь передаёт `g.seed.genres` в существующий `RankingContext`, поэтому обновлённый Anchor реально влияет на переранжирование.
+- Поиск трека в пуле/очереди идёт по `external_refs.external_id` (полный provider id), а не только по canonical key — иначе ремиксы с суффиксом `::remix` не обновились бы.
+
+**Готово когда:** поздний жанр применяется к актуальному seed и не ломает контекст при переключении. ✅ (проверка тестами — этап 10)
 
 ---
 
@@ -416,6 +427,23 @@ npm run build
 
 **Дальше:** этап 2 — асинхронное обогащение метаданных.
 
+### 2026-12-02 — Этап 2: асинхронное обогащение метаданных
+
+**Изменено:** `src/main.ts`, `src/core/ipc.ts`, `src-tauri/src/recommendations/engine.rs`, `src-tauri/src/commands.rs`, `src-tauri/src/lib.rs`, `src-tauri/src/recommendations/wave/{controller,mod}.rs`, `src-tauri/src/recommendations/intelligence/{mod,timescale}.rs`
+
+- `enrich_track_genre` принимает `track_id`, `playback_id`, `revision`; добавлена команда `wave_anchor_revision`.
+- `WaveController::apply_enrichment` проверяет revision/playback, обновляет seed/pool/queue, применяет genre-evidence в профиль, переранжирует пул и заменяет только unpinned future Wave.
+- `main.ts` больше не вызывает `setManualWaveSeed` и не сбрасывает очередь после позднего жанра — контекст обновляет backend.
+- `set_seed_context` сохраняет обогащённые жанры при повторной передаче того же трека.
+- `refresh_buffer_locked` передаёт `seed_genres` в существующий `RankingContext`.
+- Добавлены Test B/C.
+
+**Проверки:** `cargo check --all-targets` — чисто; `npm run typecheck` — чисто. Тесты B/C не запускались (перенесены на этап 10).
+
+**Заметки:** freshness-проверка revision + playback_id; вес enrichment-жанра 0.25; track/artist affinity не меняются; матчинг по provider id, чтобы обновлять ремиксы.
+
+**Дальше:** этап 3 — Session Anchor.
+
 ---
 
 ## Статус
@@ -424,7 +452,7 @@ npm run build
 |---|---|
 | 0 Baseline | ⏸ отложено (снимок «до» — git `HEAD 1076895`) |
 | 1 Genre normalization | ✅ готово (2026-12-02) |
-| 2 Async enrichment | ⬜ не начат |
+| 2 Async enrichment | ✅ готово (2026-12-02, тесты B/C ждут этапа 10) |
 | 3 Session Anchor | ⬜ не начат |
 | 4 GenreMatch | ⬜ не начат |
 | 5 Anchor Relevance | ⬜ не начат |

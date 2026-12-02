@@ -1259,6 +1259,11 @@ impl RecommendationEngine {
     /// Asynchronously resolve genre metadata for a single track. Never blocks
     /// playback; the frontend calls this for the current and upcoming tracks and
     /// applies the result when it arrives. Results are cached in SQLite.
+    ///
+    /// `track_id`, `playback_id` and `revision` identify the context that
+    /// requested the lookup. They are forwarded to the Wave controller so a
+    /// late result is applied only to the context it actually belongs to.
+    #[allow(clippy::too_many_arguments)]
     pub async fn enrich_track(
         &self,
         artist: &str,
@@ -1266,10 +1271,14 @@ impl RecommendationEngine {
         existing_genres: Vec<String>,
         existing_tags: Vec<String>,
         recording_mbid: Option<String>,
+        track_id: Option<String>,
+        playback_id: Option<String>,
+        revision: Option<u64>,
     ) -> ResolvedGenre {
         let provider = Arc::clone(&self.provider.read().expect("provider lock"));
         let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        self.enricher
+        let resolved = self
+            .enricher
             .resolve(
                 provider.as_ref(),
                 artist,
@@ -1279,7 +1288,19 @@ impl RecommendationEngine {
                 recording_mbid.as_deref(),
                 &cancel,
             )
-            .await
+            .await;
+        self.wave.apply_enrichment(
+            &crate::recommendations::wave::EnrichmentContext {
+                track_id,
+                playback_id,
+                revision,
+            },
+            artist,
+            title,
+            &resolved,
+            now_epoch(),
+        );
+        resolved
     }
 }
 

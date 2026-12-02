@@ -251,6 +251,33 @@ impl MultiTimescaleProfile {
         );
     }
 
+    /// Applies genre evidence discovered asynchronously (for example by
+    /// metadata enrichment) without creating a listening event. Only the
+    /// genre timescales are touched: track and artist affinity stay driven by
+    /// real playback, so enrichment cannot double-count a listen.
+    pub fn apply_genre_evidence(&mut self, genres: &[String], weight: f64, now: i64) {
+        if genres.is_empty() || weight <= 0.0 {
+            return;
+        }
+        let lt_hl = self.long_term_half_life_secs();
+        let lt_win = Some(self.long_term_window_secs());
+        let st_hl = self.short_term_half_life_secs();
+        let st_win = Some(self.short_term_window_secs());
+        let share = weight / genres.len() as f64;
+        for genre in genres {
+            self.long_term
+                .genres
+                .entry(genre.clone())
+                .or_default()
+                .apply(share, now, lt_hl, lt_win);
+            self.short_term
+                .genres
+                .entry(genre.clone())
+                .or_default()
+                .apply(share, now, st_hl, st_win);
+        }
+    }
+
     pub fn recalculate_decay(&mut self, now: i64) {
         self.long_term.recalculate_decay(
             now,

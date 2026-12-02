@@ -294,6 +294,7 @@ export const player = {
     invoke<void>("wave_playback_start", { track, playbackId, recommended: Boolean(track.wave_generated) }),
   waveDisable: () => invoke<WaveState>("wave_disable"),
   waveGetState: () => invoke<WaveState>("wave_get_state"),
+  waveAnchorRevision: () => invoke<number>("wave_anchor_revision"),
   waveExportTrace: () => invoke<string>("wave_export_trace"),
   waveTakeTrack: (queuedTracks: Track[]) => invoke<Track | null>("wave_take_track", { queuedTracks }),
   waveRecordBuffered: (track: Track, entryId: string) => invoke<void>("wave_record_buffered", { track, entryId }),
@@ -343,6 +344,9 @@ export const player = {
     genres?: string[];
     tags?: string[];
     recordingMbid?: string | null;
+    trackId?: string;
+    playbackId?: string | null;
+    revision?: number;
   }) => invoke<ResolvedGenre>("enrich_track_genre", params),
 
   getRecommendationSettings: () =>

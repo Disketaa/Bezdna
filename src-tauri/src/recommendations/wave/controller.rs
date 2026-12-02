@@ -10,6 +10,7 @@ use crate::recommendations::candidates::expansion::ArtistExpansionConfig;
 use crate::recommendations::candidates::pool::CandidatePool;
 use crate::recommendations::candidates::{CandidateEngine, SchedulerConfig};
 use crate::recommendations::discovery::{DiscoveryConfig, DiscoveryEngine, FamiliarityCategory};
+use crate::recommendations::enrich::ResolvedGenre;
 use crate::recommendations::fatigue::config::FatigueConfig;
 use crate::recommendations::fatigue::diagnostics::PoolReplenishStatus;
 use crate::recommendations::fatigue::{ExposureKind, FatigueEngine};
@@ -20,6 +21,7 @@ use crate::recommendations::ranking::{BezdnaRankingEngine, RankingContext, Ranki
 use crate::recommendations::trace::{
     self, GenerationId, TraceDetail, TraceEvent, TraceOutcome, TraceStage,
 };
+use crate::recommendations::types::canonical_track_key;
 use crate::recommendations::wave::buffer::{QueueEntry, QueueItemOrigin, UnifiedQueue};
 use crate::recommendations::wave::config::WaveConfig;
 use crate::recommendations::wave::diagnostics::WaveDiagnostics;
@@ -28,6 +30,50 @@ use crate::recommendations::wave::lifecycle::WaveLifecycle;
 use crate::recommendations::wave::persistence::{WavePersistedState, WavePersistence};
 use crate::recommendations::wave::refill::execute_pool_refill;
 use crate::recommendations::wave::state::{RepeatMode, WaveSeedContext, WaveState};
+
+/// Small amount of genre affinity granted when metadata enrichment discovers
+/// genres for the current anchor. Deliberately weaker than a real listen so a
+/// lookup cannot outweigh playback behaviour.
+const ENRICHMENT_GENRE_WEIGHT: f64 = 0.25;
+
+/// Freshness token carried through an asynchronous genre lookup.
+///
+/// `revision` is the anchor revision captured before the lookup started and
+/// `playback_id` identifies the playback that requested it. Both are checked
+/// when the result comes back so a late lookup cannot rewrite a newer context.
+#[derive(Debug, Clone, Default)]
+pub struct EnrichmentContext {
+    pub track_id: Option<String>,
+    pub playback_id: Option<String>,
+    pub revision: Option<u64>,
+}
+
+/// What an enrichment result was allowed to change.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EnrichmentApplyResult {
+    pub stale: bool,
+    pub seed_updated: bool,
+    pub pool_updated: usize,
+    pub queue_updated: usize,
+    pub buffer_replaced: bool,
+}
+
+/// Writes resolved metadata onto a track without dropping existing tags.
+fn apply_resolved_metadata(
+    track: &mut crate::recommendations::models::TrackIdentity,
+    resolved: &ResolvedGenre,
+) {
+    if resolved.genres.is_empty() {
+        return;
+    }
+    track.genres = resolved.genres.clone();
+    if track.tags.is_empty() && !resolved.tags.is_empty() {
+        track.tags = resolved.tags.clone();
+    }
+    track.genre_source = Some(resolved.source.clone());
+    track.genre_source_level = None;
+    track.genre_confidence = resolved.confidence;
+}
 
 struct WaveInner {
     config: WaveConfig,
@@ -51,6 +97,11 @@ struct WaveInner {
     shown_keys: HashSet<String>,
     trace_generation: Option<GenerationId>,
     trace_ordinals: HashMap<String, u32>,
+    /// Incremented only when the explicit anchor changes. Used to discard
+    /// asynchronous results that belong to an older context.
+    anchor_revision: u64,
+    /// Playback that last reported a `PlaybackStart`/other event.
+    last_playback_id: Option<String>,
 }
 
 #[derive(Clone)]
@@ -122,6 +173,8 @@ impl WaveController {
                 shown_keys: HashSet::new(),
                 trace_generation: None,
                 trace_ordinals: HashMap::new(),
+                anchor_revision: 0,
+                last_playback_id: None,
             })),
             db,
             intelligence,
@@ -245,6 +298,15 @@ impl WaveController {
         self.inner.lock().expect("wave lock").seed.clone()
     }
 
+    /// Current anchor revision. Callers capture this before an asynchronous
+    /// lookup and pass it back so stale results can be ignored.
+    pub fn anchor_revision(&self) -> u64 {
+        self.inner
+            .lock()
+            .map(|g| g.anchor_revision)
+            .unwrap_or_default()
+    }
+
     pub fn export_trace_json(&self) -> Result<String, serde_json::Error> {
         self.trace.lock().expect("wave trace lock").export_json()
     }
@@ -285,11 +347,36 @@ impl WaveController {
     }
 
     /// Replace the current context. A changed context invalidates old recommendations.
+    ///
+    /// Re-selecting the same track keeps genres discovered by asynchronous
+    /// enrichment: the frontend often sends a seed built from a track object
+    /// that predates the lookup, and that must not erase richer metadata.
     pub fn set_seed_context(&self, seed: WaveSeedContext) {
         let mut g = self.inner.lock().expect("wave lock");
-        if g.seed != seed {
+        let mut next = seed;
+        if let (Some(previous), Some(incoming)) = (&g.seed.track, &next.track) {
+            if previous.provider_track_id == incoming.provider_track_id {
+                if next.genres.is_empty() {
+                    next.genres = g.seed.genres.clone();
+                }
+                if next.genre.is_none() {
+                    next.genre = g.seed.genre.clone();
+                }
+                if next.genre_source.is_none() {
+                    next.genre_source = g.seed.genre_source.clone();
+                }
+                if next.genre_source_level.is_none() {
+                    next.genre_source_level = g.seed.genre_source_level;
+                }
+                if next.genre_confidence.is_none() {
+                    next.genre_confidence = g.seed.genre_confidence;
+                }
+            }
+        }
+        if g.seed != next {
             self.invalidate_locked(&mut g);
-            g.seed = seed;
+            g.seed = next;
+            g.anchor_revision = g.anchor_revision.wrapping_add(1);
         }
     }
 
@@ -324,6 +411,7 @@ impl WaveController {
             let mut g = self.inner.lock().expect("wave lock");
             self.invalidate_locked(&mut g);
             g.seed = seed;
+            g.anchor_revision = g.anchor_revision.wrapping_add(1);
             let (gen_id, cancel) = g.lifecycle.begin_generation();
             g.trace_generation = Some(GenerationId::new());
             g.trace_ordinals.clear();
@@ -353,6 +441,7 @@ impl WaveController {
                 if g.seed != seed {
                     self.invalidate_locked(&mut g);
                     g.seed = seed;
+                    g.anchor_revision = g.anchor_revision.wrapping_add(1);
                 }
             }
             let effective_threshold = if g.last_refill_yield > 0 {
@@ -567,9 +656,14 @@ impl WaveController {
             return;
         }
 
-        let ranked = self
-            .ranking_engine
-            .rank(&g.pool, snap, &RankingContext::default());
+        // Rank against the current anchor genres. This is the existing
+        // `GenreScorer`, fed with the freshly enriched seed context; no second
+        // genre ranker is introduced here.
+        let ranking_ctx = RankingContext {
+            seed_genres: g.seed.genres.clone(),
+            ..RankingContext::default()
+        };
+        let ranked = self.ranking_engine.rank(&g.pool, snap, &ranking_ctx);
         let ranks: HashMap<_, _> = ranked
             .iter()
             .enumerate()
@@ -676,6 +770,140 @@ impl WaveController {
         g.pool
             .items
             .retain(|c| !chosen_keys.contains(&c.track.canonical_key));
+    }
+
+    /// Applies an asynchronous genre lookup to the current Wave context.
+    ///
+    /// The SQLite cache is already written by [`GenreEnricher`]; this method
+    /// only decides whether the result is still relevant. A stale result
+    /// (different anchor revision or playback) changes nothing. A fresh result
+    /// may update the seed context, pool/queue metadata, and the genre part of
+    /// the profile, then re-rank and replace only unpinned future Wave items.
+    pub fn apply_enrichment(
+        &self,
+        ctx: &EnrichmentContext,
+        artist: &str,
+        title: &str,
+        resolved: &ResolvedGenre,
+        now: i64,
+    ) -> EnrichmentApplyResult {
+        let mut result = EnrichmentApplyResult::default();
+        let canonical_key = canonical_track_key(artist, title);
+        let requested_track_id = ctx.track_id.as_deref();
+        // Prefer the provider id so remixes/versions (whose canonical key has a
+        // `::version` suffix) are still matched. Fall back to the canonical key
+        // when the caller did not supply an id.
+        let matches_requested_track =
+            |track: &crate::recommendations::models::TrackIdentity| match requested_track_id {
+                Some(id) => track
+                    .external_refs
+                    .iter()
+                    .any(|reference| reference.external_id == id),
+                None => track.canonical_key == canonical_key,
+            };
+
+        // Keep the same lock order as playback handling: intelligence, then wave.
+        let mut intel = self.intelligence.lock().expect("intel lock");
+        let mut g = self.inner.lock().expect("wave lock");
+
+        let revision_fresh = ctx
+            .revision
+            .map_or(true, |revision| revision == g.anchor_revision);
+        let playback_fresh = match (&ctx.playback_id, &g.last_playback_id) {
+            (Some(requested), Some(current)) => requested == current,
+            // If playback start was never recorded we fall back to the anchor
+            // revision check rather than rejecting a legitimate result.
+            _ => true,
+        };
+        if !revision_fresh || !playback_fresh {
+            result.stale = true;
+            return result;
+        }
+        if resolved.genres.is_empty() {
+            return result;
+        }
+
+        let is_seed = ctx.track_id.as_deref().is_some_and(|track_id| {
+            g.seed
+                .track
+                .as_ref()
+                .is_some_and(|seed| seed.provider_track_id == track_id)
+        });
+
+        if is_seed {
+            let previous = g.seed.genres.clone();
+            let newly_discovered: Vec<String> = resolved
+                .genres
+                .iter()
+                .filter(|genre| !previous.contains(genre))
+                .cloned()
+                .collect();
+            let mut changed = false;
+            if g.seed.genres != resolved.genres {
+                g.seed.genres = resolved.genres.clone();
+                changed = true;
+            }
+            let first_genre = resolved.genres.first().cloned();
+            if g.seed.genre != first_genre {
+                g.seed.genre = first_genre;
+                changed = true;
+            }
+            if g.seed.genre_source.as_deref() != Some(resolved.source.as_str()) {
+                g.seed.genre_source = Some(resolved.source.clone());
+                changed = true;
+            }
+            if g.seed.genre_confidence != resolved.confidence {
+                g.seed.genre_confidence = resolved.confidence;
+                changed = true;
+            }
+            if g.seed.genre_source_level.is_some() {
+                g.seed.genre_source_level = None;
+                changed = true;
+            }
+            if !newly_discovered.is_empty() {
+                // Metadata is evidence, not a listen: only genre timescales move.
+                intel.apply_genre_evidence(&newly_discovered, ENRICHMENT_GENRE_WEIGHT, now);
+                if let Err(error) = intel.save_to_db(&self.db) {
+                    tracing::debug!(%error, "failed to persist enriched genre evidence");
+                }
+            }
+            result.seed_updated = changed;
+        }
+
+        for item in g
+            .pool
+            .items
+            .iter_mut()
+            .filter(|item| matches_requested_track(&item.track))
+        {
+            apply_resolved_metadata(&mut item.track, resolved);
+            result.pool_updated += 1;
+        }
+        for entry in g
+            .queue
+            .items
+            .iter_mut()
+            .filter(|entry| matches_requested_track(&entry.track))
+        {
+            apply_resolved_metadata(&mut entry.track, resolved);
+            result.queue_updated += 1;
+        }
+
+        if !matches!(g.state, WaveState::Disabled) {
+            if result.seed_updated {
+                let snap = intel.snapshot();
+                // Replace only unpinned future Wave items; the current track,
+                // manual entries and pinned Wave items are never touched.
+                g.queue.remove_future_wave_items();
+                self.refresh_buffer_locked(&mut g, &snap, now);
+                result.buffer_replaced = true;
+            } else if result.pool_updated > 0 {
+                let snap = intel.snapshot();
+                self.refresh_buffer_locked(&mut g, &snap, now);
+            }
+        }
+
+        result
     }
 
     fn trace_event(&self, g: &WaveInner, stage: TraceStage, detail: TraceDetail) {
@@ -966,6 +1194,9 @@ impl WaveController {
             duration_ms: event.duration_ms,
             interruption: event.interruption,
         };
+        if let Some(playback_id) = event.playback_id.clone() {
+            g.last_playback_id = Some(playback_id);
+        }
         let inner = &mut *g;
         let res = process_wave_feedback(
             &mut intel_guard,
@@ -1202,5 +1433,211 @@ impl WaveController {
     pub fn previous_track(&self) -> Option<QueueEntry> {
         let mut g = self.inner.lock().expect("wave lock");
         g.queue.go_previous().cloned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::recommendations::candidates::pool::PooledCandidate;
+    use crate::recommendations::intelligence::ListeningIntelligenceEngine;
+    use crate::recommendations::listening::{
+        InterruptionReason, ListeningEventKind, PlaybackOrigin, RichListeningEvent,
+    };
+    use crate::recommendations::models::{CandidateOrigin, CandidateSourceKind, TrackIdentity};
+    use crate::recommendations::wave::state::TrackLifecycleStage;
+    use crate::sources::Track;
+
+    fn track(id: &str, artist: &str, title: &str, genres: &[&str]) -> Track {
+        Track {
+            id: id.into(),
+            title: title.into(),
+            artist: artist.into(),
+            duration_ms: 180_000,
+            release_year: None,
+            thumbnail_url: None,
+            avatar_url: None,
+            artist_id: Some(format!("artist-{artist}")),
+            artist_credits: vec![],
+            permalink_url: None,
+            playable: true,
+            unavailable_kind: None,
+            unavailable_reason: None,
+            genres: genres.iter().map(|genre| genre.to_string()).collect(),
+            tags: vec![],
+            genre_source: None,
+            genre_source_level: None,
+            genre_confidence: None,
+            recording_mbid: None,
+        }
+    }
+
+    fn identity(id: &str, artist: &str, title: &str, genres: &[&str]) -> TrackIdentity {
+        TrackIdentity::from_source_track(&track(id, artist, title, genres), "test")
+    }
+
+    fn candidate(id: &str, title: &str, genres: &[&str]) -> PooledCandidate {
+        PooledCandidate {
+            track: identity(id, "Candidate Artist", title, genres),
+            primary_origin: CandidateOrigin {
+                provider: "test".into(),
+                source_kind: CandidateSourceKind::TrackRadio,
+                station_id: None,
+                seed_ref: Some("seed".into()),
+                raw_score: Some(0.8),
+            },
+            all_origins: vec![],
+            seed_label: None,
+            fetched_at: 0,
+            source_rank: 0,
+            profile_link: None,
+            playable: true,
+        }
+    }
+
+    fn controller() -> WaveController {
+        let db = Database::open_in_memory().unwrap();
+        let intelligence = Arc::new(Mutex::new(ListeningIntelligenceEngine::new(
+            crate::recommendations::config::RecommendationEngineConfig::default(),
+        )));
+        WaveController::new(db, intelligence, None)
+    }
+
+    fn playback_event(playback_id: &str, track: &Track) -> RichListeningEvent {
+        let identity = TrackIdentity::from_source_track(track, "test");
+        RichListeningEvent {
+            playback_id: Some(playback_id.into()),
+            event_id: format!("start-{playback_id}"),
+            kind: ListeningEventKind::PlaybackStart,
+            artists: identity.artists.clone(),
+            track: identity,
+            origin: PlaybackOrigin::ManualSearch,
+            session_id: None,
+            started_at: 0,
+            ended_at: 0,
+            actual_listened_ms: 0,
+            duration_ms: 180_000,
+            completion_ratio: 0.0,
+            interruption: InterruptionReason::None,
+        }
+    }
+
+    fn resolved(genres: &[&str]) -> ResolvedGenre {
+        ResolvedGenre {
+            genres: genres.iter().map(|genre| genre.to_string()).collect(),
+            tags: vec![],
+            source: "musicbrainz".into(),
+            confidence: Some(0.8),
+            recording_mbid: None,
+        }
+    }
+
+    /// Test B: the buffer is formed before enrichment; a late seed genre
+    /// updates the anchor and replaces only unpinned future Wave items.
+    #[test]
+    fn enrichment_updates_seed_and_replaces_future_buffer() {
+        let wave = controller();
+        let anchor = track("test:anchor", "Anchor Artist", "Anchor Track", &[]);
+        wave.set_seed_context(WaveSeedContext::from_track(Some(&anchor)));
+        wave.try_on_playback_event(playback_event("pb-1", &anchor), None, 0)
+            .unwrap();
+
+        let snap = wave.intelligence.lock().unwrap().snapshot();
+        {
+            let mut g = wave.inner.lock().unwrap();
+            g.state = WaveState::Active;
+            g.queue.items.push(QueueEntry {
+                entry_id: "current".into(),
+                track: identity("test:current", "Manual", "Current", &[]),
+                origin: QueueItemOrigin::Manual,
+                pinned: true,
+                stage: TrackLifecycleStage::Buffered,
+                discovery: None,
+            });
+            g.queue.current_index = Some(0);
+            g.queue.items.push(QueueEntry {
+                entry_id: "stale-wave".into(),
+                track: identity("test:stale", "Old", "Stale", &[]),
+                origin: QueueItemOrigin::Wave,
+                pinned: false,
+                stage: TrackLifecycleStage::Buffered,
+                discovery: None,
+            });
+            g.pool.items = (0..8)
+                .map(|i| candidate(&format!("test:c{i}"), &format!("Track {i}"), &["Ambient"]))
+                .collect();
+            wave.refresh_buffer_locked(&mut g, &snap, 10);
+        }
+
+        let revision = wave.anchor_revision();
+        let result = wave.apply_enrichment(
+            &EnrichmentContext {
+                track_id: Some(anchor.id.clone()),
+                playback_id: Some("pb-1".into()),
+                revision: Some(revision),
+            },
+            &anchor.artist,
+            &anchor.title,
+            &resolved(&["Ambient"]),
+            20,
+        );
+
+        assert!(!result.stale);
+        assert!(result.seed_updated);
+        assert!(result.buffer_replaced);
+
+        let seed = wave.seed_context();
+        assert_eq!(seed.genres, vec!["Ambient".to_string()]);
+        assert_eq!(seed.genre.as_deref(), Some("Ambient"));
+        assert_eq!(wave.anchor_revision(), revision);
+
+        let queue = wave.queue_snapshot();
+        assert!(!queue
+            .items
+            .iter()
+            .any(|entry| entry.entry_id == "stale-wave"));
+        assert!(queue.future_wave_count() > 0);
+    }
+
+    /// Test C: switching from Breakcore to Ambient before the lookup finishes
+    /// must not let the late Breakcore/Jungle result rewrite the new anchor.
+    #[test]
+    fn stale_enrichment_does_not_rewrite_new_anchor() {
+        let wave = controller();
+        let breakcore = track("test:break", "Break Artist", "Break Track", &["Breakcore"]);
+        wave.set_seed_context(WaveSeedContext::from_track(Some(&breakcore)));
+        wave.try_on_playback_event(playback_event("pb-break", &breakcore), None, 0)
+            .unwrap();
+        let old_revision = wave.anchor_revision();
+
+        let ambient = track("test:amb", "Ambient Artist", "Ambient Track", &["Ambient"]);
+        wave.set_seed_context(WaveSeedContext::from_track(Some(&ambient)));
+        wave.try_on_playback_event(playback_event("pb-amb", &ambient), None, 10)
+            .unwrap();
+        let new_revision = wave.anchor_revision();
+        assert!(new_revision > old_revision);
+
+        let result = wave.apply_enrichment(
+            &EnrichmentContext {
+                track_id: Some(breakcore.id.clone()),
+                playback_id: Some("pb-break".into()),
+                revision: Some(old_revision),
+            },
+            &breakcore.artist,
+            &breakcore.title,
+            &resolved(&["Jungle"]),
+            20,
+        );
+
+        assert!(result.stale);
+        assert!(!result.seed_updated);
+
+        let seed = wave.seed_context();
+        assert_eq!(
+            seed.track.expect("anchor").provider_track_id,
+            "test:amb".to_string()
+        );
+        assert_eq!(seed.genres, vec!["Ambient".to_string()]);
+        assert_eq!(wave.anchor_revision(), new_revision);
     }
 }

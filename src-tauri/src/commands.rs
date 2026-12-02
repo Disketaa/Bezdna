@@ -642,6 +642,7 @@ pub fn track_explicit_state(state: State<'_, AppState>, artist: String, title: S
 /// upcoming). Playback never waits on this; the frontend applies the returned
 /// genres when they arrive. Results are cached in SQLite.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn enrich_track_genre(
     state: State<'_, AppState>,
     artist: String,
@@ -649,6 +650,9 @@ pub async fn enrich_track_genre(
     genres: Option<Vec<String>>,
     tags: Option<Vec<String>>,
     recording_mbid: Option<String>,
+    track_id: Option<String>,
+    playback_id: Option<String>,
+    revision: Option<u64>,
 ) -> Result<ResolvedGenre, AppError> {
     Ok(state
         .recommendations
@@ -658,8 +662,18 @@ pub async fn enrich_track_genre(
             genres.unwrap_or_default(),
             tags.unwrap_or_default(),
             recording_mbid,
+            track_id,
+            playback_id,
+            revision,
         )
         .await)
+}
+
+/// Anchor revision captured by the frontend before an asynchronous genre
+/// lookup. Passing it back lets the backend reject results for an old context.
+#[tauri::command]
+pub fn wave_anchor_revision(state: State<'_, AppState>) -> u64 {
+    state.recommendations.wave().anchor_revision()
 }
 
 #[tauri::command]
