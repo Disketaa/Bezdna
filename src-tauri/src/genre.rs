@@ -15,6 +15,16 @@ fn alias_map() -> &'static [(&'static str, &'static str)] {
         ("drum n bass", "Drum and Bass"),
         ("drum and bass", "Drum and Bass"),
         ("jungle", "Jungle"),
+        ("atmospheric jungle", "Atmospheric Jungle"),
+        // Thematic categories. These contain the noise word "video"/"game",
+        // so they must be resolved as whole compound tags before token
+        // filtering (see `normalize_genre`).
+        ("video game", "Video Game"),
+        ("video game music", "Video Game"),
+        ("video game soundtrack", "Video Game"),
+        ("game soundtrack", "Game Soundtrack"),
+        ("original soundtrack", "Soundtrack"),
+        ("soundtrack", "Soundtrack"),
         ("idm", "IDM"),
         ("ambient", "Ambient"),
         ("dark ambient", "Dark Ambient"),
@@ -200,6 +210,28 @@ fn find_alias(lower: &str) -> Option<&'static str> {
         .map(|(_, v)| *v)
 }
 
+/// Collapse all whitespace runs into single spaces.
+fn collapse_whitespace(input: &str) -> String {
+    input.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Returns true when the lowercased tag contains a noise word or phrase.
+fn is_noise_lower(lower: &str) -> bool {
+    // Reject anything containing a noise phrase (e.g. "free download").
+    for noise in noise_tokens() {
+        if noise.contains(' ') && lower.contains(noise) {
+            return true;
+        }
+    }
+    // Reject when any whitespace-separated token is a noise word. Known aliases
+    // are resolved before this check, so real genres like "Big Beat" survive.
+    lower.split_whitespace().any(|token| {
+        noise_tokens()
+            .iter()
+            .any(|n| !n.contains(' ') && *n == token)
+    })
+}
+
 fn is_genre_like_lower(lower: &str) -> bool {
     if lower.is_empty() || lower.len() > 32 {
         return false;
@@ -207,21 +239,8 @@ fn is_genre_like_lower(lower: &str) -> bool {
     if find_alias(lower).is_some() {
         return true;
     }
-    // Reject anything containing a noise phrase (e.g. "free download").
-    for noise in noise_tokens() {
-        if noise.contains(' ') && lower.contains(noise) {
-            return false;
-        }
-    }
-    // Reject when any whitespace-separated token is a noise word. Known aliases
-    // already returned above, so real genres like "Big Beat" survive.
-    for token in lower.split_whitespace() {
-        if noise_tokens()
-            .iter()
-            .any(|n| !n.contains(' ') && *n == token)
-        {
-            return false;
-        }
+    if is_noise_lower(lower) {
+        return false;
     }
     // Reject strings that are purely digits/punctuation.
     if !lower.chars().any(|c| c.is_alphabetic()) {
@@ -237,20 +256,28 @@ fn is_genre_like_lower(lower: &str) -> bool {
 /// Returns true when `tag` looks like a musical genre rather than a mood,
 /// descriptive word or arbitrary uploader tag.
 pub fn is_genre_like(tag: &str) -> bool {
-    let lower = tag.trim().to_lowercase();
+    let lower = collapse_whitespace(&tag.to_lowercase());
     is_genre_like_lower(&lower)
 }
 
 /// Normalize a single raw genre/tag string to a canonical display name, or
 /// `None` when it is not genre-like.
+///
+/// Order matters: known compound tags and aliases are resolved before
+/// individual words are checked against [`noise_tokens`]. This keeps tags like
+/// "video game" (which contains the noise word "video") while still rejecting
+/// "official music video".
 pub fn normalize_genre(raw: &str) -> Option<String> {
-    let lower = raw.trim().to_lowercase();
+    // 1. Lowercase. 2. Collapse whitespace.
+    let lower = collapse_whitespace(&raw.to_lowercase());
     if lower.is_empty() {
         return None;
     }
+    // 3. Known compound tags and aliases.
     if let Some(canonical) = find_alias(&lower) {
         return Some(canonical.to_string());
     }
+    // 4. Known genres. 5. Noise-token filtering.
     if !is_genre_like_lower(&lower) {
         return None;
     }
@@ -339,6 +366,42 @@ mod tests {
             Some("Industrial Ambient")
         );
         assert_eq!(normalize_genre("breakcore").as_deref(), Some("Breakcore"));
+    }
+
+    /// Test A — compound thematic tags survive noise filtering, while
+    /// uploader noise such as "official music video" is still rejected.
+    #[test]
+    fn recognizes_compound_tags_before_noise_filtering() {
+        assert_eq!(normalize_genre("video game").as_deref(), Some("Video Game"));
+        assert_eq!(
+            normalize_genre("video game music").as_deref(),
+            Some("Video Game")
+        );
+        assert_eq!(
+            normalize_genre("video game soundtrack").as_deref(),
+            Some("Video Game")
+        );
+        assert_eq!(
+            normalize_genre("  Video   Game  ").as_deref(),
+            Some("Video Game")
+        );
+        assert_eq!(
+            normalize_genre("game soundtrack").as_deref(),
+            Some("Game Soundtrack")
+        );
+        assert_eq!(
+            normalize_genre("original soundtrack").as_deref(),
+            Some("Soundtrack")
+        );
+        assert_eq!(
+            normalize_genre("dark ambient").as_deref(),
+            Some("Dark Ambient")
+        );
+        assert_eq!(
+            normalize_genre("atmospheric jungle").as_deref(),
+            Some("Atmospheric Jungle")
+        );
+        assert_eq!(normalize_genre("official music video"), None);
     }
 
     #[test]

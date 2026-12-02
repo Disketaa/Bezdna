@@ -1,0 +1,435 @@
+# Bezdna Wave — Context Relevance & Genre Drift Fix
+
+**Проект:** `C:\Bezdna`  
+**Ветка:** `feat/recommendation-wave`  
+**Режим:** по этапам, один этап за раз. Тесты — только в самом конце (этап 10), чтобы не тратить время на каждый шаг.
+
+---
+
+## Правила работы
+
+- Не переписывать существующий рекомендательный движок.
+- Не создавать дубли профиля, очереди, метаданных, жанрового ранкера.
+- Не менять текущую композицию автоматически и не ломать ручную очередь.
+- Не увеличивать сетевые запросы без лимитов (request budget, backoff сохраняются).
+- Не считать проблему закрытой по одним unit-тестам: нужен прогон на реальном воспроизведении.
+- Каждый этап = отдельный логический коммит. Тесты после каждого этапа **не гоняем** (слишком долго).
+- Полный прогон Rust/TS-тестов — только на этапе 10. До этого допускается `cargo check`/`npm run typecheck` по необходимости.
+
+## Команды проверки (только для этапа 10)
+
+> По решению от 2026-12-02 тесты запускаются только в самом конце. Ниже — команды финального прогона.
+
+```powershell
+# Rust
+cargo test --manifest-path src-tauri/Cargo.toml
+cargo test --manifest-path src-tauri/Cargo.toml <фильтр>
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+# TypeScript
+npm run typecheck
+node --test                 # авто-поиск *.test.mjs
+node --test src/components/stream.test.mjs   # точечно
+
+# Полная сборка
+npm run build
+```
+
+---
+
+## Этап 0 — Baseline и карта кода (отложено до этапа 10)
+
+> **Решение:** отдельный baseline не снимаем, чтобы не тратить время. Код «до» доступен в git `HEAD 1076895` — при необходимости сравнение «до/после» делаем из worktree уже на этапе 10.
+
+- [ ] Зафиксировать `git status` / текущий HEAD.
+- [ ] (отложено до этапа 10) Прогнать baseline: `cargo test`, `npm run typecheck`, `node --test`.
+- [ ] Записать текущее число тестов и известные падения (если есть).
+- [ ] Подтвердить реальные точки вызова:
+  - [ ] `src-tauri/src/genre.rs` → `normalize_genre`, `alias_map`, `noise_tokens`, `is_genre_like_lower`.
+  - [ ] `src-tauri/src/recommendations/enrich.rs` → `GenreEnricher::resolve`.
+  - [ ] `src-tauri/src/recommendations/engine.rs` → `RecommendationEngine::enrich_track`.
+  - [ ] `src-tauri/src/commands.rs` → `enrich_track_genre`.
+  - [ ] `src/main.ts` → `setNowPlaying`, `enrichTrackGenre`, `setManualWaveSeed`, `prepareWaveTrack`.
+  - [ ] `src-tauri/src/recommendations/wave/state.rs` → `WaveSeedContext`.
+  - [ ] `src-tauri/src/recommendations/wave/controller.rs` → `WaveController`, `set_seed_context`, `enable_with_seed`, `refill_pool_internal`, `on_playback_event`.
+  - [ ] `src-tauri/src/recommendations/ranking/scorers/genre.rs` → `GenreScorer`, `is_adjacent_genre`.
+  - [ ] `src-tauri/src/recommendations/ranking/{config,scoring,features}.rs`.
+  - [ ] `src-tauri/src/recommendations/discovery/{engine,config}.rs` → `select`, `DiscoveryConfig`.
+  - [ ] `src-tauri/src/recommendations/candidates/pool.rs` → `CandidatePool`, `PooledCandidate`.
+  - [ ] `src-tauri/src/recommendations/candidates/strategies/genre_radio.rs`.
+  - [ ] `src-tauri/src/recommendations/trace.rs` → `SeedContext`, `TraceDetail`, `CandidateTraceData`.
+  - [ ] `src-tauri/src/recommendations/intelligence/genre.rs` → `classify_genre`, `parent_broad_genre`.
+  - [ ] `src-tauri/src/recommendations/evaluation/*` → существующий offline-харнесс для симуляций.
+- [ ] Снять baseline-снимок: 20 рекомендаций на каждом из 3 направлений (Video Game / Indie Rock / Breakcore) — до изменений.
+- [ ] Записать метрику дрейфа для Test D (доля African Hip-Hop за 100 шагов).
+
+**Готово когда:** есть baseline-цифры и подтверждённые пути вызовов.
+
+---
+
+## ✅ Этап 1 — Нормализация жанров (Задача 1) + Test A — ВЫПОЛНЕНО
+
+**Файлы:** `src-tauri/src/genre.rs`
+
+- [x] Переписать порядок `normalize_genre`:
+  1. lowercase;
+  2. collapse пробелов (`split_whitespace().join(" ")`);
+  3. известные составные теги и алиасы (точное совпадение);
+  4. нормализация известных жанров;
+  5. только потом проверка шумовых токенов.
+- [x] Добавить в `alias_map` (до фильтрации слов):
+  - [x] `video game` → `Video Game`
+  - [x] `video game music` → `Video Game`
+  - [x] `video game soundtrack` → `Video Game` (дополнительно)
+  - [x] `game soundtrack` → `Game Soundtrack`
+  - [x] `original soundtrack` → `Soundtrack`
+  - [x] `atmospheric jungle` → `Atmospheric Jungle`
+  - [x] `soundtrack` → `Soundtrack`
+- [x] Вынести проверку шума в `is_noise_lower`, добавить `collapse_whitespace`.
+- [x] Убедиться, что `official music video` → `None` (шумовые `official` / `video`).
+- [x] Не приравнивать `Video Game` к `Ambient`/`Electronic` (это тематическая категория).
+- [x] Сохранить `is_genre_like` согласованным с новым порядком.
+- [x] Unit-тесты Test A (`recognizes_compound_tags_before_noise_filtering`):
+  - [x] `video game` → `Some("Video Game")`
+  - [x] `video game music` → `Some("Video Game")`
+  - [x] `video game soundtrack` → `Some("Video Game")`
+  - [x] `game soundtrack` → `Some("Game Soundtrack")`
+  - [x] `original soundtrack` → `Some("Soundtrack")`
+  - [x] `dark ambient` → `Some("Dark Ambient")`
+  - [x] `atmospheric jungle` → `Some("Atmospheric Jungle")`
+  - [x] `official music video` → `None`
+- [x] Прогнать `cargo test genre` (один раз, до решения «тесты в конце»): **14 passed, 0 failed, 1 ignored**.
+- [x] `cargo fmt -- --check` — чисто.
+
+**Заметки:**
+- `normalize_genre` теперь явно следует порядку из ТЗ; `find_alias` срабатывает до `is_noise_lower`, поэтому `video game` выживает, а `official music video` — нет.
+- Добавлен `video game soundtrack` как естественный составной тег (сверх таблицы ТЗ) — маппится в `Video Game`.
+- `is_genre_like` тоже использует `collapse_whitespace`, чтобы поведение было одинаковым.
+- Тестовая сборка один раз упала с `LNK1104` из-за зависшего процесса `bezdna_lib-*.exe`; процесс остановлен, повторный прогон успешен.
+- Clippy по изменению не догоняли: прервано по решению «тесты в конце».
+
+**Готово когда:** таблица из ТЗ проходит, существующие тесты `genre.rs` зелёные. ✅
+
+---
+
+## Этап 2 — Асинхронное обогащение метаданных (Задача 2) + Tests B, C
+
+**Файлы:** `src/main.ts`, `src-tauri/src/recommendations/enrich.rs`, `engine.rs`, `commands.rs`, `wave/controller.rs`, `wave/state.rs`
+
+- [ ] Воспроизведение по-прежнему не блокируется на enrichment.
+- [ ] После `GenreEnricher::resolve` пробрасывать в backend не только жанры, но и:
+  - [ ] `track_id` исходного запроса;
+  - [ ] `playback_id` исходного запроса;
+  - [ ] `revision` актуального Anchor/seed (для проверки актуальности).
+- [ ] Добавить backend-команду/метод применения результата:
+  - [ ] всегда писать в `genre_cache` (уже есть);
+  - [ ] проверить актуальность `track_id` + `playback_id` + `revision`;
+  - [ ] обновить метаданные трека в Candidate Pool / текущем треке;
+  - [ ] обновить Seed Context **только** если результат относится к актуальному seed;
+  - [ ] обновить профиль **без** нового события прослушивания;
+  - [ ] переранжировать оставшийся Candidate Pool;
+  - [ ] при необходимости заменить будущие Wave-треки (не текущий).
+- [ ] Если enrichment опоздал (пользователь уже переключился): сохранить в кеш, но не менять текущий контекст.
+- [ ] Не создавать `ListeningEvent` только ради жанра.
+- [ ] Убрать/скорректировать текущую ветку в `main.ts`, где поздний жанр вызывает `setManualWaveSeed` и сброс будущей очереди.
+- [ ] Тесты:
+  - [ ] **Test B:** буфер формируется до enrichment; после жанра Anchor обновляется, будущие рекомендации переранжируются.
+  - [ ] **Test C:** переключение Breakcore → Ambient до завершения enrichment; поздний результат не меняет новый Anchor.
+- [ ] Добавить тесты B/C; запуск — в этапе 10.
+
+**Готово когда:** поздний жанр применяется к актуальному seed и не ломает контекст при переключении.
+
+---
+
+## Этап 3 — Session Anchor (Задача 3) + Test G
+
+**Файлы:** `src-tauri/src/recommendations/wave/state.rs`, `wave/controller.rs`, `src/main.ts`, `commands.rs`, при необходимости `wave/persistence.rs`
+
+- [ ] Добавить `SessionAnchor` (в `WaveSeedContext` или рядом в controller):
+  ```rust
+  pub struct SessionAnchor {
+      pub track_id: String,        // или существующий типизированный ID
+      pub artist_ids: Vec<String>, // или Vec<BezdnaArtistId>
+      pub genres: Vec<String>,
+      pub updated_at: i64,
+      pub revision: u64,
+  }
+  ```
+- [ ] Использовать существующие типизированные идентификаторы, если доступны.
+- [ ] Устанавливать/менять Anchor только при:
+  - [ ] ручном выборе трека;
+  - [ ] запуске радио по исполнителю;
+  - [ ] выборе жанра пользователем;
+  - [ ] явной смене направления;
+  - [ ] первоначальном выборе предпочтений Cold Start.
+- [ ] НЕ менять Anchor при:
+  - [ ] автоматическом переходе к следующему Wave-треку;
+  - [ ] пополнении Candidate Pool;
+  - [ ] завершении автоматической композиции;
+  - [ ] одиночном лайке рекомендации;
+  - [ ] получении новых кандидатов.
+- [ ] Async enrichment может **дополнять** жанры существующего Anchor, не создавая новый контекст.
+- [ ] При смене Anchor: `revision += 1`, отменять устаревшие задачи генерации.
+- [ ] Автоматические композиции продолжают влиять на Session Profile.
+- [ ] При завершении сессии — существующие правила Session Lifecycle.
+- [ ] Тест **G:** ручное переключение Breakcore → Ambient; Anchor обновлён, устаревший буфер заменён.
+- [ ] Добавить Test G; запуск — в этапе 10.
+
+**Готово когда:** Anchor меняется только по явным действиям и переживает авто-переходы.
+
+---
+
+## Этап 4 — Contextual Genre Similarity (Задача 4)
+
+**Файлы:** `src-tauri/src/recommendations/ranking/scorers/genre.rs`, `ranking/config.rs`, `intelligence/genre.rs` (иерархия), возможно `genre.rs` (enum)
+
+- [ ] Добавить enum:
+  ```rust
+  pub enum GenreMatch { Exact, Related, BroadMatch, Mismatch, Unknown }
+  ```
+- [ ] Вынести оценки в конфигурацию:
+  | Результат | Score |
+  |---|---:|
+  | Exact | 1.00 |
+  | Related | 0.75 |
+  | BroadMatch | 0.55 |
+  | Unknown | 0.40 |
+  | Mismatch | 0.15 |
+- [ ] Расширить **существующий** `GenreScorer`, не создавать второй ранкер.
+- [ ] Использовать существующую иерархию `parent_broad_genre` и подтверждённые `is_adjacent_genre` связи.
+- [ ] Не считать все Electronic-жанры близкими только из-за общего родителя.
+- [ ] Не придумывать связи между микрожанрами.
+- [ ] Если у Anchor нет жанров — совместимость нейтральная (не Mismatch).
+- [ ] Если у кандидата нет жанров, но есть подтверждённая связь с исходным треком/исполнителем — допускать.
+- [ ] Не приравнивать отсутствие информации к подтверждённому несовпадению.
+- [ ] Unit-тесты на каждый `GenreMatch` и на neutral/unknown.
+
+**Готово когда:** `GenreScorer` возвращает типизированный `GenreMatch` и корректные score.
+
+---
+
+## Этап 5 — Anchor Relevance (Задача 5)
+
+**Файлы:** `ranking/scoring.rs`, `ranking/features.rs`, `ranking/scorers/genre.rs`, `ranking/config.rs`, `wave/controller.rs`
+
+- [ ] Оставить существующий Original Relevance Score без изменений.
+- [ ] Дополнительно вычислять:
+  ```text
+  ContextCompatibility =
+      0.60 × GenreCompatibility
+    + 0.25 × ArtistRelationship
+    + 0.15 × SeedRelationship
+  ```
+- [ ] Все компоненты clamp в `[0, 1]`.
+- [ ] `ArtistRelationship` — только подтверждённые связи исполнителей.
+- [ ] `SeedRelationship` — происхождение кандидата (Track Radio, Artist Radio и подтверждённые источники).
+- [ ] Не давать высокий `SeedRelationship` только за `PersonalWave`.
+- [ ] При отсутствии признака — учитывать неопределённость, не подставлять максимум.
+- [ ] Нормализовать повторяющиеся связи (не считать один и тот же факт дважды).
+- [ ] `Video Game` и подобные тематические категории — отдельное доказательство близости, не Exact музыкального жанра.
+- [ ] Unit-тесты формулы и границ.
+
+**Готово когда:** Context Compatibility считается рядом с Original Relevance и не искажает его.
+
+---
+
+## Этап 6 — Context Relevance Gate (Задача 6) + Tests F, H
+
+**Файлы:** `discovery/engine.rs`, `discovery/config.rs`, `wave/controller.rs`, `candidates/pool.rs`
+
+- [ ] Добавить проверку перед окончательным Discovery Selection.
+- [ ] НЕ удалять неподходящие треки из всего Candidate Pool.
+- [ ] Конфигурируемые пороги:
+  - [ ] `>= 0.65` — обычные рекомендации;
+  - [ ] `>= 0.45` — допустимые смежные;
+  - [ ] `< 0.45` — не выбирать автоматически при наличии альтернатив.
+- [ ] Экспериментальные рекомендации тоже проходят минимальный контекстный порог.
+- [ ] Discovery не обходит порог ради квоты новых исполнителей.
+- [ ] Явные предпочтения пользователя могут разрешать более широкое исследование.
+- [ ] Если Anchor неинформативен — не блокировать всю выдачу.
+- [ ] Тесты:
+  - [ ] **Test F:** Anchor Indie Rock; кандидаты Indie Rock / Alternative / Russian Hip-Hop → Russian Hip-Hop не выбирается при наличии альтернатив.
+  - [ ] **Test H:** Breakcore-исполнитель выпускает House; трек остаётся в пуле, но не получает высокий приоритет только из-за Artist Affinity.
+- [ ] Добавить Tests F/H; запуск — в этапе 10.
+
+**Готово когда:** gate применяется до финального выбора и не чистит пул.
+
+---
+
+## Этап 7 — Поведение при недостатке кандидатов (Задача 7) + Test I
+
+**Файлы:** `wave/refill.rs`, `wave/buffer.rs`, `candidates/scheduler.rs`, `candidates/strategies/*`, `wave/controller.rs`
+
+- [ ] Реализовать порядок fallback:
+  1. оставшиеся релевантные кандидаты;
+  2. Track Radio по исходному Anchor;
+  3. Artist Radio и Similar Artists;
+  4. поддерживаемое Genre Radio;
+  5. подтверждённые смежные направления;
+  6. треки с неизвестными жанрами при других достоверных связях;
+  7. знакомые релевантные треки с истёкшим cooldown;
+  8. `NeedsReplenishment` / `Degraded`.
+- [ ] Не выбирать заведомо нерелевантную музыку ради заполнения буфера.
+- [ ] Не обходить cooldown, блокировки, недоступность.
+- [ ] Сохранить request budget, backoff, защиту от повторных запросов.
+- [ ] Тест **I:** только 20 подходящих треков; после исчерпания — существующая политика refill, без ухода в другие жанры.
+- [ ] Добавить Test I; запуск — в этапе 10.
+
+**Готово когда:** при дефиците движок деградирует/пополняет, но не дрейфует.
+
+---
+
+## Этап 8 — Genre Radio Validation (Задача 8) + Test J
+
+**Файлы:** `candidates/strategies/genre_radio.rs`, `providers/yandex.rs`, `genre.rs`, `candidates/strategies/mod.rs`
+
+- [ ] Перед запросом Genre Radio проверять:
+  - [ ] жанр нормализован;
+  - [ ] конкретный провайдер поддерживает жанр;
+  - [ ] есть подтверждённое соответствие `provider genre ID`.
+- [ ] Не отправлять произвольную нормализованную строку в API Яндекс Музыки.
+- [ ] Если `Video Game` не поддерживается как Rotor-станция — использовать Track Radio / Artist Radio по Anchor.
+- [ ] Не подменять неподдерживаемый жанр на `Electronic`.
+- [ ] Тест **J:** `Video Game` нормализуется локально, но Genre Radio пропускается; используются альтернативы.
+- [ ] Добавить Test J; запуск — в этапе 10.
+
+**Готово когда:** неподдерживаемый жанр не уходит в API и не подменяется.
+
+---
+
+## Этап 9 — Diagnostics (Задача 9)
+
+**Файлы:** `recommendations/trace.rs`, `wave/diagnostics.rs`, `candidates/diagnostics.rs`, `ranking/explanation.rs`
+
+- [ ] Для каждого выбранного кандидата писать:
+  - [ ] Anchor Track;
+  - [ ] Anchor Artists;
+  - [ ] Anchor Genres;
+  - [ ] Anchor Revision;
+  - [ ] Candidate Genres;
+  - [ ] Genre Match;
+  - [ ] Context Compatibility;
+  - [ ] Original Relevance;
+  - [ ] Fatigue Penalty;
+  - [ ] Discovery Category;
+  - [ ] Candidate Origin;
+  - [ ] Reason (accepted/rejected);
+  - [ ] Fallback state.
+- [ ] Формат близкий к примеру:
+  ```text
+  Candidate: Artist — Track
+  Anchor: Video Game / Soundtrack
+  GenreMatch: Unknown
+  ContextCompatibility: 0.72
+  Origin: TrackRadio
+  Decision: Accepted
+  Reason: Confirmed relationship to anchor track
+  ```
+- [ ] Не писать секреты и OAuth-токены.
+- [ ] Тест сериализации трассы (без секретов).
+
+**Готово когда:** по трассе можно объяснить каждое решение.
+
+---
+
+## Этап 10 — Обязательные тесты D, E и финальная проверка
+
+### Test D — Genre Drift
+
+- [ ] Использовать существующий offline-харнесс `recommendations/evaluation/*` (сценарии/симуляция) для последовательности:
+  `Breakcore → Jungle → DnB → Electronic → Trap → African Hip-Hop`.
+- [ ] 100 рекомендаций; при наличии релевантных альтернатив движок не уходит в African Hip-Hop.
+- [ ] Зафиксировать метрику дрейфа до/после.
+
+### Test E — Unknown Metadata
+
+- [ ] Трек без жанра, полученный через подтверждённую связь с исходным исполнителем, не исключается автоматически.
+
+### Test F/G/H/I/J
+
+- [ ] Убедиться, что все тесты из этапов 4–8 присутствуют и зелёные.
+
+### Финальный прогон
+
+- [ ] `cargo test --manifest-path src-tauri/Cargo.toml`
+- [ ] `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`
+- [ ] `npm run typecheck`
+- [ ] `node --test`
+- [ ] `npm run build`
+- [ ] Реальное воспроизведение на 3 направлениях:
+  - [ ] Video Game Soundtrack;
+  - [ ] Indie Rock / Alternative;
+  - [ ] Breakcore / Jungle.
+- [ ] Для каждого — 20 последовательных рекомендаций с: жанрами, Context Compatibility, Candidate Origin, Discovery Reason.
+- [ ] Сравнить до/после.
+- [ ] Итоговый отчёт: изменённые файлы, результаты тестов, оставшиеся проблемы, неподтверждённые гипотезы.
+
+---
+
+## Порядок и зависимости
+
+```text
+0 Baseline
+  └─ 1 Genre normalization (независимо)
+       └─ 2 Async enrichment ──┐
+       └─ 3 Session Anchor ────┤
+                               ├─ 4 GenreMatch
+                               ├─ 5 Anchor Relevance
+                               ├─ 6 Context Gate
+                               ├─ 7 Replenishment
+                               └─ 8 Genre Radio validation
+                                     └─ 9 Diagnostics
+                                          └─ 10 Tests D/E + финал
+```
+
+Этапы 4–8 можно делать последовательно после 1–3; 9 и 10 — только после стабилизации логики.
+
+---
+
+## Открытые вопросы / гипотезы (проверить по коду)
+
+- [ ] Где именно хранится «исходный seed» для `SeedRelationship`: `WaveSeedContext` или `RecommendationContext`?
+- [ ] Нужна ли персистенция `SessionAnchor` между запусками (сейчас `WaveSeedContext` сериализуется в persistence).
+- [ ] Поддерживает ли Яндекс Rotor жанровые станции через `genre_radio`, и какой формат `provider genre ID`?
+- [ ] Достаточно ли существующего `is_adjacent_genre` для `Related`, или нужна таблица подтверждённых связей.
+- [ ] Как offline-харнесс симулирует 100 шагов: через `simulation.rs` или нужен новый сценарий.
+- [ ] Не конфликтует ли новый gate с `min_experimental_relevance` / `min_discovery_relevance`.
+
+---
+
+## Журнал
+
+### 2026-12-02 — Этап 1: нормализация жанров
+
+**Изменено:** `src-tauri/src/genre.rs`
+
+- Добавлены алиасы: `video game`, `video game music`, `video game soundtrack`, `game soundtrack`, `original soundtrack`, `soundtrack`, `atmospheric jungle`.
+- `normalize_genre` переписан под порядок ТЗ; добавлены `collapse_whitespace` и `is_noise_lower`.
+- `is_genre_like` использует тот же collapse.
+- Добавлен Test A `recognizes_compound_tags_before_noise_filtering`.
+
+**Проверки:** `cargo test genre` → 14 passed / 0 failed / 1 ignored; `cargo fmt --check` → чисто.
+
+**Инцидент:** `LNK1104` из-за зависшего процесса `bezdna_lib-*.exe`; процесс остановлен, повторный прогон успешен.
+
+**Не сделано:** clippy (прерван по решению «тесты в конце»), полный `cargo test` (перенесён на этап 10).
+
+**Дальше:** этап 2 — асинхронное обогащение метаданных.
+
+---
+
+## Статус
+
+| Этап | Статус |
+|---|---|
+| 0 Baseline | ⏸ отложено (снимок «до» — git `HEAD 1076895`) |
+| 1 Genre normalization | ✅ готово (2026-12-02) |
+| 2 Async enrichment | ⬜ не начат |
+| 3 Session Anchor | ⬜ не начат |
+| 4 GenreMatch | ⬜ не начат |
+| 5 Anchor Relevance | ⬜ не начат |
+| 6 Context Gate | ⬜ не начат |
+| 7 Replenishment | ⬜ не начат |
+| 8 Genre Radio validation | ⬜ не начат |
+| 9 Diagnostics | ⬜ не начат |
+| 10 Tests D/E + финал | ⬜ не начат |
