@@ -334,15 +334,12 @@ npm run build
 
 **Файлы:** `candidates/strategies/genre_radio.rs`, `providers/yandex.rs`, `genre.rs`, `candidates/strategies/mod.rs`
 
-- [ ] Перед запросом Genre Radio проверять:
-  - [ ] жанр нормализован;
-  - [ ] конкретный провайдер поддерживает жанр;
-  - [ ] есть подтверждённое соответствие `provider genre ID`.
-- [ ] Не отправлять произвольную нормализованную строку в API Яндекс Музыки.
-- [ ] Если `Video Game` не поддерживается как Rotor-станция — использовать Track Radio / Artist Radio по Anchor.
-- [ ] Не подменять неподдерживаемый жанр на `Electronic`.
-- [ ] Тест **J:** `Video Game` нормализуется локально, но Genre Radio пропускается; используются альтернативы.
-- [ ] Добавить Test J; запуск — в этапе 10.
+- [x] Перед запросом Genre Radio проверять нормализацию жанра и наличие provider-specific station ID.
+- [x] Не отправлять произвольную нормализованную строку в API Яндекс Музыки; неподдерживаемые жанры пропускаются без Rotor-запроса.
+- [x] `Video Game` остаётся локально нормализованным, но не подменяется на `Electronic`; Track Radio / Artist Radio остаются независимыми стратегиями по Anchor.
+- [x] Добавлен Test J для нормализации, отсутствующего station ID и доступности Track/Artist Radio; запуск — в этапе 10.
+
+Для Яндекс Музыки в allowlist включён только `electronic` — единственный Genre Radio ID, уже используемый в проверочном Rotor probe. Остальные жанры требуют подтверждения до добавления в mapping.
 
 **Готово когда:** неподдерживаемый жанр не уходит в API и не подменяется.
 
@@ -526,6 +523,6 @@ npm run build
 | 5 Anchor Relevance | ✅ реализован (2026-12-02; Rust tests ждут этапа 10) |
 | 6 Context Gate | ✅ реализован (2026-12-02; Tests F/H ждут этапа 10) |
 | 7 Replenishment | ✅ реализован (2026-12-02; Test I ждёт этапа 10) |
-| 8 Genre Radio validation | ⬜ не начат |
+| 8 Genre Radio validation | ✅ реализован; Test J ждёт этапа 10 |
 | 9 Diagnostics | ⬜ не начат |
 | 10 Tests D/E + финал | ⬜ не начат |

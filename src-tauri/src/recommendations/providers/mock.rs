@@ -176,6 +176,18 @@ impl RecommendationCandidateProvider for MockMusicProvider {
         self.capabilities
     }
 
+    fn genre_radio_station_id(&self, normalized_genre: &str) -> Option<String> {
+        let normalized = crate::genre::normalize_genre(normalized_genre)?;
+        let supported = self.tracks.iter().any(|track| {
+            track
+                .genres
+                .iter()
+                .filter_map(|genre| crate::genre::normalize_genre(genre))
+                .any(|genre| genre.eq_ignore_ascii_case(&normalized))
+        });
+        supported.then(|| normalized.to_lowercase())
+    }
+
     async fn personal_wave(
         &self,
         limit: usize,
@@ -254,11 +266,20 @@ impl RecommendationCandidateProvider for MockMusicProvider {
         limit: usize,
     ) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
         self.record_call()?;
-        let g = genre.to_lowercase();
+        let Some(normalized_genre) = crate::genre::normalize_genre(genre) else {
+            return Ok(Vec::new());
+        };
+        let genre_key = normalized_genre.to_lowercase();
         Ok(self
             .tracks
             .iter()
-            .filter(|t| t.genres.iter().any(|tg| tg.to_lowercase() == g))
+            .filter(|track| {
+                track
+                    .genres
+                    .iter()
+                    .filter_map(|tag| crate::genre::normalize_genre(tag))
+                    .any(|tag| tag.eq_ignore_ascii_case(&normalized_genre))
+            })
             .take(limit)
             .cloned()
             .map(|t| {
@@ -266,8 +287,8 @@ impl RecommendationCandidateProvider for MockMusicProvider {
                     t,
                     MOCK_PROVIDER_ID,
                     CandidateSourceKind::GenreRadio,
-                    Some(format!("mock:genre:{g}")),
-                    Some(g.clone()),
+                    Some(format!("mock:genre:{genre_key}")),
+                    Some(genre_key.clone()),
                     true,
                 )
             })

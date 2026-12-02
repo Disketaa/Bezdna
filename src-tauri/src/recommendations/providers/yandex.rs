@@ -61,6 +61,13 @@ impl YandexRecommendationProvider {
         }
     }
 
+    fn genre_station_id(genre: &str) -> Option<&'static str> {
+        match crate::genre::normalize_genre(genre)?.as_str() {
+            "Electronic" => Some("electronic"),
+            _ => None,
+        }
+    }
+
     async fn rotor_candidates(
         &self,
         station_id: &str,
@@ -206,6 +213,10 @@ impl RecommendationCandidateProvider for YandexRecommendationProvider {
         Self::capabilities_static()
     }
 
+    fn genre_radio_station_id(&self, normalized_genre: &str) -> Option<String> {
+        Self::genre_station_id(normalized_genre).map(str::to_string)
+    }
+
     async fn personal_wave(
         &self,
         limit: usize,
@@ -266,17 +277,24 @@ impl RecommendationCandidateProvider for YandexRecommendationProvider {
         genre: &str,
         limit: usize,
     ) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
-        let clean = genre.trim().to_lowercase();
-        if clean.is_empty() {
+        if genre.trim().is_empty() {
             return Err(RecommendationError::InvalidSeed(
                 "genre cannot be empty".into(),
             ));
         }
-        let station = format!("genre:{clean}");
+        let Some(normalized) = crate::genre::normalize_genre(genre) else {
+            tracing::debug!(genre, "skipping Yandex Genre Radio for unrecognized genre");
+            return Ok(Vec::new());
+        };
+        let Some(station_genre_id) = Self::genre_station_id(&normalized) else {
+            tracing::debug!(genre = %normalized, "skipping unsupported Yandex Genre Radio genre");
+            return Ok(Vec::new());
+        };
+        let station = format!("genre:{station_genre_id}");
         self.rotor_candidates(
             &station,
             CandidateSourceKind::GenreRadio,
-            Some(clean),
+            Some(station_genre_id.to_string()),
             limit,
         )
         .await
@@ -302,6 +320,35 @@ impl TrackResolver for YandexRecommendationProvider {
             .resolve(&prefixed)
             .await
             .map_err(|e| self.map_err(e))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn yandex_genre_radio_requires_a_confirmed_station_mapping() {
+        assert_eq!(
+            crate::genre::normalize_genre("Video Game").as_deref(),
+            Some("Video Game")
+        );
+        assert_eq!(
+            YandexRecommendationProvider::genre_station_id("video game"),
+            None
+        );
+        assert_eq!(
+            YandexRecommendationProvider::genre_station_id("Breakcore"),
+            None
+        );
+        assert_eq!(
+            YandexRecommendationProvider::genre_station_id("Electronic"),
+            Some("electronic")
+        );
+
+        let capabilities = YandexRecommendationProvider::capabilities_static();
+        assert!(capabilities.track_radio);
+        assert!(capabilities.artist_radio);
     }
 }
 

@@ -96,6 +96,10 @@ pub trait RecommendationCandidateProvider: Send + Sync {
     fn provider_id(&self) -> &'static str;
     fn capabilities(&self) -> ProviderCapabilities;
 
+    fn genre_radio_station_id(&self, _normalized_genre: &str) -> Option<String> {
+        None
+    }
+
     async fn personal_wave(
         &self,
         limit: usize,
