@@ -222,33 +222,36 @@ pub enum TraceDetail {
         duration_ms: u64,
         interruption: crate::recommendations::listening::InterruptionReason,
     },
-    CandidateData {
-        candidate_ordinal: u32,
-        track_id: Option<String>,
-        title: Option<String>,
-        artists: Vec<String>,
-        artist_ids: Vec<String>,
-        genres: Vec<String>,
-        tags: Vec<String>,
-        genre_source: Option<String>,
-        genre_source_level: Option<crate::sources::GenreSourceLevel>,
-        genre_confidence: Option<f64>,
-        duration_ms: Option<u64>,
-        release_year: Option<u16>,
-        version: crate::recommendations::models::TrackVersionKind,
-        provider: Option<String>,
-        raw_score: Option<f64>,
-        additional_sources: Vec<crate::recommendations::models::CandidateSourceKind>,
-        origins: Vec<CandidateOriginData>,
-        seed_label: Option<String>,
-        fetched_at: i64,
-        source: crate::recommendations::models::CandidateSourceKind,
-        source_rank: u32,
-        playable: bool,
-        ranking: Option<RankingData>,
-        fatigue: Option<FatigueData>,
-        discovery: Option<DiscoveryData>,
-    },
+    CandidateData(Box<CandidateTraceData>),
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CandidateTraceData {
+    pub candidate_ordinal: u32,
+    pub track_id: Option<String>,
+    pub title: Option<String>,
+    pub artists: Vec<String>,
+    pub artist_ids: Vec<String>,
+    pub genres: Vec<String>,
+    pub tags: Vec<String>,
+    pub genre_source: Option<String>,
+    pub genre_source_level: Option<crate::sources::GenreSourceLevel>,
+    pub genre_confidence: Option<f64>,
+    pub duration_ms: Option<u64>,
+    pub release_year: Option<u16>,
+    pub version: crate::recommendations::models::TrackVersionKind,
+    pub provider: Option<String>,
+    pub raw_score: Option<f64>,
+    pub additional_sources: Vec<crate::recommendations::models::CandidateSourceKind>,
+    pub origins: Vec<CandidateOriginData>,
+    pub seed_label: Option<String>,
+    pub fetched_at: i64,
+    pub source: crate::recommendations::models::CandidateSourceKind,
+    pub source_rank: u32,
+    pub playable: bool,
+    pub ranking: Option<RankingData>,
+    pub fatigue: Option<FatigueData>,
+    pub discovery: Option<DiscoveryData>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -449,7 +452,7 @@ impl RecommendationTrace {
     }
 
     fn prune(&mut self, now: Instant) {
-        while self.events.front().map_or(false, |entry| {
+        while self.events.front().is_some_and(|entry| {
             now.saturating_duration_since(entry.recorded_at) >= self.limits.max_age
         }) {
             self.remove_oldest();

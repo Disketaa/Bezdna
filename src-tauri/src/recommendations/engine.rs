@@ -863,7 +863,7 @@ impl RecommendationEngine {
             radio_mode.as_deref(),
             source_track,
             playback_id,
-        );
+        )?;
 
         if matches!(
             accepted,
@@ -1011,7 +1011,7 @@ impl RecommendationEngine {
             event_type,
             source_track,
             playback_id,
-        );
+        )?;
 
         let outcome = self.feedback.process(FeedbackRequest {
             artist: artist.to_string(),
@@ -1059,7 +1059,7 @@ impl RecommendationEngine {
         radio_mode: Option<&str>,
         source_track: Option<&crate::sources::Track>,
         playback_id: Option<&str>,
-    ) -> crate::recommendations::listening::EventAcceptResult {
+    ) -> Result<crate::recommendations::listening::EventAcceptResult, AppError> {
         use crate::recommendations::listening::{
             InterruptionReason, ListeningEventKind, PlaybackOrigin, RichListeningEvent,
         };
@@ -1144,7 +1144,7 @@ impl RecommendationEngine {
             completion_ratio: ratio,
             interruption,
         };
-        self.wave.on_playback_event(ev, None, now)
+        self.wave.try_on_playback_event(ev, None, now)
     }
 
     fn intelligence_provider(track_id: &str) -> &str {
@@ -1156,6 +1156,7 @@ impl RecommendationEngine {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn record_intelligence_feedback(
         &self,
         track_id: Option<&str>,
@@ -1165,7 +1166,7 @@ impl RecommendationEngine {
         event_type: FeedbackType,
         source_track: Option<&crate::sources::Track>,
         playback_id: Option<&str>,
-    ) {
+    ) -> Result<(), AppError> {
         use crate::recommendations::listening::{
             InterruptionReason, ListeningEventKind, PlaybackOrigin, RichListeningEvent,
         };
@@ -1181,7 +1182,7 @@ impl RecommendationEngine {
             FeedbackType::EarlySkip => ListeningEventKind::Skip,
             FeedbackType::Listen90 | FeedbackType::Listen50 => ListeningEventKind::PlaybackEnd,
             FeedbackType::Undislike | FeedbackType::MoreLikeThis | FeedbackType::LessLikeThis => {
-                return
+                return Ok(())
             }
         };
         let now = now_epoch();
@@ -1241,7 +1242,8 @@ impl RecommendationEngine {
             completion_ratio: 0.0,
             interruption: InterruptionReason::None,
         };
-        self.wave.on_playback_event(ev, None, now);
+        self.wave.try_on_playback_event(ev, None, now)?;
+        Ok(())
     }
 
     pub fn get_track_explicit_state(&self, artist: &str, title: &str) -> ExplicitTrackState {

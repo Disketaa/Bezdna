@@ -11,7 +11,13 @@ const result = await build({
     build.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "export {}", loader: "js" }));
   } }],
 });
+const storage = new Map([["bezdna:language", "ru"]]);
+globalThis.localStorage = {
+  getItem: (key) => storage.get(key) ?? null,
+  setItem: (key, value) => storage.set(key, String(value)),
+};
 globalThis.HTMLElement = class {};
+globalThis.document = { documentElement: {} };
 globalThis.customElements = { get: () => undefined, define() {} };
 const { Stream } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`);
 
@@ -31,7 +37,27 @@ test("does not expand a queue that fits in the available columns", () => {
   stream.visibleCardCount = 7;
   stream.setExpanded(true);
   assert.equal(stream.expanded, false);
-  assert.equal(stream.toggleQueue(), false);
+  assert.equal(stream.toggleQueue(), true);
+  assert.equal(stream.expanded, false);
+  storage.delete("bezdna:queueHidden");
+});
+
+test("single-track queue visibility follows the locally saved preference", () => {
+  storage.delete("bezdna:queueHidden");
+  const stream = new Stream();
+  stream.tracks = [{ id: "single" }];
+  assert.equal(stream.isQueueBodyHidden(), false);
+
+  assert.equal(stream.toggleQueueHidden(), true);
+  const restored = new Stream();
+  restored.tracks = [{ id: "single" }];
+  assert.equal(restored.isQueueBodyHidden(), true);
+
+  assert.equal(restored.toggleQueueHidden(), true);
+  const shownAgain = new Stream();
+  shownAgain.tracks = [{ id: "single" }];
+  assert.equal(shownAgain.isQueueBodyHidden(), false);
+  storage.delete("bezdna:queueHidden");
 });
 
 test("queue toggle opens and closes an expandable queue", () => {
@@ -162,14 +188,15 @@ test("wave loading reserves the rightmost slot in a full collapsed queue", () =>
   assert.equal(stream.hasOverflowCard(), false);
 });
 
-test("wave loading and overflow both reserve space for upcoming tracks", () => {
+test("wave loading stays hidden when overflow chevron is active", () => {
   const stream = new Stream();
   stream.tracks = Array.from({ length: 8 }, (_, id) => ({ id: String(id) }));
   stream.visibleCardCount = 6;
   stream.activeIndex = 0;
   stream.waveLoading = true;
   assert.equal(stream.hasOverflowCard(), true);
-  assert.deepEqual(stream.computeVisibleSlots().map((slot) => slot.index), [0, 1, 2, 3]);
+  assert.equal(stream.isWaveSkeletonVisible(), false);
+  assert.deepEqual(stream.computeVisibleSlots().map((slot) => slot.index), [0, 1, 2, 3, 4]);
 });
 
 test("one-column loading never creates an invalid overflow layout", () => {
@@ -182,13 +209,12 @@ test("one-column loading never creates an invalid overflow layout", () => {
   assert.deepEqual(stream.computeVisibleSlots(), []);
 });
 
-test("expanded virtualization accounts for the wave loading row", () => {
+test("expanded virtualization keeps scroll range stable when wave loading at the end", () => {
   const stream = new Stream();
   stream.tracks = Array.from({ length: 1000 }, (_, id) => ({ id: String(id) }));
   stream.visibleCardCount = 6;
   stream.virtualScrollTarget = 6400;
   const withoutLoading = stream.getVirtualRange();
   stream.waveLoading = true;
-  stream.virtualScrollTarget += 64;
   assert.deepEqual(stream.getVirtualRange(), withoutLoading);
 });

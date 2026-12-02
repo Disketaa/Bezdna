@@ -66,8 +66,7 @@ impl UnifiedQueue {
     }
 
     pub fn push_user_batch(&mut self, tracks: Vec<TrackIdentity>, origin: QueueItemOrigin) {
-        let mut insert_pos = self.future_wave_start_index();
-        for track in tracks {
+        for (insert_pos, track) in (self.future_wave_start_index()..).zip(tracks) {
             let id = self.next_entry_id("user");
             self.items.insert(
                 insert_pos,
@@ -80,7 +79,6 @@ impl UnifiedQueue {
                     discovery: None,
                 },
             );
-            insert_pos += 1;
         }
         if self.current_index.is_none() && !self.items.is_empty() {
             self.current_index = Some(0);
@@ -198,7 +196,7 @@ impl UnifiedQueue {
             self.items.get(curr + 1)
         } else if self.repeat_mode == RepeatMode::RepeatQueue && !self.items.is_empty() {
             self.current_index = Some(0);
-            self.items.get(0)
+            self.items.first()
         } else {
             None
         }
@@ -238,15 +236,17 @@ mod tests {
 
     #[test]
     fn invalidation_keeps_current_manual_and_pinned_entries_in_order() {
-        let mut queue = UnifiedQueue::default();
-        queue.items = vec![
-            entry("current", QueueItemOrigin::Wave, false),
-            entry("manual", QueueItemOrigin::Manual, true),
-            entry("wave", QueueItemOrigin::Wave, false),
-            entry("pinned", QueueItemOrigin::Wave, true),
-            entry("album", QueueItemOrigin::Album, true),
-        ];
-        queue.current_index = Some(0);
+        let mut queue = UnifiedQueue {
+            items: vec![
+                entry("current", QueueItemOrigin::Wave, false),
+                entry("manual", QueueItemOrigin::Manual, true),
+                entry("wave", QueueItemOrigin::Wave, false),
+                entry("pinned", QueueItemOrigin::Wave, true),
+                entry("album", QueueItemOrigin::Album, true),
+            ],
+            current_index: Some(0),
+            ..UnifiedQueue::default()
+        };
         queue.remove_future_wave_items();
         let ids: Vec<_> = queue
             .items

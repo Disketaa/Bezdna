@@ -716,7 +716,7 @@ impl WaveController {
         self.trace_event(
             g,
             stage,
-            TraceDetail::CandidateData {
+            TraceDetail::CandidateData(Box::new(trace::CandidateTraceData {
                 candidate_ordinal,
                 track_id: trace::safe_text(&c.track.id.0),
                 title: trace::safe_text(&c.track.title),
@@ -820,7 +820,7 @@ impl WaveController {
                     novelty: d.novelty,
                     exploration_mode: d.exploration_mode,
                 }),
-            },
+            })),
         );
     }
 
@@ -837,6 +837,7 @@ impl WaveController {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn trace_queue(
         &self,
         g: &WaveInner,
@@ -869,19 +870,50 @@ impl WaveController {
     ) {
         let g = self.inner.lock().expect("wave lock");
         let ordinal = |entry: &crate::queue::PlaybackEntry| {
-            let provider = if entry.track.id.starts_with("ym:") { "yandex" } else { "local" };
-            let identity = crate::recommendations::models::TrackIdentity::from_source_track(&entry.track, provider);
+            let provider = if entry.track.id.starts_with("ym:") {
+                "yandex"
+            } else {
+                "local"
+            };
+            let identity = crate::recommendations::models::TrackIdentity::from_source_track(
+                &entry.track,
+                provider,
+            );
             g.trace_ordinals.get(&identity.canonical_key).copied()
         };
         for (index, entry) in before.entries.iter().enumerate().take(128) {
             if !after.entries.iter().any(|next| next.id == entry.id) {
-                self.trace_queue(&g, trace::QueueOperation::Remove, ordinal(entry), Some(index), None, before.entries.len(), after.entries.len());
+                self.trace_queue(
+                    &g,
+                    trace::QueueOperation::Remove,
+                    ordinal(entry),
+                    Some(index),
+                    None,
+                    before.entries.len(),
+                    after.entries.len(),
+                );
             }
         }
         for (index, entry) in after.entries.iter().enumerate().take(128) {
             match before.entries.iter().position(|old| old.id == entry.id) {
-                None => self.trace_queue(&g, trace::QueueOperation::Insert, ordinal(entry), None, Some(index), before.entries.len(), after.entries.len()),
-                Some(old) if old != index => self.trace_queue(&g, trace::QueueOperation::Move, ordinal(entry), Some(old), Some(index), before.entries.len(), after.entries.len()),
+                None => self.trace_queue(
+                    &g,
+                    trace::QueueOperation::Insert,
+                    ordinal(entry),
+                    None,
+                    Some(index),
+                    before.entries.len(),
+                    after.entries.len(),
+                ),
+                Some(old) if old != index => self.trace_queue(
+                    &g,
+                    trace::QueueOperation::Move,
+                    ordinal(entry),
+                    Some(old),
+                    Some(index),
+                    before.entries.len(),
+                    after.entries.len(),
+                ),
                 _ => {}
             }
         }
@@ -893,6 +925,30 @@ impl WaveController {
         familiarity_hint: Option<FamiliarityCategory>,
         now: i64,
     ) -> EventAcceptResult {
+        let (res, persist_res) = self.on_playback_event_inner(event, familiarity_hint, now);
+        if let Err(error) = persist_res {
+            tracing::error!("failed to persist playback state: {error}");
+        }
+        res
+    }
+
+    pub fn try_on_playback_event(
+        &self,
+        event: RichListeningEvent,
+        familiarity_hint: Option<FamiliarityCategory>,
+        now: i64,
+    ) -> Result<EventAcceptResult, crate::error::AppError> {
+        let (res, persist_res) = self.on_playback_event_inner(event, familiarity_hint, now);
+        persist_res?;
+        Ok(res)
+    }
+
+    fn on_playback_event_inner(
+        &self,
+        event: RichListeningEvent,
+        familiarity_hint: Option<FamiliarityCategory>,
+        now: i64,
+    ) -> (EventAcceptResult, Result<(), crate::error::AppError>) {
         let mut intel_guard = self.intelligence.lock().expect("intel lock");
         let mut g = self.inner.lock().expect("wave lock");
         let manual_selection = matches!(
@@ -937,21 +993,18 @@ impl WaveController {
         }
         if matches!(res, EventAcceptResult::DuplicateIgnored) {
             g.duplicate_count += 1;
-            if let Err(error) = self.persist_playback_state(&intel_guard, &g.fatigue) {
-                tracing::error!("failed to persist playback state after duplicate event: {error}");
-            }
-            return res;
+            let persist = self.persist_playback_state(&intel_guard, &g.fatigue);
+            return (res, persist);
         }
         if matches!(res, EventAcceptResult::Accepted { .. }) {
             if !manual_selection && !matches!(g.state, WaveState::Disabled) {
                 let snap = intel_guard.snapshot();
                 self.refresh_buffer_locked(&mut g, &snap, now);
             }
-            if let Err(error) = self.persist_playback_state(&intel_guard, &g.fatigue) {
-                tracing::error!("failed to persist playback state: {error}");
-            }
+            let persist = self.persist_playback_state(&intel_guard, &g.fatigue);
+            return (res, persist);
         }
-        res
+        (res, Ok(()))
     }
 
     fn persist_playback_state(

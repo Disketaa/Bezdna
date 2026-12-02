@@ -50,7 +50,6 @@ export class Stream extends Component {
   private queueHeader: HTMLDivElement | null = null;
   private expanded = false;
   private userQueueHidden = Stream.loadQueueHidden();
-  private singleQueueRevealed = false;
   private queueOnly = false;
   private tempQueueHidden: boolean | null = null;
 
@@ -94,7 +93,8 @@ export class Stream extends Component {
   private virtualRange = { start: 0, end: 0, top: 0, bottom: 0 };
 
   private mountedCards = new Map<string, MusicCard>();
-  private waveGlintTracks = new WeakSet<Track>();
+  private waveGlintEntryIds = new Set<string>();
+  private waveEntryIds: Array<string | null> = [];
   private lastSlots: Array<{ key: string; index: number }> = [];
   private lastActiveKey: string | null = null;
   private drag: DragSession | null = null;
@@ -248,11 +248,16 @@ export class Stream extends Component {
     this.expandedBatchGen += 1;
   }
 
-  setQueue(tracks: Track[], activeIndex: number, previousIndex = -1): void {
+  setQueue(
+    tracks: Track[],
+    activeIndex: number,
+    previousIndex = -1,
+    waveEntryIds: Array<string | null> = [],
+  ): void {
     if (this.drag?.expanded && this.drag.active) this.onPointerEnd({ pointerId: this.drag.pointerId } as PointerEvent, true);
     if (activeIndex !== this.activeIndex || tracks[activeIndex]?.id !== this.tracks[this.activeIndex]?.id) this.queuePositionMs = 0;
     this.tracks = tracks;
-    if (tracks.length !== 1) this.singleQueueRevealed = false;
+    this.waveEntryIds = waveEntryIds;
     this.syncQueueEntries();
     this.activeIndex = activeIndex;
     this.previousIndex = previousIndex;
@@ -266,13 +271,82 @@ export class Stream extends Component {
     this.syncQueue();
   }
 
-  markWaveTrack(track: Track): void {
-    this.waveGlintTracks.add(track);
+  markWaveTrack(track: Track, entryId = track.wave_entry_id): void {
+    if (entryId) {
+      this.waveGlintEntryIds.add(entryId);
+      console.log({
+        waveGlint: "marked",
+        entryId,
+        trackId: track.id,
+        title: track.title,
+      });
+    }
   }
 
-  setWaveLoading(loading: boolean): void {
+  private scheduleWaveGlint(card: MusicCard, entryId: string): void {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const skeletonVisible = Boolean(this.queueEl?.querySelector(":scope > .stream__wave-loading"));
+        if (skeletonVisible) {
+          console.log({ waveGlint: "deferred", reason: "skeleton-visible", entryId, title: card.track?.title });
+          this.waveGlintEntryIds.add(entryId);
+          return;
+        }
+        if (!card.isConnected) {
+          console.log({ waveGlint: "deferred", reason: "card-detached", entryId, title: card.track?.title });
+          if (this.waveEntryIds.includes(entryId)) {
+            this.waveGlintEntryIds.add(entryId);
+          }
+          return;
+        }
+        const track = card.track;
+        const queueIndex = Number(card.dataset.queueIndex);
+        const cardEntryId = Number.isInteger(queueIndex) ? this.waveEntryIds[queueIndex] : null;
+        if (!track || cardEntryId !== entryId) {
+          console.log({
+            waveGlint: "skipped",
+            reason: "entry-mismatch",
+            entryId,
+            cardEntryId,
+            title: track?.title,
+          });
+          return;
+        }
+        const onTextGlintStart = (event: AnimationEvent): void => {
+          if (event.animationName !== "wave-text-glint") return;
+          const target = event.target instanceof HTMLElement ? event.target : null;
+          console.log({
+            waveGlint: "text-started",
+            entryId,
+            animationName: event.animationName,
+            pseudoElement: event.pseudoElement,
+            element: target?.className,
+            text: target?.dataset.waveGlintText,
+          });
+        };
+        card.addEventListener("animationstart", onTextGlintStart);
+        card.classList.add("music-card--wave-glint");
+        console.log({
+          waveGlint: "started",
+          entryId,
+          trackId: track.id,
+          title: track.title,
+        });
+        const onGlintEnd = (event: AnimationEvent): void => {
+          if (event.animationName !== "wave-card-glint") return;
+          card.classList.remove("music-card--wave-glint");
+          card.removeEventListener("animationend", onGlintEnd);
+          card.removeEventListener("animationstart", onTextGlintStart);
+        };
+        card.addEventListener("animationend", onGlintEnd);
+      });
+    });
+  }
+
+  setWaveLoading(loading: boolean, sync = true): void {
     if (this.waveLoading === loading) return;
     this.waveLoading = loading;
+    if (!sync) return;
     if (this.drag?.active) {
       this.pendingSync = true;
       return;
@@ -284,9 +358,7 @@ export class Stream extends Component {
     const queue = this.queueEl;
     if (!queue) return;
     queue.setAttribute("aria-busy", String(this.waveLoading));
-    queue.style.setProperty("--wave-loading-columns", String(Math.max(1, this.visibleCardCount)));
-    queue.style.setProperty("--queue-loading-gap", getComputedStyle(queue).columnGap || "0px");
-    const visible = this.waveLoading && (this.tracks.length === 0 || !this.isQueueBodyHidden());
+    const visible = this.isWaveSkeletonVisible();
     const existing = queue.querySelector<HTMLElement>(":scope > .stream__wave-loading");
     if (!visible) {
       existing?.remove();
@@ -296,9 +368,12 @@ export class Stream extends Component {
     const row = document.createElement("div");
     row.className = "stream__wave-loading";
     row.setAttribute("aria-hidden", "true");
-    row.innerHTML = '<div class="music-card stream__wave-loading-card"><span class="music-card__bg cover-loading"></span><span class="music-card__title">&nbsp;</span><span class="music-card__author-row"><span class="music-card__author">&nbsp;</span></span></div>';
-    if (this.expanded) queue.insertBefore(row, queue.firstChild);
-    else queue.appendChild(row);
+    row.innerHTML = '<div class="music-card stream__wave-loading-card"><span class="music-card__bg cover-loading"></span><span class="music-card__title"></span><span class="music-card__author-row"><span class="music-card__author"></span></span></div>';
+    const title = row.querySelector<HTMLElement>(".music-card__title");
+    const author = row.querySelector<HTMLElement>(".music-card__author");
+    if (title) title.textContent = "\u00a0";
+    if (author) author.textContent = "\u00a0";
+    queue.appendChild(row);
   }
 
   setPosition(positionMs: number): void {
@@ -429,7 +504,7 @@ export class Stream extends Component {
 
   private isQueueBodyHidden(): boolean {
     if (this.tempQueueHidden !== null) return this.tempQueueHidden;
-    return this.userQueueHidden || (this.tracks.length === 1 && !this.singleQueueRevealed);
+    return this.userQueueHidden;
   }
 
   private syncBackdropHeight(height?: number): void {
@@ -441,10 +516,6 @@ export class Stream extends Component {
   private setQueueBodyHidden(nextHidden: boolean): void {
     if (this.queueOnly) {
       this.tempQueueHidden = nextHidden;
-    } else if (this.tracks.length === 1) {
-      this.singleQueueRevealed = !nextHidden;
-      this.userQueueHidden = false;
-      this.saveQueueHidden();
     } else {
       this.userQueueHidden = nextHidden;
       this.saveQueueHidden();
@@ -510,7 +581,7 @@ export class Stream extends Component {
     }
     if (this.expanded && this.activeIndex >= 0 && this.queueEl) {
       const viewport = Math.min(window.innerHeight / 2, 336);
-      this.virtualScrollTarget = Math.max(0, (Math.floor(this.activeIndex / this.visibleCardCount) + (this.waveLoading ? 1 : 0)) * (preRowHeight + preGap) - viewport / 2);
+      this.virtualScrollTarget = Math.max(0, Math.floor(this.activeIndex / this.visibleCardCount) * (preRowHeight + preGap) - viewport / 2);
     } else {
       this.virtualScrollTarget = null;
     }
@@ -774,6 +845,16 @@ export class Stream extends Component {
 
       const removedTrack = this.tracks[fromIndex];
       this.queueEntries.splice(fromIndex, 1);
+      this.tracks = this.tracks.slice();
+      this.tracks.splice(fromIndex, 1);
+      if (this.tracks.length === 0) {
+        this.activeIndex = -1;
+        this.previousIndex = -1;
+      } else if (fromIndex < this.activeIndex) {
+        this.activeIndex -= 1;
+      } else if (fromIndex === this.activeIndex) {
+        this.activeIndex = Math.min(fromIndex, this.tracks.length - 1);
+      }
       this.pendingVisualRects = visualRects;
       this.pendingFromDrag = true;
       this.pendingSync = false;
@@ -785,9 +866,7 @@ export class Stream extends Component {
         }),
       );
       if (this.pendingVisualRects) {
-        this.animateFromVisualRects(drag.cards, visualRects);
-        this.pendingVisualRects = null;
-        this.pendingFromDrag = false;
+        this.syncQueue();
       }
 
       if (ghost && cardRect) {
@@ -811,6 +890,15 @@ export class Stream extends Component {
 
     if (didReorder) {
       this.moveQueueEntry(fromIndex, toIndex);
+      this.tracks = this.tracks.slice();
+      const [movedTrack] = this.tracks.splice(fromIndex, 1);
+      if (movedTrack) this.tracks.splice(toIndex, 0, movedTrack);
+      if (this.activeIndex === fromIndex) this.activeIndex = toIndex;
+      else if (fromIndex < toIndex && this.activeIndex > fromIndex && this.activeIndex <= toIndex) {
+        this.activeIndex -= 1;
+      } else if (toIndex < fromIndex && this.activeIndex >= toIndex && this.activeIndex < fromIndex) {
+        this.activeIndex += 1;
+      }
       this.pendingVisualRects = visualRects;
       this.pendingFromDrag = true;
       this.pendingSync = false;
@@ -827,9 +915,7 @@ export class Stream extends Component {
         }),
       );
       if (this.pendingVisualRects) {
-        this.animateFromVisualRects(drag.cards, visualRects);
-        this.pendingVisualRects = null;
-        this.pendingFromDrag = false;
+        this.syncQueue();
       }
       return;
     }
@@ -901,7 +987,7 @@ export class Stream extends Component {
     const rawClient = this.queueEl?.clientHeight ? Math.max(0, this.queueEl.clientHeight - padY) : 0;
     const viewport = Math.max(rawClient, maxViewport);
     const scrollTop = this.virtualScrollTarget ?? this.queueEl?.scrollTop ?? 0;
-    return virtualQueueRange(this.tracks.length, this.visibleCardCount, Math.max(0, scrollTop - (this.waveLoading ? rowHeight + gap : 0)), viewport, rowHeight, gap);
+    return virtualQueueRange(this.tracks.length, this.visibleCardCount, Math.max(0, scrollTop), viewport, rowHeight, gap);
   }
 
   setFlashEnabled(enabled: boolean): void {
@@ -984,8 +1070,23 @@ export class Stream extends Component {
     }
   }
 
+  private hasOverflowWithoutLoading(): boolean {
+    if (this.visibleCardCount < 2 || this.tracks.length <= this.visibleCardCount) return false;
+    if (this.activeIndex < 0 || this.activeIndex >= this.tracks.length) return true;
+    return this.tracks.length - this.activeIndex - 1 > this.visibleCardCount - 2;
+  }
+
+  private isWaveSkeletonVisible(): boolean {
+    return (
+      this.waveLoading &&
+      (this.tracks.length === 0 ||
+        (!this.isQueueBodyHidden() && (this.expanded || !this.hasOverflowWithoutLoading())))
+    );
+  }
+
   private hasOverflowCard(): boolean {
-    const available = Math.max(0, this.visibleCardCount - Number(this.waveLoading));
+    if (this.hasOverflowWithoutLoading()) return true;
+    const available = Math.max(0, this.visibleCardCount - Number(this.isWaveSkeletonVisible()));
     if (available < 2 || this.tracks.length <= available) return false;
     if (this.activeIndex < 0 || this.activeIndex >= this.tracks.length) return true;
     return this.tracks.length - this.activeIndex - 1 > available - 2;
@@ -1036,7 +1137,8 @@ export class Stream extends Component {
       const { start, end } = this.virtualRange;
       return this.queueEntries.slice(start, end).map((entry, offset) => ({ index: start + offset, key: `expanded:${entry.key}` }));
     }
-    const available = Math.max(0, this.visibleCardCount - Number(this.waveLoading));
+    const showLoading = !this.expanded && this.isWaveSkeletonVisible();
+    const available = Math.max(0, this.visibleCardCount - Number(showLoading));
     const targetCount = this.hasOverflowCard()
       ? available - 1
       : Math.min(available, this.tracks.length);
@@ -1084,8 +1186,6 @@ export class Stream extends Component {
 
   private syncQueue(): void {
     if (!this.queueEl) return;
-    this.queueEl.style.setProperty("--wave-loading-columns", String(Math.max(1, this.visibleCardCount)));
-    this.queueEl.style.setProperty("--queue-loading-gap", getComputedStyle(this.queueEl).columnGap || "0px");
     this.expandedBatchGen += 1;
     if (this.expandedBatchFrame !== null) {
       cancelAnimationFrame(this.expandedBatchFrame);
@@ -1224,6 +1324,7 @@ export class Stream extends Component {
     const prevVirtualBottom = this.virtualRange.bottom;
     const nextSlots = this.computeVisibleSlots();
     const nextKeySet = new Set(nextSlots.map((s) => s.key));
+    const waveGlintCards: Array<{ card: MusicCard; entryId: string }> = [];
     const nextActiveSlot = nextSlots.find((s) => s.index === this.activeIndex);
     const nextActiveKey = nextActiveSlot?.key ?? null;
     const prevActiveKey = this.lastActiveKey;
@@ -1271,12 +1372,9 @@ export class Stream extends Component {
       card.dataset.cardKey = key;
       card.dataset.queueIndex = String(index);
       card.setTrack(track);
-      if (this.waveGlintTracks.has(track)) {
-        this.waveGlintTracks.delete(track);
-        card.classList.add("music-card--wave-glint");
-        card.addEventListener("animationend", (event) => {
-          if (event.animationName === "wave-card-glint") card.classList.remove("music-card--wave-glint");
-        });
+      const waveEntryId = this.waveEntryIds[index];
+      if (waveEntryId && this.waveGlintEntryIds.has(waveEntryId)) {
+        waveGlintCards.push({ card, entryId: waveEntryId });
       }
       card.toggleAttribute("active", isActive);
       card.toggleAttribute("data-queue-past", this.activeIndex >= 0 && index < this.activeIndex);
@@ -1335,7 +1433,8 @@ export class Stream extends Component {
 
     const sameSlots = nextSlots.length === this.lastSlots.length && nextSlots.every((slot, index) => slot.key === this.lastSlots[index]?.key);
     const nextOverflowCount = overflow?.querySelector(".stream__queue-overflow-button span")?.textContent;
-    const loadingMatches = Boolean(this.queueEl.querySelector(":scope > .stream__wave-loading")) === this.waveLoading;
+    const showLoading = this.isWaveSkeletonVisible();
+    const loadingMatches = Boolean(this.queueEl.querySelector(":scope > .stream__wave-loading")) === showLoading;
     if (this.expanded && loadingMatches && !wasHidden && !fromDrag && this.queueHeader?.parentElement === this && sameSlots && nextActiveKey === prevActiveKey
       && this.virtualRange.top === prevVirtualTop && this.virtualRange.bottom === prevVirtualBottom) {
       this.lastSlots = nextSlots;
@@ -1351,14 +1450,14 @@ export class Stream extends Component {
     this.queueEl.removeAttribute("data-queue-hidden");
     this.queueEl.toggleAttribute("data-wave-empty", this.tracks.length === 0);
     if (this.tracks.length === 0) this.syncQueueSummary();
-    const useFill = !this.expanded && (this.tracks.length > 0 || this.waveLoading) && !canExpand;
+    const useFill = !this.expanded && (this.tracks.length > 0 || showLoading) && !canExpand;
     this.queueEl.classList.toggle("stream__queue--fill", useFill);
     if (useFill) {
-      this.queueEl.style.setProperty("--queue-fill-count", String(this.tracks.length + Number(this.waveLoading)));
+      this.queueEl.style.setProperty("--queue-fill-count", String(this.tracks.length + Number(showLoading)));
     }
     if (showOverflow) {
       this.queueEl.style.setProperty("--queue-overflow-columns", this.visibleCardCount > 1
-        ? `repeat(${this.visibleCardCount - 1 - Number(this.waveLoading)}, minmax(0, 1fr)) var(--space-10)${this.waveLoading ? " minmax(0, 1fr)" : ""}`
+        ? `repeat(${this.visibleCardCount - 1 - Number(showLoading)}, minmax(0, 1fr)) var(--space-10)${showLoading ? " minmax(0, 1fr)" : ""}`
         : "minmax(0, 1fr)");
     }
 
@@ -1391,15 +1490,32 @@ export class Stream extends Component {
     const deferredRows = Math.ceil(deferredCards.length / cols);
     const initialBottomHeight = this.virtualRange.bottom + deferredRows * estPitch;
     const bottomSpacer = this.expanded && initialBottomHeight > 0 ? spacer(initialBottomHeight) : null;
-    this.queueEl.replaceChildren(
+    const desiredChildren: Node[] = [
       ...(!this.expanded && this.queueHeader ? [this.queueHeader] : []),
       ...(this.expanded && this.virtualRange.top > 0 ? [spacer(this.virtualRange.top)] : []),
       ...batchCards,
       ...(overflow ? [overflow] : []),
       ...(bottomSpacer ? [bottomSpacer] : []),
       ...outgoingClones.map((g) => g.el),
-    );
+    ];
+    const desiredSet = new Set(desiredChildren);
+    for (let child = this.queueEl.firstChild; child; ) {
+      const next = child.nextSibling;
+      if (!desiredSet.has(child)) this.queueEl.removeChild(child);
+      child = next;
+    }
+    let cursor = this.queueEl.firstChild;
+    for (const node of desiredChildren) {
+      if (cursor === node) {
+        cursor = cursor.nextSibling;
+      } else {
+        this.queueEl.insertBefore(node, cursor);
+      }
+    }
     this.syncWaveLoading();
+    for (const { card, entryId } of waveGlintCards) {
+      if (this.waveGlintEntryIds.delete(entryId)) this.scheduleWaveGlint(card, entryId);
+    }
     if (deferredCards.length > 0 && this.expanded) {
       const gen = this.expandedBatchGen;
       const perFrame = Math.max(4, cols);
@@ -1478,7 +1594,7 @@ export class Stream extends Component {
 
     for (const card of nextCards) {
       for (const anim of card.getAnimations()) {
-        anim.cancel();
+        if (anim.id === "queue-flip") anim.cancel();
       }
       const key = card.dataset.cardKey ?? "";
       const oldRect = oldRects.get(key);
@@ -1487,15 +1603,16 @@ export class Stream extends Component {
         const dx = oldRect.left - newRect.left;
         const dy = oldRect.top - newRect.top;
         if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
-          card.animate(
+          const anim = card.animate(
             [
               { transform: `translate3d(${dx}px, ${dy}px, 0)` },
               { transform: "translate3d(0, 0, 0)" },
             ],
             { duration: SLIDE_DURATION_MS, easing: SLIDE_EASING },
           );
+          anim.id = "queue-flip";
         } else if (!fromDrag && key === nextActiveKey && key !== prevActiveKey) {
-          card.animate(
+          const anim = card.animate(
             [
               { transform: "scale(0.96)" },
               { transform: "scale(1.02)", offset: 0.55 },
@@ -1503,19 +1620,21 @@ export class Stream extends Component {
             ],
             { duration: SLIDE_DURATION_MS, easing: SLIDE_EASING },
           );
+          anim.id = "queue-flip";
         }
       } else if (fromDrag) {
-        card.animate(
+        const anim = card.animate(
           [
             { transform: "translateY(8px) scale(0.92)", opacity: 0 },
             { transform: "translateY(0) scale(1)", opacity: 1 },
           ],
           { duration: SLIDE_DURATION_MS, easing: SLIDE_EASING },
         );
+        anim.id = "queue-flip";
       } else {
         const delay = Math.min(enterOrder, 5) * ENTER_STAGGER_MS;
         enterOrder += 1;
-        card.animate(
+        const anim = card.animate(
           [
             { transform: "translateY(8px) scale(0.92)", opacity: 0 },
             { transform: "translateY(0) scale(1)", opacity: 1 },
@@ -1527,6 +1646,7 @@ export class Stream extends Component {
             fill: "backwards",
           },
         );
+        anim.id = "queue-flip";
       }
     }
   }

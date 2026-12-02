@@ -1048,13 +1048,13 @@ pub fn run_pool_scaling_benchmark() -> Vec<PoolScalingRow> {
     let catalog = build_simulation_catalog(60, 10);
     let mut intel = ListeningIntelligenceEngine::new(RecommendationEngineConfig::default());
     let now = 1_750_000_000;
-    for i in 0..10 {
+    for (i, track) in catalog.iter().take(10).enumerate() {
         let ev = RichListeningEvent {
             playback_id: Some(format!("scale-pb-{i}")),
             event_id: format!("scale-ev-{i}"),
             kind: ListeningEventKind::PlaybackEnd,
-            artists: catalog[i].artists.clone(),
-            track: catalog[i].clone(),
+            artists: track.artists.clone(),
+            track: track.clone(),
             origin: PlaybackOrigin::ManualSearch,
             session_id: Some("scale-s".into()),
             started_at: now + i as i64 * 200,
@@ -1237,6 +1237,11 @@ pub async fn run_full_simulation_suite() -> SimulationReport {
     let seeds = [101u64, 202u64];
 
     let mut detailed_rows = Vec::new();
+    let total_combos = 2 * BaselineAlgorithm::all().len() * UserPersona::all().len()
+        + 2 * 5 * UserPersona::all().len()
+        + 4;
+    let mut completed_combos = 0usize;
+    let mut last_pct = usize::MAX;
     // 7 baselines x 10 personas on 7d & 30d; FullBezdnaWave & RankingOnly also on 1d & 90d
     for &horizon in &[
         SimulationHorizon::Day1,
@@ -1324,6 +1329,12 @@ pub async fn run_full_simulation_suite() -> SimulationReport {
                     avg_step_us: acc_rows.iter().map(|r| r.avg_step_us).sum::<f64>() / n,
                     api_requests_total: first.api_requests_total,
                 });
+                completed_combos += 1;
+                let pct = (completed_combos * 100) / total_combos;
+                if pct != last_pct {
+                    last_pct = pct;
+                    eprintln!("[simulation] {pct}% ({horizon:?} / {algo:?})");
+                }
             }
         }
     }

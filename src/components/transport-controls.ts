@@ -29,7 +29,7 @@ template.innerHTML = `
     <icon-button class="transport-next" ghost shortcut="→" label="${t("next")}"></icon-button>
     <icon-button class="transport-repeat" ghost label="${t("repeat")}" label-active="${t("disableRepeat")}"></icon-button>
     <div class="transport-wave-wrap">
-      <span class="transport-wave__glow ambient-glow glint-rainbow-glow" aria-hidden="true"></span>
+      <span class="transport-wave__glow ambient-glow" aria-hidden="true"></span>
       <icon-button class="transport-wave glint-rainbow" ghost shortcut="T" label="${t("enableWave")}" label-active="${t("disableWave")}"></icon-button>
     </div>
   </div>

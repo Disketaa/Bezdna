@@ -161,7 +161,11 @@ export class MusicCard extends Component {
     const unavailable = this.track?.playable === false;
 
     renderTrackTitle(this.titleEl, rawTitle, author);
-    if (this.authorEl) this.authorEl.textContent = author;
+    if (this.titleEl) this.titleEl.dataset.waveGlintText = rawTitle;
+    if (this.authorEl) {
+      this.authorEl.textContent = author;
+      this.authorEl.dataset.waveGlintText = author;
+    }
 
     if (this.buttonEl) {
       this.buttonEl.classList.toggle("music-card--active", active);

@@ -17,6 +17,10 @@ export class IconButton extends Component {
   private iconActive: HTMLSpanElement | null = null;
 
   protected override render(): void {
+    if (this.button) {
+      this.apply();
+      return;
+    }
     const fragment = template.content.cloneNode(true) as DocumentFragment;
     this.appendChild(fragment);
     this.button = this.querySelector<HTMLButtonElement>(".icon-button");

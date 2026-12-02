@@ -179,6 +179,7 @@ impl MultiTimescaleProfile {
         self.config.short_term_window_days * 86_400
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn apply_interaction(
         &mut self,
         session_id: &str,

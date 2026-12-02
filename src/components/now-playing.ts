@@ -3,6 +3,7 @@ import heartFilledUrl from "../assets/icons/heart_filled.svg?url";
 import brokenHeartUrl from "../assets/icons/broken_heart.svg?url";
 import brokenHeartFilledUrl from "../assets/icons/broken_heart_filled.svg?url";
 import { Component } from "../core/component";
+import { animatePress } from "../core/press";
 import { t } from "../core/i18n";
 import { renderTrackTitle } from "../core/track-format";
 import { attachMarquee } from "../core/marquee";
@@ -83,6 +84,7 @@ export class NowPlaying extends Component {
         return;
       }
       const active = this.likeEl?.toggleAttribute("toggled") ?? false;
+      this.toggleAttribute("liked", active);
       if (active) this.setDisliked(false);
       this.dispatchEvent(
         new CustomEvent("like-toggle", {
@@ -113,13 +115,17 @@ export class NowPlaying extends Component {
   }
 
   setLiked(liked: boolean): void {
+    this.toggleAttribute("liked", liked);
     this.likeEl?.toggleAttribute("toggled", liked);
     if (liked) this.setDisliked(false);
   }
 
   setDisliked(disliked: boolean): void {
     this.toggleAttribute("disliked", disliked);
-    if (disliked) this.likeEl?.toggleAttribute("toggled", false);
+    if (disliked) {
+      this.removeAttribute("liked");
+      this.likeEl?.toggleAttribute("toggled", false);
+    }
     this.syncLikeButton();
   }
 
@@ -139,6 +145,7 @@ export class NowPlaying extends Component {
     if (this.altHeld === active) return;
     this.altHeld = active;
     this.syncLikeButton();
+    if (active && this.hasAttribute("has-track")) animatePress(this.likeEl);
   }
 
   private syncLikeButton(): void {

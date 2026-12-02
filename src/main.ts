@@ -11,9 +11,22 @@ import signalUrl from "./assets/icons/signal.svg?url";
 import settingsUrl from "./assets/icons/settings.svg?url";
 import "./styles/base.css";
 import "./core/tooltip";
-import { shuffleUpcoming } from "./core/shuffle-queue";
 import { t } from "./core/i18n";
 import { stepQueuedSkip } from "./core/queue-navigation";
+import {
+  PlaybackQueueExecutor,
+  type PlaybackEntry,
+  type PlaybackState,
+  appendWaveEntry,
+  insertEntriesAfterCurrent,
+  moveEntryBefore,
+  removeEntry,
+  replaceQueue,
+  restoreInitialQueue,
+  selectAndDiscardFutureWave,
+  selectEntry,
+  shuffleUpcomingEntries,
+} from "./core/playback-queue";
 import { stepScroll } from "./core/scroll-fade";
 import { animatePageTransition } from "./core/page-transition";
 import "./styles/reveal-outline.css";
@@ -160,10 +173,41 @@ if (app) {
   main.append(exploreView, stream, settingsView);
 
   let activeTab: TabId = saved?.activeTab ?? "stream";
+  const queueExecutor = new PlaybackQueueExecutor({
+    get: () => player.playbackQueueGet(),
+    replace: (expected, replacement) => player.playbackQueueReplace(expected, replacement),
+  });
+  let playbackState: PlaybackState = {
+    revision: 0,
+    entries: [],
+    current_index: null,
+    exclusions: [],
+  };
   let currentTrack: Track | null = saved?.track ?? null;
-  let queue: Track[] = saved?.queue ?? [];
-  let queueIndex = saved?.queueIndex ?? -1;
-  let history: number[] = saved?.history ?? [];
+  let queue: Track[] = [];
+  let queueIndex = -1;
+  let historyIds: string[] = [];
+  const makeEntry = (
+    track: Track,
+    origin: "manual" | "wave" = "manual",
+    id: string = crypto.randomUUID(),
+  ): PlaybackEntry => ({ id, origin, track });
+  const entryIdAt = (index: number): string | null => playbackState.entries[index]?.id ?? null;
+  const indexForEntryId = (id: string | null): number =>
+    id ? playbackState.entries.findIndex((entry) => entry.id === id) : -1;
+  const computeHistoryIndices = (): number[] =>
+    historyIds.map((id) => indexForEntryId(id)).filter((idx) => idx >= 0);
+  const setHistoryFromIndices = (indices: number[]): void => {
+    historyIds = indices.map((idx) => entryIdAt(idx)).filter((id): id is string => id !== null);
+  };
+  const applyConfirmedState = (state: PlaybackState): void => {
+    playbackState = state;
+    queue = state.entries.map((entry) => entry.track);
+    queueIndex = state.current_index ?? -1;
+    const validIds = new Set(state.entries.map((entry) => entry.id));
+    historyIds = historyIds.filter((id) => validIds.has(id));
+    if (historyIds.length > 100) historyIds = historyIds.slice(-100);
+  };
   let repeat = saved?.repeat ?? false;
   let currentVolume = saved?.volume ?? 0.7;
   let currentMuted = saved?.muted ?? false;
@@ -186,7 +230,12 @@ if (app) {
   const renderStreamQueue = (index: number): void => {
     let previousIndex = index - 1;
     while (previousIndex >= 0 && queue[previousIndex]?.playable === false) previousIndex -= 1;
-    stream.setQueue(queue, index, previousIndex);
+    stream.setQueue(
+      queue,
+      index,
+      previousIndex,
+      playbackState.entries.map((entry) => entry.origin === "wave" ? entry.id : null),
+    );
     const single = queue.length === 1 && !!currentTrack;
     (transport as TransportControls).setNavigationAvailable(
       single || previousIndex >= 0,
@@ -219,7 +268,7 @@ if (app) {
         track: currentTrack,
         queue,
         queueIndex,
-        history: history.slice(-100),
+        history: computeHistoryIndices().slice(-100),
         positionMs: lastPositionMs,
         repeat,
         activeTab,
@@ -334,13 +383,18 @@ if (app) {
   const transport = document.createElement("transport-controls") as TransportControls;
   const progress = document.createElement("track-progress");
   const volume = document.createElement("volume-control");
+  const dockAudioControls = document.createElement("div");
+  dockAudioControls.className = "playback-dock__audio-controls";
+  dockAudioControls.append(volume);
   volume.setAttribute("volume", String(currentVolume));
   volume.toggleAttribute("muted", currentMuted);
-  dock.append(nowPlaying, transport, progress, volume);
+  dock.append(nowPlaying, transport, progress, dockAudioControls);
 
   const titlebar = document.createElement("window-titlebar");
   layout.append(sidebar, main);
   app.replaceChildren(gradientCanvas, titlebar, layout, searchView, settingsSearch, dock);
+  const waveControl = transport.querySelector<HTMLElement>(".transport-wave-wrap");
+  if (waveControl) dockAudioControls.insertBefore(waveControl, volume);
   let currentPalette: CoverPalette | null = null;
   let adaptiveColorEnabled = true;
   const applyAppearance = (settings: AppearanceSettings): void => {
@@ -424,6 +478,7 @@ if (app) {
     nowPlaying.removeAttribute("cover-loading");
     nowPlaying.removeAttribute("avatar");
     nowPlaying.setLiked(false);
+    nowPlaying.setDisliked(false);
     progress.setAttribute("position", "0");
     progress.setAttribute("duration", "0");
     progress.toggleAttribute("loading", false);
@@ -492,6 +547,8 @@ if (app) {
     stream.removeAttribute("data-empty");
     nowPlaying.setAttribute("track-title", track.title);
     nowPlaying.setAttribute("artist", track.artist);
+    nowPlaying.setLiked(false);
+    nowPlaying.setDisliked(false);
     meta.setAttribute("track-title", track.title);
     meta.setAttribute("author", track.artist);
     const initialGenre = track.genres?.[0] || t("music");
@@ -547,9 +604,19 @@ if (app) {
             cover.setAttribute("genre", resolved.genres[0] || track.genres?.[0] || t("music"));
             if (genresChanged && waveEnabled && !track.wave_generated && nextIndex(false) < 0) {
               setManualWaveSeed(track, false);
-              discardFutureWaveTracks(queueIndex);
-              syncStreamQueue();
-              prepareWaveTrack(false, true);
+              const currentId = entryIdAt(queueIndex);
+              if (currentId) {
+                void queueExecutor
+                  .execute(selectAndDiscardFutureWave(currentId))
+                  .then((confirmed) => {
+                    applyConfirmedState(confirmed);
+                    syncStreamQueue();
+                    prepareWaveTrack(false, true);
+                  })
+                  .catch((error) => console.error("discard future wave failed", error));
+              } else {
+                prepareWaveTrack(false, true);
+              }
             }
           }
         })
@@ -726,30 +793,50 @@ if (app) {
     });
   };
 
-  const playAtIndex = (
+  const playAtIndex = async (
     index: number,
     recordHistory = true,
     crossfadeMs?: number,
     initialPositionMs = 0,
-  ): void => {
-    const track = queue[index];
-    if (!track) return;
-    if (recordHistory && queueIndex >= 0 && queueIndex !== index) {
-      history.push(queueIndex);
-      if (history.length > 100) history.shift();
-    }
-    queueIndex = index;
-    syncStreamQueue();
-    if (isRadioQueue) {
-      void player.radioPlayIndex(index).catch(() => {});
-      if (radioSnapshot) {
-        radioSnapshot = { ...radioSnapshot, current_index: index };
-        exploreView.setSnapshot(radioSnapshot);
+    discardFutureWave = false,
+  ): Promise<void> => {
+    const targetId = entryIdAt(index);
+    if (!targetId) return;
+    const prevId = entryIdAt(queueIndex);
+    try {
+      const confirmed = await queueExecutor.execute(
+        discardFutureWave ? selectAndDiscardFutureWave(targetId) : selectEntry(targetId),
+      );
+      const confirmedIdx = indexForEntryIdInState(confirmed, targetId);
+      if (confirmedIdx < 0) return;
+      const track = confirmed.entries[confirmedIdx]?.track;
+      if (!track) return;
+      if (recordHistory && prevId && prevId !== targetId) {
+        historyIds.push(prevId);
+        if (historyIds.length > 100) historyIds.shift();
       }
+      applyConfirmedState(confirmed);
+      if (nextIndex(false) >= 0) {
+        if (waveTrackPending) waveRequest += 1;
+        stream.setWaveLoading(false, false);
+      }
+      syncStreamQueue();
+      if (isRadioQueue) {
+        void player.radioPlayIndex(confirmedIdx).catch(() => {});
+        if (radioSnapshot) {
+          radioSnapshot = { ...radioSnapshot, current_index: confirmedIdx };
+          exploreView.setSnapshot(radioSnapshot);
+        }
+      }
+      playTrackItem(track, crossfadeMs, initialPositionMs);
+      queueMicrotask(() => prepareWaveTrack(false, true));
+    } catch (error) {
+      console.error("playAtIndex failed", error);
     }
-    playTrackItem(track, crossfadeMs, initialPositionMs);
-    queueMicrotask(() => prepareWaveTrack(false, true));
   };
+
+  const indexForEntryIdInState = (state: PlaybackState, id: string): number =>
+    state.entries.findIndex((entry) => entry.id === id);
 
   const nextIndex = (wrap: boolean): number => {
     if (queue.length === 0) return -1;
@@ -772,56 +859,60 @@ if (app) {
     if (intentionalSkip && currentTrack) {
       submitCurrentListen(true, currentTrackFailed);
     }
-    playAtIndex(idx);
+    void playAtIndex(idx);
   };
 
-  const setManualWaveSeed = (track: Track, manual = true): void => {
+  const setManualWaveSeed = (track: Track | null, manual = true): void => {
     waveRequest += 1;
+    waveTrackAutoplay = false;
     waveSeedReady = waveSeedReady.then(() => player.waveSetSeed(track, manual)).then(() => true).catch((error) => {
       console.error("wave seed update failed", error);
       return false;
     });
   };
 
-  const discardFutureWaveTracks = (selectedIndex: number): void => {
-    const oldToNew = new Map<number, number>();
-    queue = queue.filter((track, index) => {
-      const keep = index <= selectedIndex || index === queueIndex || !track.wave_generated;
-      if (keep) oldToNew.set(index, oldToNew.size);
-      return keep;
-    });
-    history = history.flatMap((index) => {
-      const mapped = oldToNew.get(index);
-      return mapped === undefined ? [] : [mapped];
-    });
-    queueIndex = oldToNew.get(queueIndex) ?? -1;
-  };
-
   const applyRadioSnapshot = (snap: RadioQueueSnapshot, startPlayingFirst: boolean): void => {
     radioSnapshot = snap;
     exploreView.setSnapshot(snap);
     if (!isRadioQueue && !startPlayingFirst) return;
-    queue = snap.items.map((i) => i.track);
     if (startPlayingFirst) {
       isRadioQueue = true;
-      history = [];
-      if (queue.length > 0) {
-        playAtIndex(0, false);
-      }
-    } else if (currentTrack) {
-      const idx = queue.findIndex((t) => t.id === currentTrack?.id);
-      if (idx >= 0) {
-        queueIndex = idx;
-      }
-      syncStreamQueue();
-      prefetchNext();
-    } else {
-      syncStreamQueue();
+      historyIds = [];
     }
+    const entries = snap.items.map((item) => makeEntry(item.track, "manual"));
+    let selectedIdx: number | null = null;
+    if (startPlayingFirst) {
+      selectedIdx = entries.length > 0 ? 0 : null;
+    } else if (currentTrack) {
+      const idx = entries.findIndex((e) => e.track.id === currentTrack?.id);
+      selectedIdx = idx >= 0 ? idx : null;
+    }
+    const selectedId = selectedIdx !== null ? entries[selectedIdx]?.id ?? null : null;
+    void queueExecutor
+      .execute(replaceQueue(entries, selectedId))
+      .then((confirmed) => {
+        if (!isRadioQueue) return;
+        applyConfirmedState(confirmed);
+        if (startPlayingFirst && queue.length > 0) {
+          syncStreamQueue();
+          playTrackItem(queue[0]!);
+        } else if (currentTrack) {
+          syncStreamQueue();
+          prefetchNext();
+        } else {
+          syncStreamQueue();
+        }
+      })
+      .catch((error) => console.error("applyRadioSnapshot failed", error));
   };
 
   const prepareWaveTrack = (autoplay = false, preloadOnly = false): void => {
-    if (!waveEnabled || (!autoplay && !preloadOnly && isPlaying) || nextIndex(false) >= 0) return;
+    if (
+      !waveEnabled ||
+      (!currentTrack && queue.length === 0 && !autoplay) ||
+      (!autoplay && !preloadOnly && isPlaying) ||
+      nextIndex(false) >= 0
+    ) return;
     if (waveTrackPending) {
       waveTrackAutoplay ||= autoplay;
       return;
@@ -831,27 +922,38 @@ if (app) {
     waveTrackAutoplay = autoplay;
     const request = ++waveRequest;
     const expectedTrack = currentTrack;
-    const expectedQueue = queue;
-    const expectedLength = queue.length;
-    const expectedIndex = queueIndex;
+    const expectedRevision = playbackState.revision;
     let preparedCurrent = false;
     void waveSeedReady.then((ready) => ready && request === waveRequest && waveEnabled
       ? player.waveTakeTrack(queue.slice(Math.max(0, queueIndex)))
-      : null).then((track) => {
+      : null).then(async (track) => {
       if (!track || !waveEnabled || request !== waveRequest || (!waveTrackAutoplay && !preloadOnly && isPlaying) ||
-          currentTrack !== expectedTrack || queue !== expectedQueue ||
-          queue.length !== expectedLength || queueIndex !== expectedIndex || nextIndex(false) >= 0) return;
+          currentTrack !== expectedTrack || playbackState.revision !== expectedRevision || nextIndex(false) >= 0) return;
       isRadioQueue = false;
+      const waveEntryId = crypto.randomUUID();
       track.wave_generated = true;
-      track.wave_entry_id = crypto.randomUUID();
-      stream.markWaveTrack(track);
-      queue.push(track);
-      void player.waveRecordBuffered(track, track.wave_entry_id).catch((error) => {
+      track.wave_entry_id = waveEntryId;
+      const prevId = entryIdAt(queueIndex);
+      const selectNew = waveTrackAutoplay || !(preloadOnly && currentTrack);
+      const confirmed = await queueExecutor.execute(
+        appendWaveEntry(makeEntry(track, "wave", waveEntryId), { selectNew }),
+      );
+      const appendedIndex = indexForEntryIdInState(confirmed, waveEntryId);
+      if (appendedIndex < 0) return;
+      stream.markWaveTrack(track, waveEntryId);
+      if (waveTrackAutoplay && prevId && prevId !== waveEntryId) {
+        historyIds.push(prevId);
+        if (historyIds.length > 100) historyIds.shift();
+      }
+      applyConfirmedState(confirmed);
+      stream.setWaveLoading(false, false);
+      void player.waveRecordBuffered(track, waveEntryId).catch((error) => {
         console.error("wave exposure failed", error);
       });
       if (waveTrackAutoplay) {
         if (isPlaying && currentTrack) submitCurrentListen(true, currentTrackFailed);
-        playAtIndex(queue.length - 1, true, 0);
+        syncStreamQueue();
+        playTrackItem(track, 0);
         preparedCurrent = true;
         return;
       }
@@ -861,7 +963,6 @@ if (app) {
         saveSession();
         return;
       }
-      queueIndex = queue.length - 1;
       currentTrack = track;
       pendingRestorePlay = true;
       lastPositionMs = 0;
@@ -877,9 +978,12 @@ if (app) {
       saveSession();
       preparedCurrent = true;
     }).catch((error) => console.error("wave track request failed", error)).finally(() => {
+      const retryAutoplay = waveTrackAutoplay;
       waveTrackPending = false;
       stream.setWaveLoading(false);
-      if (request !== waveRequest && waveEnabled) prepareWaveTrack(false, Boolean(currentTrack));
+      if (request !== waveRequest && waveEnabled) {
+        prepareWaveTrack(retryAutoplay, !retryAutoplay && Boolean(currentTrack));
+      }
       else if (preparedCurrent) prepareWaveTrack(false, true);
     });
   };
@@ -925,16 +1029,13 @@ if (app) {
         }
         if (!settingsView.hidden) void settingsView.refresh();
         if (isRadioQueue && currentTrack?.id === targetTrack.id) {
-          radioSnapshot = res.snapshot;
-          exploreView.setSnapshot(res.snapshot);
-          queue = res.snapshot.items.map((i) => i.track);
-          syncStreamQueue();
+          applyRadioSnapshot(res.snapshot, false);
         }
         if (eventType === "dislike" && currentTrack?.id === targetTrack.id) {
           const nextIdx = isRadioQueue ? Math.min(queueIndex, queue.length - 1) : queueIndex + 1;
           if (nextIdx >= 0 && nextIdx < queue.length && queue[nextIdx]?.id !== targetTrack.id) {
             submitCurrentListen(true, currentTrackFailed);
-            playAtIndex(nextIdx, false);
+            void playAtIndex(nextIdx, false);
           } else if (waveEnabled) {
             prepareWaveTrack(true);
           }
@@ -954,24 +1055,40 @@ if (app) {
       return;
     }
 
-    const wasEmpty = queue.length === 0 && !currentTrack;
-    const insertAt = queueIndex >= 0 ? Math.min(queueIndex + 1, queue.length) : 0;
-    history = history.map((index) => (index >= insertAt ? index + tracks.length : index));
-    queue.splice(insertAt, 0, ...tracks);
-    if (detail.shuffle) {
-      ({ queue, history } = shuffleUpcoming(queue, queueIndex, history));
-    }
-    if (wasEmpty) {
-      prefetchedForIndex = -1;
-      playAtIndex(0, false);
-      stream.notifyTracksAdded(tracks.length);
-      return;
-    }
-    prefetchedForIndex = -1;
-    prefetchNext();
-    syncStreamQueue();
-    stream.notifyTracksAdded(tracks.length);
-    saveSession();
+    const newEntries = tracks.map((track) => makeEntry(track, "manual"));
+    const shouldShuffle = Boolean(detail.shuffle);
+    void queueExecutor
+      .execute((state) => {
+        if (state.entries.length === 0) {
+          const ordered = shouldShuffle
+            ? shuffleUpcomingEntries()(
+                { revision: state.revision, entries: newEntries, current_index: null, exclusions: state.exclusions },
+              )?.entries ?? newEntries
+            : newEntries;
+          return {
+            entries: ordered,
+            current_index: ordered.length > 0 ? 0 : null,
+            exclusions: state.exclusions,
+          };
+        }
+        return insertEntriesAfterCurrent(newEntries, shouldShuffle)(state);
+      })
+      .then((confirmed) => {
+        const wasEmpty = queue.length === 0 && !currentTrack;
+        applyConfirmedState(confirmed);
+        prefetchedForIndex = -1;
+        if (wasEmpty && queueIndex >= 0 && queue[queueIndex]) {
+          setManualWaveSeed(queue[queueIndex]!, false);
+          syncStreamQueue();
+          playTrackItem(queue[queueIndex]!);
+        } else {
+          prefetchNext();
+          syncStreamQueue();
+          saveSession();
+        }
+        stream.notifyTracksAdded(tracks.length);
+      })
+      .catch((error) => console.error("queue-add failed", error));
   });
 
   searchView.addEventListener("track-select", (event) => {
@@ -985,18 +1102,18 @@ if (app) {
     consecutiveRadioSkips = 0;
     const list = (detail.queue ?? [detail.track]).filter((item) => item.playable !== false);
     const idx = list.findIndex((item) => item.id === detail.track.id);
-    if (idx >= 0) {
-      queue = [...list];
-      queueIndex = idx;
-      history = [];
-    } else {
-      queue = [detail.track];
-      queueIndex = 0;
-      history = [];
-    }
-    syncStreamQueue();
-    if (detail.queue) stream.showQueueNotification(t("playlistStarted"), "profile");
-    playTrackItem(detail.track);
+    const entries = (idx >= 0 ? list : [detail.track]).map((item) => makeEntry(item, "manual"));
+    const selectedEntry = entries[idx >= 0 ? idx : 0]!;
+    void queueExecutor
+      .execute(replaceQueue(entries, selectedEntry.id))
+      .then((confirmed) => {
+        historyIds = [];
+        applyConfirmedState(confirmed);
+        syncStreamQueue();
+        if (detail.queue) stream.showQueueNotification(t("playlistStarted"), "profile");
+        playTrackItem(selectedEntry.track);
+      })
+      .catch((error) => console.error("track-select failed", error));
   });
 
   stream.addEventListener("queue-select", (event) => {
@@ -1015,8 +1132,7 @@ if (app) {
     if (currentTrack) {
       submitCurrentListen(true, currentTrackFailed);
     }
-    if (!returningToPrevious) discardFutureWaveTracks(detail.index);
-    playAtIndex(detail.index);
+    void playAtIndex(detail.index, true, undefined, 0, !returningToPrevious);
   });
 
   stream.addEventListener("queue-reorder", (event) => {
@@ -1028,7 +1144,9 @@ if (app) {
         toSlot: number;
       }>
     ).detail;
+    const fromEntry = playbackState.entries[fromIndex];
     if (
+      !fromEntry ||
       fromIndex < 0 ||
       fromIndex >= queue.length ||
       toIndex < 0 ||
@@ -1037,39 +1155,33 @@ if (app) {
     ) {
       return;
     }
-
-    const remapIndex = (idx: number): number => {
-      if (idx === fromIndex) return toIndex;
-      if (fromIndex < toIndex && idx > fromIndex && idx <= toIndex) return idx - 1;
-      if (toIndex < fromIndex && idx >= toIndex && idx < fromIndex) return idx + 1;
-      return idx;
-    };
-
-    const [movedTrack] = queue.splice(fromIndex, 1);
-    if (!movedTrack) return;
-    queue.splice(toIndex, 0, movedTrack);
-
-    queueIndex = remapIndex(queueIndex);
-    history = history.map(remapIndex);
-
-    if (isRadioQueue && radioSnapshot) {
-      const items = [...radioSnapshot.items];
-      const [movedItem] = items.splice(fromIndex, 1);
-      if (movedItem) {
-        items.splice(toIndex, 0, movedItem);
-      }
-      radioSnapshot = {
-        ...radioSnapshot,
-        items,
-        current_index: queueIndex,
-      };
-      exploreView.setSnapshot(radioSnapshot);
-    }
-
-    prefetchedForIndex = -1;
-    prefetchNext();
-    saveSession();
-    syncStreamQueue();
+    const anchorEntry =
+      toIndex > fromIndex
+        ? playbackState.entries[toIndex + 1] ?? null
+        : playbackState.entries[toIndex] ?? null;
+    void queueExecutor
+      .execute(moveEntryBefore(fromEntry.id, anchorEntry?.id ?? null))
+      .then((confirmed) => {
+        applyConfirmedState(confirmed);
+        if (isRadioQueue && radioSnapshot) {
+          const items = [...radioSnapshot.items];
+          const [movedItem] = items.splice(fromIndex, 1);
+          if (movedItem) {
+            items.splice(toIndex, 0, movedItem);
+          }
+          radioSnapshot = {
+            ...radioSnapshot,
+            items,
+            current_index: queueIndex,
+          };
+          exploreView.setSnapshot(radioSnapshot);
+        }
+        prefetchedForIndex = -1;
+        prefetchNext();
+        saveSession();
+        syncStreamQueue();
+      })
+      .catch((error) => console.error("queue-reorder failed", error));
   });
 
   stream.addEventListener("queue-clear", () => {
@@ -1078,85 +1190,84 @@ if (app) {
     if (isRadioQueue) void player.radioCancel().catch(() => {});
     isRadioQueue = false;
     radioSnapshot = null;
-    queue = [];
-    queueIndex = -1;
-    history = [];
-    currentTrack = null;
-    isPlaying = false;
-    prefetchedForIndex = -1;
-    activePlaySeq += 1;
-    void player.stop().catch(() => {});
-    clearNowPlaying();
-    syncStreamQueue();
-    stream.showQueueNotification(t("queueCleared"), "trash");
-    saveSession();
-    prepareWaveTrack();
+    void queueExecutor
+      .execute(replaceQueue([], null))
+      .then((confirmed) => {
+        historyIds = [];
+        applyConfirmedState(confirmed);
+        currentTrack = null;
+        setManualWaveSeed(null, false);
+        isPlaying = false;
+        transport.toggleAttribute("playing", false);
+        prefetchedForIndex = -1;
+        activePlaySeq += 1;
+        void player.stop().catch(() => {});
+        clearNowPlaying();
+        syncStreamQueue();
+        stream.showQueueNotification(t("queueCleared"), "trash");
+        saveSession();
+      })
+      .catch((error) => console.error("queue-clear failed", error));
   });
 
   stream.addEventListener("queue-remove", (event) => {
     const { index } = (event as CustomEvent<{ index: number; track?: Track }>).detail;
-    if (index < 0 || index >= queue.length) return;
+    const targetEntry = playbackState.entries[index];
+    if (!targetEntry) return;
     if (waveTrackPending) waveRequest += 1;
 
-    const removedWasCurrent = index === queueIndex;
+    const removedWasCurrent = targetEntry.id === entryIdAt(queueIndex);
     if (removedWasCurrent && currentTrack) {
       submitCurrentListen(true, currentTrackFailed);
     }
 
-    queue.splice(index, 1);
-    history = history.filter((h) => h !== index).map((h) => (h > index ? h - 1 : h));
+    void queueExecutor
+      .execute(removeEntry(targetEntry.id))
+      .then((confirmed) => {
+        applyConfirmedState(confirmed);
+        if (isRadioQueue && radioSnapshot) {
+          const items = radioSnapshot.items.filter((_, i) => i !== index);
+          radioSnapshot = {
+            ...radioSnapshot,
+            items,
+            current_index: confirmed.current_index,
+          };
+          exploreView.setSnapshot(radioSnapshot);
+        }
 
-    if (isRadioQueue && radioSnapshot) {
-      const items = [...radioSnapshot.items];
-      items.splice(index, 1);
-      const nextSnapshotIndex =
-        queue.length === 0
-          ? null
-          : index < queueIndex
-            ? queueIndex - 1
-            : Math.min(queueIndex, queue.length - 1);
-      radioSnapshot = {
-        ...radioSnapshot,
-        items,
-        current_index: nextSnapshotIndex,
-      };
-      exploreView.setSnapshot(radioSnapshot);
-    }
+        if (queue.length === 0) {
+          historyIds = [];
+          currentTrack = null;
+          setManualWaveSeed(null, false);
+          isPlaying = false;
+          transport.toggleAttribute("playing", false);
+          prefetchedForIndex = -1;
+          activePlaySeq += 1;
+          void player.stop().catch(() => {});
+          clearNowPlaying();
+          saveSession();
+          syncStreamQueue();
+          stream.notifyTracksRemoved(1);
+          return;
+        }
 
-    if (queue.length === 0) {
-      queueIndex = -1;
-      history = [];
-      currentTrack = null;
-      isPlaying = false;
-      prefetchedForIndex = -1;
-      activePlaySeq += 1;
-      void player.stop().catch(() => {});
-      clearNowPlaying();
-      saveSession();
-      syncStreamQueue();
-      stream.notifyTracksRemoved(1);
-      prepareWaveTrack();
-      return;
-    }
+        if (removedWasCurrent) {
+          prefetchedForIndex = -1;
+          syncStreamQueue();
+          const current = queue[queueIndex];
+          if (current) playTrackItem(current);
+          stream.notifyTracksRemoved(1);
+          return;
+        }
 
-    if (removedWasCurrent) {
-      const nextIdx = Math.min(index, queue.length - 1);
-      prefetchedForIndex = -1;
-      playAtIndex(nextIdx, false);
-      stream.notifyTracksRemoved(1);
-      return;
-    }
-
-    if (index < queueIndex) {
-      queueIndex -= 1;
-    }
-
-    prefetchedForIndex = -1;
-    prefetchNext();
-    saveSession();
-    syncStreamQueue();
-    stream.notifyTracksRemoved(1);
-    prepareWaveTrack(false, true);
+        prefetchedForIndex = -1;
+        prefetchNext();
+        saveSession();
+        syncStreamQueue();
+        stream.notifyTracksRemoved(1);
+        prepareWaveTrack(false, true);
+      })
+      .catch((error) => console.error("queue-remove failed", error));
   });
 
   exploreView.addEventListener("radio-start", (event) => {
@@ -1171,9 +1282,21 @@ if (app) {
     }
     isRadioQueue = true;
     if (radioSnapshot) {
-      queue = radioSnapshot.items.map((i) => i.track);
+      const entries = radioSnapshot.items.map((i) => makeEntry(i.track, "manual"));
+      const selectedId = entries[idx]?.id ?? null;
+      void queueExecutor
+        .execute(replaceQueue(entries, selectedId))
+        .then((confirmed) => {
+          if (!isRadioQueue) return;
+          applyConfirmedState(confirmed);
+          syncStreamQueue();
+          const track = queue[queueIndex];
+          if (track) playTrackItem(track);
+        })
+        .catch((error) => console.error("radio-select-index failed", error));
+      return;
     }
-    playAtIndex(idx);
+    void playAtIndex(idx);
   });
 
   exploreView.addEventListener("explore-feedback", (event) => {
@@ -1238,6 +1361,14 @@ if (app) {
   transport.addEventListener("transport-toggle", (event) => {
     cancelQueuedSkip();
     const detail = (event as CustomEvent<{ playing: boolean }>).detail;
+    if (!currentTrack) {
+      if (detail.playing && waveEnabled && queue.length === 0) {
+        prepareWaveTrack(true);
+      } else if (detail.playing) {
+        transport.toggleAttribute("playing", false);
+      }
+      return;
+    }
     if (currentTrack)
       stream.showQueueNotification(
         t(detail.playing ? "playback" : "pause"),
@@ -1272,7 +1403,10 @@ if (app) {
 
   const togglePlayback = (): void => {
     cancelQueuedSkip();
-    if (!currentTrack) return;
+    if (!currentTrack) {
+      if (waveEnabled && queue.length === 0) prepareWaveTrack(true);
+      return;
+    }
     stream.showQueueNotification(t(isPlaying ? "pause" : "playback"), isPlaying ? "pause" : "play");
     if (isPlaying) {
       void player.pause();
@@ -1303,7 +1437,7 @@ if (app) {
       cancelQueuedSkip();
       submitCurrentListen(true, currentTrackFailed);
       sendTrackFeedback("manual_replay", false);
-      playAtIndex(queueIndex, false, 0);
+      void playAtIndex(queueIndex, false, 0);
       return;
     }
     const index = pendingSkip?.index ?? queueIndex;
@@ -1315,7 +1449,7 @@ if (app) {
     );
     pendingSkip = stepQueuedSkip(
       queue,
-      pendingSkip ?? { index: queueIndex, history, seekToStart: false },
+      pendingSkip ?? { index: queueIndex, history: computeHistoryIndices(), seekToStart: false },
       dir,
       repeat,
     );
@@ -1328,8 +1462,8 @@ if (app) {
       if (!target) return;
       if (target.index !== queueIndex && queue[target.index]) {
         if (currentTrack) submitCurrentListen(true, currentTrackFailed);
-        history = target.history;
-        playAtIndex(target.index, false);
+        setHistoryFromIndices(target.history);
+        void playAtIndex(target.index, false);
       } else if (target.seekToStart) {
         sendTrackFeedback("manual_replay", false);
         lastPositionMs = 0;
@@ -1361,7 +1495,7 @@ if (app) {
     if (deltaMs < 0 && lastPositionMs + deltaMs < 0) {
       const previous = stepQueuedSkip(
         queue,
-        { index: queueIndex, history, seekToStart: false },
+        { index: queueIndex, history: computeHistoryIndices(), seekToStart: false },
         -1,
         false,
       );
@@ -1369,10 +1503,10 @@ if (app) {
       if (previous.index !== queueIndex && previousTrack) {
         cancelQueuedSkip();
         if (currentTrack) submitCurrentListen(true, currentTrackFailed);
-        history = previous.history;
+        setHistoryFromIndices(previous.history);
         const duration = previousTrack.duration_ms;
         const position = Math.max(0, duration + lastPositionMs + deltaMs);
-        playAtIndex(previous.index, false, 0, Math.min(position, Math.max(0, duration - 1)));
+        void playAtIndex(previous.index, false, 0, Math.min(position, Math.max(0, duration - 1)));
         return;
       }
     }
@@ -1385,7 +1519,7 @@ if (app) {
         const position = nextTrack
           ? Math.min(lastPositionMs + deltaMs - durationMs, Math.max(0, nextTrack.duration_ms - 1))
           : 0;
-        playAtIndex(next >= 0 ? next : queueIndex, next >= 0, 0, position);
+        void playAtIndex(next >= 0 ? next : queueIndex, next >= 0, 0, position);
         return;
       }
     }
@@ -1613,7 +1747,7 @@ if (app) {
       transport.querySelector<HTMLElement>(".transport-shuffle")?.click();
     } else if (!event.repeat && !event.shiftKey && is("KeyT")) {
       event.preventDefault();
-      transport.querySelector<HTMLElement>(".transport-wave")?.click();
+      dock.querySelector<HTMLElement>(".transport-wave")?.click();
     } else if (!event.repeat && is("Backquote")) {
       event.preventDefault();
       toggleTab("settings");
@@ -1688,30 +1822,85 @@ if (app) {
     }
   });
 
-  if (currentTrack) {
-    setNowPlaying(currentTrack);
-    lastPositionMs = Math.max(0, Math.min(lastPositionMs, currentTrack.duration_ms));
-    lastSavedPositionMs = lastPositionMs;
-    progress.setAttribute("duration", String(Math.round(currentTrack.duration_ms / 1000)));
-    progress.setAttribute("position", String(Math.round(lastPositionMs / 1000)));
-    searchView.setActiveTrackId(currentTrack.id);
-    searchView.setPlaybackState(currentTrack, false);
-  } else {
-    lastPositionMs = 0;
-    lastSavedPositionMs = 0;
-    clearNowPlaying();
-  }
-  syncStreamQueue();
-  stream.setPosition(lastPositionMs);
+  const initPlaybackQueue = async (): Promise<void> => {
+    try {
+      let state = await queueExecutor.read();
+      if (
+        state.revision === 0 &&
+        state.entries.length === 0 &&
+        state.current_index === null &&
+        saved &&
+        saved.queue.length > 0
+      ) {
+        const importedEntries = saved.queue.map((track) =>
+          makeEntry(
+            track,
+            track.wave_generated ? "wave" : "manual",
+            track.wave_entry_id || crypto.randomUUID(),
+          ),
+        );
+        const initialIndex =
+          saved.queueIndex >= 0 && saved.queueIndex < importedEntries.length
+            ? saved.queueIndex
+            : importedEntries.length > 0
+              ? 0
+              : null;
+        historyIds = saved.history
+          .map((idx) => importedEntries[idx]?.id ?? null)
+          .filter((id): id is string => id !== null);
+        state = await queueExecutor.execute(
+          restoreInitialQueue({
+            entries: importedEntries,
+            current_index: initialIndex,
+            exclusions: [],
+          }),
+        );
+      }
+      applyConfirmedState(state);
+      const confirmedTrack = queueIndex >= 0 ? queue[queueIndex] ?? null : null;
+      if (confirmedTrack) {
+        if (confirmedTrack.id !== currentTrack?.id) {
+          lastPositionMs = 0;
+          lastSavedPositionMs = 0;
+        }
+        currentTrack = confirmedTrack;
+        pendingRestorePlay = true;
+        setNowPlaying(currentTrack);
+        lastPositionMs = Math.max(0, Math.min(lastPositionMs, currentTrack.duration_ms));
+        lastSavedPositionMs = lastPositionMs;
+        progress.setAttribute("duration", String(Math.round(currentTrack.duration_ms / 1000)));
+        progress.setAttribute("position", String(Math.round(lastPositionMs / 1000)));
+        searchView.setActiveTrackId(currentTrack.id);
+        searchView.setPlaybackState(currentTrack, false);
+      } else {
+        currentTrack = null;
+        pendingRestorePlay = false;
+        lastPositionMs = 0;
+        lastSavedPositionMs = 0;
+        clearNowPlaying();
+      }
+      syncStreamQueue();
+      stream.setPosition(lastPositionMs);
+      saveSession();
+    } catch (error) {
+      console.error("failed to initialize playback queue", error);
+    }
+  };
+  const queueReady = initPlaybackQueue();
 
   transport.addEventListener("transport-shuffle", () => {
     if (isRadioQueue) return;
-    ({ queue, history } = shuffleUpcoming(queue, queueIndex, history));
-    prefetchedForIndex = -1;
-    prefetchNext();
-    syncStreamQueue();
-    stream.showQueueNotification(t("queueShuffled"), "shuffle");
-    saveSession();
+    void queueExecutor
+      .execute(shuffleUpcomingEntries())
+      .then((confirmed) => {
+        applyConfirmedState(confirmed);
+        prefetchedForIndex = -1;
+        prefetchNext();
+        syncStreamQueue();
+        stream.showQueueNotification(t("queueShuffled"), "shuffle");
+        saveSession();
+      })
+      .catch((error) => console.error("shuffle failed", error));
   });
 
   transport.addEventListener("transport-repeat", (event) => {
@@ -1720,7 +1909,21 @@ if (app) {
     saveSession();
   });
 
-  const waveButton = transport.querySelector<HTMLElement>(".transport-wave");
+  const waveButton = dock.querySelector<HTMLElement>(".transport-wave");
+  const triggerWaveActivationGlint = (): void => {
+    if (
+      document.documentElement.hasAttribute("data-no-glint") ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) return;
+    document.querySelectorAll(".wave-activation-glint, .wave-screen-glint").forEach((glint) => glint.remove());
+    for (const className of ["wave-activation-glint", "wave-screen-glint"]) {
+      const glint = document.createElement("div");
+      glint.className = className;
+      glint.setAttribute("aria-hidden", "true");
+      glint.addEventListener("animationend", () => glint.remove(), { once: true });
+      document.body.appendChild(glint);
+    }
+  };
   const applyWaveState = (state: { state: string }): void => {
     waveEnabled = state.state !== "disabled";
     if (!waveEnabled) stream.setWaveLoading(false);
@@ -1729,15 +1932,19 @@ if (app) {
     renderStreamQueue(queueIndex);
   };
   waveButton?.setAttribute("disabled", "");
-  void player.waveGetState().then((state) => {
-    applyWaveState(state);
-    if (waveEnabled && currentTrack) {
-      setManualWaveSeed(currentTrack, false);
-      prepareWaveTrack(false, true);
-    } else if (waveEnabled) prepareWaveTrack();
-  }).catch(() => {}).finally(() => {
-    waveButton?.removeAttribute("disabled");
-  });
+  void queueReady
+    .then(() => player.waveGetState())
+    .then((state) => {
+      applyWaveState(state);
+      if (waveEnabled && currentTrack) {
+        setManualWaveSeed(currentTrack, false);
+        prepareWaveTrack(false, true);
+      } else if (waveEnabled) prepareWaveTrack();
+    })
+    .catch(() => {})
+    .finally(() => {
+      waveButton?.removeAttribute("disabled");
+    });
   transport.addEventListener("transport-wave", () => {
     waveButton?.setAttribute("disabled", "");
     const wasEnabled = waveEnabled;
@@ -1753,14 +1960,7 @@ if (app) {
           stream.showQueueNotification(t(waveEnabled ? "waveOn" : "waveOff"), waveEnabled ? "wave_on" : "wave_off");
           if (waveEnabled && (!currentTrack || lastStatus === "ended")) prepareWaveTrack();
           else if (waveEnabled) prepareWaveTrack(false, true);
-          if (!wasEnabled && waveEnabled && !document.documentElement.hasAttribute("data-no-glint") && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-            document.querySelector(".wave-activation-glint")?.remove();
-            const glint = document.createElement("div");
-            glint.className = "wave-activation-glint";
-            glint.setAttribute("aria-hidden", "true");
-            glint.addEventListener("animationend", () => glint.remove(), { once: true });
-            document.body.appendChild(glint);
-          }
+          if (!wasEnabled && waveEnabled) triggerWaveActivationGlint();
         }
       })
       .catch(async () => {
@@ -1949,7 +2149,7 @@ if (app) {
         if (targetIdx >= 0) {
           crossfadeTriggeredForId = currentTrack.id;
           submitCurrentListen(false, currentTrackFailed);
-          playAtIndex(targetIdx, !repeat, CROSSFADE_MS);
+          void playAtIndex(targetIdx, !repeat, CROSSFADE_MS);
         }
       }
     }
@@ -1962,7 +2162,7 @@ if (app) {
     ) {
       submitCurrentListen(false, currentTrackFailed);
       if (repeat) {
-        playAtIndex(queueIndex, false);
+        void playAtIndex(queueIndex, false);
       } else {
         if (nextIndex(false) < 0 && waveEnabled) prepareWaveTrack(true);
         else playNext(false, false);

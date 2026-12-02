@@ -255,10 +255,7 @@ impl DiscoveryEngine {
                 })
                 .map(|(i, _)| i);
 
-            let idx = match best_idx {
-                Some(i) => i,
-                None => 0,
-            };
+            let idx = best_idx.unwrap_or_default();
             let chosen = pool.remove(idx);
             *counts.entry(chosen.bucket).or_insert(0) += 1;
 

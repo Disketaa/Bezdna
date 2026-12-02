@@ -96,7 +96,7 @@ fn ev(
 }
 
 pub async fn run_wave_integration_suite() -> WaveBenchmarkReport {
-    let _ = run_candidate_benchmark_suite();
+    drop(run_candidate_benchmark_suite());
     let (tracks, artists) = mock_catalog(200);
     let now: i64 = 1_760_000_000;
 

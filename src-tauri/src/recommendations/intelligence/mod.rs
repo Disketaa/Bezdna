@@ -197,7 +197,7 @@ impl ListeningIntelligenceEngine {
         if self.seen_events.contains(&key)
             || event_key
                 .as_ref()
-                .map_or(false, |key| self.seen_events.contains(key))
+                .is_some_and(|key| self.seen_events.contains(key))
         {
             return EventAcceptResult::DuplicateIgnored;
         }

@@ -136,22 +136,18 @@ settings-view.scroll-container--inset {
 }
 
 .settings-view__title-icon--language {
-  -webkit-mask-image: url("../assets/icons/globe.svg");
   mask-image: url("../assets/icons/globe.svg");
 }
 
 .settings-view__title-icon--audio {
-  -webkit-mask-image: url("../assets/icons/volume.svg");
   mask-image: url("../assets/icons/volume.svg");
 }
 
 .settings-view__title-icon--appearance {
-  -webkit-mask-image: url("../assets/icons/image.svg");
   mask-image: url("../assets/icons/image.svg");
 }
 
 .settings-view__title-icon--services {
-  -webkit-mask-image: url("../assets/icons/note.svg");
   mask-image: url("../assets/icons/note.svg");
 }
 
@@ -235,7 +231,8 @@ settings-view.scroll-container--inset {
 .settings-view__entry[data-enabled-by]:not([data-enabled-by=""]):has(
     + .settings-view__entry[data-enabled-by=""]
   )::after,
-.settings-view__entry[data-enabled-by]:not([data-enabled-by=""]):not(
+.settings-view__entry[data-enabled-by]:not(
+    [data-enabled-by=""],
     :has(~ .settings-view__entry:not([hidden]))
   )::after {
   bottom: var(--space-2);
@@ -368,8 +365,9 @@ settings-view.scroll-container--inset {
 }
 
 .settings-view__toggle-row:has(.settings-view__switch):not(
-    :has(.settings-view__switch:checked)
-  ):not(:has(.settings-view__switch-chevron))
+    :has(.settings-view__switch:checked),
+    :has(.settings-view__switch-chevron)
+  )
   .settings-view__toggle-copy,
 .settings-view__service:not(.is-connected) .settings-view__toggle-copy,
 .settings-view__action:disabled .settings-view__toggle-copy {
@@ -377,8 +375,9 @@ settings-view.scroll-container--inset {
 }
 
 .settings-view__toggle-row:has(.settings-view__switch):not(
-    :has(.settings-view__switch:checked)
-  ):not(:has(.settings-view__switch-chevron))
+    :has(.settings-view__switch:checked),
+    :has(.settings-view__switch-chevron)
+  )
   .settings-view__hint,
 .settings-view__service:not(.is-connected) .settings-view__hint,
 .settings-view__action:disabled .settings-view__hint {
@@ -449,7 +448,6 @@ settings-view.scroll-container--inset {
     var(--color-interaction),
     color-mix(in srgb, var(--color-interaction) 55%, var(--color-canvas))
   );
-  -webkit-mask-image: url("../assets/icons/disc_filled.svg");
   mask-image: url("../assets/icons/disc_filled.svg");
   animation: settings-disc-spin 12s linear infinite;
 }
@@ -468,6 +466,7 @@ settings-view.scroll-container--inset {
   from {
     transform: rotate(0);
   }
+
   to {
     transform: rotate(360deg);
   }
@@ -477,6 +476,7 @@ settings-view.scroll-container--inset {
   from {
     transform: rotate(0);
   }
+
   to {
     transform: rotate(-360deg);
   }

@@ -91,7 +91,7 @@ impl CandidateFeatures {
         if !is_known_artist {
             missing_features.push("artist_history".to_string());
         }
-        if snap.timescales.long_term.tracks.get(&track_key).is_none() {
+        if !snap.timescales.long_term.tracks.contains_key(&track_key) {
             missing_features.push("track_history".to_string());
         }
 

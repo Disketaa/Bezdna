@@ -47,7 +47,9 @@ transport-controls {
 }
 
 transport-controls icon-button[disabled] .icon-button,
-transport-controls icon-button[disabled].is-hover .icon-button {
+transport-controls icon-button[disabled].is-hover .icon-button,
+.playback-dock__audio-controls icon-button[disabled] .icon-button,
+.playback-dock__audio-controls icon-button[disabled].is-hover .icon-button {
   background: transparent;
   filter: none;
   cursor: not-allowed;
@@ -55,7 +57,9 @@ transport-controls icon-button[disabled].is-hover .icon-button {
 }
 
 transport-controls icon-button[disabled] .icon-button__icon,
-transport-controls icon-button[disabled].is-hover .icon-button__icon {
+transport-controls icon-button[disabled].is-hover .icon-button__icon,
+.playback-dock__audio-controls icon-button[disabled] .icon-button__icon,
+.playback-dock__audio-controls icon-button[disabled].is-hover .icon-button__icon {
   background: color-mix(in srgb, var(--color-secondary) 35%, var(--color-canvas));
   filter: none;
 }

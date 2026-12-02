@@ -552,16 +552,6 @@ stream-block:has(.stream__queue--expanded:not([hidden]))::after {
   pointer-events: none;
 }
 
-.stream__queue--expanded .stream__wave-loading {
-  display: flex;
-  grid-column: 1 / -1;
-  justify-content: flex-end;
-}
-
-.stream__queue--expanded .stream__wave-loading-card {
-  width: calc((100% - (var(--wave-loading-columns) - 1) * var(--queue-loading-gap, 0px)) / var(--wave-loading-columns));
-}
-
 .stream__queue[data-wave-empty] :is(.stream__queue-hide, .stream__queue-clear) {
   display: none;
 }

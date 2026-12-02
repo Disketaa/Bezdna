@@ -23,9 +23,17 @@ playback-dock > now-playing {
   justify-self: start;
 }
 
-playback-dock > volume-control {
+.playback-dock__audio-controls {
+  display: flex;
   grid-row: 1;
   grid-column: 3;
+  align-items: center;
+  justify-self: end;
+  min-width: 0;
+  gap: var(--space-2);
+}
+
+.playback-dock__audio-controls > volume-control {
   justify-self: end;
 }
 

@@ -95,10 +95,8 @@
 
 .main:has(> settings-view:not([hidden])) {
   position: absolute;
-  top: calc(var(--titlebar-height) + var(--space-10) + var(--space-4));
-  right: 0;
-  bottom: calc(var(--dock-height) + var(--space-8));
-  left: var(--sidebar-width);
+  inset: calc(var(--titlebar-height) + var(--space-10) + var(--space-4)) 0
+    calc(var(--dock-height) + var(--space-8)) var(--sidebar-width);
   height: auto;
   padding: 0;
   overflow: hidden;

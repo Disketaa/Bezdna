@@ -136,6 +136,83 @@ export function insertEntriesBefore(
   };
 }
 
+function validateNewEntries(existing: PlaybackEntry[], incoming: PlaybackEntry[]): void {
+  const ids = new Set(existing.map((entry) => entry.id));
+  for (const entry of incoming) {
+    if (!entry.id || ids.has(entry.id)) throw new QueueIntentUnavailable();
+    ids.add(entry.id);
+  }
+}
+
+function shuffleSlice(entries: PlaybackEntry[], startIndex: number): PlaybackEntry[] {
+  if (startIndex >= entries.length - 1) return entries;
+  const next = entries.slice();
+  for (let i = next.length - 1; i > startIndex; i -= 1) {
+    const j = startIndex + Math.floor(Math.random() * (i - startIndex + 1));
+    [next[i], next[j]] = [next[j]!, next[i]!];
+  }
+  return next;
+}
+
+export function replaceQueue(
+  entries: PlaybackEntry[],
+  selectedId: string | null,
+): QueueIntent {
+  const captured = structuredClone(entries);
+  return (state) => {
+    validateNewEntries([], captured);
+    return replacement(state, structuredClone(captured), selectedId);
+  };
+}
+
+export function insertEntriesAfterCurrent(
+  entries: PlaybackEntry[],
+  shuffle = false,
+): QueueIntent {
+  const captured = structuredClone(entries);
+  return (state) => {
+    if (!captured.length) return null;
+    validateNewEntries(state.entries, captured);
+    const insertAt =
+      state.current_index !== null
+        ? Math.min(state.current_index + 1, state.entries.length)
+        : 0;
+    const next = state.entries.slice();
+    next.splice(insertAt, 0, ...structuredClone(captured));
+    const selected = currentId(state);
+    const finalEntries = shuffle
+      ? shuffleSlice(next, state.current_index !== null ? state.current_index + 1 : 0)
+      : next;
+    return replacement(state, finalEntries, selected);
+  };
+}
+
+export function shuffleUpcomingEntries(): QueueIntent {
+  return (state) => {
+    const start = state.current_index !== null ? state.current_index + 1 : 0;
+    if (start >= state.entries.length - 1) return null;
+    return replacement(state, shuffleSlice(state.entries, start), currentId(state));
+  };
+}
+
+export function appendWaveEntry(
+  entry: PlaybackEntry,
+  options: { selectNew: boolean },
+): QueueIntent {
+  const captured = structuredClone(entry);
+  return (state) => {
+    const start = state.current_index !== null ? state.current_index + 1 : 0;
+    const hasUpcomingPlayable = state.entries
+      .slice(start)
+      .some((item) => item.track.playable !== false);
+    if (hasUpcomingPlayable) return null;
+    validateNewEntries(state.entries, [captured]);
+    const next = [...state.entries, structuredClone(captured)];
+    const selected = options.selectNew ? captured.id : currentId(state);
+    return replacement(state, next, selected);
+  };
+}
+
 function isConflict(error: unknown): boolean {
   return (
     typeof error === "object" &&

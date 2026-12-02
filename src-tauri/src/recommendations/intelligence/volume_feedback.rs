@@ -5,7 +5,7 @@
 //! - LUFS loudness normalization is active,
 //! - user manually increased volume (not track-transition/restore),
 //! - and listened to a significant portion of the track (>= 50%).
-//! Volume decreases never generate negative signals.
+//!   Volume decreases never generate negative signals.
 
 use serde::{Deserialize, Serialize};
 

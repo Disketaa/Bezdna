@@ -6,6 +6,8 @@ now-playing {
 }
 
 .now-playing {
+  position: relative;
+  isolation: isolate;
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -14,6 +16,51 @@ now-playing {
   margin: calc(var(--space-2) * -1);
   border-radius: calc(var(--radius-md) + var(--space-2));
   transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+.now-playing::before,
+.now-playing::after {
+  content: "";
+  position: absolute;
+  inset: calc(var(--space-4) * -1);
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--motion-base) var(--ease-standard);
+}
+
+.now-playing::before {
+  background: radial-gradient(
+    ellipse at center,
+    color-mix(in srgb, var(--color-interaction) 16%, transparent),
+    transparent 72%
+  );
+}
+
+.now-playing::after {
+  background: radial-gradient(
+    ellipse at center,
+    color-mix(in srgb, var(--color-danger) 16%, transparent),
+    transparent 72%
+  );
+}
+
+.now-playing > * {
+  position: relative;
+  z-index: 1;
+}
+
+now-playing[liked] .now-playing::before {
+  opacity: 1;
+}
+
+now-playing:is([disliked], [dislike-mode]) .now-playing::before {
+  opacity: 0;
+}
+
+now-playing:is([disliked], [dislike-mode]) .now-playing::after {
+  opacity: 1;
 }
 
 now-playing[has-track]:not([stream-active]) .now-playing {

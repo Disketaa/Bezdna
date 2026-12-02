@@ -157,6 +157,7 @@ impl CandidateEngine {
         (ctx, expansion_seeds, known_listened_ids)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn generate_pool(
         &self,
         provider: Arc<RegisteredProvider>,

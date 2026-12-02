@@ -757,45 +757,51 @@ pub async fn wave_enable(
 }
 
 #[tauri::command]
-pub fn wave_set_seed(state: State<'_, AppState>, track: crate::sources::Track, manual: bool) {
+pub fn wave_set_seed(
+    state: State<'_, AppState>,
+    track: Option<crate::sources::Track>,
+    manual: bool,
+) {
     if manual {
-        use crate::recommendations::listening::{
-            InterruptionReason, ListeningEventKind, PlaybackOrigin, RichListeningEvent,
-        };
-        let now = crate::db::now_epoch();
-        let provider = if track.id.starts_with("ym:") {
-            "yandex"
-        } else {
-            "local"
-        };
-        let identity =
-            crate::recommendations::models::TrackIdentity::from_source_track(&track, provider);
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        state.recommendations.wave().on_playback_event(
-            RichListeningEvent {
-                playback_id: None,
-                event_id: format!("manual-{nonce}"),
-                kind: ListeningEventKind::ManualSelect,
-                artists: identity.artists.clone(),
-                track: identity,
-                origin: PlaybackOrigin::ManualSearch,
-                session_id: None,
-                started_at: now,
-                ended_at: now,
-                actual_listened_ms: 0,
-                duration_ms: track.duration_ms,
-                completion_ratio: 0.0,
-                interruption: InterruptionReason::None,
-            },
-            None,
-            now,
-        );
+        if let Some(track) = track.as_ref() {
+            use crate::recommendations::listening::{
+                InterruptionReason, ListeningEventKind, PlaybackOrigin, RichListeningEvent,
+            };
+            let now = crate::db::now_epoch();
+            let provider = if track.id.starts_with("ym:") {
+                "yandex"
+            } else {
+                "local"
+            };
+            let identity =
+                crate::recommendations::models::TrackIdentity::from_source_track(track, provider);
+            let nonce = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos();
+            state.recommendations.wave().on_playback_event(
+                RichListeningEvent {
+                    playback_id: None,
+                    event_id: format!("manual-{nonce}"),
+                    kind: ListeningEventKind::ManualSelect,
+                    artists: identity.artists.clone(),
+                    track: identity,
+                    origin: PlaybackOrigin::ManualSearch,
+                    session_id: None,
+                    started_at: now,
+                    ended_at: now,
+                    actual_listened_ms: 0,
+                    duration_ms: track.duration_ms,
+                    completion_ratio: 0.0,
+                    interruption: InterruptionReason::None,
+                },
+                None,
+                now,
+            );
+        }
     }
     state.recommendations.wave().set_seed_context(
-        crate::recommendations::wave::WaveSeedContext::from_track(Some(&track)),
+        crate::recommendations::wave::WaveSeedContext::from_track(track.as_ref()),
     );
 }
 
@@ -805,7 +811,7 @@ pub fn wave_playback_start(
     track: crate::sources::Track,
     playback_id: String,
     recommended: bool,
-) {
+) -> Result<(), AppError> {
     use crate::recommendations::listening::{
         InterruptionReason, ListeningEventKind, PlaybackOrigin, RichListeningEvent,
     };
@@ -817,7 +823,7 @@ pub fn wave_playback_start(
     };
     let identity =
         crate::recommendations::models::TrackIdentity::from_source_track(&track, provider);
-    state.recommendations.wave().on_playback_event(
+    state.recommendations.wave().try_on_playback_event(
         RichListeningEvent {
             event_id: format!("start-{playback_id}"),
             playback_id: Some(playback_id),
@@ -839,7 +845,8 @@ pub fn wave_playback_start(
         },
         None,
         now,
-    );
+    )?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -908,7 +915,10 @@ pub fn playback_queue_replace(
 ) -> Result<crate::queue::PlaybackState, crate::queue::PlaybackQueueError> {
     let before = state.playback_queue.state();
     let after = state.playback_queue.replace(expected, replacement)?;
-    state.recommendations.wave().trace_playback_queue_change(&before, &after);
+    state
+        .recommendations
+        .wave()
+        .trace_playback_queue_change(&before, &after);
     Ok(after)
 }
 

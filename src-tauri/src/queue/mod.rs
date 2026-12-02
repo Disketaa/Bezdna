@@ -7,9 +7,12 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::db::Database;
 use crate::recommendations::ranking::RankedCandidate;
 use crate::recommendations::types::{RadioMode, RadioQueueSnapshot, RadioTrackItem};
 use crate::sources::Track;
+
+const PLAYBACK_QUEUE_SETTING_KEY: &str = "playback_queue_state_v1";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -60,12 +63,14 @@ pub enum PlaybackQueueError {
     EmptyEntryId,
     DuplicateEntryId { id: String },
     RevisionExhausted,
+    PersistenceFailed,
 }
 
 /// An independent store. It is not automatically synchronized with RadioQueue.
 #[derive(Clone)]
 pub struct PlaybackQueue {
     inner: Arc<Mutex<PlaybackState>>,
+    db: Option<Database>,
 }
 
 impl Default for PlaybackQueue {
@@ -83,6 +88,51 @@ impl PlaybackQueue {
                 current_index: None,
                 exclusions: Vec::new(),
             })),
+            db: None,
+        }
+    }
+
+    pub fn with_db(db: Database) -> Self {
+        let initial = match db.get_setting(PLAYBACK_QUEUE_SETTING_KEY) {
+            Ok(Some(raw)) => match serde_json::from_str::<PlaybackState>(&raw) {
+                Ok(mut state) => {
+                    if state
+                        .current_index
+                        .is_some_and(|idx| idx >= state.entries.len())
+                    {
+                        state.current_index = None;
+                    }
+                    state
+                }
+                Err(err) => {
+                    tracing::warn!(%err, "failed to deserialize persisted playback queue; starting empty");
+                    PlaybackState {
+                        revision: 0,
+                        entries: Vec::new(),
+                        current_index: None,
+                        exclusions: Vec::new(),
+                    }
+                }
+            },
+            Ok(None) => PlaybackState {
+                revision: 0,
+                entries: Vec::new(),
+                current_index: None,
+                exclusions: Vec::new(),
+            },
+            Err(err) => {
+                tracing::warn!(%err, "failed to load persisted playback queue; starting empty");
+                PlaybackState {
+                    revision: 0,
+                    entries: Vec::new(),
+                    current_index: None,
+                    exclusions: Vec::new(),
+                }
+            }
+        };
+        Self {
+            inner: Arc::new(Mutex::new(initial)),
+            db: Some(db),
         }
     }
 
@@ -106,7 +156,7 @@ impl PlaybackQueue {
         }
         if replacement
             .current_index
-            .map_or(false, |index| index >= replacement.entries.len())
+            .is_some_and(|index| index >= replacement.entries.len())
         {
             return Err(PlaybackQueueError::InvalidCurrentIndex);
         }
@@ -125,13 +175,22 @@ impl PlaybackQueue {
             .revision
             .checked_add(1)
             .ok_or(PlaybackQueueError::RevisionExhausted)?;
-        *state = PlaybackState {
+        let next_state = PlaybackState {
             revision,
             entries: replacement.entries,
             current_index: replacement.current_index,
             exclusions: replacement.exclusions,
         };
-        Ok(state.clone())
+        if let Some(db) = &self.db {
+            let json = serde_json::to_string(&next_state)
+                .map_err(|_| PlaybackQueueError::PersistenceFailed)?;
+            if let Err(err) = db.set_setting(PLAYBACK_QUEUE_SETTING_KEY, &json) {
+                tracing::error!(%err, "failed to persist playback queue state");
+                return Err(PlaybackQueueError::PersistenceFailed);
+            }
+        }
+        *state = next_state.clone();
+        Ok(next_state)
     }
 }
 
@@ -188,6 +247,48 @@ mod tests {
             serde_json::json!({"entries": [], "current_index": null})
         )
         .is_err());
+    }
+
+    #[test]
+    fn playback_queue_persists_and_recovers_across_restarts() {
+        let db = Database::open_in_memory().expect("in memory db");
+        let queue = PlaybackQueue::with_db(db.clone());
+        assert_eq!(queue.state().revision, 0);
+        assert!(queue.state().entries.is_empty());
+
+        let first = queue
+            .replace(
+                0,
+                PlaybackReplacement {
+                    entries: vec![
+                        playback_entry("e1", "t1", QueueOrigin::Manual),
+                        playback_entry("e2", "t2", QueueOrigin::Wave),
+                    ],
+                    current_index: Some(1),
+                    exclusions: vec!["k1".into()],
+                },
+            )
+            .unwrap();
+        assert_eq!(first.revision, 1);
+
+        let restarted = PlaybackQueue::with_db(db.clone());
+        assert_eq!(restarted.state(), first);
+
+        let cleared = restarted
+            .replace(
+                1,
+                PlaybackReplacement {
+                    entries: Vec::new(),
+                    current_index: None,
+                    exclusions: Vec::new(),
+                },
+            )
+            .unwrap();
+        assert_eq!(cleared.revision, 2);
+
+        let restarted_after_clear = PlaybackQueue::with_db(db);
+        assert_eq!(restarted_after_clear.state().revision, 2);
+        assert!(restarted_after_clear.state().entries.is_empty());
     }
 
     #[test]

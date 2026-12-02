@@ -22,6 +22,8 @@ use crate::recommendations::providers::mock::MOCK_PROVIDER_ID;
 use crate::recommendations::ranking::{BezdnaRankingEngine, RankedPoolItem, RankingContext};
 use crate::sources::Track;
 
+type FatigueSequenceRow = (String, String, f64, f64, bool, bool);
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FatigueVariantMetrics {
     pub variant: String,
@@ -240,7 +242,7 @@ fn simulate_auto_sequence(
     steps: usize,
     seed_events: &[RichListeningEvent],
     now: i64,
-) -> (Vec<(String, String, f64, f64, bool, bool)>, bool, u128) {
+) -> (Vec<FatigueSequenceRow>, bool, u128) {
     let mut cfg = FatigueConfig::default();
     if mode == "fixed" {
         cfg.forbid_consecutive_primary_artist = false;
@@ -329,10 +331,10 @@ pub fn run_fatigue_benchmark_suite() -> FatigueBenchmarkReport {
 
     let mut intel = ListeningIntelligenceEngine::new(cfg.clone());
     let mut ten_manual = Vec::new();
-    for i in 0..10 {
+    for (i, item) in pool_200.items.iter().take(10).enumerate() {
         let e = ev(
             &format!("m-{i}"),
-            pool_200.items[i].track.clone(),
+            item.track.clone(),
             ListeningEventKind::ManualSelect,
             now - 1000 + i as i64 * 60,
             1.0,

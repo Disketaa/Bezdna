@@ -3,12 +3,16 @@ import assert from "node:assert/strict";
 import {
   PlaybackQueueExecutor,
   QueueIntentUnavailable,
+  appendWaveEntry,
+  insertEntriesAfterCurrent,
   insertEntriesBefore,
   moveEntryBefore,
   removeEntry,
+  replaceQueue,
   restoreInitialQueue,
   selectAndDiscardFutureWave,
   selectEntry,
+  shuffleUpcomingEntries,
 } from "./playback-queue.ts";
 
 const entry = (id, trackId = id) => ({
@@ -191,4 +195,42 @@ test("returning to a previous occurrence preserves future wave tracks", async ()
   const result = await new PlaybackQueueExecutor(store).execute(selectAndDiscardFutureWave("selected"));
   assert.deepEqual(result.entries.map((item) => item.id), ["selected", "current", "future", "manual"]);
   assert.equal(result.entries[result.current_index].id, "selected");
+});
+
+test("appendWaveEntry skips when manual tracks were added ahead", async () => {
+  const store = backend([entry("a"), entry("b")]);
+  store.change((state) => ({ ...state, current_index: 0 }));
+  const result = await new PlaybackQueueExecutor(store).execute(
+    appendWaveEntry({ ...entry("w1"), origin: "wave" }, { selectNew: false }),
+  );
+  assert.deepEqual(result.entries.map((item) => item.id), ["a", "b"]);
+  assert.equal(result.revision, 1);
+
+  const store2 = backend([entry("a"), entry("b")]);
+  store2.change((state) => ({ ...state, current_index: 1 }));
+  const result2 = await new PlaybackQueueExecutor(store2).execute(
+    appendWaveEntry({ ...entry("w1"), origin: "wave" }, { selectNew: true }),
+  );
+  assert.deepEqual(result2.entries.map((item) => item.id), ["a", "b", "w1"]);
+  assert.equal(result2.current_index, 2);
+});
+
+test("insertEntriesAfterCurrent and shuffleUpcomingEntries preserve current cursor and ids", async () => {
+  const store = backend([entry("a"), entry("b"), entry("c")]);
+  const exec = new PlaybackQueueExecutor(store);
+  const inserted = await exec.execute(insertEntriesAfterCurrent([entry("d"), entry("e")]));
+  assert.deepEqual(inserted.entries.map((item) => item.id), ["a", "b", "d", "e", "c"]);
+  assert.equal(inserted.current_index, 1);
+
+  const shuffled = await exec.execute(shuffleUpcomingEntries());
+  assert.deepEqual(shuffled.entries.slice(0, 2).map((item) => item.id), ["a", "b"]);
+  assert.equal(shuffled.current_index, 1);
+  assert.deepEqual(
+    shuffled.entries.slice(2).map((item) => item.id).sort(),
+    ["c", "d", "e"],
+  );
+
+  const cleared = await exec.execute(replaceQueue([], null));
+  assert.deepEqual(cleared.entries, []);
+  assert.equal(cleared.current_index, null);
 });

@@ -19,6 +19,7 @@ pub struct RefillOutcome {
     pub latency_ms: u64,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn execute_pool_refill(
     candidate_engine: &CandidateEngine,
     provider: Arc<RegisteredProvider>,

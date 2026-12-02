@@ -20,6 +20,7 @@ use crate::sources::Track;
 
 pub const PROFILE_MODEL_VERSION: u32 = 1;
 pub(crate) const SNAPSHOT_SETTING_KEY: &str = "listening_intelligence_snapshot_v1";
+pub type RecoveryJournal = (Vec<RichListeningEvent>, Option<YandexFavoritesSeed>);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UserTasteSnapshot {
@@ -114,11 +115,11 @@ impl ProfilePersistence {
                 if !track.genres.is_empty()
                     && track
                         .genre_confidence
-                        .map_or(false, |c| c >= MIN_CONFIDENCE && c <= 1.0)
+                        .is_some_and(|c| (MIN_CONFIDENCE..=1.0).contains(&c))
                     && track
                         .genre_source
                         .as_deref()
-                        .map_or(false, |s| !s.is_empty() && s != "unknown")
+                        .is_some_and(|s| !s.is_empty() && s != "unknown")
                 {
                     event.track.genres = track.genres;
                     if event.track.tags.is_empty() {
@@ -237,8 +238,7 @@ impl ProfilePersistence {
     /// Only a complete, explicitly counted journal can replace damaged aggregates.
     pub fn load_recovery_journal(
         db: &Database,
-    ) -> Result<Option<(Vec<RichListeningEvent>, Option<YandexFavoritesSeed>)>, RecommendationError>
-    {
+    ) -> Result<Option<RecoveryJournal>, RecommendationError> {
         let Some(json) = db
             .get_setting(SNAPSHOT_SETTING_KEY)
             .map_err(|e| RecommendationError::Storage(e.to_string()))?
@@ -331,8 +331,8 @@ impl ProfilePersistence {
                     session_id,
                     provider,
                 ) = row?;
-                let has_proven_ref = provider.as_ref().map_or(false, |p| !p.is_empty())
-                    && ext_id.as_ref().map_or(false, |id| !id.is_empty());
+                let has_proven_ref = provider.as_ref().is_some_and(|p| !p.is_empty())
+                    && ext_id.as_ref().is_some_and(|id| !id.is_empty());
                 let prov = provider.unwrap_or_else(|| "yandex".to_string());
                 let raw_track = Track {
                     id: ext_id.unwrap_or_else(|| format!("hist:{id}")),

@@ -452,11 +452,11 @@ pub async fn run_candidate_benchmark_suite() -> CandidateBenchmarkReport {
     // 6. Frequent skips
     {
         let mut intel = ListeningIntelligenceEngine::new(cfg.clone());
-        for i in 0..8 {
+        for (i, track) in tracks.iter().take(8).enumerate() {
             intel.ingest_event(
                 ev(
                     &format!("s6-{i}"),
-                    tracks[i].clone(),
+                    track.clone(),
                     ListeningEventKind::Skip,
                     now + i as i64 * 20,
                     0.05,

@@ -84,6 +84,34 @@
   animation: wave-activation-glint 1.8s ease-in-out forwards;
 }
 
+.wave-screen-glint {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+  pointer-events: none;
+  background-image: var(--glint-rainbow-gradient);
+  background-size: 300% 100%;
+  background-position: 100% 0;
+  mix-blend-mode: screen;
+  animation: wave-screen-glint 700ms ease-out forwards;
+}
+
+@keyframes wave-screen-glint {
+  0% {
+    opacity: 0;
+    background-position: 100% 0;
+  }
+
+  22% {
+    opacity: 0.12;
+  }
+
+  100% {
+    opacity: 0;
+    background-position: 0% 0;
+  }
+}
+
 @keyframes wave-activation-glint {
   0% {
     padding: 0;
