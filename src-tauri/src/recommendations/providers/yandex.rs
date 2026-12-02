@@ -450,4 +450,163 @@ mod live_tests {
             println!("YANDEX_LIVE_VALIDATION={}", serde_json::to_string(&probes).unwrap());
         });
     }
+
+    #[derive(serde::Serialize)]
+    struct ArtistProbe {
+        query: &'static str,
+        artist_id: String,
+        similar_ok: bool,
+        similar_count: usize,
+        popular_ok: bool,
+        popular_count: usize,
+        disco_ok: bool,
+        disco_count: usize,
+    }
+
+    #[derive(serde::Serialize)]
+    struct LivePoolSummary {
+        artist_probes: Vec<ArtistProbe>,
+        pool_size: usize,
+        unique_tracks: usize,
+        unique_artists: usize,
+        reported_requests: usize,
+        pool_latency_ms: u128,
+        degraded: bool,
+        contributions: Vec<crate::recommendations::candidates::diagnostics::SourceContribution>,
+    }
+
+    #[test]
+    #[ignore = "requires Yandex Music credentials and network access"]
+    fn live_validate_10_artists_and_full_pool() {
+        use crate::recommendations::candidates::expansion::ArtistExpansionConfig;
+        use crate::recommendations::candidates::{CandidateEngine, SchedulerConfig};
+        use crate::recommendations::config::RecommendationEngineConfig;
+        use crate::recommendations::intelligence::ListeningIntelligenceEngine;
+        use crate::recommendations::listening::{
+            InterruptionReason, ListeningEventKind, PlaybackOrigin, RichListeningEvent,
+        };
+        use crate::recommendations::providers::RegisteredProvider;
+        use std::sync::atomic::AtomicBool;
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let source = Arc::new(YandexSource::new().expect("yandex source"));
+            let prov = Arc::new(YandexRecommendationProvider::new(source));
+
+            let queries = [
+                "Boards of Canada",
+                "Aphex Twin",
+                "Radiohead",
+                "Portishead",
+                "Deftones",
+                "Massive Attack",
+                "Burial",
+                "Nils Frahm",
+                "Bicep",
+                "Daft Punk",
+            ];
+            let mut artist_probes = Vec::new();
+            let mut seed_track_opt = None;
+            let mut intel = ListeningIntelligenceEngine::new(RecommendationEngineConfig::default());
+            let now = crate::db::now_epoch();
+
+            for (idx, q) in queries.iter().enumerate() {
+                let tracks = prov.search_tracks(q, 3).await.unwrap_or_default();
+                let Some(first) = tracks.first() else {
+                    continue;
+                };
+                if seed_track_opt.is_none() {
+                    if let Some(tid) = first.provider_track_id(YANDEX_PROVIDER_ID) {
+                        seed_track_opt = Some((tid.to_string(), format!("{} - {}", first.primary_artist_name(), first.title)));
+                    }
+                }
+                let aid = first
+                    .artists
+                    .first()
+                    .and_then(|a| a.external_refs.first())
+                    .map(|r| r.external_id.clone())
+                    .unwrap_or_default();
+                if aid.is_empty() {
+                    continue;
+                }
+                if idx < 2 {
+                    intel.ingest_event(
+                        RichListeningEvent {
+                            playback_id: Some(format!("live-pb-{idx}")),
+                            event_id: format!("live-evt-{idx}"),
+                            kind: ListeningEventKind::PlaybackEnd,
+                            artists: first.artists.clone(),
+                            track: first.clone(),
+                            origin: PlaybackOrigin::ManualSearch,
+                            session_id: None,
+                            started_at: now - 200,
+                            ended_at: now - 10,
+                            actual_listened_ms: 180_000,
+                            duration_ms: 190_000,
+                            completion_ratio: 0.95,
+                            interruption: InterruptionReason::None,
+                        },
+                        now,
+                    );
+                }
+
+                let sim = prov.get_similar_artists(&aid).await;
+                let pop = prov.get_artist_popular(&aid).await;
+                let disco = prov.get_artist_discography(&aid).await;
+                artist_probes.push(ArtistProbe {
+                    query: q,
+                    artist_id: aid,
+                    similar_ok: sim.is_ok(),
+                    similar_count: sim.map(|v| v.len()).unwrap_or(0),
+                    popular_ok: pop.is_ok(),
+                    popular_count: pop.map(|v| v.len()).unwrap_or(0),
+                    disco_ok: disco.is_ok(),
+                    disco_count: disco.map(|v| v.len()).unwrap_or(0),
+                });
+            }
+
+            let reg = Arc::new(RegisteredProvider {
+                id: YANDEX_PROVIDER_ID,
+                enabled: true,
+                catalog: prov.clone(),
+                recommendations: prov.clone(),
+                resolver: prov.clone(),
+            });
+            let ce = CandidateEngine::new(
+                SchedulerConfig {
+                    target_pool_size: 150,
+                    max_concurrency: 4,
+                    request_budget: 25,
+                    per_request_timeout_ms: 8_000,
+                },
+                ArtistExpansionConfig::default(),
+            );
+            let cancel = Arc::new(AtomicBool::new(false));
+            let t0 = Instant::now();
+            let (pool, diag) = ce
+                .generate_pool(
+                    reg,
+                    &intel.snapshot(),
+                    seed_track_opt,
+                    Some("electronic".into()),
+                    "live-pool-test".into(),
+                    now,
+                    &cancel,
+                )
+                .await;
+            let pool_latency_ms = t0.elapsed().as_millis();
+
+            let summary = LivePoolSummary {
+                artist_probes,
+                pool_size: pool.items.len(),
+                unique_tracks: diag.unique_track_count,
+                unique_artists: diag.unique_artist_count,
+                reported_requests: diag.total_api_requests,
+                pool_latency_ms,
+                degraded: diag.degraded,
+                contributions: diag.contributions,
+            };
+            println!("YANDEX_LIVE_POOL={}", serde_json::to_string(&summary).unwrap());
+        });
+    }
 }
