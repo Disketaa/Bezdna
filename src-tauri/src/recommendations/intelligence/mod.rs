@@ -10,6 +10,7 @@ pub mod feedback;
 pub mod genre;
 pub mod persistence;
 pub mod timescale;
+pub mod volume_feedback;
 
 use std::collections::{HashMap, HashSet};
 

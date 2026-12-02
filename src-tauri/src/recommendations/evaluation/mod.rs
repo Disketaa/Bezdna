@@ -9,6 +9,7 @@ pub mod fatigue_bench;
 pub mod discovery_bench;
 pub mod runner;
 pub mod scenarios;
+pub mod simulation;
 pub mod wave_bench;
 
 pub use metrics::BenchmarkMetrics;

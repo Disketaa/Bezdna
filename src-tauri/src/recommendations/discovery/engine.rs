@@ -269,6 +269,13 @@ impl DiscoveryEngine {
             self.recent_is_discovery.push_back(is_new_chosen);
             if is_new_chosen {
                 new_artist_slots_used += 1;
+                if has_familiar_left && !would_exceed_budget {
+                    diag.intentional_exploration_count += 1;
+                } else if !has_familiar_left {
+                    diag.forced_discovery_no_familiar_count += 1;
+                } else {
+                    diag.forced_discovery_fatigue_count += 1;
+                }
                 if let Some(aid) = chosen.item.item.candidate.track.primary_artist_id() {
                     *new_artist_batch_counts.entry(aid.0.clone()).or_insert(0) += 1;
                 }
