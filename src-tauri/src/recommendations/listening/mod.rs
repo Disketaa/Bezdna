@@ -190,7 +190,7 @@ impl ListeningEventPipeline {
                     .unwrap_or_else(|| format!("sess-{}-{}", ts, self.session_seq)),
             );
         }
-        self.last_playback_ts = Some(ts);
+        self.last_playback_ts = Some(self.last_playback_ts.map_or(ts, |prev| prev.max(ts)));
 
         let session_id = self
             .current_session_id
@@ -328,6 +328,38 @@ mod tests {
         assert!(matches!(pipe.ingest(&mut like), EventAcceptResult::Accepted { .. }));
         assert!(matches!(pipe.ingest(&mut end), EventAcceptResult::Accepted { .. }));
         assert_eq!(pipe.ingest(&mut end_dup), EventAcceptResult::DuplicateIgnored);
+    }
+
+    #[test]
+    fn handles_late_out_of_order_events_on_rapid_switching() {
+        let mut pipe = ListeningEventPipeline::default();
+        let mut pb2_start = sample_event(
+            "e-pb2-start",
+            Some("pb-2"),
+            ListeningEventKind::PlaybackStart,
+            2_000,
+            InterruptionReason::None,
+        );
+        let mut pb1_late_end = sample_event(
+            "e-pb1-late",
+            Some("pb-1"),
+            ListeningEventKind::Skip,
+            1_000,
+            InterruptionReason::None,
+        );
+        let mut pb2_end = sample_event(
+            "e-pb2-end",
+            Some("pb-2"),
+            ListeningEventKind::PlaybackEnd,
+            2_010,
+            InterruptionReason::None,
+        );
+
+        assert!(matches!(pipe.ingest(&mut pb2_start), EventAcceptResult::Accepted { .. }));
+        assert!(matches!(pipe.ingest(&mut pb1_late_end), EventAcceptResult::Accepted { .. }));
+        assert!(matches!(pipe.ingest(&mut pb2_end), EventAcceptResult::Accepted { .. }));
+        // Both belong to the same active session without backward clock regression
+        assert_eq!(pb2_start.session_id, pb2_end.session_id);
     }
 
     #[test]

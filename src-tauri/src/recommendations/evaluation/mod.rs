@@ -5,6 +5,7 @@ pub mod metrics;
 pub mod phase2;
 pub mod phase3;
 pub mod phase4;
+pub mod phase5;
 pub mod runner;
 pub mod scenarios;
 
