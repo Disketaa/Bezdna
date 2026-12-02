@@ -58,6 +58,8 @@ pub struct RecommendationEngine {
     queue: RadioQueue,
     enricher: GenreEnricher,
     intelligence: Arc<std::sync::Mutex<crate::recommendations::intelligence::ListeningIntelligenceEngine>>,
+    playback_seq: Arc<std::sync::atomic::AtomicU64>,
+    active_playback_id: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 impl RecommendationEngine {
@@ -110,6 +112,8 @@ impl RecommendationEngine {
             queue,
             enricher,
             intelligence,
+            playback_seq: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            active_playback_id: Arc::new(std::sync::Mutex::new(None)),
         }
     }
 
@@ -150,7 +154,22 @@ impl RecommendationEngine {
             queue,
             enricher,
             intelligence,
+            playback_seq: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            active_playback_id: Arc::new(std::sync::Mutex::new(None)),
         }
+    }
+
+    pub fn begin_playback(&self, track_id: &str) -> String {
+        let seq = self.playback_seq.fetch_add(1, Ordering::Relaxed) + 1;
+        let pb_id = format!("pb-{track_id}-{seq}");
+        if let Ok(mut guard) = self.active_playback_id.lock() {
+            *guard = Some(pb_id.clone());
+        }
+        pb_id
+    }
+
+    fn current_playback_id(&self) -> Option<String> {
+        self.active_playback_id.lock().ok().and_then(|g| g.clone())
     }
 
     pub fn intelligence(
@@ -934,8 +953,9 @@ impl RecommendationEngine {
         } else {
             PlaybackOrigin::ManualSearch
         };
+        let pb_id = self.current_playback_id();
         let ev = RichListeningEvent {
-            playback_id: None,
+            playback_id: pb_id,
             event_id: format!("live-listen-{}-{}", track.id.0, now),
             kind,
             artists: track.artists.clone(),
@@ -1001,8 +1021,9 @@ impl RecommendationEngine {
             recording_mbid: None,
         };
         let track = TrackIdentity::from_source_track(&raw, provider);
+        let pb_id = self.current_playback_id();
         let ev = RichListeningEvent {
-            playback_id: None,
+            playback_id: pb_id,
             event_id: format!("live-fb-{}-{:?}-{}", track.id.0, kind, now),
             kind,
             artists: track.artists.clone(),
@@ -1332,5 +1353,55 @@ mod foundation_tests {
         let artist = guard.artists().artists.values().next().unwrap();
         assert_eq!(artist.play_count, 1);
         assert!(artist.long_term_affinity > 0.0);
+    }
+
+    #[test]
+    fn pipeline_unique_playback_id_dedup_and_restart_recovery_no_double_count() {
+        struct NoopSource;
+        #[async_trait::async_trait]
+        impl MusicSource for NoopSource {
+            async fn search(&self, _: &str, _: usize) -> Result<Vec<crate::sources::Track>, AppError> { Ok(vec![]) }
+            async fn resolve(&self, _: &str) -> Result<crate::sources::StreamInfo, AppError> { Err(AppError::Source("noop".into())) }
+        }
+
+        let db = Database::open_in_memory().unwrap();
+        let pool = HttpPool::new(None).unwrap();
+        let engine = RecommendationEngine::new(db.clone(), pool.clone(), Config::default(), Arc::new(NoopSource));
+
+        let pb1 = engine.begin_playback("ym:101");
+        let pb2 = engine.begin_playback("ym:101");
+        assert_ne!(pb1, pb2);
+
+        for _ in 0..2 {
+            engine.record_listening_session(
+                "Artist X",
+                "Song Y",
+                Some("ym:101"),
+                None,
+                None,
+                vec!["electronic".into()],
+                180_000,
+                190_000,
+                false,
+                false,
+                None,
+                None,
+                None,
+                false,
+            ).unwrap();
+        }
+
+        let plays_before_restart = {
+            let g = engine.intelligence().lock().unwrap();
+            g.artists().artists.values().next().unwrap().play_count
+        };
+        assert_eq!(plays_before_restart, 1);
+
+        let restarted = RecommendationEngine::new(db, pool, Config::default(), Arc::new(NoopSource));
+        let plays_after_restart = {
+            let g = restarted.intelligence().lock().unwrap();
+            g.artists().artists.values().next().unwrap().play_count
+        };
+        assert_eq!(plays_after_restart, 1);
     }
 }

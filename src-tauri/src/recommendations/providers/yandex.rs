@@ -301,3 +301,153 @@ impl TrackResolver for YandexRecommendationProvider {
             .map_err(|e| self.map_err(e))
     }
 }
+
+#[cfg(test)]
+mod live_tests {
+    use super::*;
+    use std::collections::HashSet;
+    use std::time::Instant;
+
+    #[derive(serde::Serialize)]
+    struct EndpointProbe {
+        name: &'static str,
+        ok: bool,
+        count: usize,
+        unique_count: usize,
+        playable_count: usize,
+        with_genre_count: usize,
+        latency_ms: u128,
+        api_requests: usize,
+        error: Option<String>,
+    }
+
+    #[test]
+    #[ignore = "requires Yandex Music credentials and network access"]
+    fn live_validate_yandex_capabilities() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let source = Arc::new(YandexSource::new().expect("yandex source"));
+            let prov = YandexRecommendationProvider::new(source);
+
+            let seed_tracks = prov.search_tracks("Boards of Canada", 3).await.unwrap_or_default();
+            let seed_track_id = seed_tracks
+                .first()
+                .and_then(|t| t.provider_track_id(YANDEX_PROVIDER_ID))
+                .unwrap_or("ym:60064")
+                .to_string();
+            let seed_artist_id = seed_tracks
+                .first()
+                .and_then(|t| t.artists.first())
+                .and_then(|a| a.external_refs.first())
+                .map(|r| r.external_id.clone())
+                .unwrap_or_else(|| "41157".to_string());
+
+            let mut probes = Vec::new();
+
+            macro_rules! probe_cands {
+                ($name:expr, $reqs:expr, $fut:expr) => {{
+                    let t0 = Instant::now();
+                    match $fut.await {
+                        Ok(cands) => {
+                            let unique: HashSet<_> = cands.iter().map(|c| c.track.canonical_key.clone()).collect();
+                            let playable = cands.iter().filter(|c| c.playable).count();
+                            let genres = cands.iter().filter(|c| !c.track.genres.is_empty()).count();
+                            probes.push(EndpointProbe {
+                                name: $name,
+                                ok: true,
+                                count: cands.len(),
+                                unique_count: unique.len(),
+                                playable_count: playable,
+                                with_genre_count: genres,
+                                latency_ms: t0.elapsed().as_millis(),
+                                api_requests: $reqs,
+                                error: None,
+                            });
+                        }
+                        Err(e) => probes.push(EndpointProbe {
+                            name: $name,
+                            ok: false,
+                            count: 0,
+                            unique_count: 0,
+                            playable_count: 0,
+                            with_genre_count: 0,
+                            latency_ms: t0.elapsed().as_millis(),
+                            api_requests: $reqs,
+                            error: Some(e.to_string()),
+                        }),
+                    }
+                }};
+            }
+
+            probe_cands!("personal_wave", 1, prov.personal_wave(20));
+            probe_cands!("track_radio", 1, prov.track_radio(&seed_track_id, 20));
+            probe_cands!("artist_radio", 1, prov.artist_radio(&seed_artist_id, 20));
+            probe_cands!("genre_radio", 1, prov.genre_radio("electronic", 20));
+
+            let t0 = Instant::now();
+            match prov.get_similar_artists(&seed_artist_id).await {
+                Ok(arts) => probes.push(EndpointProbe {
+                    name: "similar_artists",
+                    ok: true,
+                    count: arts.len(),
+                    unique_count: arts.len(),
+                    playable_count: arts.len(),
+                    with_genre_count: 0,
+                    latency_ms: t0.elapsed().as_millis(),
+                    api_requests: 1,
+                    error: None,
+                }),
+                Err(e) => probes.push(EndpointProbe {
+                    name: "similar_artists",
+                    ok: false,
+                    count: 0,
+                    unique_count: 0,
+                    playable_count: 0,
+                    with_genre_count: 0,
+                    latency_ms: t0.elapsed().as_millis(),
+                    api_requests: 1,
+                    error: Some(e.to_string()),
+                }),
+            }
+
+            for (name, fut_res) in [
+                ("artist_popular_tracks", prov.get_artist_popular(&seed_artist_id).await),
+                ("artist_discography", prov.get_artist_discography(&seed_artist_id).await),
+                ("new_releases", prov.get_new_releases(20).await),
+            ] {
+                let t0 = Instant::now();
+                let reqs = if name == "artist_popular_tracks" { 1 } else { 6 };
+                match fut_res {
+                    Ok(tr) => {
+                        let unique: HashSet<_> = tr.iter().map(|t| t.canonical_key.clone()).collect();
+                        let genres = tr.iter().filter(|t| !t.genres.is_empty()).count();
+                        probes.push(EndpointProbe {
+                            name,
+                            ok: true,
+                            count: tr.len(),
+                            unique_count: unique.len(),
+                            playable_count: tr.len(),
+                            with_genre_count: genres,
+                            latency_ms: t0.elapsed().as_millis(),
+                            api_requests: reqs,
+                            error: None,
+                        });
+                    }
+                    Err(e) => probes.push(EndpointProbe {
+                        name,
+                        ok: false,
+                        count: 0,
+                        unique_count: 0,
+                        playable_count: 0,
+                        with_genre_count: 0,
+                        latency_ms: t0.elapsed().as_millis(),
+                        api_requests: reqs,
+                        error: Some(e.to_string()),
+                    }),
+                }
+            }
+
+            println!("YANDEX_LIVE_VALIDATION={}", serde_json::to_string(&probes).unwrap());
+        });
+    }
+}

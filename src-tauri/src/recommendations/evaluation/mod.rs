@@ -3,6 +3,7 @@
 pub mod fixtures;
 pub mod metrics;
 pub mod phase2;
+pub mod phase3;
 pub mod runner;
 pub mod scenarios;
 

@@ -158,6 +158,7 @@ pub async fn play_track(
     if play_seq > 0 {
         state.latest_play_seq.store(play_seq, Ordering::Release);
     }
+    state.recommendations.begin_playback(&track_id);
     let is_superseded =
         || play_seq > 0 && state.latest_play_seq.load(Ordering::Acquire) != play_seq;
 
