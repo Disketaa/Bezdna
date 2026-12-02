@@ -854,10 +854,15 @@ if (app) {
     void playAtIndex(idx);
   };
 
-  const setManualWaveSeed = (track: Track | null, manual = true): void => {
+  const setManualWaveSeed = (
+    track: Track | null,
+    manual = true,
+    genre: string | null = null,
+    artist: string | null = null,
+  ): void => {
     waveRequest += 1;
     waveTrackAutoplay = false;
-    waveSeedReady = waveSeedReady.then(() => player.waveSetSeed(track, manual)).then(() => true).catch((error) => {
+    waveSeedReady = waveSeedReady.then(() => player.waveSetSeed(track, manual, genre, artist)).then(() => true).catch((error) => {
       console.error("wave seed update failed", error);
       return false;
     });
@@ -982,6 +987,15 @@ if (app) {
 
   const startRadioSession = (mode: RadioMode, depth?: number): void => {
     consecutiveRadioSkips = 0;
+    if (mode.mode === "genre_radio") {
+      setManualWaveSeed(null, false, mode.genre);
+    } else if (mode.mode === "deep_discovery") {
+      setManualWaveSeed(null, false, mode.seed_genre);
+    } else if (mode.mode === "artist_radio" || mode.mode === "track_radio") {
+      setManualWaveSeed(currentTrack, false, null, mode.artist);
+    } else {
+      setManualWaveSeed(null, false);
+    }
     exploreView.setLoading(true);
     void player
       .radioStart(mode, depth)
@@ -1265,6 +1279,11 @@ if (app) {
   exploreView.addEventListener("radio-start", (event) => {
     const detail = (event as CustomEvent<{ mode: RadioMode; depth: number }>).detail;
     startRadioSession(detail.mode, detail.depth);
+  });
+
+  exploreView.addEventListener("seed-select", (event) => {
+    const seed = (event as CustomEvent<{ seed: string }>).detail.seed;
+    setManualWaveSeed(null, false, seed === "for_you" ? null : seed);
   });
 
   exploreView.addEventListener("radio-select-index", (event) => {

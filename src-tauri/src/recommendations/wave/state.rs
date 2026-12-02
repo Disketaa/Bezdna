@@ -15,6 +15,8 @@ pub struct WaveSeedContext {
     pub genre: Option<String>,
     #[serde(default)]
     pub artist_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artist_name: Option<String>,
     #[serde(default)]
     pub genres: Vec<String>,
     #[serde(default)]
@@ -25,6 +27,20 @@ pub struct WaveSeedContext {
     pub genre_confidence: Option<f64>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionAnchor {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track_id: Option<String>,
+    #[serde(default)]
+    pub artist_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artist_name: Option<String>,
+    #[serde(default)]
+    pub genres: Vec<String>,
+    pub updated_at: i64,
+    pub revision: u64,
+}
+
 impl WaveSeedContext {
     pub(crate) fn from_legacy(track: Option<(String, String)>, genre: Option<String>) -> Self {
         Self {
@@ -33,6 +49,7 @@ impl WaveSeedContext {
                 label,
             }),
             genre,
+            artist_name: None,
             artist_ids: Vec::new(),
             genres: Vec::new(),
             genre_source: None,
@@ -49,6 +66,7 @@ impl WaveSeedContext {
                     label: format!("{} - {}", track.artist, track.title),
                 }),
                 genre: track.genres.first().cloned(),
+                artist_name: Some(track.artist.clone()),
                 artist_ids: if track.artist_credits.is_empty() {
                     track.artist_id.iter().cloned().collect()
                 } else {
@@ -65,6 +83,39 @@ impl WaveSeedContext {
             },
             None => Self::default(),
         }
+    }
+}
+
+impl SessionAnchor {
+    pub(crate) fn from_seed(
+        seed: &WaveSeedContext,
+        updated_at: i64,
+        revision: u64,
+    ) -> Option<Self> {
+        if seed.track.is_none()
+            && seed.artist_ids.is_empty()
+            && seed.artist_name.is_none()
+            && seed.genres.is_empty()
+            && seed.genre.is_none()
+        {
+            return None;
+        }
+        let genres = if seed.genres.is_empty() {
+            seed.genre.iter().cloned().collect()
+        } else {
+            seed.genres.clone()
+        };
+        Some(Self {
+            track_id: seed
+                .track
+                .as_ref()
+                .map(|track| track.provider_track_id.clone()),
+            artist_ids: seed.artist_ids.clone(),
+            artist_name: seed.artist_name.clone(),
+            genres,
+            updated_at,
+            revision,
+        })
     }
 }
 

@@ -29,7 +29,7 @@ use crate::recommendations::wave::feedback::process_wave_feedback;
 use crate::recommendations::wave::lifecycle::WaveLifecycle;
 use crate::recommendations::wave::persistence::{WavePersistedState, WavePersistence};
 use crate::recommendations::wave::refill::execute_pool_refill;
-use crate::recommendations::wave::state::{RepeatMode, WaveSeedContext, WaveState};
+use crate::recommendations::wave::state::{RepeatMode, SessionAnchor, WaveSeedContext, WaveState};
 
 /// Small amount of genre affinity granted when metadata enrichment discovers
 /// genres for the current anchor. Deliberately weaker than a real listen so a
@@ -100,6 +100,7 @@ struct WaveInner {
     /// Incremented only when the explicit anchor changes. Used to discard
     /// asynchronous results that belong to an older context.
     anchor_revision: u64,
+    session_anchor: Option<SessionAnchor>,
     /// Playback that last reported a `PlaybackStart`/other event.
     last_playback_id: Option<String>,
 }
@@ -174,6 +175,7 @@ impl WaveController {
                 trace_generation: None,
                 trace_ordinals: HashMap::new(),
                 anchor_revision: 0,
+                session_anchor: None,
                 last_playback_id: None,
             })),
             db,
@@ -307,6 +309,13 @@ impl WaveController {
             .unwrap_or_default()
     }
 
+    pub fn session_anchor(&self) -> Option<SessionAnchor> {
+        self.inner
+            .lock()
+            .map(|g| g.session_anchor.clone())
+            .unwrap_or_default()
+    }
+
     pub fn export_trace_json(&self) -> Result<String, serde_json::Error> {
         self.trace.lock().expect("wave trace lock").export_json()
     }
@@ -338,6 +347,11 @@ impl WaveController {
         if !matches!(g.state, WaveState::Disabled) {
             g.state = WaveState::Initializing;
         }
+    }
+
+    fn update_anchor_locked(g: &mut WaveInner, now: i64) {
+        g.anchor_revision = g.anchor_revision.wrapping_add(1);
+        g.session_anchor = SessionAnchor::from_seed(&g.seed, now, g.anchor_revision);
     }
 
     /// Cancel pending work and remove only unpinned future Wave items.
@@ -376,7 +390,7 @@ impl WaveController {
         if g.seed != next {
             self.invalidate_locked(&mut g);
             g.seed = next;
-            g.anchor_revision = g.anchor_revision.wrapping_add(1);
+            Self::update_anchor_locked(&mut g, crate::db::now_epoch());
         }
     }
 
@@ -410,8 +424,10 @@ impl WaveController {
         let (gen_id, cancel, cfg, seed) = {
             let mut g = self.inner.lock().expect("wave lock");
             self.invalidate_locked(&mut g);
-            g.seed = seed;
-            g.anchor_revision = g.anchor_revision.wrapping_add(1);
+            if g.seed != seed {
+                g.seed = seed;
+                Self::update_anchor_locked(&mut g, now);
+            }
             let (gen_id, cancel) = g.lifecycle.begin_generation();
             g.trace_generation = Some(GenerationId::new());
             g.trace_ordinals.clear();
@@ -427,22 +443,14 @@ impl WaveController {
 
     pub async fn refill_if_needed(
         &self,
-        seed_track: Option<(String, String)>,
-        seed_genre: Option<String>,
+        _seed_track: Option<(String, String)>,
+        _seed_genre: Option<String>,
         now: i64,
     ) {
         let should_refill = {
             let mut g = self.inner.lock().expect("wave lock");
             if matches!(g.state, WaveState::Disabled) {
                 return;
-            }
-            if seed_track.is_some() || seed_genre.is_some() {
-                let seed = WaveSeedContext::from_legacy(seed_track, seed_genre);
-                if g.seed != seed {
-                    self.invalidate_locked(&mut g);
-                    g.seed = seed;
-                    g.anchor_revision = g.anchor_revision.wrapping_add(1);
-                }
             }
             let effective_threshold = if g.last_refill_yield > 0 {
                 g.config
@@ -866,6 +874,9 @@ impl WaveController {
                 if let Err(error) = intel.save_to_db(&self.db) {
                     tracing::debug!(%error, "failed to persist enriched genre evidence");
                 }
+            }
+            if changed {
+                g.session_anchor = SessionAnchor::from_seed(&g.seed, now, g.anchor_revision);
             }
             result.seed_updated = changed;
         }
@@ -1590,6 +1601,10 @@ mod tests {
         assert_eq!(seed.genres, vec!["Ambient".to_string()]);
         assert_eq!(seed.genre.as_deref(), Some("Ambient"));
         assert_eq!(wave.anchor_revision(), revision);
+        assert_eq!(
+            wave.session_anchor().expect("enriched anchor").genres,
+            vec!["Ambient".to_string()]
+        );
 
         let queue = wave.queue_snapshot();
         assert!(!queue
@@ -1639,5 +1654,94 @@ mod tests {
         );
         assert_eq!(seed.genres, vec!["Ambient".to_string()]);
         assert_eq!(wave.anchor_revision(), new_revision);
+    }
+
+    /// Test G: an automatic recommendation preserves the Breakcore anchor;
+    /// explicitly switching to Ambient cancels the old generation and replaces
+    /// its buffered tracks with candidates from the new direction.
+    #[test]
+    fn manual_genre_switch_updates_anchor_and_replaces_stale_buffer() {
+        let wave = controller();
+        wave.set_seed_context(WaveSeedContext {
+            genre: Some("Breakcore".into()),
+            genres: vec!["Breakcore".into()],
+            ..WaveSeedContext::default()
+        });
+        let breakcore_revision = wave.anchor_revision();
+        let breakcore_anchor = wave.session_anchor().expect("breakcore anchor");
+
+        let automatic_track = track("test:auto", "Auto Artist", "Auto Track", &["Ambient"]);
+        let mut automatic_event = playback_event("pb-auto", &automatic_track);
+        automatic_event.origin = PlaybackOrigin::Recommendation;
+        wave.try_on_playback_event(automatic_event, None, 1)
+            .unwrap();
+        assert_eq!(wave.session_anchor().as_ref(), Some(&breakcore_anchor));
+
+        let old_generation_cancel = {
+            let mut g = wave.inner.lock().unwrap();
+            g.state = WaveState::Active;
+            let (_, cancel) = g.lifecycle.begin_generation();
+            g.queue.items.push(QueueEntry {
+                entry_id: "current".into(),
+                track: identity("test:current", "Current Artist", "Current", &[]),
+                origin: QueueItemOrigin::Manual,
+                pinned: true,
+                stage: TrackLifecycleStage::PlaybackStarted,
+                discovery: None,
+            });
+            g.queue.current_index = Some(0);
+            g.queue.items.push(QueueEntry {
+                entry_id: "stale-breakcore".into(),
+                track: identity("test:stale", "Break Artist", "Stale", &["Breakcore"]),
+                origin: QueueItemOrigin::Wave,
+                pinned: false,
+                stage: TrackLifecycleStage::Buffered,
+                discovery: None,
+            });
+            g.pool.items = (0..8)
+                .map(|i| {
+                    candidate(
+                        &format!("test:old-{i}"),
+                        &format!("Old {i}"),
+                        &["Breakcore"],
+                    )
+                })
+                .collect();
+            cancel
+        };
+
+        wave.set_seed_context(WaveSeedContext {
+            genre: Some("Ambient".into()),
+            genres: vec!["Ambient".into()],
+            ..WaveSeedContext::default()
+        });
+        assert!(old_generation_cancel.load(std::sync::atomic::Ordering::Acquire));
+        assert!(wave.anchor_revision() > breakcore_revision);
+        let anchor = wave.session_anchor().expect("ambient anchor");
+        assert_eq!(anchor.track_id, None);
+        assert_eq!(anchor.genres, vec!["Ambient"]);
+        assert!(anchor.updated_at >= breakcore_anchor.updated_at);
+
+        let snap = wave.intelligence.lock().unwrap().snapshot();
+        {
+            let mut g = wave.inner.lock().unwrap();
+            assert_eq!(g.queue.items.len(), 1);
+            assert_eq!(g.queue.items[0].entry_id, "current");
+            assert!(g.pool.items.is_empty());
+            g.pool.items = (0..8)
+                .map(|i| candidate(&format!("test:new-{i}"), &format!("New {i}"), &["Ambient"]))
+                .collect();
+            wave.refresh_buffer_locked(&mut g, &snap, 2);
+            assert!(g.queue.future_wave_count() > 0);
+            assert!(g.queue.items.iter().all(|entry| {
+                entry.entry_id == "current"
+                    || entry.track.genres.iter().any(|genre| genre == "Ambient")
+            }));
+            assert!(!g
+                .queue
+                .items
+                .iter()
+                .any(|entry| entry.entry_id == "stale-breakcore"));
+        }
     }
 }

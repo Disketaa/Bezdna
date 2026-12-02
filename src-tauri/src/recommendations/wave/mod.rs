@@ -14,4 +14,6 @@ pub use buffer::{QueueEntry, QueueItemOrigin, UnifiedQueue};
 pub use config::WaveConfig;
 pub use controller::{EnrichmentApplyResult, EnrichmentContext, WaveController};
 pub use diagnostics::WaveDiagnostics;
-pub use state::{RepeatMode, TrackLifecycleStage, WaveSeedContext, WaveSeedTrack, WaveState};
+pub use state::{
+    RepeatMode, SessionAnchor, TrackLifecycleStage, WaveSeedContext, WaveSeedTrack, WaveState,
+};

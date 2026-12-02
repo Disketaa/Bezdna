@@ -775,6 +775,8 @@ pub fn wave_set_seed(
     state: State<'_, AppState>,
     track: Option<crate::sources::Track>,
     manual: bool,
+    genre: Option<String>,
+    artist: Option<String>,
 ) {
     if manual {
         if let Some(track) = track.as_ref() {
@@ -814,9 +816,15 @@ pub fn wave_set_seed(
             );
         }
     }
-    state.recommendations.wave().set_seed_context(
-        crate::recommendations::wave::WaveSeedContext::from_track(track.as_ref()),
-    );
+    let mut seed = crate::recommendations::wave::WaveSeedContext::from_track(track.as_ref());
+    if let Some(genre) = genre.filter(|genre| !genre.trim().is_empty()) {
+        seed.genre = Some(genre.clone());
+        seed.genres = vec![genre];
+    }
+    if let Some(artist) = artist.filter(|artist| !artist.trim().is_empty()) {
+        seed.artist_name = Some(artist);
+    }
+    state.recommendations.wave().set_seed_context(seed);
 }
 
 #[tauri::command]

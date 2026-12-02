@@ -156,35 +156,35 @@ npm run build
 
 **Файлы:** `src-tauri/src/recommendations/wave/state.rs`, `wave/controller.rs`, `src/main.ts`, `commands.rs`, при необходимости `wave/persistence.rs`
 
-- [ ] Добавить `SessionAnchor` (в `WaveSeedContext` или рядом в controller):
+- [x] Добавить `SessionAnchor` (в `WaveSeedContext` или рядом в controller):
   ```rust
   pub struct SessionAnchor {
-      pub track_id: String,        // или существующий типизированный ID
+      pub track_id: Option<String>, // для жанрового Anchor без трека
       pub artist_ids: Vec<String>, // или Vec<BezdnaArtistId>
       pub genres: Vec<String>,
       pub updated_at: i64,
       pub revision: u64,
   }
   ```
-- [ ] Использовать существующие типизированные идентификаторы, если доступны.
-- [ ] Устанавливать/менять Anchor только при:
-  - [ ] ручном выборе трека;
-  - [ ] запуске радио по исполнителю;
-  - [ ] выборе жанра пользователем;
-  - [ ] явной смене направления;
-  - [ ] первоначальном выборе предпочтений Cold Start.
-- [ ] НЕ менять Anchor при:
-  - [ ] автоматическом переходе к следующему Wave-треку;
-  - [ ] пополнении Candidate Pool;
-  - [ ] завершении автоматической композиции;
-  - [ ] одиночном лайке рекомендации;
-  - [ ] получении новых кандидатов.
-- [ ] Async enrichment может **дополнять** жанры существующего Anchor, не создавая новый контекст.
-- [ ] При смене Anchor: `revision += 1`, отменять устаревшие задачи генерации.
-- [ ] Автоматические композиции продолжают влиять на Session Profile.
-- [ ] При завершении сессии — существующие правила Session Lifecycle.
-- [ ] Тест **G:** ручное переключение Breakcore → Ambient; Anchor обновлён, устаревший буфер заменён.
-- [ ] Добавить Test G; запуск — в этапе 10.
+- [x] Использовать существующие идентификаторы track/provider и artist credits; artist-radio seed также хранит исходное имя исполнителя.
+- [x] Устанавливать/менять Anchor только при:
+  - [x] ручном выборе трека;
+  - [x] запуске радио по исполнителю;
+  - [x] выборе жанра пользователем;
+  - [x] явной смене направления;
+  - [x] первоначальном выборе предпочтений Cold Start.
+- [x] НЕ менять Anchor при:
+  - [x] автоматическом переходе к следующему Wave-треку;
+  - [x] пополнении Candidate Pool;
+  - [x] завершении автоматической композиции;
+  - [x] одиночном лайке рекомендации;
+  - [x] получении новых кандидатов.
+- [x] Async enrichment может **дополнять** жанры существующего Anchor, не создавая новый контекст.
+- [x] При смене Anchor: `revision += 1`, отменять устаревшие задачи генерации.
+- [x] Автоматические композиции продолжают влиять на Session Profile.
+- [x] При завершении сессии — существующие правила Session Lifecycle сохранены.
+- [x] Тест **G:** ручное переключение Breakcore → Ambient; Anchor обновлён, устаревший буфер заменён.
+- [x] Добавить Test G; запуск — в этапе 10.
 
 **Готово когда:** Anchor меняется только по явным действиям и переживает авто-переходы.
 
@@ -444,6 +444,20 @@ npm run build
 
 **Дальше:** этап 3 — Session Anchor.
 
+### 2026-12-02 — Этап 3: Session Anchor
+
+**Изменено:** `src-tauri/src/recommendations/wave/{state,controller,mod}.rs`, `src-tauri/src/commands.rs`, `src/core/ipc.ts`, `src/main.ts`
+
+- Добавлен `SessionAnchor` с provider track id, artist ids/именем, жанрами, временем обновления и revision.
+- Явная смена seed обновляет Anchor, увеличивает revision и через lifecycle отменяет старую генерацию. Повторный запуск Wave с тем же seed сохраняет revision.
+- Enrichment дополняет жанры текущего Anchor без увеличения revision.
+- Выбор жанра, ручной выбор трека и запуск радио закрепляют соответствующее направление; playback/replenishment сами Anchor не меняют.
+- Добавлен Test G: автоматический трек сохраняет Breakcore Anchor; явное переключение на Ambient инвалидирует старый буфер и generation, затем формируется Ambient-буфер.
+
+**Проверки:** `cargo check --all-targets`, `npm run typecheck`, `cargo fmt --check` — чисто. Тесты не запускались по плану «тесты в конце»; Test G отложен до этапа 10.
+
+**Дальше:** этап 4 — Contextual Genre Similarity.
+
 ---
 
 ## Статус
@@ -453,7 +467,7 @@ npm run build
 | 0 Baseline | ⏸ отложено (снимок «до» — git `HEAD 1076895`) |
 | 1 Genre normalization | ✅ готово (2026-12-02) |
 | 2 Async enrichment | ✅ готово (2026-12-02, тесты B/C ждут этапа 10) |
-| 3 Session Anchor | ⬜ не начат |
+| 3 Session Anchor | ✅ готово (2026-12-02, Test G ждёт этапа 10) |
 | 4 GenreMatch | ⬜ не начат |
 | 5 Anchor Relevance | ⬜ не начат |
 | 6 Context Gate | ⬜ не начат |
