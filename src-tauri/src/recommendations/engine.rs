@@ -57,6 +57,7 @@ pub struct RecommendationEngine {
     source: Arc<dyn MusicSource>,
     queue: RadioQueue,
     enricher: GenreEnricher,
+    intelligence: Arc<std::sync::Mutex<crate::recommendations::intelligence::ListeningIntelligenceEngine>>,
 }
 
 impl RecommendationEngine {
@@ -85,6 +86,15 @@ impl RecommendationEngine {
         let matcher = TrackMatcher::new(db.clone(), config.radio.min_match_confidence);
         let queue = RadioQueue::new(saved_depth);
         let enricher = GenreEnricher::new(db.clone());
+        let intel_cfg = crate::recommendations::config::RecommendationEngineConfig::from(&config);
+        let intelligence = Arc::new(std::sync::Mutex::new(
+            crate::recommendations::intelligence::ListeningIntelligenceEngine::load_or_rebuild(
+                &db,
+                intel_cfg.clone(),
+                now_epoch(),
+            )
+            .unwrap_or_else(|_| crate::recommendations::intelligence::ListeningIntelligenceEngine::new(intel_cfg)),
+        ));
 
         Self {
             db,
@@ -99,6 +109,7 @@ impl RecommendationEngine {
             source,
             queue,
             enricher,
+            intelligence,
         }
     }
 
@@ -116,6 +127,15 @@ impl RecommendationEngine {
         let matcher = TrackMatcher::new(db.clone(), config.radio.min_match_confidence);
         let queue = RadioQueue::new(config.radio.default_discovery_depth);
         let enricher = GenreEnricher::new(db.clone());
+        let intel_cfg = crate::recommendations::config::RecommendationEngineConfig::from(&config);
+        let intelligence = Arc::new(std::sync::Mutex::new(
+            crate::recommendations::intelligence::ListeningIntelligenceEngine::load_or_rebuild(
+                &db,
+                intel_cfg.clone(),
+                now_epoch(),
+            )
+            .unwrap_or_else(|_| crate::recommendations::intelligence::ListeningIntelligenceEngine::new(intel_cfg)),
+        ));
         Self {
             db,
             pool,
@@ -129,7 +149,14 @@ impl RecommendationEngine {
             source,
             queue,
             enricher,
+            intelligence,
         }
+    }
+
+    pub fn intelligence(
+        &self,
+    ) -> &Arc<std::sync::Mutex<crate::recommendations::intelligence::ListeningIntelligenceEngine>> {
+        &self.intelligence
     }
 
     pub fn queue(&self) -> &RadioQueue {
@@ -707,6 +734,18 @@ impl RecommendationEngine {
         popularity_tier: Option<PopularityTier>,
         was_discovery: bool,
     ) -> Result<(), AppError> {
+        self.record_intelligence_listen(
+            artist,
+            title,
+            provider_track_id,
+            &tags,
+            actual_listened_ms,
+            duration_ms,
+            was_intentional_skip,
+            is_technical_failure,
+            radio_mode.as_deref(),
+        );
+
         if is_technical_failure {
             return Ok(());
         }
@@ -798,6 +837,8 @@ impl RecommendationEngine {
             }
         }
 
+        self.record_intelligence_feedback(track_id, artist, title, &tags, event_type);
+
         let outcome = self.feedback.process(FeedbackRequest {
             artist: artist.to_string(),
             title: title.to_string(),
@@ -828,6 +869,157 @@ impl RecommendationEngine {
         }
 
         Ok((outcome.explicit_state, queue_changed))
+    }
+
+
+    #[allow(clippy::too_many_arguments)]
+    fn record_intelligence_listen(
+        &self,
+        artist: &str,
+        title: &str,
+        provider_track_id: Option<&str>,
+        tags: &[String],
+        actual_listened_ms: u64,
+        duration_ms: u64,
+        was_intentional_skip: bool,
+        is_technical_failure: bool,
+        radio_mode: Option<&str>,
+    ) {
+        use crate::recommendations::listening::{
+            InterruptionReason, ListeningEventKind, PlaybackOrigin, RichListeningEvent,
+        };
+        use crate::recommendations::models::TrackIdentity;
+        use crate::sources::Track;
+
+        let now = now_epoch();
+        let ext_id = provider_track_id.unwrap_or("unknown");
+        let provider = if ext_id.starts_with("ym:") { "yandex" } else { "local" };
+        let raw = Track {
+            id: ext_id.to_string(),
+            title: title.to_string(),
+            artist: artist.to_string(),
+            duration_ms,
+            release_year: None,
+            thumbnail_url: None,
+            avatar_url: None,
+            artist_id: None,
+            permalink_url: None,
+            playable: true,
+            unavailable_kind: None,
+            unavailable_reason: None,
+            genres: tags.to_vec(),
+            tags: tags.to_vec(),
+            genre_source: None,
+            genre_confidence: None,
+            recording_mbid: None,
+        };
+        let track = TrackIdentity::from_source_track(&raw, provider);
+        let ratio = if duration_ms > 0 {
+            (actual_listened_ms as f64 / duration_ms as f64).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let kind = if is_technical_failure || (was_intentional_skip && (actual_listened_ms < 5_000 || ratio < 0.15)) {
+            ListeningEventKind::Skip
+        } else {
+            ListeningEventKind::PlaybackEnd
+        };
+        let interruption = if is_technical_failure {
+            InterruptionReason::NetworkError
+        } else {
+            InterruptionReason::None
+        };
+        let origin = if radio_mode.is_some() {
+            PlaybackOrigin::Recommendation
+        } else {
+            PlaybackOrigin::ManualSearch
+        };
+        let ev = RichListeningEvent {
+            playback_id: None,
+            event_id: format!("live-listen-{}-{}", track.id.0, now),
+            kind,
+            artists: track.artists.clone(),
+            track,
+            origin,
+            session_id: None,
+            started_at: now - (actual_listened_ms / 1000) as i64,
+            ended_at: now,
+            actual_listened_ms,
+            duration_ms,
+            completion_ratio: ratio,
+            interruption,
+        };
+        if let Ok(mut guard) = self.intelligence.lock() {
+            guard.ingest_event(ev, now);
+            let _ = guard.save_to_db(&self.db);
+        }
+    }
+
+    fn record_intelligence_feedback(
+        &self,
+        track_id: Option<&str>,
+        artist: &str,
+        title: &str,
+        tags: &[String],
+        event_type: FeedbackType,
+    ) {
+        use crate::recommendations::listening::{
+            InterruptionReason, ListeningEventKind, PlaybackOrigin, RichListeningEvent,
+        };
+        use crate::recommendations::models::TrackIdentity;
+        use crate::sources::Track;
+
+        let kind = match event_type {
+            FeedbackType::Like => ListeningEventKind::Like,
+            FeedbackType::Dislike => ListeningEventKind::Dislike,
+            FeedbackType::ManualReplay => ListeningEventKind::Replay,
+            FeedbackType::AddToPlaylist => ListeningEventKind::AddToPlaylist,
+            FeedbackType::EarlySkip => ListeningEventKind::Skip,
+            FeedbackType::Listen90 | FeedbackType::Listen50 => ListeningEventKind::PlaybackEnd,
+            FeedbackType::MoreLikeThis | FeedbackType::LessLikeThis => return,
+        };
+        let now = now_epoch();
+        let ext_id = track_id.unwrap_or("unknown");
+        let provider = if ext_id.starts_with("ym:") { "yandex" } else { "local" };
+        let raw = Track {
+            id: ext_id.to_string(),
+            title: title.to_string(),
+            artist: artist.to_string(),
+            duration_ms: 0,
+            release_year: None,
+            thumbnail_url: None,
+            avatar_url: None,
+            artist_id: None,
+            permalink_url: None,
+            playable: true,
+            unavailable_kind: None,
+            unavailable_reason: None,
+            genres: tags.to_vec(),
+            tags: tags.to_vec(),
+            genre_source: None,
+            genre_confidence: None,
+            recording_mbid: None,
+        };
+        let track = TrackIdentity::from_source_track(&raw, provider);
+        let ev = RichListeningEvent {
+            playback_id: None,
+            event_id: format!("live-fb-{}-{:?}-{}", track.id.0, kind, now),
+            kind,
+            artists: track.artists.clone(),
+            track,
+            origin: PlaybackOrigin::ManualSearch,
+            session_id: None,
+            started_at: now,
+            ended_at: now,
+            actual_listened_ms: 0,
+            duration_ms: 0,
+            completion_ratio: 0.0,
+            interruption: InterruptionReason::None,
+        };
+        if let Ok(mut guard) = self.intelligence.lock() {
+            guard.ingest_event(ev, now);
+            let _ = guard.save_to_db(&self.db);
+        }
     }
 
     pub fn get_track_explicit_state(&self, artist: &str, title: &str) -> ExplicitTrackState {
@@ -1104,5 +1296,41 @@ mod foundation_tests {
         assert!(res.degraded);
         assert_eq!(res.provider_diagnostics.len(), 2);
         assert_eq!(res.candidates.len(), 5);
+    }
+
+    #[test]
+    fn live_record_listening_session_feeds_listening_intelligence() {
+        struct NoopSource;
+        #[async_trait::async_trait]
+        impl MusicSource for NoopSource {
+            async fn search(&self, _: &str, _: usize) -> Result<Vec<crate::sources::Track>, AppError> { Ok(vec![]) }
+            async fn resolve(&self, _: &str) -> Result<crate::sources::StreamInfo, AppError> { Err(AppError::Source("noop".into())) }
+        }
+
+        let db = Database::open_in_memory().unwrap();
+        let pool = HttpPool::new(None).unwrap();
+        let engine = RecommendationEngine::new(db, pool, Config::default(), Arc::new(NoopSource));
+        engine.record_listening_session(
+            "Cynthoni",
+            "Test Track",
+            Some("ym:12345"),
+            None,
+            None,
+            vec!["breakcore".into()],
+            180_000,
+            190_000,
+            false,
+            false,
+            None,
+            None,
+            None,
+            false,
+        ).unwrap();
+
+        let guard = engine.intelligence().lock().unwrap();
+        assert_eq!(guard.artists().artists.len(), 1);
+        let artist = guard.artists().artists.values().next().unwrap();
+        assert_eq!(artist.play_count, 1);
+        assert!(artist.long_term_affinity > 0.0);
     }
 }
