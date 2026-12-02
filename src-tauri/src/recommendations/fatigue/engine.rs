@@ -9,8 +9,7 @@ use crate::recommendations::fatigue::artist::ArtistFatigueStore;
 use crate::recommendations::fatigue::config::FatigueConfig;
 use crate::recommendations::fatigue::cooldown::CooldownStatus;
 use crate::recommendations::fatigue::diagnostics::{
-    FatigueAdjustedItem, FatigueBreakdown, FatigueDiagnostics, PoolReplenishStatus,
-    RelaxationLevel,
+    FatigueAdjustedItem, FatigueBreakdown, FatigueDiagnostics, PoolReplenishStatus, RelaxationLevel,
 };
 use crate::recommendations::fatigue::exposure::{ExposureKind, ExposureTracker};
 use crate::recommendations::fatigue::persistence::{
@@ -150,9 +149,9 @@ impl FatigueEngine {
                 &self.config,
                 now,
             );
-            let af = self
-                .artists
-                .artist_fatigue_score(&item.candidate.track.artists, &self.config, now);
+            let af =
+                self.artists
+                    .artist_fatigue_score(&item.candidate.track.artists, &self.config, now);
             let ef = self.exposure.normalized_exposure_fatigue(
                 key,
                 now,
@@ -218,8 +217,14 @@ impl FatigueEngine {
                 })
         });
 
-        let mut selected: Vec<FatigueAdjustedItem> = Vec::with_capacity(limit.min(scored_candidates.len()));
-        let mut recent_primary: Vec<String> = self.artists.recent_primary_artists.iter().cloned().collect();
+        let mut selected: Vec<FatigueAdjustedItem> =
+            Vec::with_capacity(limit.min(scored_candidates.len()));
+        let mut recent_primary: Vec<String> = self
+            .artists
+            .recent_primary_artists
+            .iter()
+            .cloned()
+            .collect();
         let mut max_relaxation: Option<RelaxationLevel> = None;
         let mut cooldown_relaxed_count = 0usize;
         let mut artist_cap_deferred_count = 0usize;
@@ -247,14 +252,25 @@ impl FatigueEngine {
                         .primary_artist_id()
                         .map(|id| id.0.as_str())
                         .unwrap_or("");
-                    let cd_active = matches!(cand.fatigue.cooldown_status, CooldownStatus::Active { .. });
+                    let cd_active =
+                        matches!(cand.fatigue.cooldown_status, CooldownStatus::Active { .. });
                     if cd_active && lvl != RelaxationLevel::RelaxCooldowns {
                         return false;
                     }
 
                     let last_1 = recent_primary.last().map(String::as_str) == Some(primary);
-                    let count_5 = recent_primary.iter().rev().take(5).filter(|a| a.as_str() == primary).count();
-                    let count_20 = recent_primary.iter().rev().take(20).filter(|a| a.as_str() == primary).count();
+                    let count_5 = recent_primary
+                        .iter()
+                        .rev()
+                        .take(5)
+                        .filter(|a| a.as_str() == primary)
+                        .count();
+                    let count_20 = recent_primary
+                        .iter()
+                        .rev()
+                        .take(20)
+                        .filter(|a| a.as_str() == primary)
+                        .count();
 
                     match lvl {
                         RelaxationLevel::Strict => {
@@ -282,14 +298,21 @@ impl FatigueEngine {
             };
             if used_lvl != RelaxationLevel::Strict {
                 max_relaxation = Some(used_lvl);
-                if matches!(used_lvl, RelaxationLevel::RelaxConsecutiveArtist | RelaxationLevel::RelaxWindow5 | RelaxationLevel::RelaxWindow20) {
+                if matches!(
+                    used_lvl,
+                    RelaxationLevel::RelaxConsecutiveArtist
+                        | RelaxationLevel::RelaxWindow5
+                        | RelaxationLevel::RelaxWindow20
+                ) {
                     artist_cap_deferred_count += 1;
                 }
             }
 
             let mut chosen = scored_candidates.remove(idx);
             if matches!(used_lvl, RelaxationLevel::RelaxCooldowns) {
-                if let CooldownStatus::Active { remaining_secs, .. } = chosen.fatigue.cooldown_status {
+                if let CooldownStatus::Active { remaining_secs, .. } =
+                    chosen.fatigue.cooldown_status
+                {
                     chosen.fatigue.cooldown_status = CooldownStatus::Relaxed {
                         original_remaining_secs: remaining_secs,
                     };

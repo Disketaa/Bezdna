@@ -95,7 +95,8 @@ impl ProfilePersistence {
         db: &Database,
         config: &RecommendationEngineConfig,
     ) -> Result<Vec<RichListeningEvent>, RecommendationError> {
-        let cutoff = crate::db::now_epoch() - config.profile_timescales.long_term_window_days * 86_400;
+        let cutoff =
+            crate::db::now_epoch() - config.profile_timescales.long_term_window_days * 86_400;
         let mut events = Vec::new();
 
         db.with_conn(|conn| {
@@ -134,7 +135,18 @@ impl ProfilePersistence {
             })?;
 
             for row in rows {
-                let (id, ext_id, artist, title, listened_ms, duration_ms, ratio, played_at, session_id, provider) = row?;
+                let (
+                    id,
+                    ext_id,
+                    artist,
+                    title,
+                    listened_ms,
+                    duration_ms,
+                    ratio,
+                    played_at,
+                    session_id,
+                    provider,
+                ) = row?;
                 let prov = provider.unwrap_or_else(|| "yandex".to_string());
                 let raw_track = Track {
                     id: ext_id.unwrap_or_else(|| format!("hist:{id}")),

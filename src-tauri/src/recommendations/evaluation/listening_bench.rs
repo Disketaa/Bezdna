@@ -45,7 +45,13 @@ pub struct ListeningBenchmarkReport {
     pub single_skip_artist_disliked: bool,
 }
 
-fn custom_track(id: &str, artist_id: &str, artist: &str, title: &str, genres: &[&str]) -> TrackIdentity {
+fn custom_track(
+    id: &str,
+    artist_id: &str,
+    artist: &str,
+    title: &str,
+    genres: &[&str],
+) -> TrackIdentity {
     let raw = Track {
         id: format!("mock:{id}"),
         title: title.to_string(),
@@ -107,12 +113,49 @@ pub fn run_listening_benchmark_suite() -> ListeningBenchmarkReport {
         let mut dynamics = Vec::new();
         let t0 = Instant::now();
         for i in 0..10 {
-            let tr = custom_track(&format!("cyn-{i}"), "cyn-1", "Cynthoni", &format!("Cut {i}"), &["breakcore"]);
+            let tr = custom_track(
+                &format!("cyn-{i}"),
+                "cyn-1",
+                "Cynthoni",
+                &format!("Cut {i}"),
+                &["breakcore"],
+            );
             let ts = base_ts + i as i64 * 200;
-            engine.ingest_event(ev(&format!("m-{i}"), tr.clone(), ListeningEventKind::ManualSelect, PlaybackOrigin::ManualSearch, ts, 1.0, InterruptionReason::None), ts);
-            engine.ingest_event(ev(&format!("p-{i}"), tr, ListeningEventKind::PlaybackEnd, PlaybackOrigin::ManualSearch, ts + 180, 0.96, InterruptionReason::None), ts + 180);
-            let a = engine.artists().artists.get("bzd:artist:mock:cyn-1").unwrap();
-            dynamics.push(AffinityPoint { step: i + 1, long_term: a.long_term_affinity, short_term: a.short_term_affinity, session: a.session_affinity });
+            engine.ingest_event(
+                ev(
+                    &format!("m-{i}"),
+                    tr.clone(),
+                    ListeningEventKind::ManualSelect,
+                    PlaybackOrigin::ManualSearch,
+                    ts,
+                    1.0,
+                    InterruptionReason::None,
+                ),
+                ts,
+            );
+            engine.ingest_event(
+                ev(
+                    &format!("p-{i}"),
+                    tr,
+                    ListeningEventKind::PlaybackEnd,
+                    PlaybackOrigin::ManualSearch,
+                    ts + 180,
+                    0.96,
+                    InterruptionReason::None,
+                ),
+                ts + 180,
+            );
+            let a = engine
+                .artists()
+                .artists
+                .get("bzd:artist:mock:cyn-1")
+                .unwrap();
+            dynamics.push(AffinityPoint {
+                step: i + 1,
+                long_term: a.long_term_affinity,
+                short_term: a.short_term_affinity,
+                session: a.session_affinity,
+            });
         }
         results.push(ListeningScenarioResult {
             scenario: "1_manual_10_same_artist".into(),
@@ -120,7 +163,8 @@ pub fn run_listening_benchmark_suite() -> ListeningBenchmarkReport {
             update_latency_us: t0.elapsed().as_micros(),
             cold_start_stage: engine.cold_start_stage(),
             dynamics,
-            notes: "Cynthoni affinity rises across all 3 timescales without choosing next track".into(),
+            notes: "Cynthoni affinity rises across all 3 timescales without choosing next track"
+                .into(),
         });
     }
 
@@ -130,17 +174,77 @@ pub fn run_listening_benchmark_suite() -> ListeningBenchmarkReport {
         let mut dynamics = Vec::new();
         let t0 = Instant::now();
         for i in 0..5 {
-            let tr = custom_track(&format!("bc-{i}"), "bc-a", "Breakcore Artist", &format!("BC {i}"), &["breakcore"]);
+            let tr = custom_track(
+                &format!("bc-{i}"),
+                "bc-a",
+                "Breakcore Artist",
+                &format!("BC {i}"),
+                &["breakcore"],
+            );
             let ts = base_ts + i as i64 * 200;
-            engine.ingest_event(ev(&format!("bc-{i}"), tr, ListeningEventKind::PlaybackEnd, PlaybackOrigin::ManualSearch, ts, 0.95, InterruptionReason::None), ts);
+            engine.ingest_event(
+                ev(
+                    &format!("bc-{i}"),
+                    tr,
+                    ListeningEventKind::PlaybackEnd,
+                    PlaybackOrigin::ManualSearch,
+                    ts,
+                    0.95,
+                    InterruptionReason::None,
+                ),
+                ts,
+            );
         }
         for i in 0..5 {
-            let tr = custom_track(&format!("amb-{i}"), "amb-a", "Ambient Artist", &format!("AMB {i}"), &["ambient"]);
+            let tr = custom_track(
+                &format!("amb-{i}"),
+                "amb-a",
+                "Ambient Artist",
+                &format!("AMB {i}"),
+                &["ambient"],
+            );
             let ts = base_ts + 1200 + i as i64 * 200;
-            engine.ingest_event(ev(&format!("amb-{i}"), tr, ListeningEventKind::ManualSelect, PlaybackOrigin::ManualSearch, ts, 1.0, InterruptionReason::None), ts);
-            engine.ingest_event(ev(&format!("amb-p-{i}"), custom_track(&format!("amb-{i}"), "amb-a", "Ambient Artist", &format!("AMB {i}"), &["ambient"]), ListeningEventKind::PlaybackEnd, PlaybackOrigin::ManualSearch, ts + 180, 0.95, InterruptionReason::None), ts + 180);
-            let a = engine.artists().artists.get("bzd:artist:mock:amb-a").unwrap();
-            dynamics.push(AffinityPoint { step: i + 1, long_term: a.long_term_affinity, short_term: a.short_term_affinity, session: a.session_affinity });
+            engine.ingest_event(
+                ev(
+                    &format!("amb-{i}"),
+                    tr,
+                    ListeningEventKind::ManualSelect,
+                    PlaybackOrigin::ManualSearch,
+                    ts,
+                    1.0,
+                    InterruptionReason::None,
+                ),
+                ts,
+            );
+            engine.ingest_event(
+                ev(
+                    &format!("amb-p-{i}"),
+                    custom_track(
+                        &format!("amb-{i}"),
+                        "amb-a",
+                        "Ambient Artist",
+                        &format!("AMB {i}"),
+                        &["ambient"],
+                    ),
+                    ListeningEventKind::PlaybackEnd,
+                    PlaybackOrigin::ManualSearch,
+                    ts + 180,
+                    0.95,
+                    InterruptionReason::None,
+                ),
+                ts + 180,
+            );
+            let a = engine
+                .artists()
+                .artists
+                .get("bzd:artist:mock:amb-a")
+                .unwrap();
+            dynamics.push(AffinityPoint {
+                step: i + 1,
+                long_term: a.long_term_affinity,
+                short_term: a.short_term_affinity,
+                session: a.session_affinity,
+            });
         }
         results.push(ListeningScenarioResult {
             scenario: "2_breakcore_to_ambient_shift".into(),
@@ -160,7 +264,18 @@ pub fn run_listening_benchmark_suite() -> ListeningBenchmarkReport {
         for i in 0..5 {
             let tr = catalog[i % catalog.len()].clone();
             let ts = base_ts + i as i64 * 20;
-            engine.ingest_event(ev(&format!("sk-{i}"), tr, ListeningEventKind::Skip, PlaybackOrigin::Recommendation, ts, 0.02, InterruptionReason::None), ts);
+            engine.ingest_event(
+                ev(
+                    &format!("sk-{i}"),
+                    tr,
+                    ListeningEventKind::Skip,
+                    PlaybackOrigin::Recommendation,
+                    ts,
+                    0.02,
+                    InterruptionReason::None,
+                ),
+                ts,
+            );
         }
         if let Some(first_artist) = engine.artists().artists.values().next() {
             single_skip_disliked = first_artist.is_disliked();
@@ -171,7 +286,8 @@ pub fn run_listening_benchmark_suite() -> ListeningBenchmarkReport {
             update_latency_us: t0.elapsed().as_micros(),
             cold_start_stage: engine.cold_start_stage(),
             dynamics: vec![],
-            notes: "5 consecutive skips recorded without marking single-skip artists as disliked".into(),
+            notes: "5 consecutive skips recorded without marking single-skip artists as disliked"
+                .into(),
         });
     }
 
@@ -183,9 +299,25 @@ pub fn run_listening_benchmark_suite() -> ListeningBenchmarkReport {
         let fav = catalog[0].clone();
         for i in 0..6 {
             let ts = base_ts + i as i64 * 200;
-            engine.ingest_event(ev(&format!("rep-{i}"), fav.clone(), ListeningEventKind::Replay, PlaybackOrigin::ManualSearch, ts, 1.0, InterruptionReason::None), ts);
+            engine.ingest_event(
+                ev(
+                    &format!("rep-{i}"),
+                    fav.clone(),
+                    ListeningEventKind::Replay,
+                    PlaybackOrigin::ManualSearch,
+                    ts,
+                    1.0,
+                    InterruptionReason::None,
+                ),
+                ts,
+            );
             let a = engine.artists().artists.get(&fav.artists[0].id.0).unwrap();
-            dynamics.push(AffinityPoint { step: i + 1, long_term: a.long_term_affinity, short_term: a.short_term_affinity, session: a.session_affinity });
+            dynamics.push(AffinityPoint {
+                step: i + 1,
+                long_term: a.long_term_affinity,
+                short_term: a.short_term_affinity,
+                session: a.session_affinity,
+            });
         }
         results.push(ListeningScenarioResult {
             scenario: "4_repeat_favorite_track".into(),
@@ -203,14 +335,46 @@ pub fn run_listening_benchmark_suite() -> ListeningBenchmarkReport {
         let mut engine = ListeningIntelligenceEngine::new(cfg.clone());
         let tr = catalog[0].clone();
         let aid = tr.artists[0].id.0.clone();
-        engine.ingest_event(ev("ret-1", tr.clone(), ListeningEventKind::Like, PlaybackOrigin::ManualSearch, base_ts, 1.0, InterruptionReason::None), base_ts);
-        let before = engine.artists().artists.get(&aid).unwrap().long_term_affinity;
+        engine.ingest_event(
+            ev(
+                "ret-1",
+                tr.clone(),
+                ListeningEventKind::Like,
+                PlaybackOrigin::ManualSearch,
+                base_ts,
+                1.0,
+                InterruptionReason::None,
+            ),
+            base_ts,
+        );
+        let before = engine
+            .artists()
+            .artists
+            .get(&aid)
+            .unwrap()
+            .long_term_affinity;
         let after_30d = base_ts + 30 * 86_400;
         engine.recalculate_decay(after_30d);
-        let decayed = engine.artists().artists.get(&aid).unwrap().long_term_affinity;
+        let decayed = engine
+            .artists()
+            .artists
+            .get(&aid)
+            .unwrap()
+            .long_term_affinity;
         decay_ratio = if before > 0.0 { decayed / before } else { 0.0 };
         let t0 = Instant::now();
-        engine.ingest_event(ev("ret-2", tr, ListeningEventKind::PlaybackEnd, PlaybackOrigin::ManualSearch, after_30d + 10, 0.95, InterruptionReason::None), after_30d + 10);
+        engine.ingest_event(
+            ev(
+                "ret-2",
+                tr,
+                ListeningEventKind::PlaybackEnd,
+                PlaybackOrigin::ManualSearch,
+                after_30d + 10,
+                0.95,
+                InterruptionReason::None,
+            ),
+            after_30d + 10,
+        );
         results.push(ListeningScenarioResult {
             scenario: "5_return_after_30_days".into(),
             events_processed: 2,
@@ -228,7 +392,18 @@ pub fn run_listening_benchmark_suite() -> ListeningBenchmarkReport {
         let mut count = 0;
         for d in [90_i64, 60, 30, 14, 5, 1] {
             let ts = base_ts - d * 86_400;
-            engine.ingest_event(ev(&format!("h-{d}"), catalog[(d as usize) % catalog.len()].clone(), ListeningEventKind::PlaybackEnd, PlaybackOrigin::ManualSearch, ts, 0.92, InterruptionReason::None), ts);
+            engine.ingest_event(
+                ev(
+                    &format!("h-{d}"),
+                    catalog[(d as usize) % catalog.len()].clone(),
+                    ListeningEventKind::PlaybackEnd,
+                    PlaybackOrigin::ManualSearch,
+                    ts,
+                    0.92,
+                    InterruptionReason::None,
+                ),
+                ts,
+            );
             count += 1;
         }
         engine.recalculate_decay(base_ts);
@@ -260,8 +435,27 @@ pub fn run_listening_benchmark_suite() -> ListeningBenchmarkReport {
     {
         let mut engine = ListeningIntelligenceEngine::new(cfg.clone());
         let t0 = Instant::now();
-        let r_net = engine.ingest_event(ev("net-1", catalog[0].clone(), ListeningEventKind::Skip, PlaybackOrigin::Recommendation, base_ts, 0.05, InterruptionReason::NetworkError), base_ts);
-        let mut dup1 = ev("d1", catalog[1].clone(), ListeningEventKind::PlaybackEnd, PlaybackOrigin::ManualSearch, base_ts + 10, 0.95, InterruptionReason::None);
+        let r_net = engine.ingest_event(
+            ev(
+                "net-1",
+                catalog[0].clone(),
+                ListeningEventKind::Skip,
+                PlaybackOrigin::Recommendation,
+                base_ts,
+                0.05,
+                InterruptionReason::NetworkError,
+            ),
+            base_ts,
+        );
+        let mut dup1 = ev(
+            "d1",
+            catalog[1].clone(),
+            ListeningEventKind::PlaybackEnd,
+            PlaybackOrigin::ManualSearch,
+            base_ts + 10,
+            0.95,
+            InterruptionReason::None,
+        );
         dup1.playback_id = Some("same-pb".into());
         let mut dup2 = dup1.clone();
         dup2.event_id = "evt-d2".into();
@@ -284,7 +478,18 @@ pub fn run_listening_benchmark_suite() -> ListeningBenchmarkReport {
     {
         let mut engine = ListeningIntelligenceEngine::new(cfg.clone());
         let t0 = Instant::now();
-        engine.ingest_event(ev("ma-1", catalog[4].clone(), ListeningEventKind::PlaybackEnd, PlaybackOrigin::ManualSearch, base_ts, 0.95, InterruptionReason::None), base_ts);
+        engine.ingest_event(
+            ev(
+                "ma-1",
+                catalog[4].clone(),
+                ListeningEventKind::PlaybackEnd,
+                PlaybackOrigin::ManualSearch,
+                base_ts,
+                0.95,
+                InterruptionReason::None,
+            ),
+            base_ts,
+        );
         results.push(ListeningScenarioResult {
             scenario: "9_multi_artist_track".into(),
             events_processed: 1,
@@ -299,7 +504,18 @@ pub fn run_listening_benchmark_suite() -> ListeningBenchmarkReport {
     {
         let mut engine = ListeningIntelligenceEngine::new(cfg.clone());
         let t0 = Instant::now();
-        engine.ingest_event(ev("ng-1", catalog[12].clone(), ListeningEventKind::PlaybackEnd, PlaybackOrigin::ManualSearch, base_ts, 0.95, InterruptionReason::None), base_ts);
+        engine.ingest_event(
+            ev(
+                "ng-1",
+                catalog[12].clone(),
+                ListeningEventKind::PlaybackEnd,
+                PlaybackOrigin::ManualSearch,
+                base_ts,
+                0.95,
+                InterruptionReason::None,
+            ),
+            base_ts,
+        );
         results.push(ListeningScenarioResult {
             scenario: "10_missing_genre_metadata".into(),
             events_processed: 1,
@@ -313,7 +529,18 @@ pub fn run_listening_benchmark_suite() -> ListeningBenchmarkReport {
     // SQLite save + rebuild timing
     let db = Database::open_in_memory().unwrap();
     let mut engine = ListeningIntelligenceEngine::new(cfg.clone());
-    engine.ingest_event(ev("db-1", catalog[0].clone(), ListeningEventKind::Like, PlaybackOrigin::ManualSearch, base_ts, 1.0, InterruptionReason::None), base_ts);
+    engine.ingest_event(
+        ev(
+            "db-1",
+            catalog[0].clone(),
+            ListeningEventKind::Like,
+            PlaybackOrigin::ManualSearch,
+            base_ts,
+            1.0,
+            InterruptionReason::None,
+        ),
+        base_ts,
+    );
     engine.save_to_db(&db).unwrap();
     let t_rebuild = Instant::now();
     let _reloaded = ListeningIntelligenceEngine::load_or_rebuild(&db, cfg, base_ts).unwrap();

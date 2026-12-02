@@ -48,7 +48,10 @@ impl DiscoveryArtistGraph {
             }
             self.order.push_back(edge.to_artist_id.clone());
         }
-        let list = self.edges_by_target.entry(edge.to_artist_id.clone()).or_default();
+        let list = self
+            .edges_by_target
+            .entry(edge.to_artist_id.clone())
+            .or_default();
         if !list
             .iter()
             .any(|e| e.from_artist_id == edge.from_artist_id && e.source == edge.source)
@@ -98,8 +101,9 @@ impl DiscoveryArtistGraph {
     }
 
     pub fn best_edge_to(&self, artist_id: &str) -> Option<&ArtistGraphEdge> {
-        self.edges_by_target
-            .get(artist_id)
-            .and_then(|v| v.iter().max_by(|a, b| a.confidence.total_cmp(&b.confidence)))
+        self.edges_by_target.get(artist_id).and_then(|v| {
+            v.iter()
+                .max_by(|a, b| a.confidence.total_cmp(&b.confidence))
+        })
     }
 }

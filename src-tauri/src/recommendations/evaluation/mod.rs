@@ -1,12 +1,12 @@
 //! Offline Benchmark Framework for the Bezdna Recommendation Engine.
 
-pub mod fixtures;
-pub mod metrics;
-pub mod listening_bench;
 pub mod candidate_bench;
-pub mod ranking_bench;
-pub mod fatigue_bench;
 pub mod discovery_bench;
+pub mod fatigue_bench;
+pub mod fixtures;
+pub mod listening_bench;
+pub mod metrics;
+pub mod ranking_bench;
 pub mod runner;
 pub mod scenarios;
 pub mod simulation;

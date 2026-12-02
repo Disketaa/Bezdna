@@ -137,7 +137,10 @@ impl ListeningEventPipeline {
     /// Validates, deduplicates, and assigns a session ID to an incoming event.
     pub fn ingest(&mut self, event: &mut RichListeningEvent) -> EventAcceptResult {
         if event.interruption.is_non_negative_interruption()
-            && matches!(event.kind, ListeningEventKind::PlaybackEnd | ListeningEventKind::Skip)
+            && matches!(
+                event.kind,
+                ListeningEventKind::PlaybackEnd | ListeningEventKind::Skip
+            )
         {
             return EventAcceptResult::IgnoredNonNegativeInterruption;
         }
@@ -285,7 +288,10 @@ mod tests {
                 ..
             }
         ));
-        assert_eq!(pipe.ingest(&mut e1_dup), EventAcceptResult::DuplicateIgnored);
+        assert_eq!(
+            pipe.ingest(&mut e1_dup),
+            EventAcceptResult::DuplicateIgnored
+        );
         assert_eq!(
             pipe.ingest(&mut net_err),
             EventAcceptResult::IgnoredNonNegativeInterruption
@@ -324,10 +330,22 @@ mod tests {
             InterruptionReason::None,
         );
 
-        assert!(matches!(pipe.ingest(&mut start), EventAcceptResult::Accepted { .. }));
-        assert!(matches!(pipe.ingest(&mut like), EventAcceptResult::Accepted { .. }));
-        assert!(matches!(pipe.ingest(&mut end), EventAcceptResult::Accepted { .. }));
-        assert_eq!(pipe.ingest(&mut end_dup), EventAcceptResult::DuplicateIgnored);
+        assert!(matches!(
+            pipe.ingest(&mut start),
+            EventAcceptResult::Accepted { .. }
+        ));
+        assert!(matches!(
+            pipe.ingest(&mut like),
+            EventAcceptResult::Accepted { .. }
+        ));
+        assert!(matches!(
+            pipe.ingest(&mut end),
+            EventAcceptResult::Accepted { .. }
+        ));
+        assert_eq!(
+            pipe.ingest(&mut end_dup),
+            EventAcceptResult::DuplicateIgnored
+        );
     }
 
     #[test]
@@ -355,9 +373,18 @@ mod tests {
             InterruptionReason::None,
         );
 
-        assert!(matches!(pipe.ingest(&mut pb2_start), EventAcceptResult::Accepted { .. }));
-        assert!(matches!(pipe.ingest(&mut pb1_late_end), EventAcceptResult::Accepted { .. }));
-        assert!(matches!(pipe.ingest(&mut pb2_end), EventAcceptResult::Accepted { .. }));
+        assert!(matches!(
+            pipe.ingest(&mut pb2_start),
+            EventAcceptResult::Accepted { .. }
+        ));
+        assert!(matches!(
+            pipe.ingest(&mut pb1_late_end),
+            EventAcceptResult::Accepted { .. }
+        ));
+        assert!(matches!(
+            pipe.ingest(&mut pb2_end),
+            EventAcceptResult::Accepted { .. }
+        ));
         // Both belong to the same active session without backward clock regression
         assert_eq!(pb2_start.session_id, pb2_end.session_id);
     }

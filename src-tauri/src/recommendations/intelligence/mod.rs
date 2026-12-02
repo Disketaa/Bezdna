@@ -153,10 +153,20 @@ impl ListeningIntelligenceEngine {
                         -prev_like.weight
                     };
 
-                    if let Some(sc) = self.timescales.long_term.tracks.get_mut(&event.track.canonical_key) {
+                    if let Some(sc) = self
+                        .timescales
+                        .long_term
+                        .tracks
+                        .get_mut(&event.track.canonical_key)
+                    {
                         sc.apply(lt_cancel, sig.timestamp, lt_hl, lt_win);
                     }
-                    if let Some(sc) = self.timescales.short_term.tracks.get_mut(&event.track.canonical_key) {
+                    if let Some(sc) = self
+                        .timescales
+                        .short_term
+                        .tracks
+                        .get_mut(&event.track.canonical_key)
+                    {
                         sc.apply(st_cancel, sig.timestamp, st_hl, st_win);
                     }
                     for (artist_id, share) in &prev_like.artist_shares {
@@ -200,7 +210,8 @@ impl ListeningIntelligenceEngine {
                     self.explicit_dislikes.remove(&event.track.canonical_key);
                 }
 
-                let artist_shares = ArtistIntelligenceStore::artist_shares(event.effective_artists());
+                let artist_shares =
+                    ArtistIntelligenceStore::artist_shares(event.effective_artists());
                 let (direct_genres, _broad) = extract_track_genres(&event.track, &[]);
                 if direct_genres.is_empty() {
                     self.untagged_events += 1;
@@ -341,7 +352,13 @@ mod tests {
         let db = Database::open_in_memory().unwrap();
         let mut engine = ListeningIntelligenceEngine::new(RecommendationEngineConfig::default());
         // Track index 4 is "Burial, Four Tet - Moth" (2 artists)
-        let ev = make_event("multi-1", 4, ListeningEventKind::PlaybackEnd, 1_000_000, 0.95);
+        let ev = make_event(
+            "multi-1",
+            4,
+            ListeningEventKind::PlaybackEnd,
+            1_000_000,
+            0.95,
+        );
         engine.ingest_event(ev, 1_000_180);
 
         let a_sum: f64 = engine
@@ -351,7 +368,10 @@ mod tests {
             .map(|a| a.long_term_affinity)
             .sum();
         // Listen90 = +1.5 total across both artists (0.75 each), never 3.0!
-        assert!((a_sum - 1.5).abs() < 0.05, "expected ~1.5 total, got {a_sum}");
+        assert!(
+            (a_sum - 1.5).abs() < 0.05,
+            "expected ~1.5 total, got {a_sum}"
+        );
 
         engine.save_to_db(&db).unwrap();
         let reloaded = ListeningIntelligenceEngine::load_or_rebuild(
@@ -361,14 +381,23 @@ mod tests {
         )
         .unwrap();
         assert_eq!(reloaded.artists().artists.len(), 2);
-        assert_eq!(reloaded.cold_start_stage(), ColdStartStage::LowConfidenceProfile);
+        assert_eq!(
+            reloaded.cold_start_stage(),
+            ColdStartStage::LowConfidenceProfile
+        );
     }
 
     #[test]
     fn handles_tracks_without_genre_metadata_and_single_skip_gracefully() {
         let mut engine = ListeningIntelligenceEngine::new(RecommendationEngineConfig::default());
         // Track index 12 has empty genres
-        let ev1 = make_event("no-genre", 12, ListeningEventKind::PlaybackEnd, 1_000_000, 0.95);
+        let ev1 = make_event(
+            "no-genre",
+            12,
+            ListeningEventKind::PlaybackEnd,
+            1_000_000,
+            0.95,
+        );
         engine.ingest_event(ev1, 1_000_180);
         assert_eq!(engine.untagged_events, 1);
         assert_eq!(engine.artists().artists.len(), 1);
@@ -387,19 +416,40 @@ mod tests {
         let like = make_event("l-1", 0, ListeningEventKind::Like, 1_000_000, 1.0);
         let artist_id = like.track.artists[0].id.0.clone();
         engine.ingest_event(like, 1_000_000);
-        let after_like = engine.artists().artists.get(&artist_id).unwrap().long_term_affinity;
+        let after_like = engine
+            .artists()
+            .artists
+            .get(&artist_id)
+            .unwrap()
+            .long_term_affinity;
         assert!((after_like - 5.0).abs() < 0.01);
 
         let unlike = make_event("ul-1", 0, ListeningEventKind::Unlike, 1_000_010, 1.0);
         engine.ingest_event(unlike, 1_000_010);
-        let after_unlike = engine.artists().artists.get(&artist_id).unwrap().long_term_affinity;
-        assert!(after_unlike.abs() < 0.01, "expected ~0.0 after unlike, got {after_unlike}");
+        let after_unlike = engine
+            .artists()
+            .artists
+            .get(&artist_id)
+            .unwrap()
+            .long_term_affinity;
+        assert!(
+            after_unlike.abs() < 0.01,
+            "expected ~0.0 after unlike, got {after_unlike}"
+        );
 
         // Unlike without prior Like must NOT create negative preference
         let unlike_unliked = make_event("ul-2", 2, ListeningEventKind::Unlike, 1_000_020, 1.0);
         let a2_id = unlike_unliked.track.artists[0].id.0.clone();
         engine.ingest_event(unlike_unliked, 1_000_020);
-        let a2_aff = engine.artists().artists.get(&a2_id).unwrap().long_term_affinity;
-        assert!(a2_aff >= 0.0, "unlike without like must not go negative: {a2_aff}");
+        let a2_aff = engine
+            .artists()
+            .artists
+            .get(&a2_id)
+            .unwrap()
+            .long_term_affinity;
+        assert!(
+            a2_aff >= 0.0,
+            "unlike without like must not go negative: {a2_aff}"
+        );
     }
 }

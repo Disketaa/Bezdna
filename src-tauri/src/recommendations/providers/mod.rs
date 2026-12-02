@@ -84,7 +84,10 @@ pub trait CatalogProvider: Send + Sync {
         external_artist_id: &str,
     ) -> Result<Vec<ArtistIdentity>, RecommendationError>;
 
-    async fn get_new_releases(&self, limit: usize) -> Result<Vec<TrackIdentity>, RecommendationError>;
+    async fn get_new_releases(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<TrackIdentity>, RecommendationError>;
 }
 
 /// Candidate generation from recommendation feeds, stations, and waves.

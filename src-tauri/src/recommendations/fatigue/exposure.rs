@@ -31,9 +31,20 @@ pub struct ExposureTracker {
 
 impl ExposureTracker {
     /// Records an exposure event. Candidate Pool generation must NOT call this.
-    pub fn record(&mut self, canonical_key: &str, kind: ExposureKind, now: i64, half_life_secs: f64) {
+    pub fn record(
+        &mut self,
+        canonical_key: &str,
+        kind: ExposureKind,
+        now: i64,
+        half_life_secs: f64,
+    ) {
         let entry = self.records.entry(canonical_key.to_string()).or_default();
-        entry.exposure_load = recover_load(entry.exposure_load, entry.last_exposed_at, now, half_life_secs);
+        entry.exposure_load = recover_load(
+            entry.exposure_load,
+            entry.last_exposed_at,
+            now,
+            half_life_secs,
+        );
         let weight = match kind {
             ExposureKind::Shown => 0.4,
             ExposureKind::Buffered => 0.25,
@@ -48,7 +59,12 @@ impl ExposureTracker {
         entry.last_exposed_at = now.max(entry.last_exposed_at);
     }
 
-    pub fn normalized_exposure_fatigue(&self, canonical_key: &str, now: i64, half_life_secs: f64) -> f64 {
+    pub fn normalized_exposure_fatigue(
+        &self,
+        canonical_key: &str,
+        now: i64,
+        half_life_secs: f64,
+    ) -> f64 {
         let Some(rec) = self.records.get(canonical_key) else {
             return 0.0;
         };

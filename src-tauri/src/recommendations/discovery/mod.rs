@@ -21,7 +21,8 @@ use crate::recommendations::models::{RecommendationCandidate, RecommendationCont
 /// FoundationEngine trait boundary.
 pub trait DiscoveryPolicy: Send + Sync {
     fn target_novelty_ratio(&self, context: &RecommendationContext) -> f64;
-    fn tag_novelty(&self, candidates: Vec<RecommendationCandidate>) -> Vec<RecommendationCandidate>;
+    fn tag_novelty(&self, candidates: Vec<RecommendationCandidate>)
+        -> Vec<RecommendationCandidate>;
 }
 
 /// baseline discovery policy.
@@ -33,7 +34,10 @@ impl DiscoveryPolicy for BaselineDiscoveryPolicy {
         (context.discovery_depth as f64 / 100.0).clamp(0.0, 1.0)
     }
 
-    fn tag_novelty(&self, candidates: Vec<RecommendationCandidate>) -> Vec<RecommendationCandidate> {
+    fn tag_novelty(
+        &self,
+        candidates: Vec<RecommendationCandidate>,
+    ) -> Vec<RecommendationCandidate> {
         candidates
     }
 }

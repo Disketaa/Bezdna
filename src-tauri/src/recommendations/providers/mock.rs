@@ -157,7 +157,10 @@ impl CatalogProvider for MockMusicProvider {
             .collect())
     }
 
-    async fn get_new_releases(&self, limit: usize) -> Result<Vec<TrackIdentity>, RecommendationError> {
+    async fn get_new_releases(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<TrackIdentity>, RecommendationError> {
         self.record_call()?;
         Ok(self.tracks.iter().take(limit).cloned().collect())
     }

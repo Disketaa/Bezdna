@@ -278,7 +278,11 @@ impl WaveController {
         self.inner.lock().expect("wave lock").queue.clone()
     }
 
-    pub fn push_user_tracks(&self, tracks: Vec<crate::recommendations::models::TrackIdentity>, origin: QueueItemOrigin) {
+    pub fn push_user_tracks(
+        &self,
+        tracks: Vec<crate::recommendations::models::TrackIdentity>,
+        origin: QueueItemOrigin,
+    ) {
         let mut g = self.inner.lock().expect("wave lock");
         g.queue.push_user_batch(tracks, origin);
     }
@@ -393,11 +397,7 @@ impl WaveController {
             return;
         };
 
-        let snap = self
-            .intelligence
-            .lock()
-            .expect("intel lock")
-            .snapshot();
+        let snap = self.intelligence.lock().expect("intel lock").snapshot();
 
         let outcome = execute_pool_refill(
             &self.candidate_engine,
@@ -505,7 +505,8 @@ impl WaveController {
                 g.fatigue.record_exposure(key, ExposureKind::Buffered, now);
             }
         }
-        g.queue.fill_wave_buffer(dres.decisions, g.config.buffer_size);
+        g.queue
+            .fill_wave_buffer(dres.decisions, g.config.buffer_size);
         self.sync_to_radio_queue(&g.queue);
         g.pool
             .items
@@ -533,7 +534,9 @@ impl WaveController {
             g.duplicate_count += 1;
             return res;
         }
-        if matches!(res, EventAcceptResult::Accepted { .. }) && !matches!(g.state, WaveState::Disabled) {
+        if matches!(res, EventAcceptResult::Accepted { .. })
+            && !matches!(g.state, WaveState::Disabled)
+        {
             let snap = intel_guard.snapshot();
             self.refresh_buffer_locked(&mut g, &snap, now);
             let _ = g.fatigue.save_to_db(&self.db);

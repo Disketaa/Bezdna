@@ -364,7 +364,10 @@ impl YandexSource {
             return Err(AppError::Source("empty rotor station ID".into()));
         }
         let response = self
-            .api_get(&format!("/rotor/station/{station}/tracks"), &[("settings2", "true")])
+            .api_get(
+                &format!("/rotor/station/{station}/tracks"),
+                &[("settings2", "true")],
+            )
             .await?;
         let sequence = response["result"]["sequence"]
             .as_array()

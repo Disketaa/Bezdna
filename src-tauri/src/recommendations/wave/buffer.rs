@@ -130,11 +130,7 @@ impl UnifiedQueue {
                 break;
             }
             let key = &dec.item.item.candidate.track.canonical_key;
-            if self
-                .items
-                .iter()
-                .any(|e| &e.track.canonical_key == key)
-            {
+            if self.items.iter().any(|e| &e.track.canonical_key == key) {
                 continue;
             }
             let id = self.next_entry_id("wave");
@@ -154,7 +150,11 @@ impl UnifiedQueue {
     }
 
     /// Replaces only unpinned future Wave items when profile shifts significantly.
-    pub fn replace_future_wave_buffer(&mut self, decisions: Vec<DiscoveryDecision>, target_buffer: usize) {
+    pub fn replace_future_wave_buffer(
+        &mut self,
+        decisions: Vec<DiscoveryDecision>,
+        target_buffer: usize,
+    ) {
         self.remove_future_wave_items();
         self.fill_wave_buffer(decisions, target_buffer);
     }

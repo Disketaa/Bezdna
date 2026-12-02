@@ -8,9 +8,7 @@ use crate::recommendations::evaluation::fixtures::{
     offline_catalog_artists, offline_catalog_tracks,
 };
 use crate::recommendations::evaluation::metrics::{observe_structural_metrics, BenchmarkMetrics};
-use crate::recommendations::evaluation::scenarios::{
-    build_scenario, SimulationScenarioKind,
-};
+use crate::recommendations::evaluation::scenarios::{build_scenario, SimulationScenarioKind};
 use crate::recommendations::models::RecommendationCandidate;
 use crate::recommendations::providers::mock::MockMusicProvider;
 use crate::recommendations::providers::RecommendationCandidateProvider;
@@ -39,10 +37,8 @@ impl BenchmarkRunner {
 
         for &kind in SimulationScenarioKind::all() {
             let scenario = build_scenario(kind);
-            let provider = MockMusicProvider::new(
-                offline_catalog_tracks(),
-                offline_catalog_artists(),
-            );
+            let provider =
+                MockMusicProvider::new(offline_catalog_tracks(), offline_catalog_artists());
             let req_before = provider.request_count();
             let started = Instant::now();
 

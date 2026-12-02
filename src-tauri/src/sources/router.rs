@@ -211,8 +211,14 @@ mod tests {
     fn disabled_secondary_blocks_search_fallback_and_resolve() {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
             let r = SourceRouter::with_secondary_enabled(
-                Arc::new(FakeSource { id: "ym:1", fail: false }),
-                Arc::new(FakeSource { id: "sc:2", fail: false }),
+                Arc::new(FakeSource {
+                    id: "ym:1",
+                    fail: false,
+                }),
+                Arc::new(FakeSource {
+                    id: "sc:2",
+                    fail: false,
+                }),
                 false,
             );
             let tracks = r.search("test", 5).await.unwrap();
@@ -221,8 +227,14 @@ mod tests {
             assert!(r.resolve("sc:2").await.is_err());
 
             let r_fail = SourceRouter::with_secondary_enabled(
-                Arc::new(FakeSource { id: "ym:1", fail: true }),
-                Arc::new(FakeSource { id: "sc:2", fail: false }),
+                Arc::new(FakeSource {
+                    id: "ym:1",
+                    fail: true,
+                }),
+                Arc::new(FakeSource {
+                    id: "sc:2",
+                    fail: false,
+                }),
                 false,
             );
             assert!(r_fail.search("test", 5).await.is_err());

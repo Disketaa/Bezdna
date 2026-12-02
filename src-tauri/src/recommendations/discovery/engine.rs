@@ -207,12 +207,14 @@ impl DiscoveryEngine {
             let has_familiar_left = pool.iter().any(|c| {
                 matches!(
                     c.cat,
-                    FamiliarityCategory::FamiliarTrack | FamiliarityCategory::NewTrackFamiliarArtist
+                    FamiliarityCategory::FamiliarTrack
+                        | FamiliarityCategory::NewTrackFamiliarArtist
                 )
             });
             let total_window = (recent_len + selected.len() + 1) as f64;
             let disc_so_far = (recent_disc + new_artist_slots_used + 1) as f64;
-            let would_exceed_budget = (disc_so_far / total_window) > self.config.max_exploration_ratio;
+            let would_exceed_budget =
+                (disc_so_far / total_window) > self.config.max_exploration_ratio;
             let best_idx = pool
                 .iter()
                 .enumerate()
@@ -241,8 +243,12 @@ impl DiscoveryEngine {
                     true
                 })
                 .max_by(|(_, a), (_, b)| {
-                    let deficit_a = (target_for(a.bucket) - *counts.get(&a.bucket).unwrap_or(&0) as f64).max(0.0);
-                    let deficit_b = (target_for(b.bucket) - *counts.get(&b.bucket).unwrap_or(&0) as f64).max(0.0);
+                    let deficit_a = (target_for(a.bucket)
+                        - *counts.get(&a.bucket).unwrap_or(&0) as f64)
+                        .max(0.0);
+                    let deficit_b = (target_for(b.bucket)
+                        - *counts.get(&b.bucket).unwrap_or(&0) as f64)
+                        .max(0.0);
                     let score_a = a.combined + 0.12 * deficit_a.min(2.0);
                     let score_b = b.combined + 0.12 * deficit_b.min(2.0);
                     score_a.total_cmp(&score_b)

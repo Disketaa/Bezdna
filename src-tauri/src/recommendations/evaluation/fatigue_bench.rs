@@ -17,9 +17,7 @@ use crate::recommendations::intelligence::ListeningIntelligenceEngine;
 use crate::recommendations::listening::{
     InterruptionReason, ListeningEventKind, PlaybackOrigin, RichListeningEvent,
 };
-use crate::recommendations::models::{
-    CandidateOrigin, CandidateSourceKind, TrackIdentity,
-};
+use crate::recommendations::models::{CandidateOrigin, CandidateSourceKind, TrackIdentity};
 use crate::recommendations::providers::mock::MOCK_PROVIDER_ID;
 use crate::recommendations::ranking::{BezdnaRankingEngine, RankedPoolItem, RankingContext};
 use crate::sources::Track;
@@ -124,7 +122,13 @@ fn make_pool(size: usize, now: i64) -> CandidatePool {
     }
 }
 
-fn ev(id: &str, track: TrackIdentity, kind: ListeningEventKind, ts: i64, ratio: f64) -> RichListeningEvent {
+fn ev(
+    id: &str,
+    track: TrackIdentity,
+    kind: ListeningEventKind,
+    ts: i64,
+    ratio: f64,
+) -> RichListeningEvent {
     let dur = track.duration_ms.unwrap_or(200_000);
     RichListeningEvent {
         playback_id: Some(format!("pb-{id}")),
@@ -221,7 +225,8 @@ fn compute_seq_metrics(
         genre_relevance: Some(seq.iter().filter(|s| s.5).count() as f64 / n),
         ndcg_at_10: ndcg_10.min(1.0),
         ndcg_at_20: ndcg_20.min(1.0),
-        relevance_loss_after_fatigue: (base_ndcg_10 - ndcg_10).max(0.0) + (avg_orig - avg_adj).max(0.0) * 0.0,
+        relevance_loss_after_fatigue: (base_ndcg_10 - ndcg_10).max(0.0)
+            + (avg_orig - avg_adj).max(0.0) * 0.0,
         cooldown_relaxation_rate: relaxed_cnt as f64 / n,
         pool_exhaustion_rate: if exhausted { 1.0 } else { 0.0 },
     }
@@ -258,7 +263,12 @@ fn simulate_auto_sequence(
         let ts = now + (step as i64) * 240;
         if mode == "none" {
             let item = &ranked[step % ranked.len().min(1)];
-            let g_hit = item.candidate.track.genres.iter().any(|g| g.eq_ignore_ascii_case("ambient"));
+            let g_hit = item
+                .candidate
+                .track
+                .genres
+                .iter()
+                .any(|g| g.eq_ignore_ascii_case("ambient"));
             out.push((
                 item.candidate.track.canonical_key.clone(),
                 item.candidate.track.artists[0].id.0.clone(),
@@ -279,7 +289,13 @@ fn simulate_auto_sequence(
             }
             let chosen = &res.items[0];
             let relaxed = res.diagnostics.cooldown_relaxed_count > 0;
-            let g_hit = chosen.item.candidate.track.genres.iter().any(|g| g.eq_ignore_ascii_case("ambient"));
+            let g_hit = chosen
+                .item
+                .candidate
+                .track
+                .genres
+                .iter()
+                .any(|g| g.eq_ignore_ascii_case("ambient"));
             out.push((
                 chosen.item.candidate.track.canonical_key.clone(),
                 chosen.item.candidate.track.artists[0].id.0.clone(),
@@ -312,7 +328,13 @@ pub fn run_fatigue_benchmark_suite() -> FatigueBenchmarkReport {
     let mut intel = ListeningIntelligenceEngine::new(cfg.clone());
     let mut ten_manual = Vec::new();
     for i in 0..10 {
-        let e = ev(&format!("m-{i}"), pool_200.items[i].track.clone(), ListeningEventKind::ManualSelect, now - 1000 + i as i64 * 60, 1.0);
+        let e = ev(
+            &format!("m-{i}"),
+            pool_200.items[i].track.clone(),
+            ListeningEventKind::ManualSelect,
+            now - 1000 + i as i64 * 60,
+            1.0,
+        );
         intel.ingest_event(e.clone(), now);
         ten_manual.push(e);
     }
@@ -333,41 +355,128 @@ pub fn run_fatigue_benchmark_suite() -> FatigueBenchmarkReport {
 
     // Run core comparative scenarios across all 3 variants
     let scenarios_specs: Vec<(&str, &[RankedPoolItem], usize, Vec<RichListeningEvent>)> = vec![
-        ("1_10_manual_same_artist", &ranked_200, 20, ten_manual.clone()),
+        (
+            "1_10_manual_same_artist",
+            &ranked_200,
+            20,
+            ten_manual.clone(),
+        ),
         ("2_100_auto_recs", &ranked_200, 100, vec![]),
         ("3_500_auto_recs", &ranked_200, 500, vec![]),
-        ("4_repeat_favorite", &ranked_200, 20, vec![ev("fav", ranked_200[0].candidate.track.clone(), ListeningEventKind::Replay, now - 600, 1.0)]),
-        ("5_frequent_skips", &ranked_200, 20, vec![ev("sk1", ranked_200[0].candidate.track.clone(), ListeningEventKind::Skip, now - 300, 0.05)]),
+        (
+            "4_repeat_favorite",
+            &ranked_200,
+            20,
+            vec![ev(
+                "fav",
+                ranked_200[0].candidate.track.clone(),
+                ListeningEventKind::Replay,
+                now - 600,
+                1.0,
+            )],
+        ),
+        (
+            "5_frequent_skips",
+            &ranked_200,
+            20,
+            vec![ev(
+                "sk1",
+                ranked_200[0].candidate.track.clone(),
+                ListeningEventKind::Skip,
+                now - 300,
+                0.05,
+            )],
+        ),
         ("6_small_pool", &ranked_small, 12, vec![]),
         ("7_pool_200", &ranked_200, 50, vec![]),
         ("8_one_dominant_artist", &ranked_200, 30, ten_manual.clone()),
         ("9_multiple_equal_favorites", &ranked_200, 30, vec![]),
-        ("10_return_after_long_break", &ranked_200, 20, vec![ev("old", ranked_200[0].candidate.track.clone(), ListeningEventKind::PlaybackEnd, now - 30 * 86_400, 0.95)]),
-        ("11_reissues_and_alt_versions", &ranked_200, 25, vec![ev("orig", ranked_200[18].candidate.track.clone(), ListeningEventKind::PlaybackEnd, now - 300, 0.95)]),
+        (
+            "10_return_after_long_break",
+            &ranked_200,
+            20,
+            vec![ev(
+                "old",
+                ranked_200[0].candidate.track.clone(),
+                ListeningEventKind::PlaybackEnd,
+                now - 30 * 86_400,
+                0.95,
+            )],
+        ),
+        (
+            "11_reissues_and_alt_versions",
+            &ranked_200,
+            25,
+            vec![ev(
+                "orig",
+                ranked_200[18].candidate.track.clone(),
+                ListeningEventKind::PlaybackEnd,
+                now - 300,
+                0.95,
+            )],
+        ),
         ("12_sudden_genre_shift", &ranked_200, 20, vec![]),
     ];
 
     for (idx, (_name, pool_slice, steps, seeds)) in scenarios_specs.iter().enumerate() {
         let (s_none, ex_n, _) = simulate_auto_sequence(pool_slice, "none", *steps, seeds, now);
         let (s_fix, ex_f, _) = simulate_auto_sequence(pool_slice, "fixed", *steps, seeds, now);
-        let (s_ada, ex_a, us_a) = simulate_auto_sequence(pool_slice, "adaptive", *steps, seeds, now);
+        let (s_ada, ex_a, us_a) =
+            simulate_auto_sequence(pool_slice, "adaptive", *steps, seeds, now);
         latencies_us.push(us_a / (*steps).max(1) as u128);
 
-        let refs_n: Vec<_> = s_none.iter().map(|x| (x.0.as_str(), x.1.as_str(), x.2, x.3, x.4, x.5)).collect();
-        let refs_f: Vec<_> = s_fix.iter().map(|x| (x.0.as_str(), x.1.as_str(), x.2, x.3, x.4, x.5)).collect();
-        let refs_a: Vec<_> = s_ada.iter().map(|x| (x.0.as_str(), x.1.as_str(), x.2, x.3, x.4, x.5)).collect();
+        let refs_n: Vec<_> = s_none
+            .iter()
+            .map(|x| (x.0.as_str(), x.1.as_str(), x.2, x.3, x.4, x.5))
+            .collect();
+        let refs_f: Vec<_> = s_fix
+            .iter()
+            .map(|x| (x.0.as_str(), x.1.as_str(), x.2, x.3, x.4, x.5))
+            .collect();
+        let refs_a: Vec<_> = s_ada
+            .iter()
+            .map(|x| (x.0.as_str(), x.1.as_str(), x.2, x.3, x.4, x.5))
+            .collect();
 
         let m_none = compute_seq_metrics("ranking_without_fatigue", &refs_n, 1.0, ex_n);
-        let m_fix = compute_seq_metrics("ranking_with_fixed_cooldown", &refs_f, m_none.ndcg_at_10, ex_f);
-        let m_ada = compute_seq_metrics("ranking_with_adaptive_fatigue", &refs_a, m_none.ndcg_at_10, ex_a);
+        let m_fix = compute_seq_metrics(
+            "ranking_with_fixed_cooldown",
+            &refs_f,
+            m_none.ndcg_at_10,
+            ex_f,
+        );
+        let m_ada = compute_seq_metrics(
+            "ranking_with_adaptive_fatigue",
+            &refs_a,
+            m_none.ndcg_at_10,
+            ex_a,
+        );
 
         if idx == 0 {
-            seq_20_before = s_none.iter().take(20).enumerate().map(|(i, x)| SequenceItem {
-                pos: i + 1, artist: x.1.clone(), title: x.0.clone(), orig_score: x.2, adj_score: x.3,
-            }).collect();
-            seq_20_after = s_ada.iter().take(20).enumerate().map(|(i, x)| SequenceItem {
-                pos: i + 1, artist: x.1.clone(), title: x.0.clone(), orig_score: x.2, adj_score: x.3,
-            }).collect();
+            seq_20_before = s_none
+                .iter()
+                .take(20)
+                .enumerate()
+                .map(|(i, x)| SequenceItem {
+                    pos: i + 1,
+                    artist: x.1.clone(),
+                    title: x.0.clone(),
+                    orig_score: x.2,
+                    adj_score: x.3,
+                })
+                .collect();
+            seq_20_after = s_ada
+                .iter()
+                .take(20)
+                .enumerate()
+                .map(|(i, x)| SequenceItem {
+                    pos: i + 1,
+                    artist: x.1.clone(),
+                    title: x.0.clone(),
+                    orig_score: x.2,
+                    adj_score: x.3,
+                })
+                .collect();
         }
 
         agg_none.push(m_none);
@@ -393,29 +502,60 @@ pub fn run_fatigue_benchmark_suite() -> FatigueBenchmarkReport {
 
     let avg = |items: &[FatigueVariantMetrics]| -> FatigueVariantMetrics {
         let n = items.len().max(1) as f64;
-        let intervals: Vec<f64> = items.iter().filter_map(|m| m.avg_track_repeat_interval).collect();
+        let intervals: Vec<f64> = items
+            .iter()
+            .filter_map(|m| m.avg_track_repeat_interval)
+            .collect();
         FatigueVariantMetrics {
             variant: items[0].variant.clone(),
             track_repeat_rate: items.iter().map(|m| m.track_repeat_rate).sum::<f64>() / n,
             artist_repeat_rate: items.iter().map(|m| m.artist_repeat_rate).sum::<f64>() / n,
-            consecutive_artist_repeat_rate: items.iter().map(|m| m.consecutive_artist_repeat_rate).sum::<f64>() / n,
-            avg_track_repeat_interval: if intervals.is_empty() { None } else { Some(intervals.iter().sum::<f64>() / intervals.len() as f64) },
-            unique_artists_at_20: (items.iter().map(|m| m.unique_artists_at_20).sum::<usize>() as f64 / n).round() as usize,
-            unique_artists_at_50: (items.iter().map(|m| m.unique_artists_at_50).sum::<usize>() as f64 / n).round() as usize,
-            unique_artists_at_100: (items.iter().map(|m| m.unique_artists_at_100).sum::<usize>() as f64 / n).round() as usize,
+            consecutive_artist_repeat_rate: items
+                .iter()
+                .map(|m| m.consecutive_artist_repeat_rate)
+                .sum::<f64>()
+                / n,
+            avg_track_repeat_interval: if intervals.is_empty() {
+                None
+            } else {
+                Some(intervals.iter().sum::<f64>() / intervals.len() as f64)
+            },
+            unique_artists_at_20: (items.iter().map(|m| m.unique_artists_at_20).sum::<usize>()
+                as f64
+                / n)
+                .round() as usize,
+            unique_artists_at_50: (items.iter().map(|m| m.unique_artists_at_50).sum::<usize>()
+                as f64
+                / n)
+                .round() as usize,
+            unique_artists_at_100: (items.iter().map(|m| m.unique_artists_at_100).sum::<usize>()
+                as f64
+                / n)
+                .round() as usize,
             artist_concentration: items.iter().map(|m| m.artist_concentration).sum::<f64>() / n,
             genre_relevance: Some(items.iter().filter_map(|m| m.genre_relevance).sum::<f64>() / n),
             ndcg_at_10: items.iter().map(|m| m.ndcg_at_10).sum::<f64>() / n,
             ndcg_at_20: items.iter().map(|m| m.ndcg_at_20).sum::<f64>() / n,
-            relevance_loss_after_fatigue: items.iter().map(|m| m.relevance_loss_after_fatigue).sum::<f64>() / n,
-            cooldown_relaxation_rate: items.iter().map(|m| m.cooldown_relaxation_rate).sum::<f64>() / n,
+            relevance_loss_after_fatigue: items
+                .iter()
+                .map(|m| m.relevance_loss_after_fatigue)
+                .sum::<f64>()
+                / n,
+            cooldown_relaxation_rate: items
+                .iter()
+                .map(|m| m.cooldown_relaxation_rate)
+                .sum::<f64>()
+                / n,
             pool_exhaustion_rate: items.iter().map(|m| m.pool_exhaustion_rate).sum::<f64>() / n,
         }
     };
 
     latencies_us.sort_unstable();
     let p50 = latencies_us[latencies_us.len() / 2] as f64 / 1000.0;
-    let p95 = latencies_us[((latencies_us.len() as f64 * 0.95) as usize).min(latencies_us.len() - 1)] as f64 / 1000.0;
+    let p95 = latencies_us
+        [((latencies_us.len() as f64 * 0.95) as usize).min(latencies_us.len() - 1)]
+        as f64
+        / 1000.0;
     let p99 = latencies_us[latencies_us.len() - 1] as f64 / 1000.0;
 
     FatigueBenchmarkReport {
@@ -436,14 +576,13 @@ mod tests {
     #[test]
     fn fatigue_benchmark_reduces_concentration_and_repeats() {
         let report = run_fatigue_benchmark_suite();
-        println!(
-            "FATIGUE_BENCH={}",
-            serde_json::to_string(&report).unwrap()
-        );
+        println!("FATIGUE_BENCH={}", serde_json::to_string(&report).unwrap());
         assert_eq!(report.scenarios_run, 13);
         let no_fatigue = &report.variants[0];
         let adaptive = &report.variants[2];
-        assert!(adaptive.consecutive_artist_repeat_rate < no_fatigue.consecutive_artist_repeat_rate);
+        assert!(
+            adaptive.consecutive_artist_repeat_rate < no_fatigue.consecutive_artist_repeat_rate
+        );
         assert!(adaptive.unique_artists_at_20 > no_fatigue.unique_artists_at_20);
         assert!(adaptive.artist_concentration < no_fatigue.artist_concentration);
     }

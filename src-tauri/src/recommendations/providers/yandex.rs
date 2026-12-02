@@ -180,7 +180,10 @@ impl CatalogProvider for YandexRecommendationProvider {
             .collect())
     }
 
-    async fn get_new_releases(&self, limit: usize) -> Result<Vec<TrackIdentity>, RecommendationError> {
+    async fn get_new_releases(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<TrackIdentity>, RecommendationError> {
         let tracks = self
             .source
             .new_releases(limit)
@@ -329,7 +332,10 @@ mod live_tests {
             let source = Arc::new(YandexSource::new().expect("yandex source"));
             let prov = YandexRecommendationProvider::new(source);
 
-            let seed_tracks = prov.search_tracks("Boards of Canada", 3).await.unwrap_or_default();
+            let seed_tracks = prov
+                .search_tracks("Boards of Canada", 3)
+                .await
+                .unwrap_or_default();
             let seed_track_id = seed_tracks
                 .first()
                 .and_then(|t| t.provider_track_id(YANDEX_PROVIDER_ID))
@@ -349,9 +355,13 @@ mod live_tests {
                     let t0 = Instant::now();
                     match $fut.await {
                         Ok(cands) => {
-                            let unique: HashSet<_> = cands.iter().map(|c| c.track.canonical_key.clone()).collect();
+                            let unique: HashSet<_> = cands
+                                .iter()
+                                .map(|c| c.track.canonical_key.clone())
+                                .collect();
                             let playable = cands.iter().filter(|c| c.playable).count();
-                            let genres = cands.iter().filter(|c| !c.track.genres.is_empty()).count();
+                            let genres =
+                                cands.iter().filter(|c| !c.track.genres.is_empty()).count();
                             probes.push(EndpointProbe {
                                 name: $name,
                                 ok: true,
@@ -411,15 +421,26 @@ mod live_tests {
             }
 
             for (name, fut_res) in [
-                ("artist_popular_tracks", prov.get_artist_popular(&seed_artist_id).await),
-                ("artist_discography", prov.get_artist_discography(&seed_artist_id).await),
+                (
+                    "artist_popular_tracks",
+                    prov.get_artist_popular(&seed_artist_id).await,
+                ),
+                (
+                    "artist_discography",
+                    prov.get_artist_discography(&seed_artist_id).await,
+                ),
                 ("new_releases", prov.get_new_releases(20).await),
             ] {
                 let t0 = Instant::now();
-                let reqs = if name == "artist_popular_tracks" { 1 } else { 6 };
+                let reqs = if name == "artist_popular_tracks" {
+                    1
+                } else {
+                    6
+                };
                 match fut_res {
                     Ok(tr) => {
-                        let unique: HashSet<_> = tr.iter().map(|t| t.canonical_key.clone()).collect();
+                        let unique: HashSet<_> =
+                            tr.iter().map(|t| t.canonical_key.clone()).collect();
                         let genres = tr.iter().filter(|t| !t.genres.is_empty()).count();
                         probes.push(EndpointProbe {
                             name,
@@ -447,7 +468,10 @@ mod live_tests {
                 }
             }
 
-            println!("YANDEX_LIVE_VALIDATION={}", serde_json::to_string(&probes).unwrap());
+            println!(
+                "YANDEX_LIVE_VALIDATION={}",
+                serde_json::to_string(&probes).unwrap()
+            );
         });
     }
 
@@ -517,7 +541,10 @@ mod live_tests {
                 };
                 if seed_track_opt.is_none() {
                     if let Some(tid) = first.provider_track_id(YANDEX_PROVIDER_ID) {
-                        seed_track_opt = Some((tid.to_string(), format!("{} - {}", first.primary_artist_name(), first.title)));
+                        seed_track_opt = Some((
+                            tid.to_string(),
+                            format!("{} - {}", first.primary_artist_name(), first.title),
+                        ));
                     }
                 }
                 let aid = first
@@ -606,7 +633,10 @@ mod live_tests {
                 degraded: diag.degraded,
                 contributions: diag.contributions,
             };
-            println!("YANDEX_LIVE_POOL={}", serde_json::to_string(&summary).unwrap());
+            println!(
+                "YANDEX_LIVE_POOL={}",
+                serde_json::to_string(&summary).unwrap()
+            );
         });
     }
 }

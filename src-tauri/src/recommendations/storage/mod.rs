@@ -41,7 +41,10 @@ impl RecommendationStorage {
         Self { db }
     }
 
-    pub fn record_listening_event(&self, event: &ListeningEvent) -> Result<(), RecommendationError> {
+    pub fn record_listening_event(
+        &self,
+        event: &ListeningEvent,
+    ) -> Result<(), RecommendationError> {
         let provider = event
             .track
             .external_refs
@@ -118,7 +121,10 @@ impl RecommendationStorage {
             .map_err(|e| RecommendationError::Storage(e.to_string()))
     }
 
-    pub fn upsert_artist_stats(&self, stats: &ArtistStatsRecord) -> Result<(), RecommendationError> {
+    pub fn upsert_artist_stats(
+        &self,
+        stats: &ArtistStatsRecord,
+    ) -> Result<(), RecommendationError> {
         let now = now_epoch();
         self.db
             .with_conn(|conn| {
@@ -193,11 +199,16 @@ impl RecommendationStorage {
             .map_err(|e| RecommendationError::Storage(e.to_string()))
     }
 
-    pub fn save_session_context(&self, ctx: &RecommendationContext) -> Result<(), RecommendationError> {
+    pub fn save_session_context(
+        &self,
+        ctx: &RecommendationContext,
+    ) -> Result<(), RecommendationError> {
         let now = now_epoch();
         let seed_json = serde_json::to_string(&ctx.mode).unwrap_or_else(|_| "{}".into());
-        let recent_tracks = serde_json::to_string(&ctx.recent_track_ids).unwrap_or_else(|_| "[]".into());
-        let recent_artists = serde_json::to_string(&ctx.recent_artist_ids).unwrap_or_else(|_| "[]".into());
+        let recent_tracks =
+            serde_json::to_string(&ctx.recent_track_ids).unwrap_or_else(|_| "[]".into());
+        let recent_artists =
+            serde_json::to_string(&ctx.recent_artist_ids).unwrap_or_else(|_| "[]".into());
         self.db
             .with_conn(|conn| {
                 conn.execute(
@@ -236,8 +247,8 @@ impl RecommendationStorage {
             return Ok(());
         };
         let now = now_epoch();
-        let meta_json =
-            serde_json::to_string(track).map_err(|e| RecommendationError::Storage(e.to_string()))?;
+        let meta_json = serde_json::to_string(track)
+            .map_err(|e| RecommendationError::Storage(e.to_string()))?;
         let genres_json = serde_json::to_string(&track.genres).unwrap_or_else(|_| "[]".into());
         self.db
             .with_conn(|conn| {

@@ -108,8 +108,7 @@ impl BezdnaRankingEngine {
         }
 
         let mode = self.detect_weight_mode(snap, &enriched_ctx);
-        let weights =
-            EffectiveWeights::compute(&self.config.weights, mode, &self.config.ablation);
+        let weights = EffectiveWeights::compute(&self.config.weights, mode, &self.config.ablation);
 
         let mut ranked: Vec<RankedPoolItem> = pool
             .items

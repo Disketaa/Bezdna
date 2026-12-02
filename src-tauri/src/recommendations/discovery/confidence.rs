@@ -22,7 +22,13 @@ pub fn evaluate_discovery_confidence(
     let rel = item.fatigue.adjusted_score.clamp(0.0, 1.0);
     let genre_score = item.item.breakdown.genre_score;
     let session_score = item.item.breakdown.session_score;
-    let missing_penalty = if item.item.breakdown.missing_features.iter().any(|m| m == "track_genres") {
+    let missing_penalty = if item
+        .item
+        .breakdown
+        .missing_features
+        .iter()
+        .any(|m| m == "track_genres")
+    {
         0.08
     } else {
         0.0

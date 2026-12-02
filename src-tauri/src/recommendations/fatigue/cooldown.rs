@@ -10,13 +10,8 @@ use crate::recommendations::fatigue::config::FatigueConfig;
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum CooldownStatus {
     Clear,
-    Active {
-        remaining_secs: i64,
-        reason: String,
-    },
-    Relaxed {
-        original_remaining_secs: i64,
-    },
+    Active { remaining_secs: i64, reason: String },
+    Relaxed { original_remaining_secs: i64 },
 }
 
 pub fn compute_track_cooldown_secs(

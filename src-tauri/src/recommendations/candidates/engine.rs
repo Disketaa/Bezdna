@@ -65,7 +65,11 @@ impl CandidateEngine {
         explicit_seed_genre: Option<String>,
         session_id: String,
         now: i64,
-    ) -> (StrategyContext, Vec<(ArtistIdentity, ArtistNodeRole, f64)>, HashSet<String>) {
+    ) -> (
+        StrategyContext,
+        Vec<(ArtistIdentity, ArtistNodeRole, f64)>,
+        HashSet<String>,
+    ) {
         let mut seed_artists: Vec<(ArtistIdentity, ProfileAffinityLink)> = Vec::new();
         let mut expansion_seeds: Vec<(ArtistIdentity, ArtistNodeRole, f64)> = Vec::new();
         let mut known_listened_ids: HashSet<String> = HashSet::new();
@@ -80,10 +84,17 @@ impl CandidateEngine {
 
         for a in ranked_artists {
             known_listened_ids.insert(a.artist_id.0.clone());
-            if seed_artists.len() < 4 && (a.session_affinity > 0.0 || a.short_term_affinity > 0.0 || a.long_term_affinity > 0.0) {
-                let via = if a.session_affinity >= a.short_term_affinity && a.session_affinity > 0.0 {
+            if seed_artists.len() < 4
+                && (a.session_affinity > 0.0
+                    || a.short_term_affinity > 0.0
+                    || a.long_term_affinity > 0.0)
+            {
+                let via = if a.session_affinity >= a.short_term_affinity && a.session_affinity > 0.0
+                {
                     "session_profile"
-                } else if a.short_term_affinity >= a.long_term_affinity && a.short_term_affinity > 0.0 {
+                } else if a.short_term_affinity >= a.long_term_affinity
+                    && a.short_term_affinity > 0.0
+                {
                     "short_term_profile"
                 } else {
                     "long_term_profile"
@@ -103,7 +114,9 @@ impl CandidateEngine {
                 expansion_seeds.push((
                     identity.clone(),
                     ArtistNodeRole::SeedArtist,
-                    a.long_term_affinity.max(a.short_term_affinity).max(a.session_affinity),
+                    a.long_term_affinity
+                        .max(a.short_term_affinity)
+                        .max(a.session_affinity),
                 ));
                 seed_artists.push((identity, link));
             }
@@ -154,22 +167,28 @@ impl CandidateEngine {
         now: i64,
         cancel: &Arc<AtomicBool>,
     ) -> (CandidatePool, CandidateEngineDiagnostics) {
-        let (mut ctx, expansion_seeds, known_listened_ids) =
-            self.build_context(snapshot, explicit_seed_track, explicit_seed_genre, session_id, now);
+        let (mut ctx, expansion_seeds, known_listened_ids) = self.build_context(
+            snapshot,
+            explicit_seed_track,
+            explicit_seed_genre,
+            session_id,
+            now,
+        );
 
-        let expansion_reqs = if provider.catalog.capabilities().similar_artists && !expansion_seeds.is_empty() {
-            let (expanded, reqs) = ArtistExpander::expand(
-                provider.catalog.as_ref(),
-                expansion_seeds,
-                &known_listened_ids,
-                &self.expansion,
-            )
-            .await;
-            ctx.expanded_artists = expanded;
-            reqs
-        } else {
-            0
-        };
+        let expansion_reqs =
+            if provider.catalog.capabilities().similar_artists && !expansion_seeds.is_empty() {
+                let (expanded, reqs) = ArtistExpander::expand(
+                    provider.catalog.as_ref(),
+                    expansion_seeds,
+                    &known_listened_ids,
+                    &self.expansion,
+                )
+                .await;
+                ctx.expanded_artists = expanded;
+                reqs
+            } else {
+                0
+            };
 
         if cancel.load(Ordering::Acquire) {
             return (

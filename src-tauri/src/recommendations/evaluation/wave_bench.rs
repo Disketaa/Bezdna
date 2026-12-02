@@ -68,7 +68,13 @@ fn mock_catalog(n: usize) -> (Vec<TrackIdentity>, Vec<ArtistIdentity>) {
     (tracks, artists)
 }
 
-fn ev(id: &str, track: TrackIdentity, kind: ListeningEventKind, ts: i64, ratio: f64) -> RichListeningEvent {
+fn ev(
+    id: &str,
+    track: TrackIdentity,
+    kind: ListeningEventKind,
+    ts: i64,
+    ratio: f64,
+) -> RichListeningEvent {
     let dur = track.duration_ms.unwrap_or(200_000);
     RichListeningEvent {
         playback_id: Some(format!("pb-{id}")),
@@ -128,10 +134,20 @@ pub async fn run_wave_integration_suite() -> WaveBenchmarkReport {
         if let Some(entry) = wc.next_track(ts) {
             next_us_sum += tn.elapsed().as_micros();
             if sample_wave_10.len() < 10 {
-                sample_wave_10.push(format!("{} - {}", entry.track.primary_artist_name(), entry.track.title));
+                sample_wave_10.push(format!(
+                    "{} - {}",
+                    entry.track.primary_artist_name(),
+                    entry.track.title
+                ));
             }
             wc.on_playback_event(
-                ev(&format!("auto-{step}"), entry.track, ListeningEventKind::PlaybackEnd, ts, 0.95),
+                ev(
+                    &format!("auto-{step}"),
+                    entry.track,
+                    ListeningEventKind::PlaybackEnd,
+                    ts,
+                    0.95,
+                ),
                 None,
                 ts,
             );
@@ -143,15 +159,40 @@ pub async fn run_wave_integration_suite() -> WaveBenchmarkReport {
 
     // 5. 10 manual tracks of same artist + 6. Sudden genre shift + 7. Rapid skips
     for i in 0..10 {
-        wc.on_playback_event(ev(&format!("m10-{i}"), tracks[0].clone(), ListeningEventKind::ManualSelect, now + 200_000 + i * 30, 1.0), None, now + 200_000 + i * 30);
+        wc.on_playback_event(
+            ev(
+                &format!("m10-{i}"),
+                tracks[0].clone(),
+                ListeningEventKind::ManualSelect,
+                now + 200_000 + i * 30,
+                1.0,
+            ),
+            None,
+            now + 200_000 + i * 30,
+        );
     }
     for i in 0..5 {
-        wc.on_playback_event(ev(&format!("sk-{i}"), tracks[i + 1].clone(), ListeningEventKind::Skip, now + 201_000 + (i as i64) * 10, 0.05), None, now + 201_000 + (i as i64) * 10);
+        wc.on_playback_event(
+            ev(
+                &format!("sk-{i}"),
+                tracks[i + 1].clone(),
+                ListeningEventKind::Skip,
+                now + 201_000 + (i as i64) * 10,
+                0.05,
+            ),
+            None,
+            now + 201_000 + (i as i64) * 10,
+        );
     }
 
     // 8. 1000+ manual queue preservation
     let (wc_1k, _) = make_controller(false);
-    wc_1k.push_user_tracks((0..1005).map(|i| tracks[i % tracks.len()].clone()).collect(), QueueItemOrigin::Manual);
+    wc_1k.push_user_tracks(
+        (0..1005)
+            .map(|i| tracks[i % tracks.len()].clone())
+            .collect(),
+        QueueItemOrigin::Manual,
+    );
     wc_1k.enable(None, None, now).await;
     let snap_1k = wc_1k.queue_snapshot();
     let manual_queue_1000_preserved = snap_1k.manual_count() == 1005;
@@ -165,19 +206,28 @@ pub async fn run_wave_integration_suite() -> WaveBenchmarkReport {
     assert!(matches!(wc_toggle.disable(), WaveState::Disabled));
     assert_eq!(wc_toggle.queue_snapshot().future_wave_count(), 0);
     assert_eq!(wc_toggle.queue_snapshot().manual_count(), 1);
-    assert!(matches!(wc_toggle.enable(None, None, now + 10).await, WaveState::Active));
+    assert!(matches!(
+        wc_toggle.enable(None, None, now + 10).await,
+        WaveState::Active
+    ));
 
     // 10 & 11. Network failure + recovery + exhaustion
     let (wc_net, _) = make_controller(true);
     let st_err = wc_net.enable(None, None, now).await;
-    assert!(matches!(st_err, WaveState::Active | WaveState::Degraded | WaveState::Exhausted));
+    assert!(matches!(
+        st_err,
+        WaveState::Active | WaveState::Degraded | WaveState::Exhausted
+    ));
 
     // 12. App restart persistence
     assert!(WavePersistence::load(&db).unwrap().is_some());
 
     // 14. RepeatTrack & Previous history compatibility
     wc_toggle.set_repeat_mode(RepeatMode::RepeatTrack);
-    let curr_before = wc_toggle.queue_snapshot().current_track().map(|t| t.entry_id.clone());
+    let curr_before = wc_toggle
+        .queue_snapshot()
+        .current_track()
+        .map(|t| t.entry_id.clone());
     let after_repeat = wc_toggle.next_track(now + 20).map(|t| t.entry_id);
     let repeat_track_respected = curr_before == after_repeat;
     wc_toggle.set_repeat_mode(RepeatMode::Off);

@@ -178,7 +178,11 @@ mod tests {
     use crate::recommendations::evaluation::fixtures::offline_catalog_tracks;
     use crate::recommendations::listening::{InterruptionReason, PlaybackOrigin};
 
-    fn make_playback(actual_ms: u64, duration_ms: u64, kind: ListeningEventKind) -> RichListeningEvent {
+    fn make_playback(
+        actual_ms: u64,
+        duration_ms: u64,
+        kind: ListeningEventKind,
+    ) -> RichListeningEvent {
         let track = offline_catalog_tracks().remove(0);
         RichListeningEvent {
             playback_id: Some("pb".into()),
@@ -213,16 +217,25 @@ mod tests {
         assert!((s15.effective_weight - (-1.5)).abs() < 1e-9);
 
         let s30 = engine
-            .evaluate(&make_playback(60_000, 200_000, ListeningEventKind::PlaybackEnd), 1)
+            .evaluate(
+                &make_playback(60_000, 200_000, ListeningEventKind::PlaybackEnd),
+                1,
+            )
             .unwrap();
         assert_eq!(s30.kind, FeedbackSignalKind::Listen15To50);
         assert!((s30.effective_weight - 0.0).abs() < 1e-9);
 
         let s90_first = engine
-            .evaluate(&make_playback(190_000, 200_000, ListeningEventKind::PlaybackEnd), 1)
+            .evaluate(
+                &make_playback(190_000, 200_000, ListeningEventKind::PlaybackEnd),
+                1,
+            )
             .unwrap();
         let s90_repeat = engine
-            .evaluate(&make_playback(190_000, 200_000, ListeningEventKind::PlaybackEnd), 4)
+            .evaluate(
+                &make_playback(190_000, 200_000, ListeningEventKind::PlaybackEnd),
+                4,
+            )
             .unwrap();
         assert!(s90_repeat.effective_weight < s90_first.effective_weight);
     }

@@ -79,7 +79,11 @@ fn large_offline_catalog() -> (Vec<TrackIdentity>, Vec<ArtistIdentity>) {
         } else {
             format!("Mock Artist {a_idx}")
         };
-        artists.push(ArtistIdentity::from_provider(MOCK_PROVIDER_ID, Some(&aid), &aname));
+        artists.push(ArtistIdentity::from_provider(
+            MOCK_PROVIDER_ID,
+            Some(&aid),
+            &aname,
+        ));
         for t_idx in 0..5 {
             let tid = a_idx * 5 + t_idx;
             let g = if a_idx == 29 {
@@ -117,7 +121,13 @@ fn large_offline_catalog() -> (Vec<TrackIdentity>, Vec<ArtistIdentity>) {
     (tracks, artists)
 }
 
-fn ev(id: &str, track: TrackIdentity, kind: ListeningEventKind, ts: i64, ratio: f64) -> RichListeningEvent {
+fn ev(
+    id: &str,
+    track: TrackIdentity,
+    kind: ListeningEventKind,
+    ts: i64,
+    ratio: f64,
+) -> RichListeningEvent {
     let dur = track.duration_ms.unwrap_or(200_000);
     RichListeningEvent {
         playback_id: Some(format!("pb-{id}")),
@@ -202,7 +212,11 @@ async fn run_one(
         .difference(&known_artists)
         .count();
 
-    let unknown_genres = pool.items.iter().filter(|c| c.track.genres.is_empty()).count();
+    let unknown_genres = pool
+        .items
+        .iter()
+        .filter(|c| c.track.genres.is_empty())
+        .count();
     let unknown_genre_rate = if pool.items.is_empty() {
         0.0
     } else {
@@ -294,7 +308,15 @@ pub async fn run_candidate_benchmark_suite() -> CandidateBenchmarkReport {
     {
         let intel = ListeningIntelligenceEngine::new(cfg.clone());
         let mock = Arc::new(MockMusicProvider::new(tracks.clone(), artists.clone()));
-        let (r, _) = run_one("1_empty_history", &intel, provider_bundle(mock), None, None, now).await;
+        let (r, _) = run_one(
+            "1_empty_history",
+            &intel,
+            provider_bundle(mock),
+            None,
+            None,
+            now,
+        )
+        .await;
         reports.push(r);
     }
 
@@ -303,10 +325,27 @@ pub async fn run_candidate_benchmark_suite() -> CandidateBenchmarkReport {
         let mut intel = ListeningIntelligenceEngine::new(cfg.clone());
         for i in 0..10 {
             let tr = tracks[i % 5].clone();
-            intel.ingest_event(ev(&format!("s2-{i}"), tr, ListeningEventKind::PlaybackEnd, now + i as i64 * 100, 0.95), now + i as i64 * 100);
+            intel.ingest_event(
+                ev(
+                    &format!("s2-{i}"),
+                    tr,
+                    ListeningEventKind::PlaybackEnd,
+                    now + i as i64 * 100,
+                    0.95,
+                ),
+                now + i as i64 * 100,
+            );
         }
         let mock = Arc::new(MockMusicProvider::new(tracks.clone(), artists.clone()));
-        let (r, s) = run_one("2_ten_manual_same_artist", &intel, provider_bundle(mock), Some(("mock:0".into(), "Cynthoni - Track 0".into())), Some("breakcore".into()), now + 1000).await;
+        let (r, s) = run_one(
+            "2_ten_manual_same_artist",
+            &intel,
+            provider_bundle(mock),
+            Some(("mock:0".into(), "Cynthoni - Track 0".into())),
+            Some("breakcore".into()),
+            now + 1000,
+        )
+        .await;
         sample_pool = s;
         reports.push(r);
     }
@@ -316,10 +355,27 @@ pub async fn run_candidate_benchmark_suite() -> CandidateBenchmarkReport {
         let mut intel = ListeningIntelligenceEngine::new(cfg.clone());
         for i in 0..30 {
             let tr = tracks[(i * 5) % tracks.len()].clone();
-            intel.ingest_event(ev(&format!("s3-{i}"), tr, ListeningEventKind::PlaybackEnd, now + i as i64 * 60, 0.92), now + i as i64 * 60);
+            intel.ingest_event(
+                ev(
+                    &format!("s3-{i}"),
+                    tr,
+                    ListeningEventKind::PlaybackEnd,
+                    now + i as i64 * 60,
+                    0.92,
+                ),
+                now + i as i64 * 60,
+            );
         }
         let mock = Arc::new(MockMusicProvider::new(tracks.clone(), artists.clone()));
-        let (r, _) = run_one("3_thirty_tracks_microgenre", &intel, provider_bundle(mock), None, Some("breakcore".into()), now + 2000).await;
+        let (r, _) = run_one(
+            "3_thirty_tracks_microgenre",
+            &intel,
+            provider_bundle(mock),
+            None,
+            Some("breakcore".into()),
+            now + 2000,
+        )
+        .await;
         reports.push(r);
     }
 
@@ -327,13 +383,39 @@ pub async fn run_candidate_benchmark_suite() -> CandidateBenchmarkReport {
     {
         let mut intel = ListeningIntelligenceEngine::new(cfg.clone());
         for i in 0..5 {
-            intel.ingest_event(ev(&format!("s4a-{i}"), tracks[0].clone(), ListeningEventKind::PlaybackEnd, now + i as i64 * 60, 0.95), now + i as i64 * 60);
+            intel.ingest_event(
+                ev(
+                    &format!("s4a-{i}"),
+                    tracks[0].clone(),
+                    ListeningEventKind::PlaybackEnd,
+                    now + i as i64 * 60,
+                    0.95,
+                ),
+                now + i as i64 * 60,
+            );
         }
         for i in 0..5 {
-            intel.ingest_event(ev(&format!("s4b-{i}"), tracks[5].clone(), ListeningEventKind::ManualSelect, now + 500 + i as i64 * 60, 1.0), now + 500 + i as i64 * 60);
+            intel.ingest_event(
+                ev(
+                    &format!("s4b-{i}"),
+                    tracks[5].clone(),
+                    ListeningEventKind::ManualSelect,
+                    now + 500 + i as i64 * 60,
+                    1.0,
+                ),
+                now + 500 + i as i64 * 60,
+            );
         }
         let mock = Arc::new(MockMusicProvider::new(tracks.clone(), artists.clone()));
-        let (r, _) = run_one("4_breakcore_to_ambient_shift", &intel, provider_bundle(mock), None, Some("ambient".into()), now + 900).await;
+        let (r, _) = run_one(
+            "4_breakcore_to_ambient_shift",
+            &intel,
+            provider_bundle(mock),
+            None,
+            Some("ambient".into()),
+            now + 900,
+        )
+        .await;
         reports.push(r);
     }
 
@@ -341,10 +423,27 @@ pub async fn run_candidate_benchmark_suite() -> CandidateBenchmarkReport {
     {
         let mut intel = ListeningIntelligenceEngine::new(cfg.clone());
         for i in 0..12 {
-            intel.ingest_event(ev(&format!("s5-{i}"), tracks[(i * 11) % tracks.len()].clone(), ListeningEventKind::PlaybackEnd, now + i as i64 * 120, 0.9), now + i as i64 * 120);
+            intel.ingest_event(
+                ev(
+                    &format!("s5-{i}"),
+                    tracks[(i * 11) % tracks.len()].clone(),
+                    ListeningEventKind::PlaybackEnd,
+                    now + i as i64 * 120,
+                    0.9,
+                ),
+                now + i as i64 * 120,
+            );
         }
         let mock = Arc::new(MockMusicProvider::new(tracks.clone(), artists.clone()));
-        let (r, _) = run_one("5_mixed_taste", &intel, provider_bundle(mock), None, None, now + 2000).await;
+        let (r, _) = run_one(
+            "5_mixed_taste",
+            &intel,
+            provider_bundle(mock),
+            None,
+            None,
+            now + 2000,
+        )
+        .await;
         reports.push(r);
     }
 
@@ -352,28 +451,79 @@ pub async fn run_candidate_benchmark_suite() -> CandidateBenchmarkReport {
     {
         let mut intel = ListeningIntelligenceEngine::new(cfg.clone());
         for i in 0..8 {
-            intel.ingest_event(ev(&format!("s6-{i}"), tracks[i].clone(), ListeningEventKind::Skip, now + i as i64 * 20, 0.05), now + i as i64 * 20);
+            intel.ingest_event(
+                ev(
+                    &format!("s6-{i}"),
+                    tracks[i].clone(),
+                    ListeningEventKind::Skip,
+                    now + i as i64 * 20,
+                    0.05,
+                ),
+                now + i as i64 * 20,
+            );
         }
         let mock = Arc::new(MockMusicProvider::new(tracks.clone(), artists.clone()));
-        let (r, _) = run_one("6_frequent_skips", &intel, provider_bundle(mock), None, None, now + 300).await;
+        let (r, _) = run_one(
+            "6_frequent_skips",
+            &intel,
+            provider_bundle(mock),
+            None,
+            None,
+            now + 300,
+        )
+        .await;
         reports.push(r);
     }
 
     // 7. New obscure artist
     {
         let mut intel = ListeningIntelligenceEngine::new(cfg.clone());
-        intel.ingest_event(ev("s7", tracks[120].clone(), ListeningEventKind::PlaybackEnd, now, 0.95), now);
+        intel.ingest_event(
+            ev(
+                "s7",
+                tracks[120].clone(),
+                ListeningEventKind::PlaybackEnd,
+                now,
+                0.95,
+            ),
+            now,
+        );
         let mock = Arc::new(MockMusicProvider::new(tracks.clone(), artists.clone()));
-        let (r, _) = run_one("7_new_obscure_artist", &intel, provider_bundle(mock), None, None, now + 100).await;
+        let (r, _) = run_one(
+            "7_new_obscure_artist",
+            &intel,
+            provider_bundle(mock),
+            None,
+            None,
+            now + 100,
+        )
+        .await;
         reports.push(r);
     }
 
     // 8. Missing genre metadata
     {
         let mut intel = ListeningIntelligenceEngine::new(cfg.clone());
-        intel.ingest_event(ev("s8", tracks[145].clone(), ListeningEventKind::PlaybackEnd, now, 0.95), now);
+        intel.ingest_event(
+            ev(
+                "s8",
+                tracks[145].clone(),
+                ListeningEventKind::PlaybackEnd,
+                now,
+                0.95,
+            ),
+            now,
+        );
         let mock = Arc::new(MockMusicProvider::new(tracks.clone(), artists.clone()));
-        let (r, _) = run_one("8_missing_genre_metadata", &intel, provider_bundle(mock), None, None, now + 100).await;
+        let (r, _) = run_one(
+            "8_missing_genre_metadata",
+            &intel,
+            provider_bundle(mock),
+            None,
+            None,
+            now + 100,
+        )
+        .await;
         reports.push(r);
     }
 
@@ -385,16 +535,38 @@ pub async fn run_candidate_benchmark_suite() -> CandidateBenchmarkReport {
             genre_radio: false,
             ..mock.capabilities
         };
-        let (r, _) = run_one("9_unavailable_candidate_source", &intel, provider_bundle(Arc::new(mock)), None, None, now).await;
+        let (r, _) = run_one(
+            "9_unavailable_candidate_source",
+            &intel,
+            provider_bundle(Arc::new(mock)),
+            None,
+            None,
+            now,
+        )
+        .await;
         reports.push(r);
     }
 
     // 10. Repetitive Rotor output (overlapping duplicates across strategies)
     {
         let mut intel = ListeningIntelligenceEngine::new(cfg.clone());
-        intel.ingest_event(ev("s10", tracks[0].clone(), ListeningEventKind::Like, now, 1.0), now);
-        let mock = Arc::new(MockMusicProvider::new(tracks.iter().take(15).cloned().collect(), artists.clone()));
-        let (r, _) = run_one("10_repetitive_rotor_output", &intel, provider_bundle(mock), Some(("mock:0".into(), "Cynthoni - Track 0".into())), None, now + 10).await;
+        intel.ingest_event(
+            ev("s10", tracks[0].clone(), ListeningEventKind::Like, now, 1.0),
+            now,
+        );
+        let mock = Arc::new(MockMusicProvider::new(
+            tracks.iter().take(15).cloned().collect(),
+            artists.clone(),
+        ));
+        let (r, _) = run_one(
+            "10_repetitive_rotor_output",
+            &intel,
+            provider_bundle(mock),
+            Some(("mock:0".into(), "Cynthoni - Track 0".into())),
+            None,
+            now + 10,
+        )
+        .await;
         reports.push(r);
     }
 
@@ -403,11 +575,28 @@ pub async fn run_candidate_benchmark_suite() -> CandidateBenchmarkReport {
         let mut intel = ListeningIntelligenceEngine::new(cfg.clone());
         for d in [90_i64, 30, 7, 1] {
             let ts = now - d * 86_400;
-            intel.ingest_event(ev(&format!("s11-{d}"), tracks[(d as usize) % tracks.len()].clone(), ListeningEventKind::PlaybackEnd, ts, 0.95), ts);
+            intel.ingest_event(
+                ev(
+                    &format!("s11-{d}"),
+                    tracks[(d as usize) % tracks.len()].clone(),
+                    ListeningEventKind::PlaybackEnd,
+                    ts,
+                    0.95,
+                ),
+                ts,
+            );
         }
         intel.recalculate_decay(now);
         let mock = Arc::new(MockMusicProvider::new(tracks.clone(), artists.clone()));
-        let (r, _) = run_one("11_history_30_and_90_days", &intel, provider_bundle(mock), None, None, now).await;
+        let (r, _) = run_one(
+            "11_history_30_and_90_days",
+            &intel,
+            provider_bundle(mock),
+            None,
+            None,
+            now,
+        )
+        .await;
         reports.push(r);
     }
 
@@ -416,7 +605,15 @@ pub async fn run_candidate_benchmark_suite() -> CandidateBenchmarkReport {
         let intel = ListeningIntelligenceEngine::new(cfg.clone());
         let mock = Arc::new(MockMusicProvider::new(tracks, artists));
         mock.set_fail_next(true);
-        let (r, _) = run_one("12_partial_network_error", &intel, provider_bundle(mock), None, None, now).await;
+        let (r, _) = run_one(
+            "12_partial_network_error",
+            &intel,
+            provider_bundle(mock),
+            None,
+            None,
+            now,
+        )
+        .await;
         reports.push(r);
     }
 

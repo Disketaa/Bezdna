@@ -3,7 +3,9 @@
 use crate::recommendations::discovery::{DiscoveryEngine, FamiliarityCategory};
 use crate::recommendations::fatigue::{ExposureKind, FatigueEngine};
 use crate::recommendations::intelligence::ListeningIntelligenceEngine;
-use crate::recommendations::listening::{EventAcceptResult, ListeningEventKind, RichListeningEvent};
+use crate::recommendations::listening::{
+    EventAcceptResult, ListeningEventKind, RichListeningEvent,
+};
 
 pub fn process_wave_feedback(
     intelligence: &mut ListeningIntelligenceEngine,
@@ -28,7 +30,10 @@ pub fn process_wave_feedback(
 
     if matches!(
         kind,
-        ListeningEventKind::PlaybackEnd | ListeningEventKind::Skip | ListeningEventKind::Like | ListeningEventKind::Dislike
+        ListeningEventKind::PlaybackEnd
+            | ListeningEventKind::Skip
+            | ListeningEventKind::Like
+            | ListeningEventKind::Dislike
     ) {
         fatigue.record_exposure(&event.track.canonical_key, ExposureKind::Listened, now);
     }
@@ -45,11 +50,16 @@ pub fn process_wave_feedback(
     if let Some(aid) = event.track.primary_artist_id() {
         let positive = matches!(
             kind,
-            ListeningEventKind::Like | ListeningEventKind::AddToPlaylist | ListeningEventKind::Replay
+            ListeningEventKind::Like
+                | ListeningEventKind::AddToPlaylist
+                | ListeningEventKind::Replay
         );
         let negative = matches!(kind, ListeningEventKind::Dislike | ListeningEventKind::Skip);
         let auto_only = matches!(kind, ListeningEventKind::PlaybackEnd)
-            && !matches!(event.origin, crate::recommendations::listening::PlaybackOrigin::ManualSearch);
+            && !matches!(
+                event.origin,
+                crate::recommendations::listening::PlaybackOrigin::ManualSearch
+            );
         discovery.record_reaction(&aid.0, is_discovery, positive, negative, auto_only, false);
     }
 

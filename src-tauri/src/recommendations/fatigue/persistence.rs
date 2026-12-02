@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::db::Database;
+use crate::recommendations::config::RecommendationEngineConfig;
 use crate::recommendations::error::RecommendationError;
 use crate::recommendations::fatigue::artist::ArtistFatigueStore;
 use crate::recommendations::fatigue::config::FatigueConfig;
@@ -10,7 +11,6 @@ use crate::recommendations::fatigue::exposure::ExposureTracker;
 use crate::recommendations::fatigue::track::TrackFatigueStore;
 use crate::recommendations::intelligence::persistence::ProfilePersistence;
 use crate::recommendations::listening::ListeningEventKind;
-use crate::recommendations::config::RecommendationEngineConfig;
 
 pub const FATIGUE_MODEL_VERSION: u32 = 1;
 const FATIGUE_SETTING_KEY: &str = "fatigue_state_v1";
@@ -27,8 +27,8 @@ pub struct FatiguePersistence;
 
 impl FatiguePersistence {
     pub fn save_snapshot(db: &Database, snap: &FatigueSnapshot) -> Result<(), RecommendationError> {
-        let json = serde_json::to_string(snap)
-            .map_err(|e| RecommendationError::Storage(e.to_string()))?;
+        let json =
+            serde_json::to_string(snap).map_err(|e| RecommendationError::Storage(e.to_string()))?;
         db.set_setting(FATIGUE_SETTING_KEY, &json)
             .map_err(|e| RecommendationError::Storage(e.to_string()))
     }

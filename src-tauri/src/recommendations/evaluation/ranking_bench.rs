@@ -12,9 +12,7 @@ use crate::recommendations::intelligence::ListeningIntelligenceEngine;
 use crate::recommendations::listening::{
     InterruptionReason, ListeningEventKind, PlaybackOrigin, RichListeningEvent,
 };
-use crate::recommendations::models::{
-    CandidateOrigin, CandidateSourceKind, TrackIdentity,
-};
+use crate::recommendations::models::{CandidateOrigin, CandidateSourceKind, TrackIdentity};
 use crate::recommendations::providers::mock::MOCK_PROVIDER_ID;
 use crate::recommendations::ranking::{
     AblationFlags, BezdnaRankingEngine, RankingContext, RankingV2Config,
@@ -144,7 +142,13 @@ fn make_pool_150(now: i64) -> CandidatePool {
     }
 }
 
-fn ev(id: &str, track: TrackIdentity, kind: ListeningEventKind, ts: i64, ratio: f64) -> RichListeningEvent {
+fn ev(
+    id: &str,
+    track: TrackIdentity,
+    kind: ListeningEventKind,
+    ts: i64,
+    ratio: f64,
+) -> RichListeningEvent {
     let dur = track.duration_ms.unwrap_or(200_000);
     RichListeningEvent {
         playback_id: Some(format!("pb-{id}")),
@@ -188,7 +192,12 @@ fn ground_truth_rel(
     }
 }
 
-fn precision_at_k(ordered: &[&PooledCandidate], target_arts: &[&str], target_genres: &[&str], k: usize) -> f64 {
+fn precision_at_k(
+    ordered: &[&PooledCandidate],
+    target_arts: &[&str],
+    target_genres: &[&str],
+    k: usize,
+) -> f64 {
     let slice = &ordered[..k.min(ordered.len())];
     if slice.is_empty() {
         return 0.0;
@@ -200,7 +209,12 @@ fn precision_at_k(ordered: &[&PooledCandidate], target_arts: &[&str], target_gen
     hits as f64 / slice.len() as f64
 }
 
-fn ndcg_at_k(ordered: &[&PooledCandidate], target_arts: &[&str], target_genres: &[&str], k: usize) -> f64 {
+fn ndcg_at_k(
+    ordered: &[&PooledCandidate],
+    target_arts: &[&str],
+    target_genres: &[&str],
+    k: usize,
+) -> f64 {
     let k_eff = k.min(ordered.len());
     if k_eff == 0 {
         return 0.0;
@@ -240,7 +254,10 @@ fn eval_order(
     let genre_rel_10 = if target_genres.is_empty() {
         None
     } else {
-        let known_g: Vec<_> = top10.iter().filter(|c| !c.track.genres.is_empty()).collect();
+        let known_g: Vec<_> = top10
+            .iter()
+            .filter(|c| !c.track.genres.is_empty())
+            .collect();
         if known_g.is_empty() {
             None
         } else {
@@ -311,11 +328,23 @@ pub fn run_ranking_benchmark_suite() -> RankingBenchmarkReport {
     {
         let mut intel = ListeningIntelligenceEngine::new(cfg.clone());
         for i in 0..10 {
-            intel.ingest_event(ev(&format!("s1-{i}"), pool.items[0].track.clone(), ListeningEventKind::ManualSelect, now + i * 60, 1.0), now + i * 60);
+            intel.ingest_event(
+                ev(
+                    &format!("s1-{i}"),
+                    pool.items[0].track.clone(),
+                    ListeningEventKind::ManualSelect,
+                    now + i * 60,
+                    1.0,
+                ),
+                now + i * 60,
+            );
         }
         scenarios.push(ScenarioDef {
             intel,
-            ctx: RankingContext { seed_genres: vec!["breakcore".into()], ..Default::default() },
+            ctx: RankingContext {
+                seed_genres: vec!["breakcore".into()],
+                ..Default::default()
+            },
             target_arts: vec!["a-0"],
             target_genres: vec!["breakcore"],
         });
@@ -325,11 +354,23 @@ pub fn run_ranking_benchmark_suite() -> RankingBenchmarkReport {
     {
         let mut intel = ListeningIntelligenceEngine::new(cfg.clone());
         for i in 0..20 {
-            intel.ingest_event(ev(&format!("s2-{i}"), pool.items[0].track.clone(), ListeningEventKind::PlaybackEnd, now + i * 60, 0.95), now + i * 60);
+            intel.ingest_event(
+                ev(
+                    &format!("s2-{i}"),
+                    pool.items[0].track.clone(),
+                    ListeningEventKind::PlaybackEnd,
+                    now + i * 60,
+                    0.95,
+                ),
+                now + i * 60,
+            );
         }
         scenarios.push(ScenarioDef {
             intel,
-            ctx: RankingContext { seed_genres: vec!["breakcore".into()], ..Default::default() },
+            ctx: RankingContext {
+                seed_genres: vec!["breakcore".into()],
+                ..Default::default()
+            },
             target_arts: vec!["a-0"],
             target_genres: vec!["breakcore"],
         });
@@ -340,14 +381,36 @@ pub fn run_ranking_benchmark_suite() -> RankingBenchmarkReport {
     {
         let mut intel = ListeningIntelligenceEngine::new(cfg.clone());
         for i in 0..5 {
-            intel.ingest_event(ev(&format!("s3a-{i}"), pool.items[0].track.clone(), ListeningEventKind::PlaybackEnd, now + i * 60, 0.95), now + i * 60);
+            intel.ingest_event(
+                ev(
+                    &format!("s3a-{i}"),
+                    pool.items[0].track.clone(),
+                    ListeningEventKind::PlaybackEnd,
+                    now + i * 60,
+                    0.95,
+                ),
+                now + i * 60,
+            );
         }
         for i in 0..4 {
-            intel.ingest_event(ev(&format!("s3b-{i}"), pool.items[1].track.clone(), ListeningEventKind::ManualSelect, now + 400 + i * 60, 1.0), now + 400 + i * 60);
+            intel.ingest_event(
+                ev(
+                    &format!("s3b-{i}"),
+                    pool.items[1].track.clone(),
+                    ListeningEventKind::ManualSelect,
+                    now + 400 + i * 60,
+                    1.0,
+                ),
+                now + 400 + i * 60,
+            );
         }
         scenarios.push(ScenarioDef {
             intel,
-            ctx: RankingContext { seed_genres: vec!["ambient".into()], rapid_shift_detected: true, ..Default::default() },
+            ctx: RankingContext {
+                seed_genres: vec!["ambient".into()],
+                rapid_shift_detected: true,
+                ..Default::default()
+            },
             target_arts: vec!["a-1"],
             target_genres: vec!["ambient"],
         });
@@ -369,9 +432,22 @@ pub fn run_ranking_benchmark_suite() -> RankingBenchmarkReport {
     {
         let mut intel = ListeningIntelligenceEngine::new(cfg.clone());
         if !art.is_empty() {
-            if let Some(item) = pool.items.iter().find(|c| c.track.artists[0].id.0.ends_with(art)) {
+            if let Some(item) = pool
+                .items
+                .iter()
+                .find(|c| c.track.artists[0].id.0.ends_with(art))
+            {
                 let ts = if idx == 7 { now - 45 * 86_400 } else { now };
-                intel.ingest_event(ev(&format!("sx-{idx}"), item.track.clone(), ListeningEventKind::Like, ts, 1.0), now);
+                intel.ingest_event(
+                    ev(
+                        &format!("sx-{idx}"),
+                        item.track.clone(),
+                        ListeningEventKind::Like,
+                        ts,
+                        1.0,
+                    ),
+                    now,
+                );
             }
         }
         scenarios.push(ScenarioDef {
@@ -397,7 +473,13 @@ pub fn run_ranking_benchmark_suite() -> RankingBenchmarkReport {
 
         // 1. Rotor original order
         let rotor_order: Vec<&PooledCandidate> = pool.items.iter().collect();
-        alg_accum[0].push(eval_order("rotor_order", &rotor_order, &sc.target_arts, &sc.target_genres, &known));
+        alg_accum[0].push(eval_order(
+            "rotor_order",
+            &rotor_order,
+            &sc.target_arts,
+            &sc.target_genres,
+            &known,
+        ));
 
         // 2. Deterministic random order
         let mut rand_order = rotor_order.clone();
@@ -407,23 +489,51 @@ pub fn run_ranking_benchmark_suite() -> RankingBenchmarkReport {
             let j = (seed as usize) % (i + 1);
             rand_order.swap(i, j);
         }
-        alg_accum[1].push(eval_order("random_fixed_seed", &rand_order, &sc.target_arts, &sc.target_genres, &known));
+        alg_accum[1].push(eval_order(
+            "random_fixed_seed",
+            &rand_order,
+            &sc.target_arts,
+            &sc.target_genres,
+            &known,
+        ));
 
         // 3. Simple artist affinity only
         let mut art_order = rotor_order.clone();
         art_order.sort_by(|a, b| {
-            let aa = snap.artists.artists.get(&a.track.artists[0].id.0).map(|x| x.long_term_affinity).unwrap_or(0.0);
-            let ab = snap.artists.artists.get(&b.track.artists[0].id.0).map(|x| x.long_term_affinity).unwrap_or(0.0);
+            let aa = snap
+                .artists
+                .artists
+                .get(&a.track.artists[0].id.0)
+                .map(|x| x.long_term_affinity)
+                .unwrap_or(0.0);
+            let ab = snap
+                .artists
+                .artists
+                .get(&b.track.artists[0].id.0)
+                .map(|x| x.long_term_affinity)
+                .unwrap_or(0.0);
             ab.total_cmp(&aa)
         });
-        alg_accum[2].push(eval_order("artist_affinity_only", &art_order, &sc.target_arts, &sc.target_genres, &known));
+        alg_accum[2].push(eval_order(
+            "artist_affinity_only",
+            &art_order,
+            &sc.target_arts,
+            &sc.target_genres,
+            &known,
+        ));
 
         // 4. Full Bezdna Ranking Engine
         let t0 = Instant::now();
         let ranked = full_engine.rank(&pool, &snap, &sc.ctx);
         latencies_us.push(t0.elapsed().as_micros());
         let bezdna_order: Vec<&PooledCandidate> = ranked.iter().map(|r| &r.candidate).collect();
-        alg_accum[3].push(eval_order("bezdna_ranking_engine", &bezdna_order, &sc.target_arts, &sc.target_genres, &known));
+        alg_accum[3].push(eval_order(
+            "bezdna_ranking_engine",
+            &bezdna_order,
+            &sc.target_arts,
+            &sc.target_genres,
+            &known,
+        ));
 
         if s_idx == shift_idx {
             top20_before = rotor_order
@@ -455,7 +565,10 @@ pub fn run_ranking_benchmark_suite() -> RankingBenchmarkReport {
 
     let avg = |items: &[AlgorithmMetrics]| -> AlgorithmMetrics {
         let n = items.len().max(1) as f64;
-        let g_vals: Vec<f64> = items.iter().filter_map(|m| m.genre_relevance_at_10).collect();
+        let g_vals: Vec<f64> = items
+            .iter()
+            .filter_map(|m| m.genre_relevance_at_10)
+            .collect();
         AlgorithmMetrics {
             algorithm: items[0].algorithm.clone(),
             precision_at_5: items.iter().map(|m| m.precision_at_5).sum::<f64>() / n,
@@ -469,8 +582,12 @@ pub fn run_ranking_benchmark_suite() -> RankingBenchmarkReport {
                 Some(g_vals.iter().sum::<f64>() / g_vals.len() as f64)
             },
             artist_relevance_at_10: items.iter().map(|m| m.artist_relevance_at_10).sum::<f64>() / n,
-            unique_artists_at_20: (items.iter().map(|m| m.unique_artists_at_20).sum::<usize>() as f64 / n).round() as usize,
-            unknown_artist_exposure: items.iter().map(|m| m.unknown_artist_exposure).sum::<f64>() / n,
+            unique_artists_at_20: (items.iter().map(|m| m.unique_artists_at_20).sum::<usize>()
+                as f64
+                / n)
+                .round() as usize,
+            unknown_artist_exposure: items.iter().map(|m| m.unknown_artist_exposure).sum::<f64>()
+                / n,
         }
     };
 
@@ -479,11 +596,41 @@ pub fn run_ranking_benchmark_suite() -> RankingBenchmarkReport {
 
     // Ablation tests
     let ablation_configs = [
-        ("session", AblationFlags { disable_session: true, ..Default::default() }),
-        ("short_term", AblationFlags { disable_short_term: true, ..Default::default() }),
-        ("long_term", AblationFlags { disable_long_term: true, ..Default::default() }),
-        ("genre", AblationFlags { disable_genre: true, ..Default::default() }),
-        ("provider", AblationFlags { disable_provider: true, ..Default::default() }),
+        (
+            "session",
+            AblationFlags {
+                disable_session: true,
+                ..Default::default()
+            },
+        ),
+        (
+            "short_term",
+            AblationFlags {
+                disable_short_term: true,
+                ..Default::default()
+            },
+        ),
+        (
+            "long_term",
+            AblationFlags {
+                disable_long_term: true,
+                ..Default::default()
+            },
+        ),
+        (
+            "genre",
+            AblationFlags {
+                disable_genre: true,
+                ..Default::default()
+            },
+        ),
+        (
+            "provider",
+            AblationFlags {
+                disable_provider: true,
+                ..Default::default()
+            },
+        ),
     ];
     let mut ablation = Vec::new();
     for (name, flags) in ablation_configs {
@@ -508,7 +655,10 @@ pub fn run_ranking_benchmark_suite() -> RankingBenchmarkReport {
 
     latencies_us.sort_unstable();
     let p50 = latencies_us[latencies_us.len() / 2] as f64 / 1000.0;
-    let p95 = latencies_us[((latencies_us.len() as f64 * 0.95) as usize).min(latencies_us.len() - 1)] as f64 / 1000.0;
+    let p95 = latencies_us
+        [((latencies_us.len() as f64 * 0.95) as usize).min(latencies_us.len() - 1)]
+        as f64
+        / 1000.0;
     let p99 = latencies_us[latencies_us.len() - 1] as f64 / 1000.0;
 
     RankingBenchmarkReport {
@@ -531,10 +681,7 @@ mod tests {
     #[test]
     fn ranking_benchmark_beats_rotor_and_meets_latency_target() {
         let report = run_ranking_benchmark_suite();
-        println!(
-            "RANKING_BENCH={}",
-            serde_json::to_string(&report).unwrap()
-        );
+        println!("RANKING_BENCH={}", serde_json::to_string(&report).unwrap());
         let rotor_ndcg = report.summary_by_algorithm[0].ndcg_at_10;
         let bezdna_ndcg = report.summary_by_algorithm[3].ndcg_at_10;
         assert!(

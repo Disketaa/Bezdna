@@ -201,7 +201,10 @@ fn persona_taste(persona: UserPersona) -> PersonaTaste {
         UserPersona::Explorer => PersonaTaste {
             primary_genres: vec!["idm".into(), "breakcore".into(), "trip-hop".into()],
             secondary_genres: vec!["ambient".into(), "jazz".into(), "synthwave".into()],
-            favorite_artists: ["sim-a-4", "sim-a-5"].into_iter().map(String::from).collect(),
+            favorite_artists: ["sim-a-4", "sim-a-5"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
             novelty_affinity: 0.85,
             skip_sensitivity: 0.30,
             like_prob_on_good: 0.40,
@@ -222,7 +225,10 @@ fn persona_taste(persona: UserPersona) -> PersonaTaste {
         UserPersona::MicrogenreListener => PersonaTaste {
             primary_genres: vec!["dark ambient".into(), "glitch".into()],
             secondary_genres: vec!["drone".into(), "idm".into()],
-            favorite_artists: ["sim-a-10", "sim-a-11"].into_iter().map(String::from).collect(),
+            favorite_artists: ["sim-a-10", "sim-a-11"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
             novelty_affinity: 0.50,
             skip_sensitivity: 0.65,
             like_prob_on_good: 0.45,
@@ -243,7 +249,10 @@ fn persona_taste(persona: UserPersona) -> PersonaTaste {
         UserPersona::MoodSwitcher => PersonaTaste {
             primary_genres: vec!["ambient".into(), "house".into()],
             secondary_genres: vec!["breakcore".into(), "electronic".into()],
-            favorite_artists: ["sim-a-15", "sim-a-16"].into_iter().map(String::from).collect(),
+            favorite_artists: ["sim-a-15", "sim-a-16"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
             novelty_affinity: 0.55,
             skip_sensitivity: 0.50,
             like_prob_on_good: 0.35,
@@ -252,7 +261,10 @@ fn persona_taste(persona: UserPersona) -> PersonaTaste {
         UserPersona::PassiveListener => PersonaTaste {
             primary_genres: vec!["electronic".into(), "downtempo".into()],
             secondary_genres: vec!["ambient".into(), "house".into()],
-            favorite_artists: ["sim-a-17", "sim-a-18"].into_iter().map(String::from).collect(),
+            favorite_artists: ["sim-a-17", "sim-a-18"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
             novelty_affinity: 0.40,
             skip_sensitivity: 0.15,
             like_prob_on_good: 0.05,
@@ -261,7 +273,10 @@ fn persona_taste(persona: UserPersona) -> PersonaTaste {
         UserPersona::FrequentSkipper => PersonaTaste {
             primary_genres: vec!["house".into(), "synthwave".into()],
             secondary_genres: vec!["electronic".into()],
-            favorite_artists: ["sim-a-19", "sim-a-20"].into_iter().map(String::from).collect(),
+            favorite_artists: ["sim-a-19", "sim-a-20"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
             novelty_affinity: 0.35,
             skip_sensitivity: 0.85,
             like_prob_on_good: 0.30,
@@ -306,7 +321,10 @@ fn build_simulation_catalog(num_artists: usize, tracks_per_artist: usize) -> Vec
             } else {
                 (a + (t / 4)) % genre_groups.len()
             };
-            let genres: Vec<String> = genre_groups[g_idx].iter().map(|s| (*s).to_string()).collect();
+            let genres: Vec<String> = genre_groups[g_idx]
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect();
             let raw = Track {
                 id: format!("mock:sim-{idx}"),
                 title: format!("Sim Track {idx}"),
@@ -348,13 +366,12 @@ fn evaluate_ground_truth_utility(
     let is_new_artist = !seen_artists.contains(artist_id);
 
     // MoodSwitcher flips primary vs secondary every 120 plays.
-    let (active_primary, active_secondary) = if persona == UserPersona::MoodSwitcher
-        && (step_idx / 120) % 2 == 1
-    {
-        (&taste.secondary_genres, &taste.primary_genres)
-    } else {
-        (&taste.primary_genres, &taste.secondary_genres)
-    };
+    let (active_primary, active_secondary) =
+        if persona == UserPersona::MoodSwitcher && (step_idx / 120) % 2 == 1 {
+            (&taste.secondary_genres, &taste.primary_genres)
+        } else {
+            (&taste.primary_genres, &taste.secondary_genres)
+        };
 
     let primary_match = track
         .genres
@@ -380,16 +397,26 @@ fn evaluate_ground_truth_utility(
         0.0
     };
 
-    let recent_repeat_penalty = if recent_tracks.iter().rev().take(8).any(|k| k == &track.canonical_key) {
+    let recent_repeat_penalty = if recent_tracks
+        .iter()
+        .rev()
+        .take(8)
+        .any(|k| k == &track.canonical_key)
+    {
         0.45
     } else {
         0.0
     };
 
     let utility = match persona {
-        UserPersona::ArtistOriented => (0.65 * artist_score + 0.35 * genre_score + novelty_bonus - recent_repeat_penalty).clamp(0.0, 1.0),
-        UserPersona::GenreOriented => (0.85 * genre_score + 0.15 * novelty_bonus - recent_repeat_penalty).clamp(0.0, 1.0),
-        _ => (0.55 * genre_score + 0.35 * artist_score + novelty_bonus - recent_repeat_penalty).clamp(0.0, 1.0),
+        UserPersona::ArtistOriented => (0.65 * artist_score + 0.35 * genre_score + novelty_bonus
+            - recent_repeat_penalty)
+            .clamp(0.0, 1.0),
+        UserPersona::GenreOriented => {
+            (0.85 * genre_score + 0.15 * novelty_bonus - recent_repeat_penalty).clamp(0.0, 1.0)
+        }
+        _ => (0.55 * genre_score + 0.35 * artist_score + novelty_bonus - recent_repeat_penalty)
+            .clamp(0.0, 1.0),
     };
 
     (utility, primary_match || secondary_match, is_new_artist)
@@ -649,13 +676,17 @@ fn simulate_single_run(
                                 .track
                                 .genres
                                 .iter()
-                                .filter_map(|g| snap.timescales.long_term.genres.get(g).map(|d| d.value))
+                                .filter_map(|g| {
+                                    snap.timescales.long_term.genres.get(g).map(|d| d.value)
+                                })
                                 .sum::<f64>();
                             let sb = b
                                 .track
                                 .genres
                                 .iter()
-                                .filter_map(|g| snap.timescales.long_term.genres.get(g).map(|d| d.value))
+                                .filter_map(|g| {
+                                    snap.timescales.long_term.genres.get(g).map(|d| d.value)
+                                })
                                 .sum::<f64>();
                             sa.total_cmp(&sb)
                         })
@@ -669,12 +700,22 @@ fn simulate_single_run(
                             let aa = a
                                 .track
                                 .primary_artist_id()
-                                .and_then(|id| snap.artists.artists.get(&id.0).map(|ar| ar.long_term_affinity))
+                                .and_then(|id| {
+                                    snap.artists
+                                        .artists
+                                        .get(&id.0)
+                                        .map(|ar| ar.long_term_affinity)
+                                })
                                 .unwrap_or(0.0);
                             let ab = b
                                 .track
                                 .primary_artist_id()
-                                .and_then(|id| snap.artists.artists.get(&id.0).map(|ar| ar.long_term_affinity))
+                                .and_then(|id| {
+                                    snap.artists
+                                        .artists
+                                        .get(&id.0)
+                                        .map(|ar| ar.long_term_affinity)
+                                })
                                 .unwrap_or(0.0);
                             aa.total_cmp(&ab)
                         })
@@ -711,7 +752,8 @@ fn simulate_single_run(
                     let fat = fatigue.apply(ranked, &HashSet::new(), &HashSet::new(), 10, now);
                     let disc = discovery.select(fat, &snap, 1);
                     intentional_exploration_count += disc.diagnostics.intentional_exploration_count;
-                    forced_discovery_fatigue_count += disc.diagnostics.forced_discovery_fatigue_count;
+                    forced_discovery_fatigue_count +=
+                        disc.diagnostics.forced_discovery_fatigue_count;
                     forced_discovery_no_familiar_count +=
                         disc.diagnostics.forced_discovery_no_familiar_count;
                     let dec = disc.decisions.first().expect("discovery non-empty");
@@ -726,7 +768,11 @@ fn simulate_single_run(
                         dec.category,
                         crate::recommendations::discovery::familiarity::FamiliarityCategory::NewTrackFamiliarArtist
                     );
-                    (dec.item.item.candidate.track.canonical_key.clone(), is_disc, is_new_fam)
+                    (
+                        dec.item.item.candidate.track.canonical_key.clone(),
+                        is_disc,
+                        is_new_fam,
+                    )
                 }
             };
 
@@ -760,7 +806,8 @@ fn simulate_single_run(
         } else {
             (0.70 + effective_score * 0.30).clamp(0.65, 1.0)
         };
-        let is_like = !is_skip && effective_score > 0.65 && rng.next_f64() < taste.like_prob_on_good;
+        let is_like =
+            !is_skip && effective_score > 0.65 && rng.next_f64() < taste.like_prob_on_good;
 
         if !is_manual {
             auto_plays += 1;
@@ -916,7 +963,11 @@ fn run_genre_vs_artist_eval(catalog: &[TrackIdentity]) -> GenreVsArtistReport {
 
 fn run_weight_calibration(catalog: &[TrackIdentity]) -> Vec<CalibrationRow> {
     let profiles: &[(&str, RankingWeightsV2, AblationFlags)] = &[
-        ("default", RankingWeightsV2::default(), AblationFlags::default()),
+        (
+            "default",
+            RankingWeightsV2::default(),
+            AblationFlags::default(),
+        ),
         (
             "session_heavy",
             RankingWeightsV2 {
@@ -1167,8 +1218,11 @@ async fn run_robustness_suite(catalog: &[TrackIdentity]) -> RobustnessReport {
             && evaluate_experimental_volume_signal(&def_cfg, &ev_up).is_none(),
         volume_feedback_boost_signal: evaluate_experimental_volume_signal(&enabled_cfg, &ev_up)
             .unwrap_or(0.0),
-        volume_feedback_decrease_signal: evaluate_experimental_volume_signal(&enabled_cfg, &ev_down)
-            .unwrap_or(0.0),
+        volume_feedback_decrease_signal: evaluate_experimental_volume_signal(
+            &enabled_cfg,
+            &ev_down,
+        )
+        .unwrap_or(0.0),
     }
 }
 
@@ -1224,14 +1278,20 @@ pub async fn run_full_simulation_suite() -> SimulationReport {
                     skip_rate: acc_rows.iter().map(|r| r.skip_rate).sum::<f64>() / n,
                     like_rate: acc_rows.iter().map(|r| r.like_rate).sum::<f64>() / n,
                     genre_relevance: acc_rows.iter().map(|r| r.genre_relevance).sum::<f64>() / n,
-                    track_repeat_rate: acc_rows.iter().map(|r| r.track_repeat_rate).sum::<f64>() / n,
-                    artist_repeat_rate: acc_rows.iter().map(|r| r.artist_repeat_rate).sum::<f64>() / n,
+                    track_repeat_rate: acc_rows.iter().map(|r| r.track_repeat_rate).sum::<f64>()
+                        / n,
+                    artist_repeat_rate: acc_rows.iter().map(|r| r.artist_repeat_rate).sum::<f64>()
+                        / n,
                     consecutive_same_artist_rate: acc_rows
                         .iter()
                         .map(|r| r.consecutive_same_artist_rate)
                         .sum::<f64>()
                         / n,
-                    unique_artists: (acc_rows.iter().map(|r| r.unique_artists as f64).sum::<f64>() / n)
+                    unique_artists: (acc_rows
+                        .iter()
+                        .map(|r| r.unique_artists as f64)
+                        .sum::<f64>()
+                        / n)
                         .round() as usize,
                     new_artist_rate: acc_rows.iter().map(|r| r.new_artist_rate).sum::<f64>() / n,
                     new_track_familiar_artist_rate: acc_rows
@@ -1312,7 +1372,11 @@ pub async fn run_full_simulation_suite() -> SimulationReport {
             }
         })
         .collect();
-    baseline_summaries.sort_by(|a, b| a.horizon.cmp(&b.horizon).then(a.algorithm.cmp(&b.algorithm)));
+    baseline_summaries.sort_by(|a, b| {
+        a.horizon
+            .cmp(&b.horizon)
+            .then(a.algorithm.cmp(&b.algorithm))
+    });
 
     let genre_vs_artist = run_genre_vs_artist_eval(&catalog);
     let calibration = run_weight_calibration(&catalog);

@@ -78,7 +78,10 @@ mod tests {
             enabled: true,
             ..def
         };
-        assert_eq!(evaluate_experimental_volume_signal(&enabled, &boost), Some(0.2));
+        assert_eq!(
+            evaluate_experimental_volume_signal(&enabled, &boost),
+            Some(0.2)
+        );
 
         let decrease = VolumeChangeEvent {
             delta_db_or_ratio: -0.20,

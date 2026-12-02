@@ -150,8 +150,8 @@ impl ArtistIntelligenceStore {
             entry.long_term_affinity = lt;
             entry.short_term_affinity = st;
             entry.session_affinity = sess;
-            entry.confidence_score =
-                entry.interaction_count as f64 / (entry.interaction_count as f64 + confidence_k.max(1.0));
+            entry.confidence_score = entry.interaction_count as f64
+                / (entry.interaction_count as f64 + confidence_k.max(1.0));
         }
     }
 

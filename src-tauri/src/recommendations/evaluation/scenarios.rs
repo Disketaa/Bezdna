@@ -66,7 +66,12 @@ pub fn build_scenario(kind: SimulationScenarioKind) -> SimulationScenario {
         SimulationScenarioKind::ConsecutiveSameArtist10 => {
             let history = (0..10)
                 .map(|i| {
-                    make_listening_event(i, tracks[i % 2].clone(), base_ts - (10 - i as i64) * 300, 0.95)
+                    make_listening_event(
+                        i,
+                        tracks[i % 2].clone(),
+                        base_ts - (10 - i as i64) * 300,
+                        0.95,
+                    )
                 })
                 .collect();
             SimulationScenario {
@@ -131,15 +136,29 @@ pub fn build_scenario(kind: SimulationScenarioKind) -> SimulationScenario {
         SimulationScenarioKind::SuddenMoodShift => {
             let mut history: Vec<ListeningEvent> = (0..6)
                 .map(|i| {
-                    make_listening_event(i, tracks[10].clone(), base_ts - (10 - i as i64) * 300, 0.92)
+                    make_listening_event(
+                        i,
+                        tracks[10].clone(),
+                        base_ts - (10 - i as i64) * 300,
+                        0.92,
+                    )
                 })
                 .collect();
-            history.push(make_listening_event(99, tracks[8].clone(), base_ts - 60, 1.0));
+            history.push(make_listening_event(
+                99,
+                tracks[8].clone(),
+                base_ts - 60,
+                1.0,
+            ));
             SimulationScenario {
                 kind,
                 description: "Abrupt mood shift from ambient to heavy rock/metal",
                 listening_history: history,
-                feedback_history: vec![make_feedback(tracks[8].clone(), FeedbackType::Like, base_ts - 30)],
+                feedback_history: vec![make_feedback(
+                    tracks[8].clone(),
+                    FeedbackType::Like,
+                    base_ts - 30,
+                )],
                 request: RecommendationRequest {
                     context: RecommendationContext {
                         session_id: "sim-mood-shift".into(),
@@ -163,10 +182,23 @@ pub fn build_scenario(kind: SimulationScenarioKind) -> SimulationScenario {
         }
         SimulationScenarioKind::FrequentSkips => {
             let history = (0..8)
-                .map(|i| make_listening_event(i, tracks[i % tracks.len()].clone(), base_ts - i as i64 * 60, 0.08))
+                .map(|i| {
+                    make_listening_event(
+                        i,
+                        tracks[i % tracks.len()].clone(),
+                        base_ts - i as i64 * 60,
+                        0.08,
+                    )
+                })
                 .collect();
             let feedback = (0..8)
-                .map(|i| make_feedback(tracks[i % tracks.len()].clone(), FeedbackType::EarlySkip, base_ts - i as i64 * 60))
+                .map(|i| {
+                    make_feedback(
+                        tracks[i % tracks.len()].clone(),
+                        FeedbackType::EarlySkip,
+                        base_ts - i as i64 * 60,
+                    )
+                })
                 .collect();
             SimulationScenario {
                 kind,

@@ -3,7 +3,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::recommendations::candidates::pool::PooledCandidate;
-use crate::recommendations::ranking::config::{AblationFlags, AdaptiveWeightMode, RankingWeightsV2};
+use crate::recommendations::ranking::config::{
+    AblationFlags, AdaptiveWeightMode, RankingWeightsV2,
+};
 
 #[derive(Debug, Clone, Default)]
 pub struct RankingContext {
@@ -38,11 +40,31 @@ impl EffectiveWeights {
             AdaptiveWeightMode::LowConfidenceSession => (0.65, 1.10, 1.15, 1.15, 1.0),
         };
 
-        let mut s = if ablation.disable_session { 0.0 } else { base.session * ms };
-        let mut st = if ablation.disable_short_term { 0.0 } else { base.short_term * mst };
-        let mut lt = if ablation.disable_long_term { 0.0 } else { base.long_term * mlt };
-        let mut g = if ablation.disable_genre { 0.0 } else { base.genre * mg };
-        let mut p = if ablation.disable_provider { 0.0 } else { base.provider * mp };
+        let mut s = if ablation.disable_session {
+            0.0
+        } else {
+            base.session * ms
+        };
+        let mut st = if ablation.disable_short_term {
+            0.0
+        } else {
+            base.short_term * mst
+        };
+        let mut lt = if ablation.disable_long_term {
+            0.0
+        } else {
+            base.long_term * mlt
+        };
+        let mut g = if ablation.disable_genre {
+            0.0
+        } else {
+            base.genre * mg
+        };
+        let mut p = if ablation.disable_provider {
+            0.0
+        } else {
+            base.provider * mp
+        };
 
         let sum = (s + st + lt + g + p).max(1e-9);
         s /= sum;

@@ -17,7 +17,8 @@ impl CandidateScorer for ShortTermScorer {
         _ctx: &RankingContext,
         _snap: &UserTasteSnapshot,
     ) -> ScorerOutput {
-        let has_signal = f.short_term_artist_raw.abs() > 1e-6 || f.short_term_track_raw.abs() > 1e-6;
+        let has_signal =
+            f.short_term_artist_raw.abs() > 1e-6 || f.short_term_track_raw.abs() > 1e-6;
         if !has_signal {
             return ScorerOutput::default();
         }

@@ -15,9 +15,7 @@ use crate::recommendations::intelligence::ListeningIntelligenceEngine;
 use crate::recommendations::listening::{
     InterruptionReason, ListeningEventKind, PlaybackOrigin, RichListeningEvent,
 };
-use crate::recommendations::models::{
-    CandidateOrigin, CandidateSourceKind, TrackIdentity,
-};
+use crate::recommendations::models::{CandidateOrigin, CandidateSourceKind, TrackIdentity};
 use crate::recommendations::providers::mock::MOCK_PROVIDER_ID;
 use crate::recommendations::ranking::{BezdnaRankingEngine, RankingContext};
 use crate::sources::Track;
@@ -71,11 +69,11 @@ impl SimulatedUser {
         if track.genres.is_empty() {
             return 0.4;
         }
-        if track
-            .genres
-            .iter()
-            .any(|g| self.disliked_genres.iter().any(|d| g.eq_ignore_ascii_case(d)))
-        {
+        if track.genres.iter().any(|g| {
+            self.disliked_genres
+                .iter()
+                .any(|d| g.eq_ignore_ascii_case(d))
+        }) {
             return 0.0;
         }
         if track
@@ -169,7 +167,13 @@ fn make_discovery_pool(size: usize, now: i64) -> CandidatePool {
     }
 }
 
-fn ev(id: &str, track: TrackIdentity, kind: ListeningEventKind, ts: i64, ratio: f64) -> RichListeningEvent {
+fn ev(
+    id: &str,
+    track: TrackIdentity,
+    kind: ListeningEventKind,
+    ts: i64,
+    ratio: f64,
+) -> RichListeningEvent {
     let dur = track.duration_ms.unwrap_or(200_000);
     RichListeningEvent {
         playback_id: Some(format!("pb-{id}")),
@@ -195,11 +199,7 @@ fn simulate_variant(
     variant: &str, // "no_discovery" | "random_exploration" | "adaptive_discovery"
     steps: usize,
     now: i64,
-) -> (
-    DiscoveryVariantMetrics,
-    Vec<DiscoveryExample>,
-    u128,
-) {
+) -> (DiscoveryVariantMetrics, Vec<DiscoveryExample>, u128) {
     let snap = intel.snapshot();
     let known_artists: HashSet<String> = snap.artists.artists.keys().cloned().collect();
     let known_tracks: HashSet<String> = snap.timescales.long_term.tracks.keys().cloned().collect();
@@ -258,7 +258,11 @@ fn simulate_variant(
             } else {
                 fat_res.items[0].clone()
             };
-            (picked, "Random".to_string(), "RandomExploration".to_string())
+            (
+                picked,
+                "Random".to_string(),
+                "RandomExploration".to_string(),
+            )
         } else {
             let dres = discovery.select(fat_res, &snap, 1);
             let dec = &dres.decisions[0];
@@ -271,7 +275,10 @@ fn simulate_variant(
         total_us += t0.elapsed().as_micros();
 
         let tr = &chosen_item.item.candidate.track;
-        let aid = tr.primary_artist_id().map(|id| id.0.clone()).unwrap_or_default();
+        let aid = tr
+            .primary_artist_id()
+            .map(|id| id.0.clone())
+            .unwrap_or_default();
         let is_new_artist = !known_artists.contains(&aid);
         let is_new_track = !known_tracks.contains(&tr.canonical_key);
         if is_new_artist {
@@ -300,10 +307,21 @@ fn simulate_variant(
         } else {
             ListeningEventKind::Skip
         };
-        fatigue.record_listening_event(&ev(&format!("sim-{variant}-{step}"), tr.clone(), kind, ts, if accepted { 0.95 } else { 0.05 }));
+        fatigue.record_listening_event(&ev(
+            &format!("sim-{variant}-{step}"),
+            tr.clone(),
+            kind,
+            ts,
+            if accepted { 0.95 } else { 0.05 },
+        ));
 
         chosen_rels.push(user.ground_truth_rel(tr));
-        chosen_tracks.push((tr.canonical_key.clone(), aid.clone(), !tr.genres.is_empty(), user.reacts_positively(tr)));
+        chosen_tracks.push((
+            tr.canonical_key.clone(),
+            aid.clone(),
+            !tr.genres.is_empty(),
+            user.reacts_positively(tr),
+        ));
         if examples.len() < 20 {
             examples.push(DiscoveryExample {
                 artist: tr.primary_artist_name().to_string(),
@@ -345,7 +363,10 @@ fn simulate_variant(
             .max(1e-9)
     };
 
-    let adopted_cnt = new_artist_positive_counts.values().filter(|&&c| c >= 2).count();
+    let adopted_cnt = new_artist_positive_counts
+        .values()
+        .filter(|&&c| c >= 2)
+        .count();
     let disc_total = (disc_accepts + disc_skips).max(1) as f64;
 
     let metrics = DiscoveryVariantMetrics {
@@ -380,23 +401,137 @@ pub fn run_discovery_benchmark_suite() -> DiscoveryBenchmarkReport {
 
     let mut base_intel = ListeningIntelligenceEngine::new(cfg.clone());
     for i in 0..10 {
-        base_intel.ingest_event(ev(&format!("b-{i}"), pool_200.items[i % 5].track.clone(), ListeningEventKind::PlaybackEnd, now - 500 + i as i64 * 40, 0.95), now);
+        base_intel.ingest_event(
+            ev(
+                &format!("b-{i}"),
+                pool_200.items[i % 5].track.clone(),
+                ListeningEventKind::PlaybackEnd,
+                now - 500 + i as i64 * 40,
+                0.95,
+            ),
+            now,
+        );
     }
 
     let empty_intel = ListeningIntelligenceEngine::new(cfg);
 
-    let scenarios: Vec<(&str, &CandidatePool, &ListeningIntelligenceEngine, SimulatedUser, usize)> = vec![
-        ("1_10_manual_same_artist", &pool_200, &base_intel, SimulatedUser { liked_genres: vec!["breakcore", "idm"], disliked_genres: vec!["rock"] }, 20),
-        ("2_narrow_taste", &pool_200, &base_intel, SimulatedUser { liked_genres: vec!["breakcore"], disliked_genres: vec!["rock", "jazz"] }, 25),
-        ("3_wide_taste", &pool_200, &base_intel, SimulatedUser { liked_genres: vec!["breakcore", "idm", "ambient", "electronic"], disliked_genres: vec![] }, 25),
-        ("4_positive_discovery", &pool_200, &base_intel, SimulatedUser { liked_genres: vec!["breakcore", "idm", "electronic"], disliked_genres: vec![] }, 30),
-        ("5_negative_discovery", &pool_200, &base_intel, SimulatedUser { liked_genres: vec!["breakcore"], disliked_genres: vec!["ambient", "rock", "jazz", "hip-hop"] }, 25),
-        ("6_sudden_genre_shift", &pool_200, &base_intel, SimulatedUser { liked_genres: vec!["ambient", "dark ambient"], disliked_genres: vec!["rock"] }, 25),
-        ("7_new_user", &pool_200, &empty_intel, SimulatedUser { liked_genres: vec!["electronic", "idm"], disliked_genres: vec![] }, 20),
-        ("8_small_pool", &small_pool, &base_intel, SimulatedUser { liked_genres: vec!["breakcore", "idm"], disliked_genres: vec![] }, 12),
-        ("9_missing_genres", &pool_200, &base_intel, SimulatedUser { liked_genres: vec!["breakcore"], disliked_genres: vec![] }, 20),
-        ("10_unreliable_links", &pool_200, &base_intel, SimulatedUser { liked_genres: vec!["idm", "electronic"], disliked_genres: vec!["hip-hop"] }, 20),
-        ("11_100_and_500_auto", &pool_200, &base_intel, SimulatedUser { liked_genres: vec!["breakcore", "idm", "electronic"], disliked_genres: vec!["rock"] }, 100),
+    let scenarios: Vec<(
+        &str,
+        &CandidatePool,
+        &ListeningIntelligenceEngine,
+        SimulatedUser,
+        usize,
+    )> = vec![
+        (
+            "1_10_manual_same_artist",
+            &pool_200,
+            &base_intel,
+            SimulatedUser {
+                liked_genres: vec!["breakcore", "idm"],
+                disliked_genres: vec!["rock"],
+            },
+            20,
+        ),
+        (
+            "2_narrow_taste",
+            &pool_200,
+            &base_intel,
+            SimulatedUser {
+                liked_genres: vec!["breakcore"],
+                disliked_genres: vec!["rock", "jazz"],
+            },
+            25,
+        ),
+        (
+            "3_wide_taste",
+            &pool_200,
+            &base_intel,
+            SimulatedUser {
+                liked_genres: vec!["breakcore", "idm", "ambient", "electronic"],
+                disliked_genres: vec![],
+            },
+            25,
+        ),
+        (
+            "4_positive_discovery",
+            &pool_200,
+            &base_intel,
+            SimulatedUser {
+                liked_genres: vec!["breakcore", "idm", "electronic"],
+                disliked_genres: vec![],
+            },
+            30,
+        ),
+        (
+            "5_negative_discovery",
+            &pool_200,
+            &base_intel,
+            SimulatedUser {
+                liked_genres: vec!["breakcore"],
+                disliked_genres: vec!["ambient", "rock", "jazz", "hip-hop"],
+            },
+            25,
+        ),
+        (
+            "6_sudden_genre_shift",
+            &pool_200,
+            &base_intel,
+            SimulatedUser {
+                liked_genres: vec!["ambient", "dark ambient"],
+                disliked_genres: vec!["rock"],
+            },
+            25,
+        ),
+        (
+            "7_new_user",
+            &pool_200,
+            &empty_intel,
+            SimulatedUser {
+                liked_genres: vec!["electronic", "idm"],
+                disliked_genres: vec![],
+            },
+            20,
+        ),
+        (
+            "8_small_pool",
+            &small_pool,
+            &base_intel,
+            SimulatedUser {
+                liked_genres: vec!["breakcore", "idm"],
+                disliked_genres: vec![],
+            },
+            12,
+        ),
+        (
+            "9_missing_genres",
+            &pool_200,
+            &base_intel,
+            SimulatedUser {
+                liked_genres: vec!["breakcore"],
+                disliked_genres: vec![],
+            },
+            20,
+        ),
+        (
+            "10_unreliable_links",
+            &pool_200,
+            &base_intel,
+            SimulatedUser {
+                liked_genres: vec!["idm", "electronic"],
+                disliked_genres: vec!["hip-hop"],
+            },
+            20,
+        ),
+        (
+            "11_100_and_500_auto",
+            &pool_200,
+            &base_intel,
+            SimulatedUser {
+                liked_genres: vec!["breakcore", "idm", "electronic"],
+                disliked_genres: vec!["rock"],
+            },
+            100,
+        ),
     ];
 
     let mut m_no = Vec::new();
@@ -436,25 +571,49 @@ pub fn run_discovery_benchmark_suite() -> DiscoveryBenchmarkReport {
         let g_vals: Vec<f64> = items.iter().filter_map(|m| m.genre_relevance).collect();
         DiscoveryVariantMetrics {
             variant: items[0].variant.clone(),
-            new_artist_exposure_rate: items.iter().map(|m| m.new_artist_exposure_rate).sum::<f64>() / n,
-            new_track_discovery_rate: items.iter().map(|m| m.new_track_discovery_rate).sum::<f64>() / n,
-            discovery_acceptance_rate: items.iter().map(|m| m.discovery_acceptance_rate).sum::<f64>() / n,
+            new_artist_exposure_rate: items
+                .iter()
+                .map(|m| m.new_artist_exposure_rate)
+                .sum::<f64>()
+                / n,
+            new_track_discovery_rate: items
+                .iter()
+                .map(|m| m.new_track_discovery_rate)
+                .sum::<f64>()
+                / n,
+            discovery_acceptance_rate: items
+                .iter()
+                .map(|m| m.discovery_acceptance_rate)
+                .sum::<f64>()
+                / n,
             discovery_skip_rate: items.iter().map(|m| m.discovery_skip_rate).sum::<f64>() / n,
             artist_adoption_rate: items.iter().map(|m| m.artist_adoption_rate).sum::<f64>() / n,
-            unique_artists: (items.iter().map(|m| m.unique_artists).sum::<usize>() as f64 / n).round() as usize,
-            genre_relevance: if g_vals.is_empty() { None } else { Some(g_vals.iter().sum::<f64>() / g_vals.len() as f64) },
+            unique_artists: (items.iter().map(|m| m.unique_artists).sum::<usize>() as f64 / n)
+                .round() as usize,
+            genre_relevance: if g_vals.is_empty() {
+                None
+            } else {
+                Some(g_vals.iter().sum::<f64>() / g_vals.len() as f64)
+            },
             ndcg_at_10: items.iter().map(|m| m.ndcg_at_10).sum::<f64>() / n,
             ndcg_at_20: items.iter().map(|m| m.ndcg_at_20).sum::<f64>() / n,
             relevance_loss: items.iter().map(|m| m.relevance_loss).sum::<f64>() / n,
             track_repeat_rate: items.iter().map(|m| m.track_repeat_rate).sum::<f64>() / n,
             artist_repeat_rate: items.iter().map(|m| m.artist_repeat_rate).sum::<f64>() / n,
-            exploration_budget_utilization: items.iter().map(|m| m.exploration_budget_utilization).sum::<f64>() / n,
+            exploration_budget_utilization: items
+                .iter()
+                .map(|m| m.exploration_budget_utilization)
+                .sum::<f64>()
+                / n,
         }
     };
 
     latencies_us.sort_unstable();
     let p50 = latencies_us[latencies_us.len() / 2] as f64 / 1000.0;
-    let p95 = latencies_us[((latencies_us.len() as f64 * 0.95) as usize).min(latencies_us.len() - 1)] as f64 / 1000.0;
+    let p95 = latencies_us
+        [((latencies_us.len() as f64 * 0.95) as usize).min(latencies_us.len() - 1)]
+        as f64
+        / 1000.0;
 
     DiscoveryBenchmarkReport {
         scenarios_run: scenarios.len(),

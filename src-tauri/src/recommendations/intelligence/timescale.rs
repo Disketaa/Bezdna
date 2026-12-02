@@ -68,7 +68,9 @@ impl TimescaleSlice {
     pub fn recalculate_decay(&mut self, now: i64, half_life_secs: f64, window_secs: i64) {
         for map in [&mut self.artists, &mut self.genres, &mut self.tracks] {
             map.retain(|_, score| {
-                if score.last_updated_at > 0 && now.saturating_sub(score.last_updated_at) > window_secs {
+                if score.last_updated_at > 0
+                    && now.saturating_sub(score.last_updated_at) > window_secs
+                {
                     return false;
                 }
                 score.decay_to(now, half_life_secs);
@@ -266,13 +268,25 @@ impl MultiTimescaleProfile {
             .long_term
             .artists
             .get(artist_id)
-            .map(|s| s.value_at(now, self.long_term_half_life_secs(), Some(self.long_term_window_secs())))
+            .map(|s| {
+                s.value_at(
+                    now,
+                    self.long_term_half_life_secs(),
+                    Some(self.long_term_window_secs()),
+                )
+            })
             .unwrap_or(0.0);
         let st = self
             .short_term
             .artists
             .get(artist_id)
-            .map(|s| s.value_at(now, self.short_term_half_life_secs(), Some(self.short_term_window_secs())))
+            .map(|s| {
+                s.value_at(
+                    now,
+                    self.short_term_half_life_secs(),
+                    Some(self.short_term_window_secs()),
+                )
+            })
             .unwrap_or(0.0);
         let sess = self.session.artists.get(artist_id).copied().unwrap_or(0.0);
         (lt, st, sess)

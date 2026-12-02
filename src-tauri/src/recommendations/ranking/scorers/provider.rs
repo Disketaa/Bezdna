@@ -19,7 +19,11 @@ impl CandidateScorer for ProviderScorer {
         _snap: &UserTasteSnapshot,
     ) -> ScorerOutput {
         let source_key = format!("{:?}", f.source_kind);
-        let list_size = ctx.source_list_sizes.get(&source_key).copied().unwrap_or(20);
+        let list_size = ctx
+            .source_list_sizes
+            .get(&source_key)
+            .copied()
+            .unwrap_or(20);
         let rank_norm = normalize_source_rank(f.source_rank, list_size);
 
         // PersonalWave is capped so it never dictates final personalized ranking.

@@ -28,13 +28,14 @@ pub struct ClassifiedGenre {
 pub fn parent_broad_genre(canonical_genre: &str) -> Option<&'static str> {
     match canonical_genre.to_lowercase().as_str() {
         "breakcore" | "idm" | "drum and bass" | "jungle" | "glitch" | "house" | "techno"
-        | "trance" | "dubstep" | "riddim" | "hardcore" | "gabber" | "speedcore"
-        | "terrorcore" | "frenchcore" | "hardstyle" | "synthwave" | "vaporwave"
-        | "trip hop" | "downtempo" | "chillout" | "electronica" | "electro"
-        | "acid house" | "deep house" | "tech house" | "progressive house" | "garage"
-        | "uk garage" | "2-step" | "footwork" | "juke" | "ghetto house" | "ambient house"
-        | "ambient techno" | "breakbeat" | "big beat" | "nu skool breaks" | "hard trance"
-        | "goa trance" | "psytrance" | "illbient" => Some("Electronic"),
+        | "trance" | "dubstep" | "riddim" | "hardcore" | "gabber" | "speedcore" | "terrorcore"
+        | "frenchcore" | "hardstyle" | "synthwave" | "vaporwave" | "trip hop" | "downtempo"
+        | "chillout" | "electronica" | "electro" | "acid house" | "deep house" | "tech house"
+        | "progressive house" | "garage" | "uk garage" | "2-step" | "footwork" | "juke"
+        | "ghetto house" | "ambient house" | "ambient techno" | "breakbeat" | "big beat"
+        | "nu skool breaks" | "hard trance" | "goa trance" | "psytrance" | "illbient" => {
+            Some("Electronic")
+        }
         "dark ambient" | "industrial ambient" | "drone" => Some("Ambient"),
         "power electronics" | "martial industrial" | "noise" => Some("Industrial"),
         "dark jazz" | "doom jazz" => Some("Jazz"),
@@ -127,7 +128,11 @@ pub struct GenreProfileSnapshot {
 }
 
 impl GenreProfileSnapshot {
-    pub fn from_timescale(timescales: &MultiTimescaleProfile, untagged_events: u64, now: i64) -> Self {
+    pub fn from_timescale(
+        timescales: &MultiTimescaleProfile,
+        untagged_events: u64,
+        now: i64,
+    ) -> Self {
         let mut broad_affinities = HashMap::new();
         let mut micro_affinities = HashMap::new();
         let hl = timescales.long_term_half_life_secs();

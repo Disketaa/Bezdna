@@ -67,9 +67,9 @@ pub fn classify_familiarity(
         if let Some(c) = classify_genre(g) {
             snap.timescales.long_term.genres.contains_key(&c.name)
                 || snap.timescales.short_term.genres.contains_key(&c.name)
-                || c.parent_broad.as_ref().is_some_and(|b| {
-                    snap.timescales.long_term.genres.contains_key(b)
-                })
+                || c.parent_broad
+                    .as_ref()
+                    .is_some_and(|b| snap.timescales.long_term.genres.contains_key(b))
         } else {
             false
         }

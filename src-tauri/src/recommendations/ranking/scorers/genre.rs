@@ -105,7 +105,9 @@ impl CandidateScorer for GenreScorer {
 
         if !exact_hit {
             for cand_b in &f.broad_genres {
-                if target_broad.iter().any(|tb| tb.eq_ignore_ascii_case(cand_b))
+                if target_broad
+                    .iter()
+                    .any(|tb| tb.eq_ignore_ascii_case(cand_b))
                     || target_direct
                         .iter()
                         .any(|(tg, _)| tg.eq_ignore_ascii_case(cand_b))

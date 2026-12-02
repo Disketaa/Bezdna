@@ -57,7 +57,8 @@ impl TrackFatigueStore {
     ) {
         for key in [track.canonical_key.clone(), Self::base_recording_key(track)] {
             let rec = self.tracks_map_mut(&key, key == track.canonical_key);
-            rec.fatigue_load = recover_load(rec.fatigue_load, rec.last_updated_at, now, half_life_secs);
+            rec.fatigue_load =
+                recover_load(rec.fatigue_load, rec.last_updated_at, now, half_life_secs);
             rec.play_timestamps.push_back(now);
             while let Some(&front) = rec.play_timestamps.front() {
                 if now.saturating_sub(front) > 30 * 86_400 {

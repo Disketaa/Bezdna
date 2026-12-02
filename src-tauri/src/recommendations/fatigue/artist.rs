@@ -46,7 +46,8 @@ impl ArtistFatigueStore {
             weighted.push((a.id.0.clone(), w));
 
             let rec = self.artists.entry(a.id.0.clone()).or_default();
-            rec.fatigue_load = recover_load(rec.fatigue_load, rec.last_updated_at, now, half_life_secs);
+            rec.fatigue_load =
+                recover_load(rec.fatigue_load, rec.last_updated_at, now, half_life_secs);
             rec.fatigue_load += w;
             rec.play_timestamps.push_back((now, w));
             while let Some(&(front_ts, _)) = rec.play_timestamps.front() {
@@ -76,7 +77,11 @@ impl ArtistFatigueStore {
         }
         let mut max_f: f64 = 0.0;
         for (idx, a) in artists.iter().enumerate() {
-            let role_weight = if idx == 0 { 1.0 } else { cfg.guest_artist_weight };
+            let role_weight = if idx == 0 {
+                1.0
+            } else {
+                cfg.guest_artist_weight
+            };
             let Some(rec) = self.artists.get(&a.id.0) else {
                 continue;
             };

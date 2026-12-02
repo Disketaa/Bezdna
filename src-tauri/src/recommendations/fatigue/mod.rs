@@ -13,8 +13,7 @@ pub mod track;
 pub use config::FatigueConfig;
 pub use cooldown::CooldownStatus;
 pub use diagnostics::{
-    FatigueAdjustedItem, FatigueBreakdown, FatigueDiagnostics, PoolReplenishStatus,
-    RelaxationLevel,
+    FatigueAdjustedItem, FatigueBreakdown, FatigueDiagnostics, PoolReplenishStatus, RelaxationLevel,
 };
 pub use engine::{FatigueEngine, FatigueResult};
 pub use exposure::ExposureKind;
