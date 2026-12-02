@@ -35,6 +35,8 @@ node --test src/components/stream.test.mjs   # точечно
 npm run build
 ```
 
+`simulation_full_evaluation_suite` writes flushed progress directly to stderr at each simulation run and final suite, so its percentages are visible even under the default Rust test output capture.
+
 ---
 
 ## Этап 0 — Baseline и карта кода (отложено до этапа 10)

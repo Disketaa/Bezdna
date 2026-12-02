@@ -7,6 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -1233,16 +1234,33 @@ async fn run_robustness_suite(catalog: &[TrackIdentity]) -> RobustnessReport {
 // Full Suite & Report Writers
 // ---------------------------------------------------------------------------
 
+fn report_simulation_progress(completed: usize, total: usize, detail: &str) {
+    let percent = completed.saturating_mul(100) / total.max(1);
+    // libtest captures print macros; write directly to stderr for live progress.
+    let stderr = std::io::stderr();
+    let mut output = stderr.lock();
+    writeln!(
+        output,
+        "[simulation] {percent}% ({completed}/{total}) {detail}"
+    )
+    .expect("failed to write simulation progress");
+    output.flush().expect("failed to flush simulation progress");
+}
+
 pub async fn run_full_simulation_suite() -> SimulationReport {
     let catalog = build_simulation_catalog(60, 10); // 600 tracks across 60 artists
     let seeds = [101u64, 202u64];
 
     let mut detailed_rows = Vec::new();
-    let total_combos = 2 * BaselineAlgorithm::all().len() * UserPersona::all().len()
-        + 2 * 5 * UserPersona::all().len()
-        + 4;
-    let mut completed_combos = 0usize;
-    let mut last_pct = usize::MAX;
+    let baseline_combos = 2 * BaselineAlgorithm::all().len() * UserPersona::all().len()
+        + 2 * 5 * UserPersona::all().len();
+    let total_work_units = baseline_combos * seeds.len() + 4;
+    let mut completed_work_units = 0usize;
+    report_simulation_progress(
+        completed_work_units,
+        total_work_units,
+        "starting full evaluation",
+    );
     // 7 baselines x 10 personas on 7d & 30d; FullBezdnaWave & RankingOnly also on 1d & 90d
     for &horizon in &[
         SimulationHorizon::Day1,
@@ -1265,7 +1283,13 @@ pub async fn run_full_simulation_suite() -> SimulationReport {
             for &persona in UserPersona::all() {
                 let mut acc_rows = Vec::with_capacity(seeds.len());
                 for &seed in &seeds {
-                    acc_rows.push(simulate_single_run(
+                    let detail = format!("{horizon:?} / {algo:?} / {persona:?} / seed {seed}");
+                    report_simulation_progress(
+                        completed_work_units,
+                        total_work_units,
+                        &format!("starting {detail}"),
+                    );
+                    let row = simulate_single_run(
                         horizon,
                         algo,
                         persona,
@@ -1273,7 +1297,10 @@ pub async fn run_full_simulation_suite() -> SimulationReport {
                         &catalog,
                         None,
                         None,
-                    ));
+                    );
+                    completed_work_units += 1;
+                    report_simulation_progress(completed_work_units, total_work_units, &detail);
+                    acc_rows.push(row);
                 }
                 let n = acc_rows.len() as f64;
                 let first = &acc_rows[0];
@@ -1330,12 +1357,6 @@ pub async fn run_full_simulation_suite() -> SimulationReport {
                     avg_step_us: acc_rows.iter().map(|r| r.avg_step_us).sum::<f64>() / n,
                     api_requests_total: first.api_requests_total,
                 });
-                completed_combos += 1;
-                let pct = (completed_combos * 100) / total_combos;
-                if pct != last_pct {
-                    last_pct = pct;
-                    eprintln!("[simulation] {pct}% ({horizon:?} / {algo:?})");
-                }
             }
         }
     }
@@ -1392,10 +1413,38 @@ pub async fn run_full_simulation_suite() -> SimulationReport {
             .then(a.algorithm.cmp(&b.algorithm))
     });
 
+    report_simulation_progress(
+        completed_work_units,
+        total_work_units,
+        "starting genre vs artist",
+    );
     let genre_vs_artist = run_genre_vs_artist_eval(&catalog);
+    completed_work_units += 1;
+    report_simulation_progress(completed_work_units, total_work_units, "genre vs artist");
+    report_simulation_progress(
+        completed_work_units,
+        total_work_units,
+        "starting weight calibration",
+    );
     let calibration = run_weight_calibration(&catalog);
+    completed_work_units += 1;
+    report_simulation_progress(completed_work_units, total_work_units, "weight calibration");
+    report_simulation_progress(
+        completed_work_units,
+        total_work_units,
+        "starting pool scaling",
+    );
     let pool_scaling = run_pool_scaling_benchmark();
+    completed_work_units += 1;
+    report_simulation_progress(completed_work_units, total_work_units, "pool scaling");
+    report_simulation_progress(
+        completed_work_units,
+        total_work_units,
+        "starting robustness",
+    );
     let robustness = run_robustness_suite(&catalog).await;
+    completed_work_units += 1;
+    report_simulation_progress(completed_work_units, total_work_units, "robustness");
 
     SimulationReport {
         baseline_summaries,
