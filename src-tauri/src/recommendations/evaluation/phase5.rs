@@ -145,7 +145,7 @@ fn ev(id: &str, track: TrackIdentity, kind: ListeningEventKind, ts: i64, ratio: 
 
 fn compute_seq_metrics(
     variant: &str,
-    seq: &[(&str, &str, f64, f64, bool)], // (track_key, artist_id, orig_rel, adj_rel, relaxed)
+    seq: &[(&str, &str, f64, f64, bool, bool)], // (track_key, artist_id, orig_rel, adj_rel, relaxed, genre_hit)
     base_ndcg_10: f64,
     exhausted: bool,
 ) -> FatigueVariantMetrics {
@@ -159,7 +159,7 @@ fn compute_seq_metrics(
     let mut intervals = Vec::new();
     let mut prev_art: Option<&str> = None;
 
-    for (idx, (tk, ak, _, _, _)) in seq.iter().enumerate() {
+    for (idx, (tk, ak, _, _, _, _)) in seq.iter().enumerate() {
         if prev_art == Some(*ak) {
             consec += 1;
         }
@@ -218,7 +218,7 @@ fn compute_seq_metrics(
         unique_artists_at_50: uniq_at(50),
         unique_artists_at_100: uniq_at(100),
         artist_concentration: max_art_cnt / n,
-        genre_relevance: None,
+        genre_relevance: Some(seq.iter().filter(|s| s.5).count() as f64 / n),
         ndcg_at_10: ndcg_10.min(1.0),
         ndcg_at_20: ndcg_20.min(1.0),
         relevance_loss_after_fatigue: (base_ndcg_10 - ndcg_10).max(0.0) + (avg_orig - avg_adj).max(0.0) * 0.0,
@@ -233,7 +233,7 @@ fn simulate_auto_sequence(
     steps: usize,
     seed_events: &[RichListeningEvent],
     now: i64,
-) -> (Vec<(String, String, f64, f64, bool)>, bool, u128) {
+) -> (Vec<(String, String, f64, f64, bool, bool)>, bool, u128) {
     let mut cfg = FatigueConfig::default();
     if mode == "fixed" {
         cfg.forbid_consecutive_primary_artist = false;
@@ -258,12 +258,14 @@ fn simulate_auto_sequence(
         let ts = now + (step as i64) * 240;
         if mode == "none" {
             let item = &ranked[step % ranked.len().min(1)];
+            let g_hit = item.candidate.track.genres.iter().any(|g| g.eq_ignore_ascii_case("ambient"));
             out.push((
                 item.candidate.track.canonical_key.clone(),
                 item.candidate.track.artists[0].id.0.clone(),
                 item.breakdown.final_score,
                 item.breakdown.final_score,
                 false,
+                g_hit,
             ));
         } else {
             let res = fe.apply(ranked.to_vec(), &favs, &blocked, 1, ts);
@@ -277,12 +279,14 @@ fn simulate_auto_sequence(
             }
             let chosen = &res.items[0];
             let relaxed = res.diagnostics.cooldown_relaxed_count > 0;
+            let g_hit = chosen.item.candidate.track.genres.iter().any(|g| g.eq_ignore_ascii_case("ambient"));
             out.push((
                 chosen.item.candidate.track.canonical_key.clone(),
                 chosen.item.candidate.track.artists[0].id.0.clone(),
                 chosen.fatigue.original_relevance_score,
                 chosen.fatigue.adjusted_score,
                 relaxed,
+                g_hit,
             ));
             let play_ev = ev(
                 &format!("sim-{mode}-{step}"),
@@ -349,9 +353,9 @@ pub fn run_phase5_benchmark_suite() -> Phase5BenchmarkReport {
         let (s_ada, ex_a, us_a) = simulate_auto_sequence(pool_slice, "adaptive", *steps, seeds, now);
         latencies_us.push(us_a / (*steps).max(1) as u128);
 
-        let refs_n: Vec<_> = s_none.iter().map(|x| (x.0.as_str(), x.1.as_str(), x.2, x.3, x.4)).collect();
-        let refs_f: Vec<_> = s_fix.iter().map(|x| (x.0.as_str(), x.1.as_str(), x.2, x.3, x.4)).collect();
-        let refs_a: Vec<_> = s_ada.iter().map(|x| (x.0.as_str(), x.1.as_str(), x.2, x.3, x.4)).collect();
+        let refs_n: Vec<_> = s_none.iter().map(|x| (x.0.as_str(), x.1.as_str(), x.2, x.3, x.4, x.5)).collect();
+        let refs_f: Vec<_> = s_fix.iter().map(|x| (x.0.as_str(), x.1.as_str(), x.2, x.3, x.4, x.5)).collect();
+        let refs_a: Vec<_> = s_ada.iter().map(|x| (x.0.as_str(), x.1.as_str(), x.2, x.3, x.4, x.5)).collect();
 
         let m_none = compute_seq_metrics("ranking_without_fatigue", &refs_n, 1.0, ex_n);
         let m_fix = compute_seq_metrics("ranking_with_fixed_cooldown", &refs_f, m_none.ndcg_at_10, ex_f);
@@ -400,7 +404,7 @@ pub fn run_phase5_benchmark_suite() -> Phase5BenchmarkReport {
             unique_artists_at_50: (items.iter().map(|m| m.unique_artists_at_50).sum::<usize>() as f64 / n).round() as usize,
             unique_artists_at_100: (items.iter().map(|m| m.unique_artists_at_100).sum::<usize>() as f64 / n).round() as usize,
             artist_concentration: items.iter().map(|m| m.artist_concentration).sum::<f64>() / n,
-            genre_relevance: None,
+            genre_relevance: Some(items.iter().filter_map(|m| m.genre_relevance).sum::<f64>() / n),
             ndcg_at_10: items.iter().map(|m| m.ndcg_at_10).sum::<f64>() / n,
             ndcg_at_20: items.iter().map(|m| m.ndcg_at_20).sum::<f64>() / n,
             relevance_loss_after_fatigue: items.iter().map(|m| m.relevance_loss_after_fatigue).sum::<f64>() / n,

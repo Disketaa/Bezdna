@@ -1,11 +1,24 @@
-//! Discovery Engine boundary (Phase 1 stub/interface).
-//!
-//! Phase 2 will implement controlled exploration of new artists, scenes, and
-//! adjacent genres based on `discovery_depth`.
+//! Discovery Engine modules (Phase 6 + Phase 1 FoundationEngine compatibility).
+
+pub mod artist_graph;
+pub mod confidence;
+pub mod config;
+pub mod diagnostics;
+pub mod engine;
+pub mod exploration;
+pub mod familiarity;
+pub mod feedback;
+pub mod novelty;
+
+pub use config::DiscoveryConfig;
+pub use diagnostics::{DiscoveryDecision, DiscoveryDiagnostics, DiscoveryReason};
+pub use engine::{DiscoveryEngine, DiscoveryResult};
+pub use exploration::{AdaptiveExplorationState, ExplorationMode};
+pub use familiarity::FamiliarityCategory;
 
 use crate::recommendations::models::{RecommendationCandidate, RecommendationContext};
 
-/// Selects discovery-oriented candidates for unfamiliar artists/scenes.
+/// Phase 1 FoundationEngine trait boundary.
 pub trait DiscoveryPolicy: Send + Sync {
     fn target_novelty_ratio(&self, context: &RecommendationContext) -> f64;
     fn tag_novelty(&self, candidates: Vec<RecommendationCandidate>) -> Vec<RecommendationCandidate>;
