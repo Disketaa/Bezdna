@@ -10,6 +10,23 @@ now-playing {
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
+  padding: var(--space-2);
+  margin: calc(var(--space-2) * -1);
+  border-radius: calc(var(--radius-md) + var(--space-2));
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+now-playing[has-track]:not([stream-active]) .now-playing {
+  cursor: pointer;
+}
+
+now-playing[has-track]:not([stream-active]) .now-playing:hover:not(:has(.now-playing__like:hover)) {
+  background: var(--color-interaction-translucent);
+}
+
+now-playing[has-track]:not([stream-active])
+  .now-playing:active:not(:has(.now-playing__like:active)) {
+  background: color-mix(in srgb, var(--color-interaction) 20%, transparent);
 }
 
 .now-playing__cover {

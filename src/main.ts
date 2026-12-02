@@ -40,6 +40,7 @@ import "./components/window-titlebar";
 import { checkForUpdates } from "./core/updater";
 import { APP_VERSION } from "./core/version";
 import { openChangelogModal } from "./components/changelog-modal";
+import { openYandexModal } from "./components/yandex-modal";
 import "./views/search-view";
 import type { SearchView } from "./views/search-view";
 import type { SearchInput } from "./components/search-input";
@@ -235,6 +236,7 @@ if (app) {
   ];
   const tabButtons = new Map<TabId, HTMLButtonElement>();
   let previousTab: TabId | null = null;
+  const nowPlaying = document.createElement("now-playing") as NowPlaying;
   const setTab = (nextId: TabId): void => {
     const resolvedId: TabId = nextId === "explore" ? "stream" : nextId;
     const changed = resolvedId !== activeTab;
@@ -243,8 +245,9 @@ if (app) {
       previousTab = activeTab;
     }
     activeTab = resolvedId;
+    nowPlaying.toggleAttribute("stream-active", resolvedId === "stream");
     exploreView.hidden = true;
-    stream.hidden = resolvedId !== "stream";
+    stream.setQueueOnly(resolvedId !== "stream");
     settingsView.hidden = resolvedId !== "settings";
     searchView.hidden = resolvedId === "settings";
     settingsSearch.hidden = resolvedId !== "settings";
@@ -315,7 +318,9 @@ if (app) {
   setTab(activeTab);
 
   const dock = document.createElement("playback-dock");
-  const nowPlaying = document.createElement("now-playing") as NowPlaying;
+  nowPlaying.addEventListener("open-stream", () => {
+    setTab("stream");
+  });
   const transport = document.createElement("transport-controls") as TransportControls;
   const progress = document.createElement("track-progress");
   const volume = document.createElement("volume-control");
@@ -1390,8 +1395,40 @@ if (app) {
   } catch {
     // Ignore storage failures.
   }
+  const firstLaunchKey = "bezdna:firstLaunchDone";
+  const isFirstLaunch = (() => {
+    try {
+      return localStorage.getItem(firstLaunchKey) !== "1";
+    } catch {
+      return false;
+    }
+  })();
+
   window.setTimeout(() => {
-    void checkForUpdates();
+    void (async () => {
+      const updateShown = await checkForUpdates();
+      if (!isFirstLaunch) return;
+      try {
+        localStorage.setItem(firstLaunchKey, "1");
+      } catch {
+        // Ignore storage failures.
+      }
+      const openOnboardingYandex = (): void => {
+        void player.yandexAuthStatus().then((status) => {
+          if (status.status !== "connected" && !document.querySelector("modal-dialog[open]")) {
+            openYandexModal(() => {});
+          }
+        }).catch(() => {});
+      };
+      if (updateShown) {
+        const updateModal = document.querySelector("update-modal");
+        if (updateModal) {
+          updateModal.addEventListener("modal-close", () => openOnboardingYandex(), { once: true });
+          return;
+        }
+      }
+      openOnboardingYandex();
+    })();
   }, 2500);
   window.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !event.defaultPrevented && document.activeElement instanceof HTMLElement) {

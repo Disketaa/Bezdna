@@ -25,7 +25,7 @@ template.innerHTML = `
 `;
 
 export class NowPlaying extends Component {
-  static observedAttributes = ["track-title", "artist", "cover", "cover-loading", "avatar"];
+  static observedAttributes = ["track-title", "artist", "cover", "cover-loading", "avatar", "stream-active"];
 
   private coverEl: HTMLDivElement | null = null;
   private titleEl: HTMLSpanElement | null = null;
@@ -57,6 +57,11 @@ export class NowPlaying extends Component {
         }),
       );
     });
+    this.querySelector(".now-playing")?.addEventListener("click", (event) => {
+      if (this.hasAttribute("stream-active") || !this.hasAttribute("has-track")) return;
+      if (event.target instanceof Element && event.target.closest(".now-playing__like")) return;
+      this.dispatchEvent(new CustomEvent("open-stream", { bubbles: true, composed: true }));
+    });
     this.apply();
   }
 
@@ -80,6 +85,15 @@ export class NowPlaying extends Component {
     this.marquees.forEach((marquee) => marquee.update());
     const src = this.getAttribute("cover");
     const hasTrack = Boolean(src || this.getAttribute("track-title") || artist);
+    this.toggleAttribute("has-track", hasTrack);
+    const root = this.querySelector<HTMLElement>(".now-playing");
+    if (root) {
+      if (hasTrack && !this.hasAttribute("stream-active")) {
+        root.dataset.tooltip = t("openStream");
+      } else {
+        root.removeAttribute("data-tooltip");
+      }
+    }
     if (this.coverEl) {
       const loading = this.hasAttribute("cover-loading") && !src;
       this.coverEl.hidden = !hasTrack;

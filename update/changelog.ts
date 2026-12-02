@@ -10,34 +10,36 @@ export interface UpdateChangelog {
 
 export const updateChangelog: Record<Language, UpdateChangelog> = {
   ru: {
-    title: "История обновлений и надёжность",
+    title: "Обновлённые настройки и сервисы",
     added: [
-      "В окне изменений отображаются <hl>номер версии и дата выпуска</hl>.",
+      "Появились <hl>настройки внешнего вида</hl>: размытие, подсветка рамок, блик текста, подсказки, адаптивный цвет и градиент фона.",
+      "Добавлены <hl>единые модальные окна</hl> подключения Яндекс Музыки и ListenBrainz с пошаговой инструкцией.",
+      "На других вкладках отображается <hl>свёрнутая очередь</hl>, а клик по текущему треку возвращает в плеер.",
+      "При первом запуске после проверки обновлений автоматически предлагается <hl>подключение Яндекс Музыки</hl>.",
     ],
     changed: [
-      "История версий загружается на выбранном языке и <hl>кэшируется</hl> для повторного просмотра.",
-      "Плавнее загрузка изображений и переходы между выпусками; обновлён внешний вид поиска.",
-      "Токен ListenBrainz можно сохранить нажатием <hl>Enter</hl>.",
+      "Полностью обновлён дизайн <hl>настроек</hl>: сворачиваемые разделы, поиск и единый стиль строк и кнопок.",
+      "Оформление модальных окон унифицировано с плавным появлением секций и подсказками хоткеев.",
     ],
     fixed: [
-      "Проверка обновлений использует <hl>резервный способ</hl> при недоступности GitHub API.",
-      "История версий может загружаться из кэша или тегов при недоступности GitHub API.",
+      "Нижний градиент очереди теперь скрывается при её сворачивании и корректно масштабируется для высокой развёрнутой очереди.",
     ],
     removed: [],
   },
   en: {
-    title: "Update History and Reliability",
+    title: "Refreshed Settings and Services",
     added: [
-      "The What's New window now shows the <hl>version number and release date</hl>.",
+      "Added <hl>appearance controls</hl>: blur, outline glow, text glint, tooltips, adaptive color, and background gradient.",
+      "Added <hl>unified connection modals</hl> for Yandex Music and ListenBrainz with step-by-step guidance.",
+      "A <hl>minimized queue</hl> stays accessible on other tabs, and clicking the now-playing track returns to Stream.",
+      "On first launch, <hl>Yandex Music setup</hl> opens automatically after the update check.",
     ],
     changed: [
-      "Version history loads in the selected language and is <hl>cached</hl> for later viewing.",
-      "Smoother image loading and release transitions, with a refreshed search appearance.",
-      "Save the ListenBrainz token by pressing <hl>Enter</hl>.",
+      "Redesigned <hl>Settings</hl> with collapsible sections, search, and unified row and button styling.",
+      "Unified modal layouts with staggered reveal animations and keyboard shortcut tooltips.",
     ],
     fixed: [
-      "Update checks use a <hl>fallback</hl> when the GitHub API is unavailable.",
-      "Version history can load from cache or tags when the GitHub API is unavailable.",
+      "The queue bottom gradient now hides when minimized and scales properly for tall expanded queues.",
     ],
     removed: [],
   },

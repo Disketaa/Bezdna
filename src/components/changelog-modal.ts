@@ -9,7 +9,7 @@ import { getLanguage, t } from "../core/i18n";
 import { animateHeightFrom, animatePageTransition } from "../core/page-transition";
 import { APP_VERSION, formatDisplayVersion } from "../core/version";
 import { animateModalReveal, createModalHero, createModalSectionHeader, prefersReducedMotion } from "./modal-content";
-import { createModalButton, createModalCloseButton, ModalDialog } from "./modal-dialog";
+import { createModalCloseButton, ModalDialog } from "./modal-dialog";
 import "./changelog-modal.css";
 
 interface ChangelogRelease {

@@ -85,7 +85,11 @@
 .sidebar__divider {
   height: var(--border-width);
   margin: var(--space-2) 0;
-  background: linear-gradient(to right, color-mix(in srgb, var(--color-interaction) 20%, transparent), transparent);
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--color-interaction) 20%, transparent),
+    transparent
+  );
   flex-shrink: 0;
 }
 

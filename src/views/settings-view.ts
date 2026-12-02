@@ -482,7 +482,7 @@ export class SettingsView extends Component {
       action.dataset.actionLabel = label;
       if (!action.classList.contains("is-confirming")) {
         if (value) value.textContent = label;
-        action.setAttribute("aria-label", `Listen Brainz: ${label}`);
+        action.setAttribute("aria-label", `${t("listenBrainz")}: ${label}`);
       }
     }
   }

@@ -49,14 +49,14 @@ async function installRelease(modal: UpdateModal, info: UpdateInfo): Promise<voi
   }
 }
 
-export async function checkForUpdates(): Promise<void> {
-  if (checkInFlight) return;
+export async function checkForUpdates(): Promise<boolean> {
+  if (checkInFlight) return false;
   checkInFlight = true;
 
   try {
     const info = await updater.check();
-    if (!info) return;
-    if (document.querySelector("modal-dialog[open]")) return;
+    if (!info) return false;
+    if (document.querySelector("modal-dialog[open]")) return false;
 
     const modal = getOrCreateUpdateModal();
     modal.showAvailable(
@@ -72,8 +72,10 @@ export async function checkForUpdates(): Promise<void> {
         void updater.cancel().catch(() => {});
       },
     );
+    return true;
   } catch {
     // Silent background check: ignore network/offline errors.
+    return false;
   } finally {
     checkInFlight = false;
   }

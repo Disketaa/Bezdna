@@ -41,8 +41,29 @@ stream-block > album-metadata {
 }
 
 stream-block[data-empty] > .stream__row,
-stream-block[data-empty] > album-metadata {
+stream-block[data-empty] > album-metadata,
+stream-block[data-queue-only] > .stream__row,
+stream-block[data-queue-only] > album-metadata,
+stream-block[data-queue-only]::after {
   display: none;
+}
+
+stream-block[data-queue-only] {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: var(--dock-height);
+  z-index: 2;
+  grid-template-rows: auto;
+  min-height: 0;
+  height: auto;
+  padding: 0 var(--stream-inline-padding) var(--space-4);
+  pointer-events: none;
+}
+
+stream-block[data-queue-only] > .stream__queue {
+  grid-row: 1;
+  pointer-events: auto;
 }
 
 stream-block::before {
@@ -70,7 +91,9 @@ stream-block::before {
     opacity var(--motion-base) var(--ease-standard);
 }
 
-stream-block:has(.stream__queue:not([hidden], [data-notification-only]))::before {
+stream-block:has(
+    .stream__queue:not([hidden], [data-notification-only], [data-queue-hidden])
+  )::before {
   opacity: 1;
 }
 

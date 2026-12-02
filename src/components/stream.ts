@@ -51,6 +51,8 @@ export class Stream extends Component {
   private expanded = false;
   private userQueueHidden = Stream.loadQueueHidden();
   private singleQueueRevealed = false;
+  private queueOnly = false;
+  private tempQueueHidden: boolean | null = null;
 
   private static loadQueueHidden(): boolean {
     try {
@@ -196,7 +198,7 @@ export class Stream extends Component {
 
         if (this.expanded) this.style.setProperty("--queue-expanded-height", `${expandedHeight}px`);
         syncScrollFade(this.queueEl, this.expanded);
-        this.style.setProperty("--queue-backdrop-height", `${Math.ceil(queueRect.height)}px`);
+        this.syncBackdropHeight(queueRect.height);
         if (collapsedCount > 1) {
           this.queueEl.style.setProperty("--queue-card-width", `${Math.max(0, (width - overflowWidth - gap * (collapsedCount - 1)) / (collapsedCount - 1))}px`);
         }
@@ -376,20 +378,46 @@ export class Stream extends Component {
     this.setExpanded(false);
   };
 
+  setQueueOnly(queueOnly: boolean): void {
+    if (this.queueOnly === queueOnly) return;
+    this.queueOnly = queueOnly;
+    this.toggleAttribute("data-queue-only", queueOnly);
+    this.tempQueueHidden = queueOnly ? true : null;
+    if (this.expanded) {
+      this.setExpanded(false);
+    } else {
+      this.syncQueue();
+    }
+  }
+
   private isQueueBodyHidden(): boolean {
+    if (this.tempQueueHidden !== null) return this.tempQueueHidden;
     return this.userQueueHidden || (this.tracks.length === 1 && !this.singleQueueRevealed);
+  }
+
+  private syncBackdropHeight(height?: number): void {
+    if (!this.queueEl) return;
+    const h = height ?? this.queueEl.getBoundingClientRect().height;
+    this.style.setProperty("--queue-backdrop-height", `${Math.ceil(h)}px`);
+  }
+
+  private setQueueBodyHidden(nextHidden: boolean): void {
+    if (this.queueOnly) {
+      this.tempQueueHidden = nextHidden;
+    } else if (this.tracks.length === 1) {
+      this.singleQueueRevealed = !nextHidden;
+      this.userQueueHidden = false;
+      this.saveQueueHidden();
+    } else {
+      this.userQueueHidden = nextHidden;
+      this.saveQueueHidden();
+    }
   }
 
   toggleQueueHidden(): boolean {
     if (this.tracks.length === 0) return false;
     const nextHidden = !this.isQueueBodyHidden();
-    if (this.tracks.length === 1) {
-      this.singleQueueRevealed = !nextHidden;
-      this.userQueueHidden = false;
-    } else {
-      this.userQueueHidden = nextHidden;
-    }
-    this.saveQueueHidden();
+    this.setQueueBodyHidden(nextHidden);
     if (nextHidden && this.expanded) {
       this.setExpanded(false);
     } else {
@@ -401,9 +429,7 @@ export class Stream extends Component {
   toggleQueue(): boolean {
     if (this.tracks.length === 0) return false;
     if (this.isQueueBodyHidden()) {
-      this.userQueueHidden = false;
-      this.saveQueueHidden();
-      if (this.tracks.length === 1) this.singleQueueRevealed = true;
+      this.setQueueBodyHidden(false);
       this.syncQueue();
       return true;
     }
@@ -1347,6 +1373,8 @@ export class Stream extends Component {
         }
         if (cursor < deferredCards.length) {
           this.expandedBatchFrame = requestAnimationFrame(appendBatch);
+        } else {
+          this.syncBackdropHeight();
         }
       };
       this.expandedBatchFrame = requestAnimationFrame(appendBatch);
@@ -1365,6 +1393,7 @@ export class Stream extends Component {
       requestAnimationFrame(() => {
         if (!this.expanded || !this.queueEl) return;
         this.style.setProperty("--queue-expanded-height", `${this.queueEl.offsetHeight}px`);
+        this.syncBackdropHeight();
         syncScrollFade(this.queueEl, true);
       });
       this.virtualScrollTarget = null;

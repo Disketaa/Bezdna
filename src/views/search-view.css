@@ -20,7 +20,13 @@ search-view[hidden],
 
 .settings-search {
   left: calc(var(--sidebar-width) + (100% - var(--sidebar-width)) / 2);
-  width: calc(min(var(--content-width), 100% - var(--sidebar-width) - var(--space-5) + var(--scrollbar-size)) - var(--space-5) - var(--scrollbar-size));
+  width: calc(
+    min(
+        var(--content-width),
+        100% - var(--sidebar-width) - var(--space-5) + var(--scrollbar-size)
+      ) -
+      var(--space-5) - var(--scrollbar-size)
+  );
 }
 
 .search-view {
