@@ -13,9 +13,9 @@ use crate::error::AppError;
 use crate::http_pool::HttpPool;
 use crate::recommendations::cache::{parse_cache_control_ttl, ResponseCache};
 use crate::recommendations::types::{
-    LbRadioMode, ProviderArtistRadioItem, ProviderArtistSim, ProviderGenreMeta, ProviderPopularity,
-    ProviderRecordingMeta, ProviderRecordingSim, ProviderTagRecording, ProviderTagSim,
-    RecommendationProvider, recording_identity_matches,
+    recording_identity_matches, LbRadioMode, ProviderArtistRadioItem, ProviderArtistSim,
+    ProviderGenreMeta, ProviderPopularity, ProviderRecordingMeta, ProviderRecordingSim,
+    ProviderTagRecording, ProviderTagSim, RecommendationProvider,
 };
 
 const USER_AGENT: &str = concat!(
@@ -1034,9 +1034,9 @@ impl RecommendationProvider for ListenBrainzClient {
                     .search_mb_recordings(artist, title, "5", cancel)
                     .await?;
                 let Some(rec) = parsed.recordings.into_iter().find(|r| {
-                    recording_artist_name(r)
-                        .is_some_and(|name| recording_identity_matches(artist, title, name, &r.title))
-                        && tags_have_compatible_duration(duration_ms, r.length)
+                    recording_artist_name(r).is_some_and(|name| {
+                        recording_identity_matches(artist, title, name, &r.title)
+                    }) && tags_have_compatible_duration(duration_ms, r.length)
                 }) else {
                     return Ok(None);
                 };
@@ -1158,9 +1158,14 @@ fn extract_mb_genres_and_tags(val: &Value) -> Vec<String> {
 }
 
 fn tags_have_compatible_duration(expected: Option<u64>, actual: Option<u64>) -> bool {
-    match (expected.filter(|&duration| duration > 0), actual.filter(|&duration| duration > 0)) {
+    match (
+        expected.filter(|&duration| duration > 0),
+        actual.filter(|&duration| duration > 0),
+    ) {
         (Some(_), None) => false,
-        (expected, actual) => crate::recommendations::matching::durations_compatible(expected, actual),
+        (expected, actual) => {
+            crate::recommendations::matching::durations_compatible(expected, actual)
+        }
     }
 }
 
@@ -1502,12 +1507,12 @@ mod tests {
             (
                 200,
                 "".to_string(),
-                r#"{"recordings":[{"id":"rec-1","title":"Track 1","artist-credit":[{"name":"Artist 1"}]}]}"#.to_string(),
+                r#"{"recordings":[{"id":"rec-1","title":"Track 1","length":192000,"artist-credit":[{"name":"Artist 1"}]}]}"#.to_string(),
             ),
             (
                 200,
                 "".to_string(),
-                r#"{"id":"rec-1","genres":[],"tags":[],"artist-credit":[{"artist":{"id":"art-1","name":"Artist 1"}}]}"#.to_string(),
+                r#"{"id":"rec-1","title":"Track 1","length":192000,"genres":[],"tags":[],"artist-credit":[{"name":"Artist 1","artist":{"id":"art-1","name":"Artist 1"}}]}"#.to_string(),
             ),
             (
                 200,
@@ -1517,12 +1522,12 @@ mod tests {
             (
                 200,
                 "".to_string(),
-                r#"{"recordings":[{"id":"rec-2","title":"Track 2","artist-credit":[{"name":"Artist 2"}]}]}"#.to_string(),
+                r#"{"recordings":[{"id":"rec-2","title":"Track 2","length":192000,"artist-credit":[{"name":"Artist 2"}]}]}"#.to_string(),
             ),
             (
                 200,
                 "".to_string(),
-                r#"{"id":"rec-2","genres":[{"name":"breakcore"}],"tags":[]}"#.to_string(),
+                r#"{"id":"rec-2","title":"Track 2","length":192000,"genres":[{"name":"breakcore"}],"tags":[],"artist-credit":[{"name":"Artist 2","artist":{"id":"art-2","name":"Artist 2"}}]}"#.to_string(),
             ),
         ]);
 
@@ -1538,7 +1543,7 @@ mod tests {
 
         let meta1 = pool
             .runtime()
-            .block_on(client.genre_metadata("Artist 1", "Track 1", None, &cancel))
+            .block_on(client.genre_metadata("Artist 1", "Track 1", Some(192_000), &cancel))
             .unwrap()
             .unwrap();
         assert_eq!(meta1.source, "musicbrainz_artist");
@@ -1549,7 +1554,7 @@ mod tests {
 
         let meta2 = pool
             .runtime()
-            .block_on(client.genre_metadata("Artist 2", "Track 2", None, &cancel))
+            .block_on(client.genre_metadata("Artist 2", "Track 2", Some(192_000), &cancel))
             .unwrap()
             .unwrap();
         assert_eq!(meta2.tags, vec!["breakcore".to_string()]);
@@ -1580,6 +1585,72 @@ mod tests {
             assert_eq!(result.tags, vec!["trip hop"]);
             assert_eq!(result.source, "listenbrainz_release_group");
         }
+    }
+
+    #[test]
+    fn genre_metadata_rejects_duration_mismatch_on_name_fallback() {
+        let url = spawn_mock_server(vec![
+            (
+                200,
+                "".into(),
+                r#"{"recording_mbid":"rec-1","artist_credit_name":"Artist","recording_name":"Track","recording_length":192000,"metadata":{"tag":{"recording":[{"count":9,"tag":"breakcore"}]}}}"#.into(),
+            ),
+            (
+                200,
+                "".into(),
+                r#"{"id":"rec-1","title":"Track","length":192000,"genres":[{"name":"breakcore"}],"tags":[],"artist-credit":[{"name":"Artist","artist":{"id":"artist-1","name":"Artist"}}]}"#.into(),
+            ),
+        ]);
+        let db = Database::open_in_memory().unwrap();
+        let pool = HttpPool::new().unwrap();
+        let client = ListenBrainzClient::new(
+            &pool,
+            ListenBrainzConfig {
+                api_url: url.clone(),
+                musicbrainz_url: url,
+                ..Default::default()
+            },
+            Some("test-token".into()),
+            ResponseCache::new(db, 3600),
+        );
+        let cancel = Arc::new(AtomicBool::new(false));
+
+        let result = pool
+            .runtime()
+            .block_on(client.genre_metadata("Artist", "Track", Some(109_000), &cancel))
+            .unwrap();
+        assert!(result.is_none());
+    }
+
+    #[test]
+    fn genre_metadata_rejects_identity_mismatch_without_mbid() {
+        let url = spawn_mock_server(vec![
+            (
+                200,
+                "".into(),
+                r#"{"recording_mbid":"rec-wrong","artist_credit_name":"Other Artist","recording_name":"Track","metadata":{"tag":{"recording":[{"count":9,"tag":"breakcore"}]}}}"#.into(),
+            ),
+            (200, "".into(), r#"{"recordings":[]}"#.into()),
+        ]);
+        let db = Database::open_in_memory().unwrap();
+        let pool = HttpPool::new().unwrap();
+        let client = ListenBrainzClient::new(
+            &pool,
+            ListenBrainzConfig {
+                api_url: url.clone(),
+                musicbrainz_url: url,
+                ..Default::default()
+            },
+            Some("test-token".into()),
+            ResponseCache::new(db, 3600),
+        );
+        let cancel = Arc::new(AtomicBool::new(false));
+
+        let result = pool
+            .runtime()
+            .block_on(client.genre_metadata("Artist", "Track", Some(192_000), &cancel))
+            .unwrap();
+        assert!(result.is_none());
     }
 
     #[test]

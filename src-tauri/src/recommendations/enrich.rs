@@ -63,25 +63,11 @@ impl GenreEnricher {
         artist: &str,
         title: &str,
         duration_ms: Option<u64>,
-        existing_source: Option<&str>,
-        existing_genres: &[String],
-        existing_tags: &[String],
         recording_mbid: Option<&str>,
     ) -> Option<ResolvedGenre> {
+        let recording_mbid = recording_mbid.filter(|id| !id.trim().is_empty());
         let key = cache_key(provider, artist, title, duration_ms, recording_mbid);
-        self.get_cached(&key).or_else(|| {
-            let recording_mbid = recording_mbid?;
-            let legacy_key = legacy_cache_key(
-                artist,
-                title,
-                duration_ms,
-                existing_source,
-                existing_genres,
-                existing_tags,
-                recording_mbid,
-            )?;
-            self.get_cached(&legacy_key)
-        })
+        self.get_cached(&key)
     }
 
     /// Resolve genre metadata for a track. Never blocks playback: callers should
@@ -102,18 +88,12 @@ impl GenreEnricher {
         if artist.trim().is_empty() || title.trim().is_empty() {
             return ResolvedGenre::unknown(existing_tags.to_vec());
         }
+        let recording_mbid = recording_mbid.filter(|id| !id.trim().is_empty());
         let key = cache_key(provider.name(), artist, title, duration_ms, recording_mbid);
 
-        if let Some(cached) = self.cached(
-            provider.name(),
-            artist,
-            title,
-            duration_ms,
-            existing_source,
-            existing_genres,
-            existing_tags,
-            recording_mbid,
-        ) {
+        if let Some(cached) =
+            self.cached(provider.name(), artist, title, duration_ms, recording_mbid)
+        {
             return cached;
         }
 
@@ -129,16 +109,9 @@ impl GenreEnricher {
         };
         let _permit = inflight_guard.lock.lock().await;
 
-        if let Some(cached) = self.cached(
-            provider.name(),
-            artist,
-            title,
-            duration_ms,
-            existing_source,
-            existing_genres,
-            existing_tags,
-            recording_mbid,
-        ) {
+        if let Some(cached) =
+            self.cached(provider.name(), artist, title, duration_ms, recording_mbid)
+        {
             return cached;
         }
 
@@ -223,11 +196,13 @@ impl GenreEnricher {
             }
         }
 
-        if provider_meta
-            .as_ref()
-            .map_or(true, |meta| normalize_genres(meta.1.iter().cloned()).is_empty())
-        {
-            match provider.genre_metadata(artist, title, duration_ms, cancel).await {
+        if provider_meta.as_ref().map_or(true, |meta| {
+            normalize_genres(meta.1.iter().cloned()).is_empty()
+        }) {
+            match provider
+                .genre_metadata(artist, title, duration_ms, cancel)
+                .await
+            {
                 Ok(meta) => {
                     lookup_succeeded = true;
                     provider_meta = meta
@@ -399,42 +374,29 @@ fn cache_key(
     duration_ms: Option<u64>,
     recording_mbid: Option<&str>,
 ) -> String {
+    let normalized_artist = crate::recommendations::types::normalize_artist(artist);
+    let normalized_title = crate::recommendations::types::normalize_title(title);
     format!(
         "{CACHE_VERSION}:{}",
-        serde_json::json!([provider, artist, title, duration_ms, recording_mbid])
+        serde_json::json!([
+            provider,
+            normalized_artist,
+            normalized_title,
+            duration_ms,
+            recording_mbid
+        ])
     )
 }
 
-fn legacy_cache_key(
-    artist: &str,
-    title: &str,
-    duration_ms: Option<u64>,
-    existing_source: Option<&str>,
-    existing_genres: &[String],
-    existing_tags: &[String],
-    recording_mbid: &str,
-) -> Option<String> {
-    if recording_mbid.trim().is_empty() {
-        return None;
-    }
-    Some(format!(
-        "genre-v4:{}",
-        serde_json::json!([
-            artist,
-            title,
-            duration_ms,
-            existing_source,
-            recording_mbid,
-            existing_genres,
-            existing_tags
-        ])
-    ))
-}
-
 fn duration_is_verified(expected: Option<u64>, actual: Option<u64>) -> bool {
-    match (expected.filter(|&duration| duration > 0), actual.filter(|&duration| duration > 0)) {
+    match (
+        expected.filter(|&duration| duration > 0),
+        actual.filter(|&duration| duration > 0),
+    ) {
         (Some(_), None) => false,
-        (expected, actual) => crate::recommendations::matching::durations_compatible(expected, actual),
+        (expected, actual) => {
+            crate::recommendations::matching::durations_compatible(expected, actual)
+        }
     }
 }
 
@@ -684,6 +646,44 @@ mod tests {
                 .await;
             assert_eq!(r2.genres, r.genres);
             assert!(enricher.inflight.lock().unwrap().is_empty());
+        });
+    }
+
+    #[test]
+    fn resolves_and_caches_genres_without_an_input_mbid() {
+        let pool = HttpPool::new().unwrap();
+        pool.runtime().block_on(async {
+            let db = Database::open_in_memory().unwrap();
+            let enricher = GenreEnricher::new(db);
+            let provider = StubProvider {
+                meta: Some(meta(&["breakcore"])),
+                fail: false,
+            };
+            let cancel = Arc::new(AtomicBool::new(false));
+
+            let resolved = enricher
+                .resolve(
+                    &provider,
+                    "C418",
+                    "Sweden",
+                    Some(192_000),
+                    None,
+                    &[],
+                    &[],
+                    None,
+                    &cancel,
+                )
+                .await;
+
+            assert_eq!(resolved.genres, vec!["Breakcore"]);
+            assert_eq!(resolved.recording_mbid.as_deref(), Some("mbid-1"));
+            assert_eq!(
+                enricher
+                    .cached(provider.name(), "C418", "Sweden", Some(192_000), None,)
+                    .unwrap()
+                    .genres,
+                vec!["Breakcore"]
+            );
         });
     }
 

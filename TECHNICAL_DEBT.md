@@ -27,12 +27,13 @@
 - Proxy settings were deliberately removed by the user. Do not restore them as
   a regression fix; deployments requiring an application-specific proxy no
   longer have the former `sources.proxy` / `BEZDNA_PROXY` configuration.
-+- ListenBrainz identity matching for typical Yandex tracks without a recording
-+  MBID remains disabled: name-based lookup cannot reliably distinguish versions
-+  (e.g. S3RL 192 s vs 109 s), so its tags are not treated as track-specific.
-+  Only confirmed recording MBID with matching artist/title/duration is accepted.
-+  Vinyl genre prefetch for Wave tracks therefore falls back to source genre
-+  until an MBID-backed ListenBrainz result is available.
+- ListenBrainz genre enrichment now falls back to metadata lookup without an
+  input MBID, accepting tags only after normalized artist/title/version and
+  available duration checks. Cached metadata is applied before Wave ranking;
+  network enrichment is limited to the highest-ranked candidates and the
+  remaining refill request budget. The current-track lookup retains its
+  1.5-second debounce to avoid requests for transient tracks during rapid skips.
+  Stage 10 still needs to validate these paths with the full tests and playback.
 ## Stage 10 status
 
 Stage 10 is technically passed but awaits user validation. Automated checks:

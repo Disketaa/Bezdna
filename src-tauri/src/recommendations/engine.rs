@@ -1293,8 +1293,7 @@ impl RecommendationEngine {
                 &cancel,
             )
             .await;
-        if !resolved.genres.is_empty()
-            && genre_source.as_deref() != Some(resolved.source.as_str())
+        if !resolved.genres.is_empty() && genre_source.as_deref() != Some(resolved.source.as_str())
         {
             self.wave.apply_enrichment(
                 &crate::recommendations::wave::EnrichmentContext {

@@ -361,9 +361,7 @@ impl WaveController {
         }
     }
 
-    fn genre_services(
-        &self,
-    ) -> Option<(GenreEnricher, Arc<dyn RecommendationProvider>)> {
+    fn genre_services(&self) -> Option<(GenreEnricher, Arc<dyn RecommendationProvider>)> {
         let enricher = self.genre_enricher.read().ok()?.clone();
         let provider = self.genre_provider.read().ok()?.clone()?;
         Some((enricher, provider))
@@ -384,9 +382,6 @@ impl WaveController {
             &track.artist,
             &track.title,
             track.duration_ms,
-            seed.genre_source.as_deref(),
-            &seed.genres,
-            &track.tags,
             track.recording_mbid.as_deref(),
         ) else {
             return;
@@ -1014,9 +1009,6 @@ impl WaveController {
                 item.track.primary_artist_name(),
                 &item.track.title,
                 item.track.duration_ms,
-                item.track.genre_source.as_deref(),
-                &item.track.genres,
-                &item.track.tags,
                 None,
             ) {
                 cached_keys.insert(key);
