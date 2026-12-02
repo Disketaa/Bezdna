@@ -151,7 +151,7 @@ impl GenreScorer {
         for candidate in candidate_genres {
             for (target, _) in target_genres {
                 let pair = classify_pair(candidate, target);
-                if best.is_none_or(|current| self.score_for(pair) > self.score_for(current)) {
+                if best.map_or(true, |current| self.score_for(pair) > self.score_for(current)) {
                     best = Some(pair);
                 }
             }

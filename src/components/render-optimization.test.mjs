@@ -45,7 +45,12 @@ test("gradient fills cover each radius while keeping screen composition", async 
 test("progress skips redundant text and frames but repaints duration changes", async () => {
   globalThis.HTMLElement = class {};
   globalThis.customElements = { get: () => true };
-  globalThis.document = { hidden: false, createElement: () => ({ innerHTML: "" }) };
+  globalThis.document = {
+    hidden: false, createElement: () => ({ innerHTML: "", setAttribute() {} }),
+    body: { append() {} }, documentElement: {}, addEventListener() {},
+  };
+  globalThis.window = { addEventListener() {} };
+  globalThis.MutationObserver = class { observe() {} disconnect() {} };
   let frames = [];
   globalThis.requestAnimationFrame = (callback) => { frames.push(callback); return frames.length; };
   const { TrackProgress } = await loadComponent("src/components/track-progress.ts");

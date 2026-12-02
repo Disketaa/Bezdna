@@ -21,6 +21,8 @@ use crate::recommendations::ranking::scoring::{
 };
 
 pub struct BezdnaRankingEngine {
+    #[cfg(test)]
+    pub(crate) ranked_candidates: std::sync::atomic::AtomicUsize,
     config: RankingV2Config,
     session_scorer: SessionScorer,
     short_term_scorer: ShortTermScorer,
@@ -33,6 +35,8 @@ impl BezdnaRankingEngine {
     pub fn new(config: RankingV2Config) -> Self {
         let genre_scorer = GenreScorer::new(config.genre_match_scores.clone());
         Self {
+            #[cfg(test)]
+            ranked_candidates: std::sync::atomic::AtomicUsize::new(0),
             config,
             session_scorer: SessionScorer,
             short_term_scorer: ShortTermScorer,
@@ -71,6 +75,9 @@ impl BezdnaRankingEngine {
         snap: &UserTasteSnapshot,
         ctx: &RankingContext,
     ) -> Vec<RankedPoolItem> {
+        #[cfg(test)]
+        self.ranked_candidates
+            .fetch_add(pool.items.len(), std::sync::atomic::Ordering::Relaxed);
         let mut enriched_ctx = ctx.clone();
         if enriched_ctx.source_list_sizes.is_empty() {
             let mut counts: HashMap<String, usize> = HashMap::new();

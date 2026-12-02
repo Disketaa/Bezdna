@@ -4,7 +4,7 @@ import { initRevealOutline } from "./reveal.ts";
 
 test("reveal avoids redundant opacity writes but remeasures current geometry", () => {
   const oldGlobals = Object.fromEntries(
-    ["window", "document", "requestAnimationFrame", "cancelAnimationFrame"].map((key) => [key, globalThis[key]]),
+    ["window", "document", "MutationObserver", "requestAnimationFrame", "cancelAnimationFrame"].map((key) => [key, globalThis[key]]),
   );
   const listeners = new Map();
   const eventTarget = {
@@ -14,7 +14,15 @@ test("reveal avoids redundant opacity writes but remeasures current geometry", (
   let frame;
   let targets = [];
   globalThis.window = eventTarget;
-  globalThis.document = { ...eventTarget, querySelectorAll: () => targets };
+  globalThis.document = { ...eventTarget, documentElement: { hasAttribute: () => false }, querySelectorAll: () => targets };
+  let disconnected = false;
+  globalThis.MutationObserver = class {
+    observe(target, options) {
+      assert.equal(target, document.documentElement);
+      assert.deepEqual(options, { attributes: true, attributeFilter: ["data-no-reveal"] });
+    }
+    disconnect() { disconnected = true; }
+  };
   globalThis.requestAnimationFrame = (callback) => { frame = callback; return 1; };
   globalThis.cancelAnimationFrame = () => { frame = undefined; };
 
@@ -70,6 +78,7 @@ test("reveal avoids redundant opacity writes but remeasures current geometry", (
     assert.equal(first.style.getPropertyValue("--reveal-opacity"), "0");
     assert.equal(second.style.getPropertyValue("--reveal-opacity"), "0");
     cleanup();
+    assert.equal(disconnected, true);
     assert.equal(listeners.size, 0);
   } finally {
     for (const [key, value] of Object.entries(oldGlobals)) {

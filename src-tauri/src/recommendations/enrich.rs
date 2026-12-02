@@ -1,10 +1,9 @@
 //! Asynchronous per-track genre resolution with SQLite caching.
 //!
 //! Playback must never wait on genre metadata. The enricher resolves genres
-//! from (in priority order) existing source metadata, ListenBrainz recording
-//! tags, and MusicBrainz recording/release/artist genres. Results — including
-//! unsuccessful lookups — are cached in SQLite, and concurrent requests for the
-//! same track are de-duplicated so a track is only looked up once at a time.
+//! from existing source metadata and, when a recording MBID is available,
+//! provider recording tags. Results, including unsuccessful lookups, are cached
+//! in SQLite and concurrent requests for the same inputs are de-duplicated.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -14,7 +13,7 @@ use tokio::sync::Mutex as AsyncMutex;
 
 use crate::db::{now_epoch, Database};
 use crate::genre::normalize_genres;
-use crate::recommendations::types::{canonical_track_key, RecommendationProvider};
+use crate::recommendations::types::RecommendationProvider;
 
 const POSITIVE_TTL_SECS: i64 = 60 * 60 * 24 * 30; // 30 days
 const NEGATIVE_TTL_SECS: i64 = 60 * 60 * 12; // 12 hours
@@ -65,15 +64,32 @@ impl GenreEnricher {
         provider: &dyn RecommendationProvider,
         artist: &str,
         title: &str,
+        duration_ms: Option<u64>,
+        existing_source: Option<&str>,
         existing_genres: &[String],
         existing_tags: &[String],
         recording_mbid: Option<&str>,
         cancel: &Arc<std::sync::atomic::AtomicBool>,
     ) -> ResolvedGenre {
-        let key = canonical_track_key(artist, title);
-        if key.is_empty() {
+        if artist.trim().is_empty() || title.trim().is_empty() {
             return ResolvedGenre::unknown(existing_tags.to_vec());
         }
+        if recording_mbid.is_none_or(|id| id.trim().is_empty()) {
+            return self.fallback(existing_genres, existing_tags, existing_source, None);
+        }
+        // Include source inputs and full version text; old name-only cache entries are unsafe.
+        let key = format!(
+            "genre-v4:{}",
+            serde_json::json!([
+                artist,
+                title,
+                duration_ms,
+                existing_source,
+                recording_mbid,
+                existing_genres,
+                existing_tags
+            ])
+        );
 
         if let Some(cached) = self.get_cached(&key) {
             return cached;
@@ -82,7 +98,12 @@ impl GenreEnricher {
         // De-duplicate concurrent lookups for the same track: the second caller
         // waits on the per-key lock, then re-reads the cache the first filled.
         let Some(inflight_guard) = InflightGuard::acquire(&self.inflight, &key) else {
-            return self.fallback(existing_genres, existing_tags, recording_mbid);
+            return self.fallback(
+                existing_genres,
+                existing_tags,
+                existing_source,
+                recording_mbid,
+            );
         };
         let _permit = inflight_guard.lock.lock().await;
 
@@ -95,6 +116,8 @@ impl GenreEnricher {
                 provider,
                 artist,
                 title,
+                duration_ms,
+                existing_source,
                 existing_genres,
                 existing_tags,
                 recording_mbid,
@@ -114,48 +137,63 @@ impl GenreEnricher {
         provider: &dyn RecommendationProvider,
         artist: &str,
         title: &str,
+        duration_ms: Option<u64>,
+        existing_source: Option<&str>,
         existing_genres: &[String],
         existing_tags: &[String],
         recording_mbid: Option<&str>,
         cancel: &Arc<std::sync::atomic::AtomicBool>,
     ) -> (ResolvedGenre, bool) {
         // Start from existing source metadata (e.g. SoundCloud genre/tag_list).
-        let base_genres =
-            normalize_genres(existing_genres.iter().chain(existing_tags.iter()).cloned());
+        let base_genres = normalize_genres(existing_genres.iter().cloned());
         let mut genres = base_genres;
         let mut source = if genres.is_empty() {
             crate::sources::Track::UNKNOWN_GENRE_SOURCE.to_string()
         } else {
-            "soundcloud".to_string()
+            existing_source.unwrap_or("unknown").to_string()
         };
-        let mut confidence = if genres.is_empty() { None } else { Some(0.5) };
+        let mut confidence = None;
         let mut resolved_mbid = recording_mbid.map(str::to_string);
         let mut tags = existing_tags.to_vec();
         let mut lookup_succeeded = false;
 
-        match provider.genre_metadata(artist, title, cancel).await {
-            Ok(Some(meta)) => {
+        let lookup = if let Some(mbid) = recording_mbid.filter(|id| !id.trim().is_empty()) {
+            provider
+                .recording_metadata_batch(&[mbid.to_string()], cancel)
+                .await
+        } else {
+            Ok(Vec::new())
+        };
+        match lookup {
+            Ok(rows) => {
                 lookup_succeeded = true;
-                let normalized = normalize_genres(meta.tags.iter().cloned());
-                if !normalized.is_empty() {
-                    // Recording-level metadata outranks uploader tags.
-                    genres = normalized;
-                    source = meta.source.to_string();
-                    confidence = Some(if meta.source == "listenbrainz" {
-                        0.8
-                    } else {
-                        0.7
-                    });
+                if let Some(meta) = rows
+                    .into_iter()
+                    .find(|row| row.recording_mbid.as_deref() == recording_mbid)
+                {
+                    if !crate::recommendations::matching::durations_compatible(
+                        duration_ms,
+                        meta.duration_ms,
+                    ) {
+                        return (
+                            self.fallback(existing_genres, existing_tags, existing_source, None),
+                            true,
+                        );
+                    }
+                    let normalized = normalize_genres(meta.tags.iter().cloned());
+                    if !normalized.is_empty() {
+                        // Recording-level metadata outranks uploader tags.
+                        genres = normalized;
+                        source = provider.name().to_string();
+                        confidence = Some(0.8);
+                    }
+                    if resolved_mbid.is_none() {
+                        resolved_mbid = meta.recording_mbid;
+                    }
+                    if tags.is_empty() {
+                        tags = meta.tags;
+                    }
                 }
-                if resolved_mbid.is_none() {
-                    resolved_mbid = meta.recording_mbid;
-                }
-                if tags.is_empty() {
-                    tags = meta.tags;
-                }
-            }
-            Ok(None) => {
-                lookup_succeeded = true;
             }
             Err(err) => {
                 tracing::debug!(error = %err, artist, title, "genre metadata lookup failed");
@@ -174,7 +212,7 @@ impl GenreEnricher {
                 confidence,
                 recording_mbid: resolved_mbid,
             },
-            true,
+            lookup_succeeded,
         )
     }
 
@@ -182,17 +220,18 @@ impl GenreEnricher {
         &self,
         existing_genres: &[String],
         existing_tags: &[String],
+        existing_source: Option<&str>,
         recording_mbid: Option<&str>,
     ) -> ResolvedGenre {
-        let genres = normalize_genres(existing_genres.iter().chain(existing_tags.iter()).cloned());
+        let genres = normalize_genres(existing_genres.iter().cloned());
         if genres.is_empty() {
             return ResolvedGenre::unknown(existing_tags.to_vec());
         }
         ResolvedGenre {
             genres,
             tags: existing_tags.to_vec(),
-            source: "soundcloud".to_string(),
-            confidence: Some(0.5),
+            source: existing_source.unwrap_or("unknown").to_string(),
+            confidence: None,
             recording_mbid: recording_mbid.map(str::to_string),
         }
     }
@@ -401,7 +440,25 @@ mod tests {
             _r: &[String],
             _x: &Arc<AtomicBool>,
         ) -> Result<Vec<ProviderRecordingMeta>, crate::error::AppError> {
-            Ok(Vec::new())
+            if self.fail {
+                return Err(crate::error::AppError::Other("unavailable".into()));
+            }
+            Ok(self
+                .meta
+                .iter()
+                .map(|m| ProviderRecordingMeta {
+                    recording_mbid: m.recording_mbid.clone(),
+                    artist_mbid: None,
+                    artist: "C418".into(),
+                    title: "Sweden".into(),
+                    duration_ms: Some(192_000),
+                    release_year: None,
+                    tags: m.tags.clone(),
+                    total_listen_count: None,
+                    total_user_count: None,
+                    catalog_rank: None,
+                })
+                .collect())
         }
         async fn recording_popularity_batch(
             &self,
@@ -481,14 +538,34 @@ mod tests {
             let cancel = Arc::new(AtomicBool::new(false));
 
             let r = enricher
-                .resolve(&provider, "C418", "Sweden", &[], &[], None, &cancel)
+                .resolve(
+                    &provider,
+                    "C418",
+                    "Sweden",
+                    Some(192_000),
+                    None,
+                    &[],
+                    &[],
+                    Some("mbid-1"),
+                    &cancel,
+                )
                 .await;
             assert_eq!(r.genres, vec!["Ambient".to_string(), "IDM".to_string()]);
-            assert_eq!(r.source, "musicbrainz");
+            assert_eq!(r.source, "stub");
 
             // Second call is served from cache (provider would still return same).
             let r2 = enricher
-                .resolve(&provider, "C418", "Sweden", &[], &[], None, &cancel)
+                .resolve(
+                    &provider,
+                    "C418",
+                    "Sweden",
+                    Some(192_000),
+                    None,
+                    &[],
+                    &[],
+                    Some("mbid-1"),
+                    &cancel,
+                )
                 .await;
             assert_eq!(r2.genres, r.genres);
             assert!(enricher.inflight.lock().unwrap().is_empty());
@@ -496,25 +573,170 @@ mod tests {
     }
 
     #[test]
-    fn unknown_genre_is_cached_negative() {
+    fn name_only_and_different_mbid_do_not_reuse_recording_tags() {
+        let pool = HttpPool::new().unwrap();
+        pool.runtime().block_on(async {
+            let enricher = GenreEnricher::new(Database::open_in_memory().unwrap());
+            let provider = StubProvider {
+                meta: Some(meta(&["ambient"])),
+                fail: false,
+            };
+            let cancel = Arc::new(AtomicBool::new(false));
+            let matched = enricher
+                .resolve(
+                    &provider,
+                    "C418",
+                    "Sweden",
+                    Some(192_000),
+                    None,
+                    &[],
+                    &[],
+                    Some("mbid-1"),
+                    &cancel,
+                )
+                .await;
+            assert!(!matched.genres.is_empty());
+            let other = enricher
+                .resolve(
+                    &provider,
+                    "C418",
+                    "Sweden",
+                    Some(192_000),
+                    None,
+                    &[],
+                    &[],
+                    Some("mbid-2"),
+                    &cancel,
+                )
+                .await;
+            assert!(other.genres.is_empty());
+            let unknown = enricher
+                .resolve(
+                    &provider,
+                    "C418",
+                    "Sweden",
+                    Some(192_000),
+                    None,
+                    &[],
+                    &[],
+                    None,
+                    &cancel,
+                )
+                .await;
+            assert!(unknown.genres.is_empty());
+        });
+    }
+
+    #[test]
+    fn duration_mismatch_rejects_mbid_tags_and_isolates_cache() {
+        let pool = HttpPool::new().unwrap();
+        pool.runtime().block_on(async {
+            let enricher = GenreEnricher::new(Database::open_in_memory().unwrap());
+            let provider = StubProvider {
+                meta: Some(meta(&["ambient"])),
+                fail: false,
+            };
+            let cancel = Arc::new(AtomicBool::new(false));
+            let resolve = |duration| {
+                enricher.resolve(
+                    &provider,
+                    "C418",
+                    "Sweden",
+                    Some(duration),
+                    None,
+                    &[],
+                    &[],
+                    Some("mbid-1"),
+                    &cancel,
+                )
+            };
+            assert_eq!(resolve(192_000).await.genres, vec!["Ambient"]);
+            let mismatch = resolve(109_000).await;
+            assert!(mismatch.genres.is_empty());
+            assert!(mismatch.tags.is_empty());
+            assert!(mismatch.recording_mbid.is_none());
+            assert_eq!(resolve(192_000).await.genres, vec!["Ambient"]);
+        });
+    }
+
+    #[test]
+    fn no_mbid_preserves_source_and_does_not_cache() {
         let pool = HttpPool::new().unwrap();
         pool.runtime().block_on(async {
             let db = Database::open_in_memory().unwrap();
             let enricher = GenreEnricher::new(db.clone());
             let provider = StubProvider {
                 meta: None,
-                fail: false,
+                fail: true,
             };
             let cancel = Arc::new(AtomicBool::new(false));
 
             let r = enricher
-                .resolve(&provider, "Unknown", "Track", &[], &[], None, &cancel)
+                .resolve(
+                    &provider,
+                    "Unknown",
+                    "Track",
+                    None,
+                    None,
+                    &[],
+                    &[],
+                    None,
+                    &cancel,
+                )
                 .await;
             assert!(r.genres.is_empty());
             assert_eq!(r.source, "unknown");
-            assert!(enricher
-                .get_cached(&canonical_track_key("Unknown", "Track"))
-                .is_some());
+            assert!(enricher.inflight.lock().unwrap().is_empty());
+            let genres = vec!["rock".to_string()];
+            let source = enricher
+                .resolve(
+                    &provider,
+                    "Artist",
+                    "Track",
+                    None,
+                    Some("yandex"),
+                    &genres,
+                    &[],
+                    None,
+                    &cancel,
+                )
+                .await;
+            assert_eq!(source.source, "yandex");
+            assert_eq!(source.genres, vec!["Rock"]);
+            let unknown_source = enricher
+                .resolve(
+                    &provider,
+                    "Artist",
+                    "Track",
+                    None,
+                    None,
+                    &genres,
+                    &[],
+                    None,
+                    &cancel,
+                )
+                .await;
+            assert_eq!(unknown_source.source, "unknown");
+            let failed = enricher
+                .resolve(
+                    &provider,
+                    "Artist",
+                    "Track",
+                    None,
+                    Some("yandex"),
+                    &genres,
+                    &[],
+                    Some("mbid-1"),
+                    &cancel,
+                )
+                .await;
+            assert_eq!(failed.source, "yandex");
+            let count: i64 = db
+                .with_conn(|conn| {
+                    Ok(conn.query_row("SELECT COUNT(*) FROM genre_cache", [], |row| row.get(0))?)
+                })
+                .unwrap();
+            assert_eq!(count, 0);
         });
     }
 
@@ -531,12 +753,32 @@ mod tests {
             let cancel = Arc::new(AtomicBool::new(false));
 
             let r = enricher
-                .resolve(&provider, "Dora", "Doradura", &[], &[], None, &cancel)
+                .resolve(
+                    &provider,
+                    "Dora",
+                    "Doradura",
+                    None,
+                    None,
+                    &[],
+                    &[],
+                    Some("mbid-1"),
+                    &cancel,
+                )
                 .await;
             assert!(r.genres.is_empty());
-            assert!(enricher
-                .get_cached(&canonical_track_key("Dora", "Doradura"))
-                .is_none());
+            let key = format!(
+                "genre-v4:{}",
+                serde_json::json!([
+                    "Dora",
+                    "Doradura",
+                    None::<u64>,
+                    None::<String>,
+                    Some("mbid-1"),
+                    Vec::<String>::new(),
+                    Vec::<String>::new()
+                ])
+            );
+            assert!(enricher.get_cached(&key).is_none());
         });
     }
 

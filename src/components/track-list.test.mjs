@@ -58,6 +58,7 @@ class Row extends Element {
 globalThis.HTMLElement = Element;
 globalThis.customElements = { get: () => true };
 globalThis.document = {
+  documentElement: {},
   createElement: (name) => name === "template" ? { innerHTML: "" } : new Row(),
 };
 globalThis.window = { matchMedia: () => ({ matches: false }) };
@@ -65,7 +66,7 @@ globalThis.window = { matchMedia: () => ({ matches: false }) };
 async function load(path) {
   const result = await build({
     entryPoints: [path], bundle: true, write: false, format: "esm", platform: "node",
-    loader: { ".css": "empty" },
+    loader: { ".css": "empty", ".svg": "dataurl" },
   });
   return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}`);
 }

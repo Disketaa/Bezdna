@@ -4,21 +4,25 @@ import { build } from "esbuild";
 
 globalThis.HTMLElement = class {};
 globalThis.customElements = { get: () => true };
-globalThis.document = { createElement: () => ({ innerHTML: "" }) };
-globalThis.localStorage = { getItem: () => null };
+globalThis.document = { documentElement: {}, createElement: () => ({ innerHTML: "" }) };
+globalThis.localStorage = { getItem: () => "ru" };
 
 const result = await build({
   entryPoints: ["src/views/search-view.ts"], bundle: true, write: false, format: "esm", platform: "node",
   plugins: [{
     name: "stub-imports",
     setup(build) {
-      build.onResolve({ filter: /^\.\.\/|^\.\/search-view\.css$/ }, (args) => ({ path: args.path, namespace: "stub" }));
+      build.onResolve({ filter: /^\.\.\/|^\.\/search-view\.css$/ }, (args) => {
+        if (args.path === "../core/i18n" || args.importer.endsWith("i18n.ts")) return;
+        return { path: args.path, namespace: "stub" };
+      });
       build.onLoad({ filter: /.*/, namespace: "stub" }, ({ path }) => ({
         contents: path.includes("component") && path.endsWith("/component")
           ? "export class Component extends HTMLElement {}"
           : path.includes("ipc") ? "export const player = {}; export const listenSearch = () => {};"
           : path.includes("cover") ? "export const getCachedAvatarUrl = () => Promise.resolve(null);"
           : path.includes("peaks-envelope") ? "export class GlowEnvelopeLoop { setPlaying() {} setPeaks() {} stop() {} emit() {} } export const applyAmbientGlow = () => {};"
+          : path.includes("scroll-fade") ? "export const syncScrollFade = () => {};"
           : "export default '';",
         loader: "js",
       }));

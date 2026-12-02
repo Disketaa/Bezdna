@@ -12,7 +12,7 @@ pub mod persistence;
 pub mod timescale;
 pub mod volume_feedback;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
@@ -57,6 +57,7 @@ pub struct ListeningIntelligenceEngine {
     total_meaningful_events: u64,
     favorites_seed: Option<YandexFavoritesSeed>,
     events: Vec<RichListeningEvent>,
+    journal_sizes: Option<(usize, VecDeque<usize>)>,
     journal_complete: bool,
     seen_events: HashSet<String>,
     persistence_enabled: bool,
@@ -80,6 +81,7 @@ impl ListeningIntelligenceEngine {
             total_meaningful_events: 0,
             favorites_seed: None,
             events: Vec::new(),
+            journal_sizes: Some((2, VecDeque::new())),
             journal_complete: true,
             seen_events: HashSet::new(),
             persistence_enabled: true,
@@ -91,6 +93,7 @@ impl ListeningIntelligenceEngine {
         let mut events = snap.events.unwrap_or_default();
         let mut journal_complete = snap.journal_complete;
         Self::trim_journal(&mut events, &mut journal_complete);
+        let journal_sizes = Self::journal_sizes(&events);
         let mut seen_events = HashSet::new();
         for event in &events {
             seen_events.insert(Self::dedup_key(event));
@@ -114,6 +117,7 @@ impl ListeningIntelligenceEngine {
             total_meaningful_events: snap.total_meaningful_events,
             favorites_seed: snap.favorites_seed,
             events,
+            journal_sizes,
             journal_complete,
             seen_events,
             persistence_enabled: true,
@@ -166,6 +170,49 @@ impl ListeningIntelligenceEngine {
         changed
     }
 
+    fn journal_sizes(events: &[RichListeningEvent]) -> Option<(usize, VecDeque<usize>)> {
+        let mut bytes = 2usize; // JSON array brackets
+        let mut sizes = VecDeque::with_capacity(events.len());
+        for event in events {
+            let size = serde_json::to_vec(event).ok()?.len();
+            bytes = bytes
+                .checked_add(size)?
+                .checked_add(usize::from(!sizes.is_empty()))?;
+            sizes.push_back(size);
+        }
+        Some((bytes, sizes))
+    }
+
+    fn append_journal(&mut self, event: RichListeningEvent) -> bool {
+        let size = serde_json::to_vec(&event).ok().map(|bytes| bytes.len());
+        let previous_len = self.events.len();
+        self.events.push(event);
+        if let (Some((bytes, sizes)), Some(size)) = (&mut self.journal_sizes, size) {
+            if let Some(total) = bytes
+                .checked_add(size)
+                .and_then(|total| total.checked_add(usize::from(previous_len != 0)))
+            {
+                *bytes = total;
+                sizes.push_back(size);
+                let mut changed = false;
+                while !self.events.is_empty()
+                    && (self.events.len() > JOURNAL_MAX_EVENTS || *bytes > JOURNAL_MAX_BYTES)
+                {
+                    self.events.remove(0);
+                    *bytes -= sizes.pop_front().expect("journal size invariant")
+                        + usize::from(!self.events.is_empty());
+                    self.journal_complete = false;
+                    changed = true;
+                }
+                return changed;
+            }
+        }
+        // Preserve the original trimming behavior on serialization/accounting errors.
+        let changed = Self::trim_journal(&mut self.events, &mut self.journal_complete);
+        self.journal_sizes = Self::journal_sizes(&self.events);
+        changed
+    }
+
     fn refresh_seen_events(&mut self) {
         self.seen_events.clear();
         for event in &self.events {
@@ -210,8 +257,7 @@ impl ListeningIntelligenceEngine {
         if let Some(key) = event_key {
             self.seen_events.insert(key);
         }
-        self.events.push(event.clone());
-        if Self::trim_journal(&mut self.events, &mut self.journal_complete) {
+        if self.append_journal(event.clone()) {
             self.refresh_seen_events();
         }
 
@@ -392,6 +438,16 @@ impl ListeningIntelligenceEngine {
     }
 
     pub fn snapshot(&self) -> UserTasteSnapshot {
+        self.snapshot_with_journal(true)
+    }
+
+    // Ranking and discovery do not use recovery journal entries. This snapshot
+    // is only for the in-memory simulation, never persistence or recovery.
+    pub(crate) fn simulation_snapshot(&self) -> UserTasteSnapshot {
+        self.snapshot_with_journal(false)
+    }
+
+    fn snapshot_with_journal(&self, include_journal: bool) -> UserTasteSnapshot {
         UserTasteSnapshot {
             model_version: PROFILE_MODEL_VERSION,
             cold_start_stage: self.cold_start_stage(),
@@ -403,7 +459,7 @@ impl ListeningIntelligenceEngine {
             total_meaningful_events: self.total_meaningful_events,
             favorites_seed: self.favorites_seed.clone(),
             liked_tracks: self.liked_tracks.clone(),
-            events: Some(self.events.clone()),
+            events: include_journal.then(|| self.events.clone()),
             journal_complete: self.journal_complete,
             journal_count: Some(self.events.len()),
         }
@@ -781,6 +837,142 @@ mod tests {
             loaded.artists().artists.values().next().unwrap().play_count,
             257
         );
+    }
+
+    #[test]
+    fn incremental_journal_matches_full_serialization_at_boundaries() {
+        let config = RecommendationEngineConfig::default();
+        let mut engine = ListeningIntelligenceEngine::new(config.clone());
+        let mut reference = Vec::new();
+        let mut complete = true;
+        let mut append = |engine: &mut ListeningIntelligenceEngine, event: RichListeningEvent| {
+            reference.push(event.clone());
+            let expected_changed =
+                ListeningIntelligenceEngine::trim_journal(&mut reference, &mut complete);
+            assert_eq!(engine.append_journal(event), expected_changed);
+            assert_eq!(engine.journal_complete, complete);
+            assert_eq!(
+                serde_json::to_vec(&engine.events).unwrap(),
+                serde_json::to_vec(&reference).unwrap()
+            );
+            assert_eq!(
+                engine.journal_sizes.as_ref().unwrap().0,
+                serde_json::to_vec(&reference).unwrap().len()
+            );
+        };
+
+        for i in 0..JOURNAL_MAX_EVENTS + 10 {
+            let mut event = make_event(
+                &format!("count-{i}"),
+                0,
+                ListeningEventKind::PlaybackEnd,
+                i as i64,
+                0.95,
+            );
+            event.track.title = "quote\" slash\\ newline\n \u{00e9}".into();
+            append(&mut engine, event);
+        }
+        engine = ListeningIntelligenceEngine::from_snapshot(config, engine.snapshot());
+        assert_eq!(
+            engine.journal_sizes.as_ref().unwrap().0,
+            serde_json::to_vec(&engine.events).unwrap().len()
+        );
+        append(
+            &mut engine,
+            make_event("restored", 0, ListeningEventKind::PlaybackEnd, 999, 0.95),
+        );
+        engine.journal_sizes = None; // Exercise the full-serialization fallback.
+        append(
+            &mut engine,
+            make_event("fallback", 0, ListeningEventKind::PlaybackEnd, 1000, 0.95),
+        );
+
+        // A single event whose JSON array is exactly at the byte limit must survive;
+        // one additional byte must remove it.
+        for extra in [0, 1] {
+            let mut engine =
+                ListeningIntelligenceEngine::new(RecommendationEngineConfig::default());
+            let mut event =
+                make_event("byte-boundary", 0, ListeningEventKind::PlaybackEnd, 0, 0.95);
+            event.track.title.clear();
+            let base = serde_json::to_vec(&vec![&event]).unwrap().len();
+            event.track.title = "x".repeat(JOURNAL_MAX_BYTES - base + extra);
+            assert_eq!(
+                serde_json::to_vec(&vec![&event]).unwrap().len(),
+                JOURNAL_MAX_BYTES + extra
+            );
+            let mut snapshot = engine.snapshot();
+            snapshot.events = Some(vec![event.clone()]);
+            let restored = ListeningIntelligenceEngine::from_snapshot(
+                RecommendationEngineConfig::default(),
+                snapshot,
+            );
+            let mut reference = vec![event.clone()];
+            let mut complete = true;
+            let expected = ListeningIntelligenceEngine::trim_journal(&mut reference, &mut complete);
+            assert_eq!(
+                serde_json::to_vec(&restored.events).unwrap(),
+                serde_json::to_vec(&reference).unwrap()
+            );
+            assert_eq!(restored.journal_complete, complete);
+            assert_eq!(
+                restored.journal_sizes.as_ref().unwrap().0,
+                serde_json::to_vec(&reference).unwrap().len()
+            );
+            assert_eq!(engine.append_journal(event), expected);
+            assert_eq!(
+                serde_json::to_vec(&engine.events).unwrap(),
+                serde_json::to_vec(&reference).unwrap()
+            );
+            assert_eq!(engine.journal_complete, complete);
+            assert_eq!(
+                engine.journal_sizes.as_ref().unwrap().0,
+                serde_json::to_vec(&reference).unwrap().len()
+            );
+        }
+    }
+
+    #[test]
+    fn incremental_journal_repeated_byte_trims_match_restored_legacy_journal() {
+        let config = RecommendationEngineConfig::default();
+        let make_large = |i: usize| {
+            let mut event = make_event(
+                &format!("large-{i}"),
+                0,
+                ListeningEventKind::PlaybackEnd,
+                i as i64,
+                0.95,
+            );
+            event.track.title = format!("{}\\\"\n{}", "\u{00e9}\u{1f3b5}".repeat(55_000), i);
+            event
+        };
+        let mut reference: Vec<_> = (0..5).map(make_large).collect();
+        let mut complete = true;
+        let mut snapshot = ListeningIntelligenceEngine::new(config.clone()).snapshot();
+        snapshot.events = Some(reference.clone());
+        ListeningIntelligenceEngine::trim_journal(&mut reference, &mut complete);
+        let mut engine = ListeningIntelligenceEngine::from_snapshot(config, snapshot);
+        for i in 5..12 {
+            let expected_bytes = serde_json::to_vec(&reference).unwrap();
+            assert_eq!(serde_json::to_vec(&engine.events).unwrap(), expected_bytes);
+            assert_eq!(
+                engine.journal_sizes.as_ref().unwrap().0,
+                expected_bytes.len()
+            );
+            assert_eq!(engine.journal_complete, complete);
+            let event = make_large(i);
+            reference.push(event.clone());
+            let changed = ListeningIntelligenceEngine::trim_journal(&mut reference, &mut complete);
+            assert!(changed, "each append must exercise byte-limit trimming");
+            assert_eq!(engine.append_journal(event), changed);
+        }
+        let expected_bytes = serde_json::to_vec(&reference).unwrap();
+        assert_eq!(serde_json::to_vec(&engine.events).unwrap(), expected_bytes);
+        assert_eq!(
+            engine.journal_sizes.as_ref().unwrap().0,
+            expected_bytes.len()
+        );
+        assert_eq!(engine.journal_complete, complete);
     }
 
     #[test]

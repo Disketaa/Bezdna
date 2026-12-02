@@ -161,7 +161,14 @@ impl ListenBrainzClient {
         title: &str,
         include_tags: bool,
         cancel: &Arc<AtomicBool>,
-    ) -> Option<(Option<String>, Option<String>, String, String, Vec<String>)> {
+    ) -> Option<(
+        Option<String>,
+        Option<String>,
+        String,
+        String,
+        Vec<String>,
+        &'static str,
+    )> {
         if !self.has_token() {
             return None;
         }
@@ -197,30 +204,50 @@ impl ListenBrainzClient {
         let resolved_artist = val
             .get("artist_credit_name")
             .and_then(|v| v.as_str())
-            .unwrap_or(artist)
+            .unwrap_or("")
             .to_string();
         let resolved_title = val
             .get("recording_name")
             .and_then(|v| v.as_str())
-            .unwrap_or(title)
+            .unwrap_or("")
             .to_string();
 
+        if !recording_identity_matches(artist, title, &resolved_artist, &resolved_title) {
+            return None;
+        }
+
         let mut tags = Vec::new();
+        let mut tag_source = "listenbrainz";
         if include_tags {
-            if let Some(tag_obj) = val.get("tag") {
-                for group in ["recording", "release_group", "artist"] {
-                    if let Some(arr) = tag_obj.get(group).and_then(|v| v.as_array()) {
-                        for t in arr {
-                            if let Some(name) = t.get("tag").and_then(|v| v.as_str()) {
-                                push_unique(&mut tags, name);
-                            }
-                        }
+            if let Some(block) = val
+                .get("metadata")
+                .and_then(|v| v.get("tag"))
+                .and_then(|v| serde_json::from_value::<MetaTagBlock>(v.clone()).ok())
+            {
+                for (group, source) in [
+                    (&block.recording, "listenbrainz"),
+                    (&block.release_group, "listenbrainz_release_group"),
+                    (&block.artist, "listenbrainz_artist"),
+                ] {
+                    for entry in group {
+                        push_unique(&mut tags, &entry.tag);
+                    }
+                    if !tags.is_empty() {
+                        tag_source = source;
+                        break;
                     }
                 }
             }
         }
 
-        Some((rec_mbid, artist_mbid, resolved_artist, resolved_title, tags))
+        Some((
+            rec_mbid,
+            artist_mbid,
+            resolved_artist,
+            resolved_title,
+            tags,
+            tag_source,
+        ))
     }
 
     async fn search_mb_recordings(
@@ -713,13 +740,7 @@ impl RecommendationProvider for ListenBrainzClient {
                         .map(|a| a.artist_mbid.clone())
                         .filter(|s| !s.is_empty());
                     let mut tags = Vec::new();
-                    for t in entry
-                        .tag
-                        .recording
-                        .iter()
-                        .chain(entry.tag.release_group.iter())
-                        .chain(entry.tag.artist.iter())
-                    {
+                    for t in entry.tag.recording.iter() {
                         let clean = t.tag.trim();
                         if !clean.is_empty()
                             && !tags.iter().any(|x: &String| x.eq_ignore_ascii_case(clean))
@@ -817,7 +838,7 @@ impl RecommendationProvider for ListenBrainzClient {
         cancel: &Arc<AtomicBool>,
     ) -> Result<Option<ProviderRecordingMeta>, AppError> {
         // Prefer ListenBrainz metadata/lookup when optional user token is available
-        if let Some((Some(rec_mbid), art_mbid, art, tit, _)) =
+        if let Some((Some(rec_mbid), art_mbid, art, tit, _, _)) =
             self.lookup_lb_metadata(artist, title, false, cancel).await
         {
             return Ok(Some(ProviderRecordingMeta {
@@ -838,7 +859,7 @@ impl RecommendationProvider for ListenBrainzClient {
         let parsed = self
             .search_mb_recordings(artist, title, "5", cancel)
             .await?;
-        Ok(parsed.recordings.into_iter().next().and_then(|r| {
+        Ok(parsed.recordings.into_iter().find_map(|r| {
             let ac = r.artist_credit.first();
             let art = ac
                 .map(|c| {
@@ -848,20 +869,21 @@ impl RecommendationProvider for ListenBrainzClient {
                         c.name.clone()
                     }
                 })
-                .unwrap_or_else(|| artist.to_string());
+                .unwrap_or_default();
             let art_mbid = ac.map(|c| c.artist.id.clone()).filter(|s| !s.is_empty());
-            (!r.id.is_empty() && !r.title.is_empty()).then_some(ProviderRecordingMeta {
-                recording_mbid: Some(r.id),
-                artist_mbid: art_mbid,
-                artist: art,
-                title: r.title,
-                duration_ms: r.length.filter(|&l| l > 0),
-                release_year: None,
-                tags: Vec::new(),
-                total_listen_count: None,
-                total_user_count: None,
-                catalog_rank: None,
-            })
+            (!r.id.is_empty() && recording_identity_matches(artist, title, &art, &r.title))
+                .then_some(ProviderRecordingMeta {
+                    recording_mbid: Some(r.id),
+                    artist_mbid: art_mbid,
+                    artist: art,
+                    title: r.title,
+                    duration_ms: r.length.filter(|&l| l > 0),
+                    release_year: None,
+                    tags: Vec::new(),
+                    total_listen_count: None,
+                    total_user_count: None,
+                    catalog_rank: None,
+                })
         }))
     }
 
@@ -973,14 +995,14 @@ impl RecommendationProvider for ListenBrainzClient {
     ) -> Result<Option<ProviderGenreMeta>, AppError> {
         // 1. ListenBrainz metadata lookup (recording-level tags). Requires token.
         let mut known_mbid: Option<String> = None;
-        if let Some((rec_mbid, _, _, _, tags)) =
+        if let Some((rec_mbid, _, _, _, tags, source)) =
             self.lookup_lb_metadata(artist, title, true, cancel).await
         {
             if !tags.is_empty() {
                 return Ok(Some(ProviderGenreMeta {
                     recording_mbid: rec_mbid,
                     tags,
-                    source: "listenbrainz",
+                    source,
                 }));
             }
             known_mbid = rec_mbid;
@@ -993,7 +1015,16 @@ impl RecommendationProvider for ListenBrainzClient {
                 let parsed = self
                     .search_mb_recordings(artist, title, "1", cancel)
                     .await?;
-                let Some(rec) = parsed.recordings.into_iter().next() else {
+                let Some(rec) = parsed.recordings.into_iter().find(|r| {
+                    r.artist_credit.first().is_some_and(|credit| {
+                        let name = if credit.name.is_empty() {
+                            &credit.artist.name
+                        } else {
+                            &credit.name
+                        };
+                        recording_identity_matches(artist, title, name, &r.title)
+                    })
+                }) else {
                     return Ok(None);
                 };
                 if rec.id.is_empty() {
@@ -1022,6 +1053,7 @@ impl RecommendationProvider for ListenBrainzClient {
             .await?;
 
         let mut tags = extract_mb_genres_and_tags(&lookup_val);
+        let mut source = "musicbrainz";
         let artist_mbid = lookup_val
             .get("artist-credit")
             .and_then(|v| v.as_array())
@@ -1054,6 +1086,7 @@ impl RecommendationProvider for ListenBrainzClient {
                     .await
                 {
                     tags = extract_mb_genres_and_tags(&artist_val);
+                    source = "musicbrainz_artist";
                 }
             }
         }
@@ -1061,7 +1094,7 @@ impl RecommendationProvider for ListenBrainzClient {
         Ok(Some(ProviderGenreMeta {
             recording_mbid: Some(rec_id),
             tags,
-            source: "musicbrainz",
+            source,
         }))
     }
 }
@@ -1078,6 +1111,24 @@ fn extract_mb_genres_and_tags(val: &Value) -> Vec<String> {
         }
     }
     tags
+}
+
+fn recording_identity_matches(
+    artist: &str,
+    title: &str,
+    actual_artist: &str,
+    actual_title: &str,
+) -> bool {
+    use crate::recommendations::types::{normalize_artist, normalize_title, VersionFlags};
+    let expected_flags = VersionFlags::from_text(title);
+    let actual_flags = VersionFlags::from_text(actual_title);
+    !artist.trim().is_empty()
+        && !title.trim().is_empty()
+        && !actual_artist.trim().is_empty()
+        && !actual_title.trim().is_empty()
+        && expected_flags == actual_flags
+        && normalize_artist(artist) == normalize_artist(actual_artist)
+        && normalize_title(title) == normalize_title(actual_title)
 }
 
 fn push_unique(list: &mut Vec<String>, value: &str) {
@@ -1409,7 +1460,7 @@ mod tests {
             (
                 200,
                 "".to_string(),
-                r#"{"recordings":[{"id":"rec-1","title":"Track 1"}]}"#.to_string(),
+                r#"{"recordings":[{"id":"rec-1","title":"Track 1","artist-credit":[{"name":"Artist 1"}]}]}"#.to_string(),
             ),
             (
                 200,
@@ -1424,7 +1475,7 @@ mod tests {
             (
                 200,
                 "".to_string(),
-                r#"{"recordings":[{"id":"rec-2","title":"Track 2"}]}"#.to_string(),
+                r#"{"recordings":[{"id":"rec-2","title":"Track 2","artist-credit":[{"name":"Artist 2"}]}]}"#.to_string(),
             ),
             (
                 200,
@@ -1448,7 +1499,7 @@ mod tests {
             .block_on(client.genre_metadata("Artist 1", "Track 1", &cancel))
             .unwrap()
             .unwrap();
-        assert_eq!(meta1.source, "musicbrainz");
+        assert_eq!(meta1.source, "musicbrainz_artist");
         assert_eq!(
             meta1.tags,
             vec!["pop".to_string(), "russian pop".to_string()]
@@ -1460,5 +1511,77 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(meta2.tags, vec!["breakcore".to_string()]);
+    }
+
+    #[test]
+    fn nested_metadata_preserves_tag_level_and_cache() {
+        let url = spawn_mock_server(vec![(200, "Cache-Control: max-age=300\r\n".into(),
+            r#"{"recording_mbid":"rec-1","artist_credit_name":"Portishead","recording_name":"Glory Box","metadata":{"tag":{"recording":[],"release_group":[{"count":18,"tag":"trip hop"}],"artist":[{"artist_mbid":"artist-1","count":7,"tag":"rock"}]}}}"#.into())]);
+        let db = Database::open_in_memory().unwrap();
+        let pool = HttpPool::new().unwrap();
+        let client = ListenBrainzClient::new(
+            &pool,
+            ListenBrainzConfig {
+                api_url: url,
+                ..Default::default()
+            },
+            Some("test-token".into()),
+            ResponseCache::new(db, 3600),
+        );
+        let cancel = Arc::new(AtomicBool::new(false));
+        for _ in 0..2 {
+            let result = pool
+                .runtime()
+                .block_on(client.genre_metadata("Portishead", "Glory Box", &cancel))
+                .unwrap()
+                .unwrap();
+            assert_eq!(result.tags, vec!["trip hop"]);
+            assert_eq!(result.source, "listenbrainz_release_group");
+        }
+    }
+
+    #[test]
+    fn identity_rejects_wrong_artist_and_version() {
+        assert!(!recording_identity_matches(
+            "Artist", "Song", "Other", "Song"
+        ));
+        assert!(!recording_identity_matches(
+            "Artist",
+            "Song (Live)",
+            "Artist",
+            "Song"
+        ));
+        assert!(!recording_identity_matches(
+            "Artist",
+            "Song",
+            "Artist",
+            "Song (Remix)"
+        ));
+    }
+
+    #[test]
+    fn recording_batch_does_not_promote_artist_or_release_tags() {
+        let url = spawn_mock_server(vec![(200, "Cache-Control: max-age=300\r\n".into(),
+            r#"{"rec-1":{"recording":{"name":"Glory Box","length":192000},"artist":{"name":"Portishead","artists":[{"artist_mbid":"art-1"}]},"tag":{"recording":[{"count":8,"tag":"trip hop"}],"release_group":[{"count":18,"tag":"ambient"}],"artist":[{"artist_mbid":"art-1","count":7,"tag":"rock"}]}}}"#.into())]);
+        let db = Database::open_in_memory().unwrap();
+        let pool = HttpPool::new().unwrap();
+        let client = ListenBrainzClient::new(
+            &pool,
+            ListenBrainzConfig {
+                api_url: url,
+                ..Default::default()
+            },
+            None,
+            ResponseCache::new(db, 3600),
+        );
+        let cancel = Arc::new(AtomicBool::new(false));
+        for _ in 0..2 {
+            let rows = pool
+                .runtime()
+                .block_on(client.recording_metadata_batch(&["rec-1".into()], &cancel))
+                .unwrap();
+            assert_eq!(rows[0].tags, vec!["trip hop"]);
+            assert_eq!(rows[0].duration_ms, Some(192_000));
+        }
     }
 }

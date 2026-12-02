@@ -73,7 +73,6 @@ struct PendingMbidItem {
     recording_mbid: String,
     provenance: CandidateProvenance,
     tier: DiscoveryTier,
-    tags: Vec<String>,
     related_artists: Vec<String>,
     related_recordings: Vec<String>,
     listen_count_hint: Option<u64>,
@@ -286,7 +285,6 @@ impl CandidateGenerator {
                                     path: vec![seed_label.clone()],
                                 },
                                 tier,
-                                tags: Vec::new(),
                                 related_artists: Vec::new(),
                                 related_recordings: vec![mbid.clone()],
                                 listen_count_hint: None,
@@ -336,7 +334,6 @@ impl CandidateGenerator {
                                     path: vec![sa.name.clone(), it.similar_artist_name.clone()],
                                 },
                                 tier,
-                                tags: Vec::new(),
                                 related_artists: vec![sa.name.clone()],
                                 related_recordings: Vec::new(),
                                 listen_count_hint: Some(it.total_listen_count),
@@ -444,7 +441,6 @@ impl CandidateGenerator {
                             path: vec![genre.to_string()],
                         },
                         tier,
-                        tags: vec![genre.to_string()],
                         related_artists: Vec::new(),
                         related_recordings: Vec::new(),
                         listen_count_hint: None,
@@ -491,7 +487,6 @@ impl CandidateGenerator {
                                     path: vec![genre.to_string(), adj.tag.clone()],
                                 },
                                 tier,
-                                tags: vec![adj.tag.clone()],
                                 related_artists: Vec::new(),
                                 related_recordings: Vec::new(),
                                 listen_count_hint: None,
@@ -532,7 +527,6 @@ impl CandidateGenerator {
         let rec_mbid = resolved.as_ref().and_then(|r| r.recording_mbid.clone());
         let mut artist_mbid = resolved.as_ref().and_then(|r| r.artist_mbid.clone());
         let mut seed_tags = resolved.map(|r| r.tags).unwrap_or_default();
-
         if let Some(ref rmbid) = rec_mbid {
             if seed_tags.is_empty() && budget.try_consume() {
                 if let Ok(metas) = provider
@@ -569,7 +563,6 @@ impl CandidateGenerator {
                                 path: vec![seed_label.clone()],
                             },
                             tier,
-                            tags: seed_tags.iter().take(2).cloned().collect(),
                             related_artists: vec![artist.to_string()],
                             related_recordings: vec![rmbid.clone()],
                             listen_count_hint: None,
@@ -599,7 +592,6 @@ impl CandidateGenerator {
                                                 ],
                                             },
                                             tier: DiscoveryTier::Experimental,
-                                            tags: Vec::new(),
                                             related_artists: Vec::new(),
                                             related_recordings: vec![h1.clone()],
                                             listen_count_hint: None,
@@ -751,7 +743,6 @@ impl CandidateGenerator {
                             path: vec![artist_name.to_string(), it.similar_artist_name],
                         },
                         tier,
-                        tags: Vec::new(),
                         related_artists: vec![artist_name.to_string()],
                         related_recordings: Vec::new(),
                         listen_count_hint: Some(it.total_listen_count),
@@ -858,7 +849,6 @@ impl CandidateGenerator {
                                     path: vec![genre.clone(), adj.tag.clone()],
                                 },
                                 tier: DiscoveryTier::Experimental,
-                                tags: vec![adj.tag.clone()],
                                 related_artists: Vec::new(),
                                 related_recordings: Vec::new(),
                                 listen_count_hint: None,
@@ -938,11 +928,6 @@ impl CandidateGenerator {
                         enriched.total_listen_count = item.listen_count_hint;
                     }
                     enriched.catalog_rank = enriched.catalog_rank.or(item.catalog_rank);
-                    for t in &item.tags {
-                        if !enriched.tags.iter().any(|x| x.eq_ignore_ascii_case(t)) {
-                            enriched.tags.push(t.clone());
-                        }
-                    }
                     merge_meta_candidate(
                         pool,
                         mbid_index,

@@ -107,7 +107,7 @@ impl ResponseCache {
             return Ok(());
         }
         let now = now_epoch();
-        let ctx = context.trim().to_lowercase();
+        let ctx = format!("recording-tags-v2:{}", context.trim().to_lowercase());
         self.db.with_conn_mut(|conn| {
             let tx = conn.transaction()?;
             {
@@ -152,10 +152,10 @@ impl ResponseCache {
             let (sql, params): (&str, Vec<String>) = match filter_lower {
                 Some(ref f) => (
                     "SELECT candidate_json FROM cached_candidates WHERE context = ?1 ORDER BY updated_at DESC LIMIT ?2",
-                    vec![f.clone(), ((limit * 3).max(30)).to_string()],
+                    vec![format!("recording-tags-v2:{f}"), ((limit * 3).max(30)).to_string()],
                 ),
                 None => (
-                    "SELECT candidate_json FROM cached_candidates ORDER BY updated_at DESC LIMIT ?1",
+                    "SELECT candidate_json FROM cached_candidates WHERE context LIKE 'recording-tags-v2:%' ORDER BY updated_at DESC LIMIT ?1",
                     vec![((limit * 3).max(30)).to_string()],
                 ),
             };

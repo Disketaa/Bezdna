@@ -14,6 +14,7 @@ fn alias_map() -> &'static [(&'static str, &'static str)] {
         ("drum & bass", "Drum and Bass"),
         ("drum n bass", "Drum and Bass"),
         ("drum and bass", "Drum and Bass"),
+        ("atmospheric drum and bass", "Atmospheric Drum and Bass"),
         ("jungle", "Jungle"),
         ("atmospheric jungle", "Atmospheric Jungle"),
         // Thematic categories. These contain the noise word "video"/"game",
@@ -37,6 +38,7 @@ fn alias_map() -> &'static [(&'static str, &'static str)] {
         ("dubstep", "Dubstep"),
         ("riddim", "Riddim"),
         ("hardcore", "Hardcore"),
+        ("uk hardcore", "UK Hardcore"),
         ("gabber", "Gabber"),
         ("speedcore", "Speedcore"),
         ("terrorcore", "Terrorcore"),
@@ -426,6 +428,40 @@ mod tests {
             assert!(is_genre_like(g), "{g} should be genre-like");
             assert_eq!(normalize_genre(g).as_deref(), Some(g));
         }
+    }
+
+    #[test]
+    fn normalizes_enriched_microgenres_without_filtering_unknown_genres() {
+        let cases = [
+            ("atmospheric drum and bass", "Atmospheric Drum and Bass"),
+            ("breakcore", "Breakcore"),
+            ("jungle", "Jungle"),
+            ("happy hardcore", "Happy Hardcore"),
+            ("uk hardcore", "UK Hardcore"),
+            ("digital hardcore", "Digital Hardcore"),
+            ("footwork", "Footwork"),
+            ("juke", "Juke"),
+            ("acidcore", "Acidcore"),
+            ("digicore", "Digicore"),
+            ("deconstructed club", "Deconstructed Club"),
+            ("emo rap", "Emo Rap"),
+            ("obscure microgenre", "Obscure Microgenre"),
+        ];
+        for (raw, expected) in cases {
+            assert!(is_genre_like(raw), "{raw} should be genre-like");
+            assert_eq!(normalize_genre(raw).as_deref(), Some(expected));
+        }
+
+        let tags = ["official audio", "chill vibes", "free download", "2024"];
+        for tag in tags {
+            assert!(!is_genre_like(tag), "{tag} should be rejected");
+            assert_eq!(normalize_genre(tag), None);
+        }
+        assert_eq!(
+            normalize_genres(["atmospheric drum and bass", "  ATMOSPHERIC   DRUM AND BASS  ", "official audio", "uk hardcore"]
+                .into_iter().map(str::to_string)),
+            vec!["Atmospheric Drum and Bass", "UK Hardcore"]
+        );
     }
 
     #[test]

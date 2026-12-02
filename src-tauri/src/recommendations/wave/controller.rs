@@ -51,6 +51,19 @@ fn genre_match_label(value: Option<crate::recommendations::ranking::GenreMatch>)
         .unwrap_or_else(|| "Unknown".to_string())
 }
 
+fn track_genres_label(genres: &[String]) -> String {
+    if genres.is_empty() {
+        "Unknown".to_string()
+    } else {
+        genres
+            .iter()
+            .take(3)
+            .map(|genre| safe_log_text(genre))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
 fn decision_reason_label(reason: CandidateDecisionReason) -> &'static str {
     match reason {
         CandidateDecisionReason::DiscoverySelected => "discovery_selected",
@@ -83,11 +96,12 @@ fn log_candidate_accept(
     let candidate = &ranked.candidate;
     tracing::info!(
         target: "dive",
-        "[ACCEPT] {} — {} | Context: {:.2} | Genre: {} | Fatigue: {:.2} | Origin: {:?}",
+        "[ACCEPT] {} — {} | Context: {:.2} | Genres: {} | Genre match: {} | Fatigue: {:.2} | Origin: {:?}",
         safe_log_text(candidate.track.primary_artist_name()),
         safe_log_text(&candidate.track.title),
         ranked.breakdown.context_compatibility.score,
-        genre_match_label(ranked.breakdown.context_compatibility.genre_match.clone()),
+        track_genres_label(&candidate.track.genres),
+        genre_match_label(ranked.breakdown.context_compatibility.genre_match),
         decision.item.fatigue.total_fatigue_penalty,
         candidate.primary_origin.source_kind
     );
@@ -104,11 +118,12 @@ fn log_candidate_rejection(
         .unwrap_or_else(|| "-".to_string());
     tracing::info!(
         target: "dive",
-        "[REJECT] {} — {} | Context: {:.2} | Genre: {} | Fatigue: {} | Reason: {}",
+        "[REJECT] {} — {} | Context: {:.2} | Genres: {} | Genre match: {} | Fatigue: {} | Reason: {}",
         safe_log_text(candidate.track.primary_artist_name()),
         safe_log_text(&candidate.track.title),
         item.breakdown.context_compatibility.score,
-        genre_match_label(item.breakdown.context_compatibility.genre_match.clone()),
+        track_genres_label(&candidate.track.genres),
+        genre_match_label(item.breakdown.context_compatibility.genre_match),
         fatigue,
         decision_reason_label(reason)
     );
@@ -857,11 +872,15 @@ impl WaveController {
         if matches!(g.state, WaveState::Disabled) || g.pool.items.is_empty() {
             return;
         }
+        if g.queue.current_index.is_none() && !g.queue.items.is_empty() {
+            g.queue.current_index = Some(0);
+        }
         let needed = g
             .config
             .buffer_size
             .clamp(3, 5)
-            .saturating_sub(g.queue.future_wave_count());
+            .saturating_sub(g.queue.future_wave_count())
+            + usize::from(g.queue.items.is_empty());
         if needed == 0 {
             return;
         }
@@ -892,7 +911,7 @@ impl WaveController {
             .iter()
             .map(|artist_id| format!("bzd:artist:{anchor_provider}:{artist_id}"))
             .collect();
-        let ranking_ctx = RankingContext {
+        let mut ranking_ctx = RankingContext {
             seed_genres: if g.seed.genres.is_empty() {
                 g.seed.genre.iter().cloned().collect()
             } else {
@@ -903,8 +922,33 @@ impl WaveController {
             anchor_artist_refs,
             ..RankingContext::default()
         };
-        let ranked = self.ranking_engine.rank(&g.pool, snap, &ranking_ctx);
-        let pool_size = ranked.len();
+        let pool_size = g.pool.items.len();
+        let mut rankable_pool = g.pool.clone();
+        let mut cooldown_count = 0;
+        rankable_pool.items.retain(|candidate| {
+            *ranking_ctx
+                .source_list_sizes
+                .entry(format!("{:?}", candidate.primary_origin.source_kind))
+                .or_insert(0) += 1;
+            let key = &candidate.track.canonical_key;
+            let cooling = candidate.playable
+                && !snap.explicit_dislikes.contains(key)
+                && !matches!(
+                    g.fatigue
+                        .cooldown_status(&candidate.track, g.favorites.contains(key), now),
+                    crate::recommendations::fatigue::CooldownStatus::Clear
+                );
+            if cooling {
+                cooldown_count += 1;
+                self.trace_exclusion(g, key, trace::ExclusionReason::Cooldown);
+            }
+            !cooling
+        });
+        let ranked = if rankable_pool.items.is_empty() {
+            Vec::new()
+        } else {
+            self.ranking_engine.rank(&rankable_pool, snap, &ranking_ctx)
+        };
         let ranked_keys: Vec<String> = ranked
             .iter()
             .map(|item| item.candidate.track.canonical_key.clone())
@@ -1011,7 +1055,7 @@ impl WaveController {
                 self.trace_exclusion(g, key, trace::ExclusionReason::Cooldown);
             }
         }
-        let cooldown_count = fat_res
+        cooldown_count += fat_res
             .items
             .iter()
             .filter(|item| {
@@ -1280,28 +1324,16 @@ impl WaveController {
                 let snap = intel.snapshot();
                 // Replace only unpinned future Wave items; the current track,
                 // manual entries and pinned Wave items are never touched.
-                let old_queue = g.queue.clone();
-                let old_count = old_queue.future_wave_count();
-                let old_ids: HashSet<_> = old_queue
+                let old_ids: HashSet<_> = g
+                    .queue
                     .items
                     .iter()
                     .map(|entry| entry.entry_id.clone())
                     .collect();
                 g.queue.remove_future_wave_items();
                 self.refresh_buffer_locked(&mut g, &snap, now);
-                let after_current = old_queue.current_index.map(|i| i + 1).unwrap_or(0);
-                for entry in old_queue.items.into_iter().skip(after_current) {
-                    if g.queue.future_wave_count() >= old_count {
-                        break;
-                    }
-                    if entry.origin == QueueItemOrigin::Wave
-                        && !entry.pinned
-                        && !g.queue.items.iter().any(|existing| {
-                            existing.track.canonical_key == entry.track.canonical_key
-                        })
-                    {
-                        g.queue.items.push(entry);
-                    }
+                if g.queue.future_wave_count() < g.config.buffer_size.clamp(3, 5) {
+                    g.state = WaveState::Degraded;
                 }
                 result.buffer_replaced = g.queue.items.iter().any(|entry| {
                     entry.origin == QueueItemOrigin::Wave
@@ -1345,6 +1377,7 @@ impl WaveController {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn trace_candidate(
         &self,
         g: &WaveInner,
@@ -1463,7 +1496,7 @@ impl WaveController {
                 source_rank: c.source_rank.min(u32::MAX as usize) as u32,
                 playable: c.playable,
                 context_compatibility: b.context_compatibility.score,
-                genre_match: b.context_compatibility.genre_match.clone(),
+                genre_match: b.context_compatibility.genre_match,
                 original_relevance: Some(
                     fatigue
                         .map(|f| f.original_relevance_score)
@@ -2068,6 +2101,76 @@ mod tests {
     }
 
     #[test]
+    fn refresh_fills_future_buffer_with_or_without_existing_current() {
+        for size in [3, 4, 5] {
+            for existing_manual in [false, true] {
+                let wave = controller();
+                let snapshot = wave.intelligence.lock().unwrap().snapshot();
+                let mut g = wave.inner.lock().unwrap();
+                g.state = WaveState::Active;
+                g.config.buffer_size = size;
+                g.pool.items = (0..30)
+                    .map(|index| {
+                        pool_candidate(
+                            &format!("test:startup-{index}"),
+                            &format!("Artist {index}"),
+                            "breakcore",
+                            CandidateSourceKind::TrackRadio,
+                            "test:anchor",
+                        )
+                    })
+                    .collect();
+                if existing_manual {
+                    g.queue.items.push(QueueEntry {
+                        entry_id: "manual".into(),
+                        track: identity("test:manual", "Manual", "Current", &[]),
+                        origin: QueueItemOrigin::Manual,
+                        pinned: true,
+                        stage: TrackLifecycleStage::Buffered,
+                        discovery: None,
+                    });
+                }
+
+                wave.refresh_buffer_locked(&mut g, &snapshot, 1_760_000_000);
+
+                assert_eq!(g.queue.current_index, Some(0));
+                assert_eq!(g.queue.future_wave_count(), size);
+                assert_eq!(g.queue.items.len(), size + 1);
+                assert_eq!(
+                    g.pool.items.len(),
+                    30 - size - usize::from(!existing_manual)
+                );
+                assert!(matches!(g.state, WaveState::Active));
+                if existing_manual {
+                    assert_eq!(g.queue.items[0].entry_id, "manual");
+                    assert_eq!(g.queue.items[0].origin, QueueItemOrigin::Manual);
+                } else {
+                    assert_eq!(g.queue.items[0].origin, QueueItemOrigin::Wave);
+                }
+                assert!(g
+                    .queue
+                    .items
+                    .iter()
+                    .skip(1)
+                    .all(|entry| { entry.origin == QueueItemOrigin::Wave && !entry.pinned }));
+                if size == 5 && !existing_manual {
+                    let decisions = g
+                        .queue
+                        .items
+                        .iter()
+                        .map(|entry| entry.discovery.clone().unwrap())
+                        .collect();
+                    let mut queue = crate::recommendations::wave::buffer::UnifiedQueue::default();
+                    queue.fill_wave_buffer(decisions, 3);
+                    assert_eq!(queue.current_index, Some(0));
+                    assert_eq!(queue.items.len(), 4);
+                    assert_eq!(queue.future_wave_count(), 3);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn test_i_twenty_relevant_tracks_exhaust_without_selecting_other_genres() {
         let wave = controller();
         let anchor = track("test:anchor", "Anchor", "Anchor Track", &["breakcore"]);
@@ -2103,30 +2206,45 @@ mod tests {
                 target_size: 40,
                 created_at: 0,
             };
+            g.queue.items.push(QueueEntry {
+                entry_id: "current".into(),
+                track: TrackIdentity::from_source_track(&anchor, "test"),
+                origin: QueueItemOrigin::Manual,
+                pinned: true,
+                stage: TrackLifecycleStage::Buffered,
+                discovery: None,
+            });
+            g.queue.current_index = Some(0);
         }
 
+        let mut selected_keys = HashSet::new();
         for batch in 0..5 {
             let mut g = wave.inner.lock().unwrap();
-            g.queue.items.clear();
-            g.queue.current_index = None;
+            g.queue.items.truncate(1);
             wave.refresh_buffer_locked(&mut g, &snapshot, 1_760_000_000 + batch);
 
             assert_eq!(g.queue.future_wave_count(), 4);
-            assert!(g.queue.items.iter().all(|entry| {
+            assert_eq!(g.queue.items.len(), 5);
+            assert!(g.queue.items.iter().skip(1).all(|entry| {
                 entry
                     .track
                     .genres
                     .iter()
                     .any(|genre| genre.eq_ignore_ascii_case("breakcore"))
             }));
+            for entry in g.queue.items.iter().skip(1) {
+                assert!(selected_keys.insert(entry.track.canonical_key.clone()));
+            }
         }
+        assert_eq!(selected_keys.len(), 20);
 
         let mut g = wave.inner.lock().unwrap();
-        g.queue.items.clear();
-        g.queue.current_index = None;
+        g.queue.items.truncate(1);
         wave.refresh_buffer_locked(&mut g, &snapshot, 1_760_000_010);
 
-        assert!(g.queue.items.is_empty());
+        assert_eq!(g.queue.items.len(), 1);
+        assert_eq!(g.queue.items[0].entry_id, "current");
+        assert_eq!(g.queue.future_wave_count(), 0);
         assert_eq!(g.pool.items.len(), 20);
         assert!(g.pool.items.iter().all(|candidate| candidate
             .track
@@ -2168,6 +2286,7 @@ mod tests {
         g.state = WaveState::Active;
         g.trace_generation = Some(GenerationId::new());
         let candidate = candidate("test:cooldown", "Cooldown Track", &[]);
+        let candidate_key = candidate.track.canonical_key.clone();
         let mut event = playback_event(
             "cooldown-play",
             &track("test:cooldown", "Candidate Artist", "Cooldown Track", &[]),
@@ -2181,6 +2300,12 @@ mod tests {
 
         for now in [101, 102] {
             wave.refresh_buffer_locked(&mut g, &snapshot, now);
+            assert_eq!(
+                wave.ranking_engine
+                    .ranked_candidates
+                    .load(std::sync::atomic::Ordering::Relaxed),
+                0
+            );
             assert!(g.queue.items.is_empty());
             assert_eq!(g.pool.items.len(), 1);
             assert!(matches!(g.state, WaveState::Degraded));
@@ -2190,8 +2315,58 @@ mod tests {
 
         let recovered_at = 100 + g.fatigue.config().normal_cooldown_secs;
         wave.refresh_buffer_locked(&mut g, &snapshot, recovered_at);
-        assert_eq!(g.queue.future_wave_count(), 1);
+        assert_eq!(
+            wave.ranking_engine
+                .ranked_candidates
+                .load(std::sync::atomic::Ordering::Relaxed),
+            1
+        );
+        assert_eq!(g.queue.items.len(), 1);
+        assert_eq!(
+            g.queue.current_track().unwrap().track.canonical_key,
+            candidate_key
+        );
+        assert_eq!(g.queue.future_wave_count(), 0);
         assert!(g.pool.items.is_empty());
+    }
+
+    #[test]
+    fn cooldown_prefilter_honors_favorite_and_keeps_blocked_candidate() {
+        let wave = controller();
+        let snapshot = wave.intelligence.lock().unwrap().snapshot();
+        let mut g = wave.inner.lock().unwrap();
+        g.state = WaveState::Active;
+        let favorite = candidate("test:favorite", "Favorite", &[]);
+        let blocked = candidate("test:blocked", "Blocked", &[]);
+        let favorite_key = favorite.track.canonical_key.clone();
+        let blocked_key = blocked.track.canonical_key.clone();
+        for (key, title) in [("test:favorite", "Favorite"), ("test:blocked", "Blocked")] {
+            let mut event = playback_event(key, &track(key, "Candidate Artist", title, &[]));
+            event.kind = ListeningEventKind::PlaybackEnd;
+            event.started_at = 100;
+            event.ended_at = 100;
+            event.actual_listened_ms = 180_000;
+            g.fatigue.record_listening_event(&event);
+        }
+        g.favorites.insert(favorite_key.clone());
+        g.pool.items.extend([favorite, blocked]);
+
+        let now = 100 + g.fatigue.config().favorite_cooldown_secs;
+        wave.refresh_buffer_locked(&mut g, &snapshot, now);
+        assert_eq!(
+            wave.ranking_engine
+                .ranked_candidates
+                .load(std::sync::atomic::Ordering::Relaxed),
+            1
+        );
+        assert_eq!(g.queue.items.len(), 1);
+        assert_eq!(
+            g.queue.current_track().unwrap().track.canonical_key,
+            favorite_key
+        );
+        assert_eq!(g.queue.future_wave_count(), 0);
+        assert_eq!(g.pool.items.len(), 1);
+        assert_eq!(g.pool.items[0].track.canonical_key, blocked_key);
     }
 
     fn resolved(genres: &[&str]) -> ResolvedGenre {
@@ -2338,7 +2513,7 @@ mod tests {
     }
 
     #[test]
-    fn enrichment_cancels_old_refill_and_preserves_unreplaceable_buffer() {
+    fn enrichment_cancels_old_refill_and_removes_unreplaceable_buffer() {
         use std::sync::atomic::Ordering;
 
         let wave = controller();
@@ -2388,8 +2563,69 @@ mod tests {
                 .iter()
                 .map(|e| e.entry_id.as_str())
                 .collect::<Vec<_>>(),
-            vec!["current", "manual", "pinned", "fallback"]
+            vec!["current", "manual", "pinned"]
         );
+        assert!(matches!(g.state, WaveState::Degraded));
+        assert!(needs_pool_refill(&g.state, g.pool.items.len(), 0));
+    }
+
+    #[test]
+    fn enrichment_does_not_restore_mismatched_future_tracks() {
+        let wave = controller();
+        let anchor = track("test:anchor", "Anchor Artist", "Anchor Track", &[]);
+        wave.set_seed_context(WaveSeedContext::from_track(Some(&anchor)));
+        {
+            let mut g = wave.inner.lock().unwrap();
+            g.state = WaveState::Active;
+            g.queue.items.push(QueueEntry {
+                entry_id: "current".into(),
+                track: identity("test:current", "Manual", "Current", &[]),
+                origin: QueueItemOrigin::Manual,
+                pinned: true,
+                stage: TrackLifecycleStage::Buffered,
+                discovery: None,
+            });
+            g.queue.current_index = Some(0);
+            g.queue.items.push(QueueEntry {
+                entry_id: "old-house".into(),
+                track: identity("test:old-house", "Old", "House", &["house"]),
+                origin: QueueItemOrigin::Wave,
+                pinned: false,
+                stage: TrackLifecycleStage::Buffered,
+                discovery: None,
+            });
+            g.pool.items = (0..5)
+                .map(|i| {
+                    pool_candidate(
+                        &format!("test:house-{i}"),
+                        &format!("House Artist {i}"),
+                        "house",
+                        CandidateSourceKind::TrackRadio,
+                        "test:anchor",
+                    )
+                })
+                .collect();
+        }
+
+        let result = wave.apply_enrichment(
+            &EnrichmentContext {
+                track_id: Some(anchor.id.clone()),
+                playback_id: None,
+                revision: Some(wave.anchor_revision()),
+            },
+            &anchor.artist,
+            &anchor.title,
+            &resolved(&["breakcore"]),
+            20,
+        );
+
+        assert!(result.seed_updated);
+        assert!(!result.buffer_replaced);
+        let g = wave.inner.lock().unwrap();
+        assert_eq!(g.queue.items.len(), 1);
+        assert_eq!(g.queue.items[0].entry_id, "current");
+        assert!(matches!(g.state, WaveState::Degraded));
+        assert!(needs_pool_refill(&g.state, g.pool.items.len(), 0));
     }
 
     #[test]

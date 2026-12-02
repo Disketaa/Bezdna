@@ -581,6 +581,30 @@ fn simulate_single_run(
     weights_override: Option<RankingWeightsV2>,
     ablation_override: Option<AblationFlags>,
 ) -> SimulationMetricsRow {
+    simulate_single_run_with_snapshot_mode(
+        horizon,
+        algorithm,
+        persona,
+        seed,
+        catalog,
+        weights_override,
+        ablation_override,
+        false,
+        None,
+    )
+}
+
+fn simulate_single_run_with_snapshot_mode(
+    horizon: SimulationHorizon,
+    algorithm: BaselineAlgorithm,
+    persona: UserPersona,
+    seed: u64,
+    catalog: &[TrackIdentity],
+    weights_override: Option<RankingWeightsV2>,
+    ablation_override: Option<AblationFlags>,
+    full_snapshot: bool,
+    mut trace: Option<&mut Vec<(String, bool, bool)>>,
+) -> SimulationMetricsRow {
     let mut rng = SeededRng::new(seed);
     let taste = persona_taste(persona);
     let total_plays = horizon.total_plays();
@@ -657,24 +681,25 @@ fn simulate_single_run(
             }
             (catalog[best_idx].clone(), false, false)
         } else {
-            let snap = intel.snapshot();
             let ctx = RankingContext::default();
             let pool = CandidatePool {
-                items: active_pool.clone(),
+                items: std::mem::take(&mut active_pool),
                 target_size: 100,
                 created_at: now,
             };
 
             let (picked_key, disc_flag, new_fam_flag) = match algorithm {
                 BaselineAlgorithm::YandexRotorOrder => {
-                    let first = active_pool
+                    let first = pool
+                        .items
                         .iter()
                         .min_by_key(|c| c.source_rank)
                         .expect("non-empty pool");
                     (first.track.canonical_key.clone(), false, false)
                 }
                 BaselineAlgorithm::LegacyRecommendationHeuristic => {
-                    let best = active_pool
+                    let best = pool
+                        .items
                         .iter()
                         .max_by(|a, b| {
                             let sa = a
@@ -682,7 +707,7 @@ fn simulate_single_run(
                                 .genres
                                 .iter()
                                 .filter_map(|g| {
-                                    snap.timescales.long_term.genres.get(g).map(|d| d.value)
+                                    intel.timescales().long_term.genres.get(g).map(|d| d.value)
                                 })
                                 .sum::<f64>();
                             let sb = b
@@ -690,7 +715,7 @@ fn simulate_single_run(
                                 .genres
                                 .iter()
                                 .filter_map(|g| {
-                                    snap.timescales.long_term.genres.get(g).map(|d| d.value)
+                                    intel.timescales().long_term.genres.get(g).map(|d| d.value)
                                 })
                                 .sum::<f64>();
                             sa.total_cmp(&sb)
@@ -699,14 +724,16 @@ fn simulate_single_run(
                     (best.track.canonical_key.clone(), false, false)
                 }
                 BaselineAlgorithm::ArtistAffinityOnly => {
-                    let best = active_pool
+                    let best = pool
+                        .items
                         .iter()
                         .max_by(|a, b| {
                             let aa = a
                                 .track
                                 .primary_artist_id()
                                 .and_then(|id| {
-                                    snap.artists
+                                    intel
+                                        .artists()
                                         .artists
                                         .get(&id.0)
                                         .map(|ar| ar.long_term_affinity)
@@ -716,7 +743,8 @@ fn simulate_single_run(
                                 .track
                                 .primary_artist_id()
                                 .and_then(|id| {
-                                    snap.artists
+                                    intel
+                                        .artists()
                                         .artists
                                         .get(&id.0)
                                         .map(|ar| ar.long_term_affinity)
@@ -728,11 +756,21 @@ fn simulate_single_run(
                     (best.track.canonical_key.clone(), false, false)
                 }
                 BaselineAlgorithm::RankingOnly => {
+                    let snap = if full_snapshot {
+                        intel.snapshot()
+                    } else {
+                        intel.simulation_snapshot()
+                    };
                     let ranked = ranker.rank(&pool, &snap, &ctx);
                     let top = ranked.first().expect("ranked non-empty");
                     (top.candidate.track.canonical_key.clone(), false, false)
                 }
                 BaselineAlgorithm::RankingFixedCooldown => {
+                    let snap = if full_snapshot {
+                        intel.snapshot()
+                    } else {
+                        intel.simulation_snapshot()
+                    };
                     let ranked = ranker.rank(&pool, &snap, &ctx);
                     let picked = ranked
                         .iter()
@@ -747,12 +785,22 @@ fn simulate_single_run(
                     (picked.candidate.track.canonical_key.clone(), false, false)
                 }
                 BaselineAlgorithm::RankingAdaptiveFatigue => {
+                    let snap = if full_snapshot {
+                        intel.snapshot()
+                    } else {
+                        intel.simulation_snapshot()
+                    };
                     let ranked = ranker.rank(&pool, &snap, &ctx);
                     let fat = fatigue.apply(ranked, &HashSet::new(), &HashSet::new(), 1, now);
                     let top = fat.items.first().expect("fatigue non-empty");
                     (top.item.candidate.track.canonical_key.clone(), false, false)
                 }
                 BaselineAlgorithm::FullBezdnaWave => {
+                    let snap = if full_snapshot {
+                        intel.snapshot()
+                    } else {
+                        intel.simulation_snapshot()
+                    };
                     let ranked = ranker.rank(&pool, &snap, &ctx);
                     let fat = fatigue.apply(ranked, &HashSet::new(), &HashSet::new(), 10, now);
                     let disc = discovery.select(fat, &snap, 1);
@@ -781,6 +829,7 @@ fn simulate_single_run(
                 }
             };
 
+            active_pool = pool.items;
             let pos = active_pool
                 .iter()
                 .position(|c| c.track.canonical_key == picked_key)
@@ -790,6 +839,13 @@ fn simulate_single_run(
             (removed.track, disc_flag, new_fam_flag)
         };
         step_times_us.push(t0.elapsed().as_micros());
+        if let Some(trace) = trace.as_mut() {
+            trace.push((
+                chosen_track.canonical_key.clone(),
+                is_discovery,
+                is_new_track_fam_artist,
+            ));
+        }
 
         // Fixed cooldown tracking for fair baseline comparison
         fixed_cooldown_until.insert(chosen_track.canonical_key.clone(), now + 86_400);
@@ -1537,6 +1593,171 @@ pub fn write_simulation_reports(report: &SimulationReport) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "long-running Day90 performance measurement"]
+    fn simulation_day90_journal_performance() {
+        use std::hash::{Hash, Hasher};
+        let catalog = build_simulation_catalog(60, 10);
+        let mut trace = Vec::new();
+        let started = Instant::now();
+        let mut row = simulate_single_run_with_snapshot_mode(
+            SimulationHorizon::Day90,
+            BaselineAlgorithm::FullBezdnaWave,
+            UserPersona::MixedTaste,
+            101,
+            &catalog,
+            None,
+            None,
+            false,
+            Some(&mut trace),
+        );
+        let elapsed = started.elapsed();
+        row.avg_step_us = 0.0;
+        let mut digest = std::collections::hash_map::DefaultHasher::new();
+        trace.hash(&mut digest);
+        println!(
+            "Day90 wall={elapsed:?} trace_hash={} row={}",
+            digest.finish(),
+            serde_json::to_string(&row).unwrap()
+        );
+    }
+
+    #[test]
+    #[ignore = "representative parallelism experiment"]
+    fn simulation_parallelism_experiment() {
+        let catalog = build_simulation_catalog(60, 10);
+        let jobs = [
+            (BaselineAlgorithm::RankingOnly, 101),
+            (BaselineAlgorithm::RankingOnly, 202),
+            (BaselineAlgorithm::FullBezdnaWave, 101),
+            (BaselineAlgorithm::FullBezdnaWave, 202),
+        ];
+        let run = |(algorithm, seed)| {
+            let mut trace = Vec::new();
+            let row = simulate_single_run_with_snapshot_mode(
+                SimulationHorizon::Day7,
+                algorithm,
+                UserPersona::MixedTaste,
+                seed,
+                &catalog,
+                None,
+                None,
+                false,
+                Some(&mut trace),
+            );
+            (row, trace)
+        };
+        let mut baseline = None;
+        for workers in [1, 2, 4] {
+            let started = Instant::now();
+            let mut rows = Vec::new();
+            for chunk in jobs.chunks(workers) {
+                let results = std::thread::scope(|scope| {
+                    let handles: Vec<_> = chunk
+                        .iter()
+                        .copied()
+                        .map(|job| scope.spawn(move || run(job)))
+                        .collect();
+                    handles
+                        .into_iter()
+                        .map(|h| h.join().unwrap())
+                        .collect::<Vec<_>>()
+                });
+                rows.extend(results);
+            }
+            let timings: Vec<_> = rows.iter().map(|(row, _)| row.avg_step_us).collect();
+            println!(
+                "workers={workers} wall={:?} avg_step_us={timings:?}",
+                started.elapsed()
+            );
+            let normalized: Vec<_> = rows
+                .into_iter()
+                .map(|(mut row, trace)| {
+                    row.avg_step_us = 0.0;
+                    (serde_json::to_value(row).unwrap(), trace)
+                })
+                .collect();
+            if let Some(expected) = &baseline {
+                assert_eq!(&normalized, expected);
+            } else {
+                baseline = Some(normalized);
+            }
+        }
+    }
+
+    fn compare_snapshot_modes(horizon: SimulationHorizon, algorithm: BaselineAlgorithm) {
+        let catalog = build_simulation_catalog(60, 10);
+        let mut traces = [Vec::new(), Vec::new()];
+        let mut rows = Vec::new();
+        for (full, trace) in [true, false].into_iter().zip(traces.iter_mut()) {
+            let started = Instant::now();
+            let mut row = simulate_single_run_with_snapshot_mode(
+                horizon,
+                algorithm,
+                UserPersona::MixedTaste,
+                101,
+                &catalog,
+                None,
+                None,
+                full,
+                Some(trace),
+            );
+            println!(
+                "{horizon:?} {algorithm:?} full_snapshot={full}: {:?}, avg_step_us={}",
+                started.elapsed(),
+                row.avg_step_us
+            );
+            row.avg_step_us = 0.0;
+            rows.push(serde_json::to_value(row).unwrap());
+        }
+        assert_eq!(traces[0], traces[1]);
+        assert_eq!(rows[0], rows[1]);
+    }
+
+    #[test]
+    fn simulation_snapshot_equivalence() {
+        for algorithm in [
+            BaselineAlgorithm::RankingOnly,
+            BaselineAlgorithm::RankingFixedCooldown,
+            BaselineAlgorithm::RankingAdaptiveFatigue,
+            BaselineAlgorithm::FullBezdnaWave,
+        ] {
+            compare_snapshot_modes(SimulationHorizon::Day1, algorithm);
+        }
+    }
+
+    #[test]
+    #[ignore = "long-running representative performance comparison"]
+    fn simulation_snapshot_long_comparison() {
+        compare_snapshot_modes(SimulationHorizon::Day30, BaselineAlgorithm::FullBezdnaWave);
+    }
+
+    #[test]
+    fn simulation_baselines_are_deterministic() {
+        let catalog = build_simulation_catalog(60, 10);
+        for &algorithm in BaselineAlgorithm::all() {
+            let run = || {
+                simulate_single_run(
+                    SimulationHorizon::Day1,
+                    algorithm,
+                    UserPersona::MixedTaste,
+                    101,
+                    &catalog,
+                    None,
+                    None,
+                )
+            };
+            let mut first = run();
+            let mut second = run();
+            first.avg_step_us = 0.0;
+            second.avg_step_us = 0.0;
+            assert_eq!(
+                serde_json::to_value(first).unwrap(),
+                serde_json::to_value(second).unwrap()
+            );
+        }
+    }
 
     #[test]
     fn simulation_full_evaluation_suite() {

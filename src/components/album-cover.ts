@@ -251,6 +251,7 @@ export class AlbumCover extends Component {
   private frontArt: HTMLDivElement | null = null;
   private backArt: HTMLDivElement | null = null;
   private vinylText: SVGTextPathElement | null = null;
+  private genreAnimation: Animation | null = null;
   private glowEl: HTMLDivElement | null = null;
   private vinylRotor: HTMLDivElement | null = null;
   private peaksCanvas: HTMLCanvasElement | null = null;
@@ -331,6 +332,8 @@ export class AlbumCover extends Component {
     if (!this.vinylText) return;
     const genre = (this.getAttribute("genre") ?? "").trim();
     if (!genre) {
+      this.genreAnimation?.cancel();
+      this.genreAnimation = null;
       this.vinylText.textContent = "";
       return;
     }
@@ -339,7 +342,16 @@ export class AlbumCover extends Component {
     const charWidth = 7;
     const circumference = 402;
     const repeats = Math.max(2, Math.floor(circumference / (segment.length * charWidth)));
-    this.vinylText.textContent = segment.repeat(repeats);
+    const label = segment.repeat(repeats);
+    if (this.vinylText.textContent === label) return;
+    this.genreAnimation?.cancel();
+    this.vinylText.textContent = label;
+    if (!prefersReducedMotion()) {
+      this.genreAnimation = this.vinylText.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: 300,
+        easing: "ease-out",
+      });
+    }
   }
 
   disconnectedCallback(): void {

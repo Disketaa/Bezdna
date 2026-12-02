@@ -140,7 +140,7 @@ pub async fn run_strategies_scheduled(
                 .cache_key(&ctx)
                 .map(|key| scoped_cache_key(provider.id, target_count, &key));
             if let Some(ref ck) = cache_key {
-                if let Some(cached) = cache.get(&ck) {
+                if let Some(cached) = cache.get(ck) {
                     let raw_count = cached.len();
                     return (
                         cached,
@@ -157,9 +157,9 @@ pub async fn run_strategies_scheduled(
                         false,
                     );
                 }
-                let _leader = single_flight.enter(&ck).await;
-                if let Some(cached) = cache.get(&ck) {
-                    single_flight.leave(&ck);
+                let _leader = single_flight.enter(ck).await;
+                if let Some(cached) = cache.get(ck) {
+                    single_flight.leave(ck);
                     let raw_count = cached.len();
                     return (
                         cached,

@@ -98,6 +98,21 @@ impl TrackFatigueStore {
             .record_play(listened_ms, is_skip, is_replay, now, half_life_secs);
     }
 
+    pub fn cooldown_status(
+        &self,
+        track: &TrackIdentity,
+        is_favorite: bool,
+        cfg: &FatigueConfig,
+        now: i64,
+    ) -> CooldownStatus {
+        let Some(rec) = self.tracks.get(&track.canonical_key) else {
+            return CooldownStatus::Clear;
+        };
+        let (seconds, reason) =
+            compute_track_cooldown_secs(cfg, is_favorite, rec.recent_skip_count, rec.replay_count);
+        evaluate_cooldown(rec.last_played_at, seconds, reason, now)
+    }
+
     pub fn track_and_recording_fatigue(
         &self,
         track: &TrackIdentity,
@@ -105,7 +120,7 @@ impl TrackFatigueStore {
         cfg: &FatigueConfig,
         now: i64,
     ) -> (f64, f64, CooldownStatus) {
-        let (track_fatigue, cooldown) = if let Some(rec) = self.tracks.get(&track.canonical_key) {
+        let track_fatigue = if let Some(rec) = self.tracks.get(&track.canonical_key) {
             let load = recover_load(
                 rec.fatigue_load,
                 rec.last_updated_at,
@@ -114,18 +129,11 @@ impl TrackFatigueStore {
             );
             let p24 = rec.plays_in_window(now, 86_400) as f64;
             let p7 = rec.plays_in_window(now, 7 * 86_400) as f64;
-            let tf = saturate_load(load + 0.35 * p24 + 0.1 * p7, 2.5);
-            let (cd_secs, reason) = compute_track_cooldown_secs(
-                cfg,
-                is_favorite,
-                rec.recent_skip_count,
-                rec.replay_count,
-            );
-            let cd = evaluate_cooldown(rec.last_played_at, cd_secs, reason, now);
-            (tf, cd)
+            saturate_load(load + 0.35 * p24 + 0.1 * p7, 2.5)
         } else {
-            (0.0, CooldownStatus::Clear)
+            0.0
         };
+        let cooldown = self.cooldown_status(track, is_favorite, cfg, now);
 
         let base_key = Self::base_recording_key(track);
         let rec_fatigue = if let Some(base_rec) = self.base_recordings.get(&base_key) {
@@ -197,5 +205,43 @@ mod tests {
         assert_eq!(store.base_recordings[&base_key].play_timestamps.len(), 1);
         assert_eq!(store.tracks[&track.canonical_key].replay_count, 1);
         assert_eq!(store.base_recordings[&base_key].replay_count, 1);
+    }
+
+    #[test]
+    fn cooldown_matches_fatigue_evaluation_for_play_history() {
+        let track = offline_catalog_tracks().remove(0);
+        let cfg = FatigueConfig::default();
+        let mut store = TrackFatigueStore::default();
+        for (is_skip, is_replay) in [(false, false), (false, true), (true, false), (true, false)] {
+            for favorite in [false, true] {
+                for now in [
+                    100,
+                    100 + cfg.favorite_cooldown_secs,
+                    100 + cfg.repeated_skip_cooldown_secs,
+                ] {
+                    assert_eq!(
+                        store.cooldown_status(&track, favorite, &cfg, now),
+                        store
+                            .track_and_recording_fatigue(&track, favorite, &cfg, now)
+                            .2
+                    );
+                }
+            }
+            store.record_play(
+                &track,
+                1_000,
+                is_skip,
+                is_replay,
+                100,
+                cfg.track_recovery_half_life_secs,
+            );
+        }
+        assert!(
+            matches!(store.cooldown_status(&track, true, &cfg, 101), CooldownStatus::Active { ref reason, .. } if reason == "repeated_skip_cooldown")
+        );
+        assert_eq!(
+            store.cooldown_status(&track, true, &cfg, 100 + cfg.repeated_skip_cooldown_secs),
+            CooldownStatus::Clear
+        );
     }
 }

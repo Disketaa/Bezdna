@@ -180,7 +180,7 @@ pub fn seed_relationship(
             _ => None,
         };
         if let Some(evidence) = evidence {
-            if best.is_none_or(|current| evidence.0 > current.0) {
+            if best.map_or(true, |current| evidence.0 > current.0) {
                 best = Some(evidence);
             }
         }

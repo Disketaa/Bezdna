@@ -124,8 +124,19 @@ pub async fn run_wave_integration_suite() -> WaveBenchmarkReport {
     let t0 = Instant::now();
     let st = wc.enable(None, None, now).await;
     let time_to_first_rec_ms = t0.elapsed().as_millis() as u64;
-    assert!(matches!(st, WaveState::Active));
-    assert!(wc.queue_snapshot().future_wave_count() >= 3);
+    let startup_queue = wc.queue_snapshot();
+    assert!(
+        matches!(st, WaveState::Active),
+        "empty-history startup: state={st:?}, current={}, future={}, total={}, diagnostics={:?}",
+        startup_queue.current_track().is_some(),
+        startup_queue.future_wave_count(),
+        startup_queue.items.len(),
+        wc.get_diagnostics()
+    );
+    assert!(
+        startup_queue.future_wave_count() >= crate::recommendations::wave::config::WaveConfig::default().buffer_size,
+        "startup must fill the configured future buffer"
+    );
 
     // 2 & 3 & 4. 100 and 500 sequential auto recommendations
     let mut sample_wave_10 = Vec::new();
@@ -255,6 +266,179 @@ pub async fn run_wave_integration_suite() -> WaveBenchmarkReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_d_genre_drift_100_steps() {
+        use crate::recommendations::candidates::pool::{CandidatePool, PooledCandidate};
+        use crate::recommendations::discovery::{DiscoveryConfig, DiscoveryEngine};
+        use crate::recommendations::fatigue::{FatigueConfig, FatigueEngine};
+        use crate::recommendations::models::{CandidateOrigin, CandidateSourceKind};
+        use crate::recommendations::ranking::config::RankingV2Config;
+        use crate::recommendations::ranking::engine::BezdnaRankingEngine;
+        use crate::recommendations::ranking::scoring::RankingContext;
+        use std::collections::HashSet;
+
+        let chain = [
+            "breakcore",
+            "jungle",
+            "drum and bass",
+            "electronic",
+            "trap",
+            "african hip-hop",
+        ];
+        let (tracks, _) = mock_catalog(200);
+        let mut intel = ListeningIntelligenceEngine::new(RecommendationEngineConfig::default());
+        let ranker = BezdnaRankingEngine::new(RankingV2Config::default());
+        let mut fatigue = FatigueEngine::new(FatigueConfig::default());
+        let mut discovery = DiscoveryEngine::new(DiscoveryConfig::default());
+        let ctx = RankingContext {
+            seed_genres: vec!["breakcore".into()],
+            ..Default::default()
+        };
+        let origin = CandidateOrigin {
+            provider: MOCK_PROVIDER_ID.into(),
+            source_kind: CandidateSourceKind::PersonalWave,
+            station_id: None,
+            seed_ref: None,
+            raw_score: None,
+        };
+        let mut drift = 0;
+        let mut reference_drift = 0;
+        for step in 0..100 {
+            let now = 1_760_000_000 + step as i64 * 210;
+            let offered_genre = chain[(step / 20 + 1).min(chain.len() - 1)];
+            let mut offered = tracks[step * 2].clone();
+            offered.genres = vec![offered_genre.into()];
+            let mut alternative = tracks[step * 2 + 1].clone();
+            alternative.genres = vec!["breakcore".into()];
+            reference_drift += usize::from(offered_genre == "african hip-hop");
+            let items = [offered, alternative]
+                .into_iter()
+                .enumerate()
+                .map(|(source_rank, track)| PooledCandidate {
+                    track,
+                    primary_origin: origin.clone(),
+                    all_origins: vec![origin.clone()],
+                    seed_label: None,
+                    fetched_at: now,
+                    source_rank,
+                    profile_link: None,
+                    playable: true,
+                    cache_hit: false,
+                })
+                .collect();
+            let pool = CandidatePool {
+                items,
+                target_size: 2,
+                created_at: now,
+            };
+            let snap = intel.snapshot();
+            let ranked = ranker.rank(&pool, &snap, &ctx);
+            let adjusted = fatigue.apply(ranked, &HashSet::new(), &HashSet::new(), 2, now);
+            let result = discovery.select(adjusted, &snap, 1);
+            let chosen = result
+                .decisions
+                .first()
+                .unwrap_or_else(|| panic!("no recommendation at step {step}"));
+            let track = chosen.item.item.candidate.track.clone();
+            drift += usize::from(track.genres.iter().any(|g| g == "african hip-hop"));
+            let event = ev(
+                &format!("drift-{step}"),
+                track,
+                ListeningEventKind::PlaybackEnd,
+                now,
+                0.95,
+            );
+            assert!(matches!(
+                intel.ingest_event(event.clone(), now),
+                crate::recommendations::listening::EventAcceptResult::Accepted { .. }
+            ));
+            fatigue.record_listening_event(&event);
+        }
+        println!("TEST_D African Hip-Hop: gated={drift}/100, provider-order reference={reference_drift}/100 (not historical baseline)");
+        assert_eq!(reference_drift, 20);
+        assert_eq!(
+            drift, 0,
+            "African Hip-Hop selected despite relevant alternatives"
+        );
+    }
+
+    #[test]
+    fn test_e_unknown_genre_confirmed_artist_relationship() {
+        use crate::recommendations::candidates::pool::{CandidatePool, PooledCandidate};
+        use crate::recommendations::discovery::{DiscoveryConfig, DiscoveryEngine};
+        use crate::recommendations::fatigue::{FatigueConfig, FatigueEngine};
+        use crate::recommendations::models::{CandidateOrigin, CandidateSourceKind};
+        use crate::recommendations::ranking::config::RankingV2Config;
+        use crate::recommendations::ranking::engine::BezdnaRankingEngine;
+        use crate::recommendations::ranking::scorers::genre::GenreMatch;
+        use crate::recommendations::ranking::scoring::RankingContext;
+        use std::collections::HashSet;
+
+        let (mut tracks, _) = mock_catalog(2);
+        tracks[0].genres.clear();
+        tracks[1].genres.clear();
+        let linked_key = tracks[0].canonical_key.clone();
+        let unlinked_key = tracks[1].canonical_key.clone();
+        let anchor_artist = tracks[0].primary_artist_id().unwrap().0.clone();
+        let ctx = RankingContext {
+            seed_genres: vec!["breakcore".into()],
+            anchor_artist_ids: vec![anchor_artist],
+            ..Default::default()
+        };
+        let origin = CandidateOrigin {
+            provider: MOCK_PROVIDER_ID.into(),
+            source_kind: CandidateSourceKind::PersonalWave,
+            station_id: None,
+            seed_ref: None,
+            raw_score: None,
+        };
+        let items = tracks
+            .into_iter()
+            .enumerate()
+            .map(|(source_rank, track)| PooledCandidate {
+                track,
+                primary_origin: origin.clone(),
+                all_origins: vec![origin.clone()],
+                seed_label: None,
+                fetched_at: 1_760_000_000,
+                source_rank,
+                profile_link: None,
+                playable: true,
+                cache_hit: false,
+            })
+            .collect();
+        let pool = CandidatePool {
+            items,
+            target_size: 2,
+            created_at: 1_760_000_000,
+        };
+        let snap =
+            ListeningIntelligenceEngine::new(RecommendationEngineConfig::default()).snapshot();
+        let ranked = BezdnaRankingEngine::new(RankingV2Config::default()).rank(&pool, &snap, &ctx);
+        let linked = ranked
+            .iter()
+            .find(|r| r.candidate.track.canonical_key == linked_key)
+            .unwrap();
+        assert_eq!(
+            linked.breakdown.context_compatibility.genre_match,
+            Some(GenreMatch::Unknown)
+        );
+        assert!(linked.breakdown.context_compatibility.artist_relationship > 0.5);
+        let adjusted = FatigueEngine::new(FatigueConfig::default()).apply(
+            ranked,
+            &HashSet::new(),
+            &HashSet::new(),
+            2,
+            1_760_000_000,
+        );
+        let result = DiscoveryEngine::new(DiscoveryConfig::default()).select(adjusted, &snap, 2);
+        assert!(result
+            .decisions
+            .iter()
+            .any(|d| d.item.item.candidate.track.canonical_key == linked_key));
+        assert!(result.rejections.iter().any(|r| r.item.item.candidate.track.canonical_key == unlinked_key && matches!(r.reason, crate::recommendations::discovery::diagnostics::DiscoveryRejectionReason::ContextGate)));
+    }
 
     #[test]
     fn wave_integration_suite_passes_all_15_scenarios() {

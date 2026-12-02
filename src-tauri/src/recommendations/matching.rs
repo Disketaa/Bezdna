@@ -49,7 +49,17 @@ impl TrackMatcher {
         verify_stream: bool,
     ) -> Result<Option<Track>, AppError> {
         if let Some(cached) = self.get_cached_mapping(canonical_key, recording_mbid)? {
-            return Ok(cached);
+            match cached {
+                Some(track)
+                    if !matches!((recording_mbid, track.recording_mbid.as_deref()), (Some(expected), Some(actual)) if expected != actual)
+                        && score_track_match(artist, title, expected_duration_ms, &track)
+                            .is_some_and(|score| score >= self.min_confidence) =>
+                {
+                    return Ok(Some(track))
+                }
+                None => return Ok(None),
+                _ => {}
+            }
         }
 
         let query = format!("{artist} {title}");
@@ -64,6 +74,9 @@ impl TrackMatcher {
         let mut scored: Vec<(Track, f64)> = results
             .iter()
             .filter_map(|tr| {
+                if matches!((recording_mbid, tr.recording_mbid.as_deref()), (Some(expected), Some(actual)) if expected != actual) {
+                    return None;
+                }
                 score_track_match(artist, title, expected_duration_ms, tr)
                     .filter(|&s| s >= self.min_confidence)
                     .map(|s| (tr.clone(), s))
@@ -205,23 +218,10 @@ impl TrackMatcher {
                         final_score: item.explanation.scores.final_score,
                     };
                     let mut track = track;
-                    // Reuse recording identity and recording-level genre metadata
-                    // from the matched candidate when the playback source did not
-                    // supply its own genres. Never assign the active radio genre.
+                    // Candidate tags lack per-tag provenance, so do not promote them
+                    // into playback-track genres or tags.
                     if track.recording_mbid.is_none() {
                         track.recording_mbid = item.candidate.recording_mbid.clone();
-                    }
-                    if track.genres.is_empty() {
-                        let genres =
-                            crate::genre::normalize_genres(item.candidate.tags.iter().cloned());
-                        if !genres.is_empty() {
-                            track.genres = genres;
-                            track.genre_source = Some("listenbrainz".to_string());
-                            track.genre_confidence = Some(0.7);
-                        }
-                    }
-                    if track.tags.is_empty() && !item.candidate.tags.is_empty() {
-                        track.tags = item.candidate.tags.clone();
                     }
                     Some(RadioTrackItem {
                         track,
@@ -268,7 +268,8 @@ impl TrackMatcher {
         self.db.with_conn(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT status, track_json, expires_at FROM provider_track_mappings
-                 WHERE canonical_key = ?1 OR (?2 IS NOT NULL AND recording_mbid = ?2)
+                 WHERE (?2 IS NOT NULL AND recording_mbid = ?2)
+                    OR (?2 IS NULL AND canonical_key = ?1 AND recording_mbid IS NULL)
                  ORDER BY updated_at DESC LIMIT 1",
             )?;
             let mut rows = stmt.query(rusqlite::params![canonical_key, recording_mbid])?;
@@ -395,14 +396,17 @@ pub fn score_track_match(
 
     let exp_flags = VersionFlags::from_text(&format!("{expected_artist} {expected_title}"));
     let cand_flags = VersionFlags::from_text(&format!("{} {}", candidate.artist, candidate.title));
-    if cand_flags.has_unwanted_variant(&exp_flags) {
+    if cand_flags.has_unwanted_variant(&exp_flags)
+        || VersionFlags::from_text(expected_title)
+            .has_unwanted_variant(&VersionFlags::from_text(&candidate.title))
+    {
         return None;
     }
 
     let duration_score = match expected_duration_ms.filter(|&d| d > 25_000) {
         Some(exp_ms) if candidate.duration_ms > 0 => {
             let ratio_diff = (candidate.duration_ms as f64 - exp_ms as f64).abs() / exp_ms as f64;
-            if ratio_diff > 0.45 {
+            if !durations_compatible(Some(exp_ms), Some(candidate.duration_ms)) {
                 return None;
             }
             (1.0 - ratio_diff * 1.4).clamp(0.0, 1.0)
@@ -437,6 +441,16 @@ pub fn score_track_match(
 
     let combined = 0.50 * title_sim + 0.35 * artist_sim + 0.15 * duration_score;
     Some(combined.clamp(0.0, 1.0))
+}
+
+pub(crate) fn durations_compatible(expected: Option<u64>, actual: Option<u64>) -> bool {
+    match (expected.filter(|&d| d > 0), actual.filter(|&d| d > 0)) {
+        (Some(expected), Some(actual)) => {
+            actual.abs_diff(expected) <= 10_000
+                || (actual.abs_diff(expected) as f64 / expected as f64) <= 0.15
+        }
+        _ => true,
+    }
 }
 
 fn strip_artist_prefix_from_title(cand_norm_title: &str, exp_norm_artist: &str) -> String {
@@ -535,6 +549,60 @@ mod tests {
         assert!(
             select_best_match("Squarepusher", "Beep Street", Some(390_000), &candidates).is_none()
         );
+    }
+
+    #[test]
+    fn rejects_large_duration_difference_and_missing_expected_version() {
+        assert!(score_track_match(
+            "Artist",
+            "Song",
+            Some(192_000),
+            &sc_track("1", "Artist", "Song", 109_000)
+        )
+        .is_none());
+        assert!(score_track_match(
+            "Artist",
+            "Song (Live)",
+            Some(192_000),
+            &sc_track("1", "Artist", "Song", 192_000)
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn matching_preserves_expected_versions_and_artist_name_behavior() {
+        for title in [
+            "Song (Live)",
+            "Song (Remix)",
+            "Song (Instrumental)",
+            "Song (Sped Up)",
+        ] {
+            let candidate = sc_track("1", "Artist", title, 192_000);
+            assert!(score_track_match("Artist", title, Some(192_000), &candidate).is_some());
+            assert!(score_track_match("Artist", "Song", Some(192_000), &candidate).is_none());
+            assert!(score_track_match(
+                "Artist",
+                title,
+                Some(192_000),
+                &sc_track("2", "Artist", "Song", 192_000)
+            )
+            .is_none());
+        }
+        // An artist name containing a version keyword is not a request for a cover.
+        assert!(score_track_match(
+            "Cover Band",
+            "Song",
+            Some(192_000),
+            &sc_track("3", "Uploader", "Cover Band - Song", 192_000)
+        )
+        .is_some());
+        assert!(score_track_match(
+            "Artist",
+            "Song",
+            Some(192_000),
+            &sc_track("4", "Artist", "Song (Official Audio)", 191_000)
+        )
+        .is_some());
     }
 
     #[test]

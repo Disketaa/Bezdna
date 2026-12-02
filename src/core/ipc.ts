@@ -346,6 +346,8 @@ export const player = {
   enrichTrackGenre: (params: {
     artist: string;
     title: string;
+    durationMs?: number;
+    genreSource?: string | null;
     genres?: string[];
     tags?: string[];
     recordingMbid?: string | null;

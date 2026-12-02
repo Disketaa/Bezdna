@@ -135,6 +135,9 @@ impl UnifiedQueue {
     /// items or the currently playing track.
     pub fn fill_wave_buffer(&mut self, decisions: Vec<DiscoveryDecision>, target_buffer: usize) {
         let cap = target_buffer.clamp(3, 5);
+        if self.current_index.is_none() && !self.items.is_empty() {
+            self.current_index = Some(0);
+        }
         for dec in decisions {
             if self.future_wave_count() >= cap {
                 break;
@@ -153,9 +156,9 @@ impl UnifiedQueue {
                 stage: TrackLifecycleStage::Buffered,
                 discovery: Some(dec),
             });
-        }
-        if self.current_index.is_none() && !self.items.is_empty() {
-            self.current_index = Some(0);
+            if self.current_index.is_none() {
+                self.current_index = Some(0);
+            }
         }
     }
 

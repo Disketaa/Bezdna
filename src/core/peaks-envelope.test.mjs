@@ -1,7 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GlowEnvelopeLoop, prefersReducedMotion } from "./peaks-envelope.ts";
-import { watchVisualVisibility } from "./visual-visibility.ts";
+import { build } from "esbuild";
+
+const result = await build({
+  stdin: {
+    contents: 'export { GlowEnvelopeLoop, prefersReducedMotion } from "./src/core/peaks-envelope.ts"; export { watchVisualVisibility } from "./src/core/visual-visibility.ts";',
+    resolveDir: process.cwd(),
+    loader: "ts",
+  },
+  bundle: true, write: false, format: "esm", platform: "node",
+});
+const { GlowEnvelopeLoop, prefersReducedMotion, watchVisualVisibility } = await import(
+  `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}`
+);
 
 test("reuses the current window's media query while reading its live matches", () => {
   const keys = ["window", "requestAnimationFrame", "cancelAnimationFrame"];

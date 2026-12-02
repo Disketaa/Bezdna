@@ -149,9 +149,7 @@ fn context_selection_tier(
 
     if score >= preferred_compatibility {
         Some(ContextTier::Preferred)
-    } else if score >= min_compatibility {
-        Some(ContextTier::Acceptable)
-    } else if explicit_familiar_preference {
+    } else if score >= min_compatibility || explicit_familiar_preference {
         Some(ContextTier::Acceptable)
     } else {
         None

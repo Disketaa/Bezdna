@@ -40,7 +40,7 @@ impl CandidateFeatures {
             .map(|artist| artist.id.0.clone())
             .filter(|id| seen_artist_ids.insert(id.clone()))
             .collect();
-        let (direct_genres, broad_genres) = extract_track_genres(&cand.track, &[]);
+        let (direct_genres, broad_genres) = context_genres(&cand.track);
         let mut seen_origins = HashSet::new();
         let origins: Vec<CandidateOrigin> = std::iter::once(&cand.primary_origin)
             .chain(cand.all_origins.iter())
@@ -151,5 +151,51 @@ impl CandidateFeatures {
             source_kind: cand.primary_origin.source_kind,
             missing_features,
         }
+    }
+}
+
+fn context_genres(
+    track: &crate::recommendations::models::TrackIdentity,
+) -> (Vec<String>, Vec<String>) {
+    let weaker_level = matches!(
+        track.genre_source_level,
+        Some(crate::sources::GenreSourceLevel::Album | crate::sources::GenreSourceLevel::Artist)
+    ) || matches!(
+        track.genre_source.as_deref(),
+        Some("listenbrainz_artist" | "listenbrainz_release_group" | "musicbrainz_artist")
+    );
+    if weaker_level {
+        (Vec::new(), Vec::new())
+    } else {
+        extract_track_genres(track, &[])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sources::GenreSourceLevel;
+
+    #[test]
+    fn weaker_genres_cannot_supply_context_evidence() {
+        let mut track =
+            crate::recommendations::evaluation::fixtures::offline_catalog_tracks().remove(0);
+        assert!(!context_genres(&track).0.is_empty());
+        for level in [GenreSourceLevel::Album, GenreSourceLevel::Artist] {
+            track.genre_source_level = Some(level);
+            assert!(context_genres(&track).0.is_empty());
+        }
+        track.genre_source_level = None;
+        for source in [
+            "listenbrainz_artist",
+            "listenbrainz_release_group",
+            "musicbrainz_artist",
+        ] {
+            track.genre_source = Some(source.into());
+            assert!(context_genres(&track).0.is_empty());
+        }
+        track.genre_source_level = Some(GenreSourceLevel::Track);
+        track.genre_source = Some("listenbrainz".into());
+        assert!(!context_genres(&track).0.is_empty());
     }
 }

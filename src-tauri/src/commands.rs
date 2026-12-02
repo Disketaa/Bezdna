@@ -647,6 +647,8 @@ pub async fn enrich_track_genre(
     state: State<'_, AppState>,
     artist: String,
     title: String,
+    duration_ms: Option<u64>,
+    genre_source: Option<String>,
     genres: Option<Vec<String>>,
     tags: Option<Vec<String>>,
     recording_mbid: Option<String>,
@@ -659,6 +661,8 @@ pub async fn enrich_track_genre(
         .enrich_track(
             &artist,
             &title,
+            duration_ms,
+            genre_source,
             genres.unwrap_or_default(),
             tags.unwrap_or_default(),
             recording_mbid,

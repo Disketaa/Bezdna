@@ -1263,6 +1263,8 @@ impl RecommendationEngine {
         &self,
         artist: &str,
         title: &str,
+        duration_ms: Option<u64>,
+        genre_source: Option<String>,
         existing_genres: Vec<String>,
         existing_tags: Vec<String>,
         recording_mbid: Option<String>,
@@ -1278,23 +1280,29 @@ impl RecommendationEngine {
                 provider.as_ref(),
                 artist,
                 title,
+                duration_ms,
+                genre_source.as_deref(),
                 &existing_genres,
                 &existing_tags,
                 recording_mbid.as_deref(),
                 &cancel,
             )
             .await;
-        self.wave.apply_enrichment(
-            &crate::recommendations::wave::EnrichmentContext {
-                track_id,
-                playback_id,
-                revision,
-            },
-            artist,
-            title,
-            &resolved,
-            now_epoch(),
-        );
+        if resolved.source == provider.name()
+            && genre_source.as_deref() != Some(resolved.source.as_str())
+        {
+            self.wave.apply_enrichment(
+                &crate::recommendations::wave::EnrichmentContext {
+                    track_id,
+                    playback_id,
+                    revision,
+                },
+                artist,
+                title,
+                &resolved,
+                now_epoch(),
+            );
+        }
         resolved
     }
 }

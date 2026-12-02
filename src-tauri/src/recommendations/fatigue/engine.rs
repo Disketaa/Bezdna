@@ -63,6 +63,16 @@ impl FatigueEngine {
         &self.config
     }
 
+    pub fn cooldown_status(
+        &self,
+        track: &crate::recommendations::models::TrackIdentity,
+        is_favorite: bool,
+        now: i64,
+    ) -> CooldownStatus {
+        self.tracks
+            .cooldown_status(track, is_favorite, &self.config, now)
+    }
+
     pub fn record_listening_event(&mut self, event: &RichListeningEvent) {
         if matches!(event.kind, ListeningEventKind::Replay) && event.actual_listened_ms == 0 {
             return;
