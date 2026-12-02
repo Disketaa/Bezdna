@@ -110,7 +110,7 @@ impl BezdnaRankingEngine {
                 let g_out = self.genre_scorer.score(&features, &enriched_ctx, snap);
                 let p_out = self.provider_scorer.score(&features, &enriched_ctx, snap);
                 let (artist_score, artist_confidence) =
-                    artist_relationship(&features, &enriched_ctx);
+                    artist_relationship(&features, &enriched_ctx, g_out.genre_match);
                 let (seed_score, seed_confidence) =
                     seed_relationship(&features, &enriched_ctx, g_out.genre_match);
                 let context_compatibility = ContextCompatibility::calculate(

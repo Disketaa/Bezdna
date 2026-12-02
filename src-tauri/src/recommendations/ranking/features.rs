@@ -6,6 +6,54 @@ use crate::recommendations::candidates::pool::PooledCandidate;
 use crate::recommendations::intelligence::genre::extract_track_genres;
 use crate::recommendations::intelligence::persistence::UserTasteSnapshot;
 use crate::recommendations::models::{CandidateOrigin, CandidateSourceKind};
+use crate::sources::GenreSourceLevel;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct GenreEvidence {
+    pub genre: String,
+    pub confidence: f64,
+}
+
+pub fn genre_source_confidence(
+    level: Option<GenreSourceLevel>,
+    source: Option<&str>,
+    confidence: Option<f64>,
+) -> f64 {
+    let source_confidence: f64 = match level {
+        Some(GenreSourceLevel::Track) => 1.0,
+        Some(GenreSourceLevel::Album) => 0.65,
+        Some(GenreSourceLevel::Artist) => 0.35,
+        None => match source {
+            Some(source)
+                if ["listenbrainz_artist", "musicbrainz_artist"]
+                    .iter()
+                    .any(|known| source.eq_ignore_ascii_case(known)) =>
+            {
+                0.35
+            }
+            Some(source)
+                if ["listenbrainz_release_group", "yandex"]
+                    .iter()
+                    .any(|known| source.eq_ignore_ascii_case(known)) =>
+            {
+                0.65
+            }
+            _ => 1.0,
+        },
+    };
+    let reported_confidence = confidence
+        .filter(|value| value.is_finite())
+        .map(|value| value.clamp(0.0, 1.0))
+        .unwrap_or_else(|| {
+            if level.is_none() && source.map_or(true, |value| value.eq_ignore_ascii_case("unknown"))
+            {
+                0.5
+            } else {
+                1.0
+            }
+        });
+    source_confidence.min(reported_confidence)
+}
 
 #[derive(Debug, Clone)]
 pub struct CandidateFeatures {
@@ -13,7 +61,7 @@ pub struct CandidateFeatures {
     pub artist_ids: Vec<String>,
     pub similar_artist_source_ids: Vec<String>,
     pub origins: Vec<CandidateOrigin>,
-    pub direct_genres: Vec<String>,
+    pub direct_genres: Vec<GenreEvidence>,
     pub broad_genres: Vec<String>,
     pub session_artist_raw: f64,
     pub session_track_raw: f64,
@@ -156,19 +204,18 @@ impl CandidateFeatures {
 
 fn context_genres(
     track: &crate::recommendations::models::TrackIdentity,
-) -> (Vec<String>, Vec<String>) {
-    let weaker_level = matches!(
+) -> (Vec<GenreEvidence>, Vec<String>) {
+    let confidence = genre_source_confidence(
         track.genre_source_level,
-        Some(crate::sources::GenreSourceLevel::Album | crate::sources::GenreSourceLevel::Artist)
-    ) || matches!(
         track.genre_source.as_deref(),
-        Some("listenbrainz_artist" | "listenbrainz_release_group" | "musicbrainz_artist")
+        track.genre_confidence,
     );
-    if weaker_level {
-        (Vec::new(), Vec::new())
-    } else {
-        extract_track_genres(track, &[])
-    }
+    let (genres, broad_genres) = extract_track_genres(track, &[]);
+    let evidence = genres
+        .into_iter()
+        .map(|genre| GenreEvidence { genre, confidence })
+        .collect();
+    (evidence, broad_genres)
 }
 
 #[cfg(test)]
@@ -177,25 +224,36 @@ mod tests {
     use crate::sources::GenreSourceLevel;
 
     #[test]
-    fn weaker_genres_cannot_supply_context_evidence() {
+    fn genre_source_levels_scale_context_evidence_without_discarding_it() {
         let mut track =
             crate::recommendations::evaluation::fixtures::offline_catalog_tracks().remove(0);
-        assert!(!context_genres(&track).0.is_empty());
-        for level in [GenreSourceLevel::Album, GenreSourceLevel::Artist] {
+        track.genres = vec!["Breakcore".into()];
+        for (level, expected_confidence) in [
+            (GenreSourceLevel::Track, 1.0),
+            (GenreSourceLevel::Album, 0.65),
+            (GenreSourceLevel::Artist, 0.35),
+        ] {
             track.genre_source_level = Some(level);
-            assert!(context_genres(&track).0.is_empty());
+            track.genre_confidence = None;
+            let (genres, _) = context_genres(&track);
+            assert_eq!(genres.len(), 1);
+            assert_eq!(genres[0].genre, "Breakcore");
+            assert_eq!(genres[0].confidence, expected_confidence);
         }
+
         track.genre_source_level = None;
-        for source in [
-            "listenbrainz_artist",
-            "listenbrainz_release_group",
-            "musicbrainz_artist",
+        for (source, expected_confidence) in [
+            ("listenbrainz_artist", 0.35),
+            ("listenbrainz_release_group", 0.65),
+            ("musicbrainz_artist", 0.35),
         ] {
             track.genre_source = Some(source.into());
-            assert!(context_genres(&track).0.is_empty());
+            track.genre_confidence = Some(0.8);
+            assert_eq!(context_genres(&track).0[0].confidence, expected_confidence);
         }
-        track.genre_source_level = Some(GenreSourceLevel::Track);
+
         track.genre_source = Some("listenbrainz".into());
-        assert!(!context_genres(&track).0.is_empty());
+        track.genre_confidence = Some(0.8);
+        assert_eq!(context_genres(&track).0[0].confidence, 0.8);
     }
 }

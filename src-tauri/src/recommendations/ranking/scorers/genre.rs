@@ -5,7 +5,7 @@ use crate::recommendations::intelligence::genre::{
 };
 use crate::recommendations::intelligence::persistence::UserTasteSnapshot;
 use crate::recommendations::ranking::config::GenreMatchScores;
-use crate::recommendations::ranking::features::CandidateFeatures;
+use crate::recommendations::ranking::features::{CandidateFeatures, GenreEvidence};
 use crate::recommendations::ranking::scorers::{CandidateScorer, ScorerOutput};
 use crate::recommendations::ranking::scoring::RankingContext;
 
@@ -30,10 +30,16 @@ fn is_adjacent_genre(a: &str, b: &str) -> bool {
         (pair.0.as_str(), pair.1.as_str()),
         ("breakcore", "idm")
             | ("idm", "breakcore")
+            | ("breakcore", "jungle")
+            | ("jungle", "breakcore")
             | ("breakcore", "drum and bass")
             | ("drum and bass", "breakcore")
+            | ("breakcore", "drum & bass")
+            | ("drum & bass", "breakcore")
             | ("drum and bass", "jungle")
             | ("jungle", "drum and bass")
+            | ("drum & bass", "jungle")
+            | ("jungle", "drum & bass")
             | ("ambient", "dark ambient")
             | ("dark ambient", "ambient")
             | ("ambient", "drone")
@@ -59,44 +65,82 @@ fn is_thematic_category(genre: &str) -> bool {
     )
 }
 
-fn classify_pair(candidate: &str, target: &str) -> GenreMatch {
-    let (Some(candidate), Some(target)) = (classify_genre(candidate), classify_genre(target))
-    else {
-        return GenreMatch::Unknown;
-    };
+fn is_known_genre(genre: &crate::recommendations::intelligence::genre::ClassifiedGenre) -> bool {
+    is_thematic_category(&genre.name)
+        || is_broad_genre(&genre.name)
+        || parent_broad_genre(&genre.name).is_some()
+}
 
+fn classify_pair(
+    candidate: &crate::recommendations::intelligence::genre::ClassifiedGenre,
+    target: &crate::recommendations::intelligence::genre::ClassifiedGenre,
+) -> GenreMatch {
     if is_thematic_category(&candidate.name) && is_thematic_category(&target.name) {
         return GenreMatch::Thematic;
     }
+    if is_thematic_category(&candidate.name) || is_thematic_category(&target.name) {
+        return GenreMatch::Unknown;
+    }
+    if !is_known_genre(candidate) || !is_known_genre(target) {
+        return GenreMatch::Unknown;
+    }
     if candidate.name.eq_ignore_ascii_case(&target.name) {
-        return GenreMatch::Exact;
+        return if candidate.level == target.level
+            && candidate.level == crate::recommendations::intelligence::genre::GenreLevel::Micro
+        {
+            GenreMatch::Exact
+        } else {
+            GenreMatch::BroadMatch
+        };
     }
     if is_adjacent_genre(&candidate.name, &target.name) {
         return GenreMatch::Related;
     }
 
     let broad_match = (is_broad_genre(&candidate.name)
-        && target
+        && (target
             .parent_broad
             .as_deref()
-            .is_some_and(|parent| parent.eq_ignore_ascii_case(&candidate.name)))
+            .is_some_and(|parent| parent.eq_ignore_ascii_case(&candidate.name))
+            || target.name.eq_ignore_ascii_case(&candidate.name)))
         || (is_broad_genre(&target.name)
-            && candidate
+            && (candidate
                 .parent_broad
                 .as_deref()
-                .is_some_and(|parent| parent.eq_ignore_ascii_case(&target.name)));
+                .is_some_and(|parent| parent.eq_ignore_ascii_case(&target.name))
+                || candidate.name.eq_ignore_ascii_case(&target.name)));
     if broad_match {
         return GenreMatch::BroadMatch;
     }
 
-    let candidate_is_known =
-        is_broad_genre(&candidate.name) || parent_broad_genre(&candidate.name).is_some();
-    let target_is_known =
-        is_broad_genre(&target.name) || parent_broad_genre(&target.name).is_some();
-    if candidate_is_known && target_is_known {
-        GenreMatch::Mismatch
-    } else {
-        GenreMatch::Unknown
+    GenreMatch::Mismatch
+}
+
+fn genre_specificity(genre: &crate::recommendations::intelligence::genre::ClassifiedGenre) -> f64 {
+    match genre.level {
+        crate::recommendations::intelligence::genre::GenreLevel::Broad => 0.6,
+        crate::recommendations::intelligence::genre::GenreLevel::Micro => 1.0,
+    }
+}
+
+fn match_priority(genre_match: GenreMatch) -> u8 {
+    match genre_match {
+        GenreMatch::Exact => 5,
+        GenreMatch::Related => 4,
+        GenreMatch::Thematic => 3,
+        GenreMatch::BroadMatch => 2,
+        GenreMatch::Mismatch => 1,
+        GenreMatch::Unknown => 0,
+    }
+}
+
+fn match_confidence(genre_match: GenreMatch) -> f64 {
+    match genre_match {
+        GenreMatch::Exact => 0.85,
+        GenreMatch::Related => 0.75,
+        GenreMatch::Thematic | GenreMatch::Mismatch => 0.65,
+        GenreMatch::BroadMatch => 0.50,
+        GenreMatch::Unknown => 0.0,
     }
 }
 
@@ -117,7 +161,11 @@ impl GenreScorer {
         score.clamp(0.0, 1.0)
     }
 
-    fn evaluate_context(&self, candidate_genres: &[String], ctx: &RankingContext) -> ScorerOutput {
+    fn evaluate_context(
+        &self,
+        candidate_genres: &[GenreEvidence],
+        ctx: &RankingContext,
+    ) -> ScorerOutput {
         if ctx.seed_genres.is_empty() {
             return self.evaluate(candidate_genres, &[]);
         }
@@ -134,7 +182,7 @@ impl GenreScorer {
 
     fn evaluate(
         &self,
-        candidate_genres: &[String],
+        candidate_genres: &[GenreEvidence],
         target_genres: &[(String, f64)],
     ) -> ScorerOutput {
         if target_genres.is_empty() {
@@ -147,30 +195,44 @@ impl GenreScorer {
             };
         }
 
-        let mut best: Option<GenreMatch> = None;
+        let mut best: Option<(GenreMatch, f64)> = None;
         for candidate in candidate_genres {
-            for (target, _) in target_genres {
-                let pair = classify_pair(candidate, target);
-                if best.map_or(true, |current| {
-                    self.score_for(pair) > self.score_for(current)
-                }) {
-                    best = Some(pair);
+            let Some(candidate_classified) = classify_genre(&candidate.genre) else {
+                continue;
+            };
+            for (target, target_confidence) in target_genres {
+                let Some(target_classified) = classify_genre(target) else {
+                    continue;
+                };
+                let pair = classify_pair(&candidate_classified, &target_classified);
+                if pair == GenreMatch::Unknown {
+                    continue;
+                }
+                let evidence_strength = candidate.confidence.clamp(0.0, 1.0)
+                    * target_confidence.clamp(0.0, 1.0)
+                    * genre_specificity(&candidate_classified)
+                    * genre_specificity(&target_classified);
+                if evidence_strength <= 0.0 || !evidence_strength.is_finite() {
+                    continue;
+                }
+                let should_replace = best.map_or(true, |(current_match, current_strength)| {
+                    evidence_strength > current_strength
+                        || (evidence_strength == current_strength
+                            && match_priority(pair) > match_priority(current_match))
+                });
+                if should_replace {
+                    best = Some((pair, evidence_strength));
                 }
             }
         }
-        let genre_match = best.unwrap_or(GenreMatch::Unknown);
-        let confidence = if candidate_genres.is_empty() {
-            0.0
+        let (genre_match, evidence_strength) = best.unwrap_or((GenreMatch::Unknown, 0.0));
+        let configured_score = self.score_for(genre_match);
+        let score = if genre_match == GenreMatch::Unknown {
+            configured_score
         } else {
-            match genre_match {
-                GenreMatch::Exact => 0.85,
-                GenreMatch::Related => 0.75,
-                GenreMatch::Thematic => 0.65,
-                GenreMatch::BroadMatch => 0.65,
-                GenreMatch::Mismatch => 0.65,
-                GenreMatch::Unknown => 0.25,
-            }
+            0.5 + (configured_score - 0.5) * evidence_strength
         };
+        let confidence = match_confidence(genre_match) * evidence_strength;
         let reasons = match genre_match {
             GenreMatch::Exact => vec!["Exact genre/microgenre match".to_string()],
             GenreMatch::Related => vec!["Related genre/microgenre match".to_string()],
@@ -181,7 +243,7 @@ impl GenreScorer {
         };
 
         ScorerOutput {
-            score: self.score_for(genre_match),
+            score,
             confidence,
             available: !candidate_genres.is_empty(),
             reasons,
@@ -217,8 +279,14 @@ impl CandidateScorer for GenreScorer {
 mod tests {
     use super::*;
 
-    fn tags(values: &[&str]) -> Vec<String> {
-        values.iter().map(|value| (*value).to_string()).collect()
+    fn tags(values: &[&str]) -> Vec<GenreEvidence> {
+        values
+            .iter()
+            .map(|value| GenreEvidence {
+                genre: (*value).to_string(),
+                confidence: 1.0,
+            })
+            .collect()
     }
 
     fn evaluate(candidate: &[&str], target: &[&str]) -> ScorerOutput {
@@ -243,7 +311,7 @@ mod tests {
                 &["Electronic"][..],
                 &["Breakcore"][..],
                 GenreMatch::BroadMatch,
-                0.55,
+                0.53,
             ),
             (
                 &["House"][..],
@@ -255,7 +323,7 @@ mod tests {
         ] {
             let result = evaluate(candidate, target);
             assert_eq!(result.genre_match, Some(expected_match));
-            assert_eq!(result.score, expected_score);
+            assert!((result.score - expected_score).abs() < f64::EPSILON);
         }
     }
 
@@ -278,6 +346,41 @@ mod tests {
     }
 
     #[test]
+    fn broad_and_microgenre_matches_keep_their_distinct_specificity() {
+        let broad_mismatch = evaluate(&["Electronic"], &["Rap"]);
+        assert_eq!(broad_mismatch.genre_match, Some(GenreMatch::Mismatch));
+
+        let adjacent = evaluate(&["Breakcore"], &["Jungle"]);
+        assert_eq!(adjacent.genre_match, Some(GenreMatch::Related));
+
+        let broad_match = evaluate(&["Electronic"], &["Electronic"]);
+        assert_eq!(broad_match.genre_match, Some(GenreMatch::BroadMatch));
+        assert!(broad_match.score < 0.55);
+
+        let exact = evaluate(&["Breakcore"], &["Breakcore"]);
+        assert_eq!(exact.genre_match, Some(GenreMatch::Exact));
+        assert_eq!(exact.score, 1.0);
+    }
+
+    #[test]
+    fn unknown_genres_do_not_hide_a_known_mismatch() {
+        let result = evaluate(&["microgenre-x", "Rap"], &["Breakcore"]);
+        assert_eq!(result.genre_match, Some(GenreMatch::Mismatch));
+    }
+
+    #[test]
+    fn source_confidence_scales_genre_evidence() {
+        let candidate = [GenreEvidence {
+            genre: "Breakcore".into(),
+            confidence: 0.35,
+        }];
+        let result = GenreScorer::default().evaluate(&candidate, &[("Breakcore".into(), 1.0)]);
+        assert_eq!(result.genre_match, Some(GenreMatch::Exact));
+        assert_eq!(result.score, 0.675);
+        assert!((result.confidence - 0.2975).abs() < f64::EPSILON);
+    }
+
+    #[test]
     fn thematic_categories_are_not_exact_musical_genre_matches() {
         for (candidate, target) in [
             (&["Video Game"][..], &["Video Game"][..]),
@@ -285,7 +388,7 @@ mod tests {
         ] {
             let result = evaluate(candidate, target);
             assert_eq!(result.genre_match, Some(GenreMatch::Thematic));
-            assert_eq!(result.score, 0.55);
+            assert!((result.score - 0.518).abs() < f64::EPSILON);
         }
 
         let unrelated_music = evaluate(&["Breakcore"], &["Video Game"]);

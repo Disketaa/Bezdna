@@ -27,15 +27,16 @@ pub struct ClassifiedGenre {
 /// microgenres when only broad metadata is present.
 pub fn parent_broad_genre(canonical_genre: &str) -> Option<&'static str> {
     match canonical_genre.to_lowercase().as_str() {
-        "breakcore" | "idm" | "drum and bass" | "jungle" | "glitch" | "house" | "techno"
-        | "trance" | "dubstep" | "riddim" | "hardcore" | "gabber" | "speedcore" | "terrorcore"
-        | "frenchcore" | "hardstyle" | "synthwave" | "vaporwave" | "trip hop" | "downtempo"
-        | "chillout" | "electronica" | "electro" | "acid house" | "deep house" | "tech house"
-        | "progressive house" | "garage" | "uk garage" | "2-step" | "footwork" | "juke"
-        | "ghetto house" | "ambient house" | "ambient techno" | "breakbeat" | "big beat"
-        | "nu skool breaks" | "hard trance" | "goa trance" | "psytrance" | "illbient" => {
-            Some("Electronic")
-        }
+        "breakcore" | "idm" | "drum and bass" | "drum & bass" | "jungle" | "glitch" | "house"
+        | "techno" | "trance" | "dubstep" | "riddim" | "hardcore" | "gabber" | "speedcore"
+        | "terrorcore" | "frenchcore" | "hardstyle" | "synthwave" | "vaporwave" | "trip hop"
+        | "downtempo" | "chillout" | "electronica" | "electro" | "acid house" | "deep house"
+        | "tech house" | "progressive house" | "garage" | "uk garage" | "2-step" | "footwork"
+        | "juke" | "ghetto house" | "ambient house" | "ambient techno" | "breakbeat"
+        | "big beat" | "nu skool breaks" | "hard trance" | "goa trance" | "psytrance"
+        | "illbient" | "edm" => Some("Electronic"),
+        "hyperpop" => Some("Pop"),
+        "russian rap" => Some("Rap"),
         "dark ambient" | "industrial ambient" | "drone" => Some("Ambient"),
         "power electronics" | "martial industrial" | "noise" => Some("Industrial"),
         "dark jazz" | "doom jazz" => Some("Jazz"),
@@ -187,5 +188,23 @@ mod tests {
         let rock = classify_genre("rock").unwrap();
         assert_eq!(rock.level, GenreLevel::Broad);
         assert!(rock.parent_broad.is_none());
+    }
+
+    #[test]
+    fn yandex_genre_ids_use_the_existing_hierarchy() {
+        for (raw, expected_name, expected_parent) in [
+            ("electronics", "Electronic", None),
+            ("edmgenre", "EDM", Some("Electronic")),
+            ("hyperpopgenre", "Hyperpop", Some("Pop")),
+            ("ambientgenre", "Ambient", None),
+            ("ukgaragegenre", "UK Garage", Some("Electronic")),
+            ("dnb", "Drum & Bass", Some("Electronic")),
+            ("rusrap", "Russian Rap", Some("Rap")),
+            ("foreignrap", "Rap", None),
+        ] {
+            let genre = classify_genre(raw).unwrap();
+            assert_eq!(genre.name, expected_name, "{raw}");
+            assert_eq!(genre.parent_broad.as_deref(), expected_parent, "{raw}");
+        }
     }
 }

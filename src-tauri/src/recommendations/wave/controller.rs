@@ -14,9 +14,11 @@ use crate::recommendations::discovery::{DiscoveryConfig, DiscoveryEngine, Famili
 use crate::recommendations::enrich::{GenreEnricher, ResolvedGenre};
 use crate::recommendations::fatigue::config::FatigueConfig;
 use crate::recommendations::fatigue::{ExposureKind, FatigueEngine};
+use crate::recommendations::intelligence::genre::classify_genre;
 use crate::recommendations::intelligence::ListeningIntelligenceEngine;
 use crate::recommendations::listening::{EventAcceptResult, RichListeningEvent};
 use crate::recommendations::providers::RegisteredProvider;
+use crate::recommendations::ranking::features::genre_source_confidence;
 use crate::recommendations::ranking::{BezdnaRankingEngine, RankingContext, RankingV2Config};
 use crate::recommendations::trace::{
     self, CandidateDecisionReason, CandidateTraceDecision, GenerationId, SessionId, TraceDetail,
@@ -183,6 +185,31 @@ fn apply_resolved_metadata(
 }
 
 fn ranking_context_for_seed(seed: &WaveSeedContext) -> RankingContext {
+    let seed_genres = if seed.genres.is_empty() {
+        seed.genre.iter().cloned().collect::<Vec<_>>()
+    } else {
+        seed.genres.clone()
+    };
+    let genre_confidence = if seed.track.is_none()
+        && seed.genre_source_level.is_none()
+        && seed.genre_source.is_none()
+        && seed.genre_confidence.is_none()
+        && !seed_genres.is_empty()
+    {
+        1.0
+    } else {
+        genre_source_confidence(
+            seed.genre_source_level,
+            seed.genre_source.as_deref(),
+            seed.genre_confidence,
+        )
+    };
+    let precomputed_target_genres = seed_genres
+        .iter()
+        .filter_map(|genre| {
+            classify_genre(genre).map(|classified| (classified.name, genre_confidence))
+        })
+        .collect();
     let anchor_track_id = seed
         .track
         .as_ref()
@@ -204,14 +231,11 @@ fn ranking_context_for_seed(seed: &WaveSeedContext) -> RankingContext {
         .map(|artist_id| format!("bzd:artist:{anchor_provider}:{artist_id}"))
         .collect();
     RankingContext {
-        seed_genres: if seed.genres.is_empty() {
-            seed.genre.iter().cloned().collect()
-        } else {
-            seed.genres.clone()
-        },
+        seed_genres,
         anchor_track_id,
         anchor_artist_ids,
         anchor_artist_refs,
+        precomputed_target_genres,
         ..RankingContext::default()
     }
 }
@@ -2194,6 +2218,31 @@ mod tests {
         }
     }
 
+    #[test]
+    fn ranking_context_preserves_seed_genre_source_confidence() {
+        let album_seed = WaveSeedContext {
+            genres: vec!["Breakcore".into()],
+            genre_source_level: Some(crate::sources::GenreSourceLevel::Album),
+            genre_confidence: Some(0.9),
+            ..WaveSeedContext::default()
+        };
+        let context = ranking_context_for_seed(&album_seed);
+        assert_eq!(
+            context.precomputed_target_genres,
+            vec![("Breakcore".into(), 0.65)]
+        );
+
+        let explicit_seed = WaveSeedContext {
+            genres: vec!["Breakcore".into()],
+            ..WaveSeedContext::default()
+        };
+        let context = ranking_context_for_seed(&explicit_seed);
+        assert_eq!(
+            context.precomputed_target_genres,
+            vec![("Breakcore".into(), 1.0)]
+        );
+    }
+
     fn pool_candidate(
         id: &str,
         artist: &str,
@@ -2377,28 +2426,36 @@ mod tests {
     #[test]
     fn test_i_twenty_relevant_tracks_exhaust_without_selecting_other_genres() {
         let wave = controller();
-        let anchor = track("test:anchor", "Anchor", "Anchor Track", &["breakcore"]);
+        let mut anchor = track("test:anchor", "Anchor", "Anchor Track", &["breakcore"]);
+        anchor.genre_source_level = Some(crate::sources::GenreSourceLevel::Track);
+        anchor.genre_confidence = Some(1.0);
         wave.set_seed_context(WaveSeedContext::from_track(Some(&anchor)));
         let snapshot = wave.intelligence.lock().unwrap().snapshot();
         let mut items: Vec<_> = (0..20)
             .map(|index| {
-                pool_candidate(
+                let mut candidate = pool_candidate(
                     &format!("test:breakcore-{index}"),
                     &format!("Breakcore Artist {index}"),
                     "breakcore",
                     CandidateSourceKind::TrackRadio,
                     "test:anchor",
-                )
+                );
+                candidate.track.genre_source_level = Some(crate::sources::GenreSourceLevel::Track);
+                candidate.track.genre_confidence = Some(1.0);
+                candidate
             })
             .collect();
         items.extend((0..20).map(|index| {
-            pool_candidate(
+            let mut candidate = pool_candidate(
                 &format!("test:hiphop-{index}"),
                 &format!("Hip-Hop Artist {index}"),
                 "house",
                 CandidateSourceKind::TrackRadio,
                 "test:anchor",
-            )
+            );
+            candidate.track.genre_source_level = Some(crate::sources::GenreSourceLevel::Track);
+            candidate.track.genre_confidence = Some(1.0);
+            candidate
         }));
 
         {

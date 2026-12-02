@@ -268,7 +268,9 @@ fn simulate_variant(
             )
         } else {
             let dres = discovery.select(fat_res, &snap, 1);
-            let dec = &dres.decisions[0];
+            let Some(dec) = dres.decisions.first() else {
+                break;
+            };
             (
                 dec.item.clone(),
                 format!("{:?}", dec.category),

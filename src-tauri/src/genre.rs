@@ -9,14 +9,24 @@
 /// Canonical display names for common aliases (key is lowercase).
 fn alias_map() -> &'static [(&'static str, &'static str)] {
     &[
-        ("dnb", "Drum and Bass"),
-        ("d&b", "Drum and Bass"),
-        ("drum & bass", "Drum and Bass"),
-        ("drum n bass", "Drum and Bass"),
-        ("drum and bass", "Drum and Bass"),
+        ("dnb", "Drum & Bass"),
+        ("d&b", "Drum & Bass"),
+        ("drum & bass", "Drum & Bass"),
+        ("drum n bass", "Drum & Bass"),
+        ("drum and bass", "Drum & Bass"),
         ("atmospheric drum and bass", "Atmospheric Drum and Bass"),
+        ("electronics", "Electronic"),
+        ("edm", "EDM"),
+        ("edmgenre", "EDM"),
+        ("hyperpopgenre", "Hyperpop"),
         ("jungle", "Jungle"),
         ("atmospheric jungle", "Atmospheric Jungle"),
+        ("ambientgenre", "Ambient"),
+        ("ukgaragegenre", "UK Garage"),
+        ("rusrap", "Russian Rap"),
+        ("russian rap", "Russian Rap"),
+        ("foreignrap", "Rap"),
+        ("foreign rap", "Rap"),
         // Thematic categories. These contain the noise word "video"/"game",
         // so they must be resolved as whole compound tags before token
         // filtering (see `normalize_genre`).
@@ -361,13 +371,29 @@ mod tests {
 
     #[test]
     fn normalizes_aliases_and_capitalization() {
-        assert_eq!(normalize_genre("dnb").as_deref(), Some("Drum and Bass"));
+        assert_eq!(normalize_genre("dnb").as_deref(), Some("Drum & Bass"));
         assert_eq!(normalize_genre("  IDM ").as_deref(), Some("IDM"));
         assert_eq!(
             normalize_genre("industrial ambient").as_deref(),
             Some("Industrial Ambient")
         );
         assert_eq!(normalize_genre("breakcore").as_deref(), Some("Breakcore"));
+    }
+
+    #[test]
+    fn normalizes_yandex_genre_ids() {
+        for (raw, expected) in [
+            ("electronics", "Electronic"),
+            ("edmgenre", "EDM"),
+            ("hyperpopgenre", "Hyperpop"),
+            ("ambientgenre", "Ambient"),
+            ("ukgaragegenre", "UK Garage"),
+            ("dnb", "Drum & Bass"),
+            ("rusrap", "Russian Rap"),
+            ("foreignrap", "Rap"),
+        ] {
+            assert_eq!(normalize_genre(raw).as_deref(), Some(expected), "{raw}");
+        }
     }
 
     /// Test A — compound thematic tags survive noise filtering, while

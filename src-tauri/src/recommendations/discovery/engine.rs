@@ -111,6 +111,12 @@ fn context_selection_tier(
             category,
             FamiliarityCategory::AdjacentGenre | FamiliarityCategory::UnexploredTerritory
         );
+    if !explicit_familiar_preference
+        && confidence >= min_confidence
+        && context.genre_match == Some(GenreMatch::Mismatch)
+    {
+        return None;
+    }
     if anchor_is_informative
         && !explicit_familiar_preference
         && !has_known_genre_match(context)
@@ -686,6 +692,32 @@ mod tests {
                 FamiliarityCategory::NewTrackFamiliarArtist,
                 false,
                 true,
+                &config,
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn confirmed_genre_mismatch_cannot_be_overridden_by_relationship_score() {
+        let config = DiscoveryConfig::default();
+        let mismatch_with_origin_relationship = ContextCompatibility::calculate(
+            0.45,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            Some(GenreMatch::Mismatch),
+        );
+
+        assert!(mismatch_with_origin_relationship.score >= config.min_context_compatibility);
+        assert_eq!(
+            context_selection_tier(
+                &mismatch_with_origin_relationship,
+                FamiliarityCategory::NewTrackFamiliarArtist,
+                false,
+                false,
                 &config,
             ),
             None

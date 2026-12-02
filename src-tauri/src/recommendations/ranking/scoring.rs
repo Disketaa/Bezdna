@@ -86,7 +86,14 @@ fn has_anchor_context(ctx: &RankingContext) -> bool {
         || !ctx.seed_genres.is_empty()
 }
 
-pub fn artist_relationship(features: &CandidateFeatures, ctx: &RankingContext) -> (f64, f64) {
+pub fn artist_relationship(
+    features: &CandidateFeatures,
+    ctx: &RankingContext,
+    genre_match: Option<GenreMatch>,
+) -> (f64, f64) {
+    if genre_match == Some(GenreMatch::Mismatch) {
+        return (0.5, 0.0);
+    }
     if ctx.anchor_artist_ids.is_empty() {
         return (0.5, 0.0);
     }
@@ -114,6 +121,9 @@ pub fn seed_relationship(
     ctx: &RankingContext,
     genre_match: Option<GenreMatch>,
 ) -> (f64, f64) {
+    if genre_match == Some(GenreMatch::Mismatch) {
+        return (0.5, 0.0);
+    }
     if !has_anchor_context(ctx) {
         return (0.5, 0.0);
     }
@@ -371,21 +381,24 @@ mod tests {
         assert_eq!(
             artist_relationship(
                 &features(&["bzd:artist:yandex:anchor"], &[], Vec::new()),
-                &ctx
+                &ctx,
+                None,
             ),
             (1.0, 1.0)
         );
         assert_eq!(
             artist_relationship(
                 &features(&[], &["bzd:artist:yandex:anchor"], Vec::new()),
-                &ctx
+                &ctx,
+                None,
             ),
             (0.85, 0.85)
         );
         assert_eq!(
             artist_relationship(
                 &features(&["bzd:artist:yandex:other"], &[], Vec::new()),
-                &ctx
+                &ctx,
+                None,
             ),
             (0.5, 0.0)
         );
@@ -443,6 +456,36 @@ mod tests {
         assert_eq!(
             seed_relationship(&personal_wave, &RankingContext::default(), None),
             (0.5, 0.0)
+        );
+    }
+
+    #[test]
+    fn source_relationships_do_not_override_a_confirmed_genre_mismatch() {
+        let ctx = RankingContext {
+            anchor_track_id: Some("ym:anchor-track".into()),
+            anchor_artist_ids: vec!["bzd:artist:yandex:anchor".into()],
+            ..RankingContext::default()
+        };
+        let candidate = features(
+            &[],
+            &["bzd:artist:yandex:anchor"],
+            vec![origin(
+                CandidateSourceKind::TrackRadio,
+                Some("ym:anchor-track"),
+            )],
+        );
+
+        assert_eq!(
+            artist_relationship(&candidate, &ctx, Some(GenreMatch::Mismatch)),
+            (0.5, 0.0)
+        );
+        assert_eq!(
+            seed_relationship(&candidate, &ctx, Some(GenreMatch::Mismatch)),
+            (0.5, 0.0)
+        );
+        assert_eq!(
+            seed_relationship(&candidate, &ctx, Some(GenreMatch::Unknown)),
+            (1.0, 1.0)
         );
     }
 }
