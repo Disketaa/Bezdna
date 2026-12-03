@@ -21,18 +21,27 @@ const SALT: &str = "XGRlBW9FXlekgbPrRHuSiA";
 const LYRICS_SIGN_KEY: &[u8] = b"p93jhgh689SBReK6ghtw62";
 const MAX_LYRICS_BYTES: usize = 128 * 1024;
 
-fn detect_lyrics_language(text: &str) -> Option<String> {
+fn detect_lyrics_language(text: &str) -> Result<String, &'static str> {
+    if text.trim() == "Подключите подписку на Плюс, чтобы видеть тексты песен" {
+        return Err("Yandex Plus subscription required for lyrics");
+    }
     let letters = text.chars().filter(|c| c.is_alphabetic()).count();
     let words: std::collections::HashSet<String> = text
         .split(|c: char| !c.is_alphabetic())
         .filter(|word| word.chars().count() >= 2)
         .map(str::to_lowercase)
         .collect();
-    if letters < 80 || words.len() < 12 {
-        return None;
+    if letters < 80 {
+        return Err("lyrics contain fewer than 80 letters");
     }
-    let info = whatlang::detect(text)?;
-    (info.confidence() >= 0.8).then(|| info.lang().code().to_string())
+    if words.len() < 12 {
+        return Err("lyrics contain fewer than 12 distinct words");
+    }
+    let info = whatlang::detect(text).ok_or("language detector returned no result")?;
+    if info.confidence() < 0.8 {
+        return Err("language detection confidence below 0.8");
+    }
+    Ok(info.lang().code().to_string())
 }
 
 pub struct YandexSource {
@@ -94,6 +103,7 @@ impl YandexSource {
         if id.is_empty() || !id.bytes().all(|c| c.is_ascii_digit())
             || parts.any(|part| part.is_empty() || !part.bytes().all(|c| c.is_ascii_digit()))
         {
+            tracing::info!(target: "dive", track_id = external_id, reason = "invalid Yandex track ID", "[LANGUAGE] Lyrics language unavailable");
             return Ok(None);
         }
         let timestamp = std::time::SystemTime::now()
@@ -108,24 +118,47 @@ impl YandexSource {
         let response = self.api_get(
             &format!("/tracks/{id}/lyrics"),
             &[("format", "TEXT"), ("timeStamp", &timestamp), ("sign", &sign)],
-        ).await?;
+        ).await.map_err(|error| {
+            tracing::info!(target: "dive", track_id = id, %error, reason = "lyrics metadata request failed", "[LANGUAGE] Lyrics language unavailable");
+            error
+        })?;
         let Some(url) = response["result"]["downloadUrl"].as_str().and_then(trusted_url) else {
+            tracing::info!(target: "dive", track_id = id, reason = "lyrics download URL missing or untrusted", "[LANGUAGE] Lyrics language unavailable");
             return Ok(None);
         };
-        let mut response = self.http.get(url).send().await.map_err(|_| failure("lyrics request failed"))?;
-        if !response.status().is_success()
-            || response.content_length().is_some_and(|len| len > MAX_LYRICS_BYTES as u64)
-        {
+        let mut response = self.http.get(url).send().await.map_err(|_| {
+            tracing::info!(target: "dive", track_id = id, reason = "lyrics download request failed", "[LANGUAGE] Lyrics language unavailable");
+            failure("lyrics request failed")
+        })?;
+        if !response.status().is_success() {
+            tracing::info!(target: "dive", track_id = id, status = %response.status(), reason = "lyrics download HTTP failure", "[LANGUAGE] Lyrics language unavailable");
+            return Ok(None);
+        }
+        if response.content_length().is_some_and(|len| len > MAX_LYRICS_BYTES as u64) {
+            tracing::info!(target: "dive", track_id = id, reason = "lyrics exceed size limit", "[LANGUAGE] Lyrics language unavailable");
             return Ok(None);
         }
         let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| failure("lyrics read failed"))? {
+        while let Some(chunk) = response.chunk().await.map_err(|_| {
+            tracing::info!(target: "dive", track_id = id, reason = "lyrics download read failed", "[LANGUAGE] Lyrics language unavailable");
+            failure("lyrics read failed")
+        })? {
             if bytes.len().saturating_add(chunk.len()) > MAX_LYRICS_BYTES {
+                tracing::info!(target: "dive", track_id = id, reason = "lyrics exceed size limit", "[LANGUAGE] Lyrics language unavailable");
                 return Ok(None);
             }
             bytes.extend_from_slice(&chunk);
         }
-        Ok(std::str::from_utf8(&bytes).ok().and_then(detect_lyrics_language))
+        let result = std::str::from_utf8(&bytes)
+            .map_err(|_| "lyrics are not valid UTF-8")
+            .and_then(detect_lyrics_language);
+        match result {
+            Ok(language) => Ok(Some(language)),
+            Err(reason) => {
+                tracing::info!(target: "dive", track_id = id, reason, "[LANGUAGE] Lyrics language unavailable");
+                Ok(None)
+            }
+        }
     }
 }
 
@@ -788,9 +821,9 @@ mod tests {
 
     #[test]
     fn lyrics_language_rejects_short_or_repetitive_text() {
-        assert_eq!(detect_lyrics_language("hello"), None);
-        assert_eq!(detect_lyrics_language(&"hello ".repeat(100)), None);
-        assert_eq!(detect_lyrics_language(""), None);
+        assert_eq!(detect_lyrics_language("hello"), Err("lyrics contain fewer than 80 letters"));
+        assert_eq!(detect_lyrics_language(&"hello ".repeat(100)), Err("lyrics contain fewer than 12 distinct words"));
+        assert_eq!(detect_lyrics_language(""), Err("lyrics contain fewer than 80 letters"));
     }
 
     #[test]
@@ -798,7 +831,15 @@ mod tests {
         let text = "There was a time when every road seemed open before us, and all the small \
                     adventures of the world were waiting beyond the quiet streets of our old town. \
                     We followed the river through the fields and watched the birds return at sunset.";
-        assert_eq!(detect_lyrics_language(text).as_deref(), Some("eng"));
+        assert_eq!(detect_lyrics_language(text).as_deref(), Ok("eng"));
+    }
+
+    #[test]
+    fn lyrics_language_rejects_subscription_notice() {
+        assert_eq!(
+            detect_lyrics_language("Подключите подписку на Плюс, чтобы видеть тексты песен\n"),
+            Err("Yandex Plus subscription required for lyrics")
+        );
     }
 
     #[test]

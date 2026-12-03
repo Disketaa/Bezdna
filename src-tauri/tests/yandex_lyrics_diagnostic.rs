@@ -42,6 +42,7 @@ enum LyricResult {
         confidence: f64,
     },
     NoLyrics,
+    SubscriptionRequired,
     AuthError,
     NetworkError(String),
     #[allow(dead_code)]
@@ -145,6 +146,7 @@ async fn fetch_lyrics(
         .as_str()
         .unwrap_or("");
 
+
     if download_url.is_empty() {
         return Ok((status, Some(text)));
     }
@@ -162,6 +164,10 @@ async fn fetch_lyrics(
 
     if lyrics_status != 200 || lyrics_text.trim().is_empty() {
         return Ok((lyrics_status, Some(lyrics_text)));
+    }
+
+    if lyrics_text.trim() == "Подключите подписку на Плюс, чтобы видеть тексты песен" {
+        return Ok((200, Some("SUBSCRIPTION REQUIRED".to_string())));
     }
 
     // Step 3: Detect language
@@ -182,11 +188,16 @@ async fn fetch_lyrics(
     }
 }
 
+
 fn classify_lyrics_response(status: u16, body: &str) -> LyricResult {
     match status {
         401 | 403 => return LyricResult::AuthError,
         s if !(200..=299).contains(&s) => return LyricResult::NetworkError(format!("HTTP {s}")),
         _ => {}
+    }
+
+    if body == "SUBSCRIPTION REQUIRED" {
+        return LyricResult::SubscriptionRequired;
     }
 
     if body.trim().is_empty() {
@@ -355,6 +366,7 @@ async fn yandex_lyrics_diagnostic() {
     let mut counts: HashMap<&'static str, usize> = HashMap::new();
     counts.insert("success", 0);
     counts.insert("no_lyrics", 0);
+    counts.insert("subscription_required", 0);
     counts.insert("auth_error", 0);
     counts.insert("network_error", 0);
     counts.insert("not_found", 0);
@@ -388,6 +400,10 @@ async fn yandex_lyrics_diagnostic() {
                         eprintln!("NO LYRICS");
                         *counts.get_mut("no_lyrics").unwrap() += 1;
                     }
+                    LyricResult::SubscriptionRequired => {
+                        eprintln!("YANDEX PLUS SUBSCRIPTION REQUIRED");
+                        *counts.get_mut("subscription_required").unwrap() += 1;
+                    }
                     LyricResult::AuthError => {
                         eprintln!("AUTH ERROR");
                         *counts.get_mut("auth_error").unwrap() += 1;
@@ -415,6 +431,7 @@ async fn yandex_lyrics_diagnostic() {
     let total = track_rows.len();
     let success = counts["success"];
     let no_lyrics = counts["no_lyrics"];
+    let subscription_required = counts["subscription_required"];
     let auth_error = counts["auth_error"];
     let network_error = counts["network_error"];
     let not_found = counts["not_found"];
@@ -429,6 +446,7 @@ async fn yandex_lyrics_diagnostic() {
         "No lyrics: {no_lyrics} ({:.1}%)",
         (no_lyrics as f64 / total as f64) * 100.0
     );
+    eprintln!("Subscription required: {subscription_required} ({:.1}%)", (subscription_required as f64 / total as f64) * 100.0);
     eprintln!(
         "Auth errors: {auth_error} ({:.1}%)",
         (auth_error as f64 / total as f64) * 100.0
