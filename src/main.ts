@@ -634,7 +634,6 @@ if (app) {
       if (requestId !== coverRequestId) return;
       const requestTrackId = track.id;
       const requestPlaybackId = currentPlaybackId;
-      let requestRevision: number | undefined;
       let genreResolved = false;
       void waveSeedReady
         .then((ready) => ready ? player.waveAnchorRevision() : undefined)
@@ -643,7 +642,6 @@ if (app) {
           if (!isCurrentGenreRequest()) return null;
           return hasListenBrainzToken.then((hasToken) => {
             if (!hasToken || !isCurrentGenreRequest()) return null;
-            requestRevision = revision;
             return player.enrichTrackGenre({
               artist: track.artist,
               title: track.title,
@@ -664,8 +662,6 @@ if (app) {
           // anchor revision and playback still match. Here we only refresh the
           // local track used for display and future listening events.
           const usableGenres = resolved.genres.filter((genre) => genre.trim());
-          const genresChanged = usableGenres.length > 0 &&
-            JSON.stringify(track.genres ?? []) !== JSON.stringify(usableGenres);
           if (usableGenres.length > 0) {
             track.genres = usableGenres;
             if (resolved.source !== track.genre_source) {
@@ -687,35 +683,19 @@ if (app) {
               cover.setAttribute("genre", usableGenres[0] || initialGenre);
             }
             genreResolved = true;
-            const playbackMatches = Boolean(requestPlaybackId && requestPlaybackId === currentPlaybackId);
-            const currentAnchorRevision = genresChanged && playbackMatches && requestRevision !== undefined
-              ? await player.waveAnchorRevision()
-              : undefined;
-            const canReplacePreload = Boolean(genresChanged && playbackMatches && requestRevision !== undefined &&
-              currentAnchorRevision === requestRevision && requestPlaybackId === currentPlaybackId &&
-              requestId === coverRequestId);
             waveDebug("setNowPlaying:genre-refresh", {
               trackId: track.id,
               title: track.title,
               waveGenerated: Boolean(track.wave_generated),
               previousGenres: track.genres,
               resolvedGenres: resolved.genres,
+              waveApply: resolved.wave_apply,
               usableGenres,
-              genresChanged,
               requestPlaybackId,
               currentPlaybackId,
-              playbackMatches,
-              requestRevision,
-              currentAnchorRevision,
-              canReplacePreload,
               managedWavePreload,
               waveTrackPending,
             });
-            if (canReplacePreload) {
-              // Preload replacement is handled by playback transitions, not by
-              // genre refresh of the current track. Keeping the preload stable
-              // prevents the queue skeleton from flashing with a different track.
-            }
           }
         })
         .catch(() => {

@@ -39,6 +39,13 @@ export interface ResolvedGenre {
   source: string;
   confidence?: number | null;
   recording_mbid?: string | null;
+  wave_apply: {
+    stale: boolean;
+    seed_updated: boolean;
+    pool_updated: number;
+    queue_updated: number;
+    buffer_replaced: boolean;
+  } | null;
 }
 
 export type PlaybackStatus =

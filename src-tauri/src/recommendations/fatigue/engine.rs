@@ -275,6 +275,9 @@ impl FatigueEngine {
                         .unwrap_or("");
                     let cd_active =
                         matches!(cand.fatigue.cooldown_status, CooldownStatus::Active { .. });
+                    if matches!(&cand.fatigue.cooldown_status, CooldownStatus::Active { reason, .. } if reason == "recording_cooldown") {
+                        return false;
+                    }
                     if cd_active && lvl != RelaxationLevel::RelaxCooldowns {
                         return false;
                     }

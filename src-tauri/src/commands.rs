@@ -21,6 +21,13 @@ pub struct FeedbackResponse {
     pub snapshot: RadioQueueSnapshot,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct GenreEnrichmentResponse {
+    #[serde(flatten)]
+    pub resolved: ResolvedGenre,
+    pub wave_apply: Option<crate::recommendations::wave::EnrichmentApplyResult>,
+}
+
 #[tauri::command]
 pub async fn search(
     state: State<'_, AppState>,
@@ -655,8 +662,8 @@ pub async fn enrich_track_genre(
     track_id: Option<String>,
     playback_id: Option<String>,
     revision: Option<u64>,
-) -> Result<ResolvedGenre, AppError> {
-    Ok(state
+) -> Result<GenreEnrichmentResponse, AppError> {
+    let (resolved, wave_apply) = state
         .recommendations
         .enrich_track(
             &artist,
@@ -670,7 +677,8 @@ pub async fn enrich_track_genre(
             playback_id,
             revision,
         )
-        .await)
+        .await;
+    Ok(GenreEnrichmentResponse { resolved, wave_apply })
 }
 
 /// Anchor revision captured by the frontend before an asynchronous genre
@@ -972,6 +980,28 @@ pub fn wave_update_config(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn genre_enrichment_response_includes_wave_apply_status() {
+        let response = GenreEnrichmentResponse {
+            resolved: ResolvedGenre {
+                genres: vec!["Rock".into()],
+                tags: Vec::new(),
+                source: "test".into(),
+                confidence: None,
+                recording_mbid: None,
+            },
+            wave_apply: Some(crate::recommendations::wave::EnrichmentApplyResult {
+                stale: true,
+                ..Default::default()
+            }),
+        };
+        let value = serde_json::to_value(&response).unwrap();
+        assert_eq!(value["genres"][0], "Rock");
+        assert_eq!(value["wave_apply"]["stale"], true);
+        let skipped = GenreEnrichmentResponse { wave_apply: None, ..response };
+        assert!(serde_json::to_value(skipped).unwrap()["wave_apply"].is_null());
+    }
 
     #[test]
     fn allowed_image_hosts_match_cdn_domains() {

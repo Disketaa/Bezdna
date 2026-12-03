@@ -124,6 +124,12 @@ impl UnifiedQueue {
         })
     }
 
+    pub(crate) fn contains_scheduled_recording(&self, track: &TrackIdentity) -> bool {
+        self.items.iter().skip(self.current_index.unwrap_or(0)).any(|entry| {
+            crate::recommendations::fatigue::track::TrackFatigueStore::same_recording(&entry.track, track)
+        })
+    }
+
     pub fn manual_count(&self) -> usize {
         self.items
             .iter()
@@ -143,7 +149,7 @@ impl UnifiedQueue {
                 break;
             }
             let track = &dec.item.item.candidate.track;
-            if self.contains_track(track) {
+            if self.contains_track(track) || self.contains_scheduled_recording(track) {
                 continue;
             }
             let id = self.next_entry_id("wave");
@@ -292,5 +298,19 @@ mod tests {
 
         let different_track = entry("another-track", QueueItemOrigin::Wave, false);
         assert!(!queue.contains_track(&different_track.track));
+    }
+
+    #[test]
+    fn scheduled_manual_version_blocks_automatic_version_without_changing_queue() {
+        use crate::recommendations::evaluation::fixtures::offline_catalog_tracks;
+        let mut original = offline_catalog_tracks().remove(0);
+        original.title = "Song".into();
+        let mut remix = original.clone();
+        remix.title = "Song (Club Remix)".into();
+        let mut queue = UnifiedQueue::default();
+        queue.push_user_track(original, QueueItemOrigin::Manual);
+        assert!(queue.contains_scheduled_recording(&remix));
+        queue.push_user_track(remix, QueueItemOrigin::Manual);
+        assert_eq!(queue.items.len(), 2);
     }
 }

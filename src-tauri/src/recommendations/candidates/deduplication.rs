@@ -72,6 +72,17 @@ pub fn filter_and_deduplicate(
             };
             if !has_proof(existing) && has_proof(&cand) {
                 existing.profile_link = cand.profile_link.clone();
+            } else if has_proof(existing) && has_proof(&cand) {
+                let source = cand.profile_link.as_ref().unwrap();
+                let target = existing.profile_link.as_mut().unwrap();
+                let primary_id = target.matched_via.strip_prefix("similar_artists:").unwrap();
+                for id in source.matched_via.strip_prefix("similar_artists:").into_iter()
+                    .chain(source.additional_similar_artist_ids.iter().map(String::as_str))
+                {
+                    if !id.is_empty() && id != primary_id && !target.additional_similar_artist_ids.iter().any(|existing| existing == id) {
+                        target.additional_similar_artist_ids.push(id.to_string());
+                    }
+                }
             }
             let same_primary_origin = same_origin(&existing.primary_origin, &cand.primary_origin);
             let candidate_cache_hit = cand.cache_hit;
@@ -139,6 +150,7 @@ mod tests {
             short_term_affinity: 0.0,
             session_affinity: 0.0,
             matched_via: "similar_artists:bzd:artist:mock:a1".into(),
+            additional_similar_artist_ids: Vec::new(),
         };
         let ordinary = wrap_tracks(
             vec![track.clone()],
@@ -174,6 +186,37 @@ mod tests {
                 .all_origins
                 .iter()
                 .any(|origin| origin.source_kind == CandidateSourceKind::SimilarArtists));
+        }
+    }
+
+    #[test]
+    fn duplicate_preserves_distinct_similar_artist_proofs() {
+        let track = offline_catalog_tracks().remove(0);
+        let candidate = |id: &str| {
+            wrap_tracks(
+                vec![track.clone()],
+                "mock",
+                CandidateSourceKind::SimilarArtists,
+                Some(id.into()),
+                None,
+                Some(ProfileAffinityLink {
+                    long_term_affinity: 0.5,
+                    short_term_affinity: 0.0,
+                    session_affinity: 0.0,
+                    matched_via: format!("similar_artists:{id}"),
+                    additional_similar_artist_ids: Vec::new(),
+                }),
+                1,
+            ).remove(0)
+        };
+        for ids in [["a1", "a2", "a2"], ["a2", "a1", "a1"]] {
+            let (merged, _) = filter_and_deduplicate(
+                ids.into_iter().map(candidate).collect(),
+                &FilterConfig::default(),
+            );
+            let link = merged[0].profile_link.as_ref().unwrap();
+            assert_eq!(link.matched_via, format!("similar_artists:{}", ids[0]));
+            assert_eq!(link.additional_similar_artist_ids, vec![ids[1].to_string()]);
         }
     }
 }

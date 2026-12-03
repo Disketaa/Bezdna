@@ -105,6 +105,7 @@ mod tests {
                         short_term_affinity: 0.0,
                         session_affinity: 1.0,
                         matched_via: "session_anchor".into(),
+                        additional_similar_artist_ids: Vec::new(),
                     },
                 )],
                 seed_genres: vec![("video game".into(), "session_anchor".into())],

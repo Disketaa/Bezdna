@@ -1715,6 +1715,39 @@ mod tests {
     }
 
     #[test]
+    fn genre_search_skips_wrong_artist_version_and_duration() {
+        let url = spawn_mock_server(vec![
+            (200, "".into(), r#"{"recordings":[{"id":"wrong-artist","title":"Track","length":192000,"artist-credit":[{"name":"Other"}]},{"id":"wrong-version","title":"Track (Remix)","length":192000,"artist-credit":[{"name":"Artist"}]},{"id":"wrong-duration","title":"Track","length":109000,"artist-credit":[{"name":"Artist"}]},{"id":"correct","title":"Track","length":192000,"artist-credit":[{"name":"Artist"}]}]}"#.into()),
+            (200, "".into(), r#"{"id":"correct","title":"Track","length":192000,"genres":[{"name":"breakcore"}],"artist-credit":[{"name":"Artist"}]}"#.into()),
+        ]);
+        let db = Database::open_in_memory().unwrap();
+        let pool = HttpPool::new().unwrap();
+        let client = ListenBrainzClient::new(&pool, ListenBrainzConfig {
+            musicbrainz_url: url, ..Default::default()
+        }, None, ResponseCache::new(db, 3600));
+        let result = pool.runtime().block_on(client.genre_metadata(
+            "Artist", "Track", Some(192_000), &Arc::new(AtomicBool::new(false)),
+        )).unwrap().unwrap();
+        assert_eq!(result.recording_mbid.as_deref(), Some("correct"));
+        assert_eq!(result.tags, vec!["breakcore"]);
+    }
+
+    #[test]
+    fn genre_search_rejects_missing_duration_when_expected() {
+        let url = spawn_mock_server(vec![(200, "".into(),
+            r#"{"recordings":[{"id":"missing-length","title":"Track","artist-credit":[{"name":"Artist"}]}]}"#.into())]);
+        let db = Database::open_in_memory().unwrap();
+        let pool = HttpPool::new().unwrap();
+        let client = ListenBrainzClient::new(&pool, ListenBrainzConfig {
+            musicbrainz_url: url, ..Default::default()
+        }, None, ResponseCache::new(db, 3600));
+        let result = pool.runtime().block_on(client.genre_metadata(
+            "Artist", "Track", Some(192_000), &Arc::new(AtomicBool::new(false)),
+        )).unwrap();
+        assert!(result.is_none());
+    }
+
+    #[test]
     fn recording_batch_does_not_promote_artist_or_release_tags() {
         let url = spawn_mock_server(vec![(200, "Cache-Control: max-age=300\r\n".into(),
             r#"{"rec-1":{"recording":{"name":"Glory Box","length":192000},"artist":{"name":"Portishead","artists":[{"artist_mbid":"art-1"}]},"tag":{"recording":[{"count":8,"tag":"trip hop"}],"release_group":[{"count":18,"tag":"ambient"}],"artist":[{"artist_mbid":"art-1","count":7,"tag":"rock"}]}}}"#.into())]);

@@ -506,6 +506,23 @@ impl DiscoveryEngine {
 
             let idx = best_idx.unwrap_or_default();
             let chosen = pool.remove(idx);
+            let mut remaining = Vec::with_capacity(pool.len());
+            for candidate in pool.drain(..) {
+                if crate::recommendations::fatigue::track::TrackFatigueStore::same_recording(
+                    &chosen.item.item.candidate.track,
+                    &candidate.item.item.candidate.track,
+                ) {
+                    rejections.push(DiscoveryRejection {
+                        item: candidate.item,
+                        category: candidate.cat,
+                        reason: DiscoveryRejectionReason::BufferLimit,
+                        fallback_state: Some("recording_already_scheduled".into()),
+                    });
+                } else {
+                    remaining.push(candidate);
+                }
+            }
+            pool = remaining;
             *counts.entry(chosen.bucket).or_insert(0) += 1;
 
             let is_new_chosen = matches!(

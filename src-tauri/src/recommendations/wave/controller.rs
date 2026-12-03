@@ -160,7 +160,7 @@ pub struct EnrichmentContext {
 }
 
 /// What an enrichment result was allowed to change.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
 pub struct EnrichmentApplyResult {
     pub stale: bool,
     pub seed_updated: bool,
@@ -1182,6 +1182,10 @@ impl WaveController {
                 .entry(format!("{:?}", candidate.primary_origin.source_kind))
                 .or_insert(0) += 1;
             let key = &candidate.track.canonical_key;
+            if g.queue.contains_scheduled_recording(&candidate.track) {
+                self.trace_exclusion(g, key, trace::ExclusionReason::Other);
+                return false;
+            }
             let cooling = candidate.playable
                 && !snap.explicit_dislikes.contains(key)
                 && !matches!(

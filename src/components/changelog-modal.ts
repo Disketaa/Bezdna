@@ -673,39 +673,10 @@ export class ChangelogModal extends Component {
       this.renderContent();
     };
 
-    const createStep = (
-      delta: number,
-      label: string,
-      shortcut: string,
-      path: string,
-      disabled: boolean,
-    ): HTMLButtonElement => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "modal-dialog__btn surface-button changelog-modal__nav-btn";
-      btn.disabled = disabled;
-      btn.setAttribute("aria-label", label);
-      btn.dataset.tooltip = label;
-      btn.dataset.shortcut = shortcut;
-      btn.innerHTML = `<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="${path}" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>`;
-      btn.addEventListener("click", () => selectRelease(this.releaseIndex + delta));
-      return btn;
-    };
-
-    const prevBtn = createStep(-1, t("previousVersion"), "A | \u2190", "M10 4L6 8L10 12", this.releaseIndex <= 0);
-    const nextBtn = createStep(
-      1,
-      t("nextVersion"),
-      "D | \u2192",
-      "M6 4L10 8L6 12",
-      this.releaseIndex >= this.releases.length - 1,
-    );
-
     const maxVisible = 3;
     const windowStart = Math.max(0, Math.min(this.releaseIndex - 1, this.releases.length - maxVisible));
     const visible = this.releases.slice(windowStart, windowStart + maxVisible);
 
-    nav.append(prevBtn);
     if (this.loadingRemote && this.releases.length <= 1) {
       for (let i = 0; i < 2; i++) {
         const skeleton = document.createElement("span");
@@ -745,7 +716,6 @@ export class ChangelogModal extends Component {
       btn.addEventListener("click", () => selectRelease(idx));
       nav.append(btn);
     });
-    nav.append(nextBtn);
     return nav;
   }
 

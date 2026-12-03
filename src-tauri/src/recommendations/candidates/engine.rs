@@ -114,6 +114,7 @@ impl CandidateEngine {
                     short_term_affinity: a.short_term_affinity,
                     session_affinity: a.session_affinity,
                     matched_via: via.to_string(),
+                    additional_similar_artist_ids: Vec::new(),
                 };
                 expansion_seeds.push((
                     identity.clone(),
@@ -227,6 +228,7 @@ impl CandidateEngine {
                     short_term_affinity: 0.0,
                     session_affinity: 0.0,
                     matched_via: "explicit_seed".into(),
+                    additional_similar_artist_ids: Vec::new(),
                 });
             anchors.push((identity, link));
             if anchors.len() == 4 {

@@ -13,6 +13,8 @@ pub struct FatigueConfig {
     pub skipped_cooldown_secs: i64,
     /// Repeatedly skipped track cooldown cap (default: 24 hours).
     pub repeated_skip_cooldown_secs: i64,
+    /// Cooldown between confirmed versions of the same recording.
+    pub recording_cooldown_secs: i64,
 
     /// Soft artist concentration limits in automatic recommendations.
     pub forbid_consecutive_primary_artist: bool,
@@ -47,6 +49,7 @@ impl Default for FatigueConfig {
             favorite_cooldown_secs: 2 * 3600,
             skipped_cooldown_secs: 12 * 3600,
             repeated_skip_cooldown_secs: 24 * 3600,
+            recording_cooldown_secs: 6 * 3600,
             forbid_consecutive_primary_artist: true,
             max_artist_in_last_5: 2,
             max_artist_in_last_20: 5,

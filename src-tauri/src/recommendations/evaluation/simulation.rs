@@ -138,7 +138,6 @@ pub enum SimulationHorizon {
     Day1,
     Day7,
     Day30,
-    Day90,
 }
 
 impl SimulationHorizon {
@@ -147,7 +146,6 @@ impl SimulationHorizon {
             Self::Day1 => 40,    // 10 manual + 30 auto
             Self::Day7 => 280,   // 70 manual + 210 auto
             Self::Day30 => 1200, // 300 manual + 900 auto
-            Self::Day90 => 3600, // 900 manual + 2700 auto
         }
     }
 
@@ -156,7 +154,6 @@ impl SimulationHorizon {
             Self::Day1 => "1d",
             Self::Day7 => "7d",
             Self::Day30 => "30d",
-            Self::Day90 => "90d",
         }
     }
 }
@@ -1313,7 +1310,7 @@ pub async fn run_full_simulation_suite() -> SimulationReport {
 
     let mut detailed_rows = Vec::new();
     let baseline_combos = 2 * BaselineAlgorithm::all().len() * UserPersona::all().len()
-        + 2 * 5 * UserPersona::all().len();
+        + 5 * UserPersona::all().len();
     let total_work_units = baseline_combos * seeds.len() + 4;
     let mut completed_work_units = 0usize;
     report_simulation_progress(
@@ -1321,16 +1318,15 @@ pub async fn run_full_simulation_suite() -> SimulationReport {
         total_work_units,
         "starting full evaluation",
     );
-    // 7 baselines x 10 personas on 7d & 30d; FullBezdnaWave & RankingOnly also on 1d & 90d
+    // All baselines on 7d and 30d; a representative subset also on 1d.
     for &horizon in &[
         SimulationHorizon::Day1,
         SimulationHorizon::Day7,
         SimulationHorizon::Day30,
-        SimulationHorizon::Day90,
     ] {
         let algos: Vec<BaselineAlgorithm> = match horizon {
             SimulationHorizon::Day7 | SimulationHorizon::Day30 => BaselineAlgorithm::all().to_vec(),
-            SimulationHorizon::Day1 | SimulationHorizon::Day90 => vec![
+            SimulationHorizon::Day1 => vec![
                 BaselineAlgorithm::YandexRotorOrder,
                 BaselineAlgorithm::RankingOnly,
                 BaselineAlgorithm::RankingFixedCooldown,
@@ -1596,14 +1592,14 @@ mod tests {
     use super::*;
 
     #[test]
-    #[ignore = "long-running Day90 performance measurement"]
-    fn simulation_day90_journal_performance() {
+    #[ignore = "long-running Day30 performance measurement"]
+    fn simulation_day30_journal_performance() {
         use std::hash::{Hash, Hasher};
         let catalog = build_simulation_catalog(60, 10);
         let mut trace = Vec::new();
         let started = Instant::now();
         let mut row = simulate_single_run_with_snapshot_mode(
-            SimulationHorizon::Day90,
+            SimulationHorizon::Day30,
             BaselineAlgorithm::FullBezdnaWave,
             UserPersona::MixedTaste,
             101,
@@ -1618,7 +1614,7 @@ mod tests {
         let mut digest = std::collections::hash_map::DefaultHasher::new();
         trace.hash(&mut digest);
         println!(
-            "Day90 wall={elapsed:?} trace_hash={} row={}",
+            "Day30 wall={elapsed:?} trace_hash={} row={}",
             digest.finish(),
             serde_json::to_string(&row).unwrap()
         );

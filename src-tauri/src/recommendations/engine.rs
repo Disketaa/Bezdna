@@ -1276,7 +1276,7 @@ impl RecommendationEngine {
         track_id: Option<String>,
         playback_id: Option<String>,
         revision: Option<u64>,
-    ) -> ResolvedGenre {
+    ) -> (ResolvedGenre, Option<crate::recommendations::wave::EnrichmentApplyResult>) {
         let provider = Arc::clone(&self.provider.read().expect("provider lock"));
         let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let resolved = self
@@ -1293,9 +1293,10 @@ impl RecommendationEngine {
                 &cancel,
             )
             .await;
-        if !resolved.genres.is_empty() && genre_source.as_deref() != Some(resolved.source.as_str())
+        let wave_apply = if !resolved.genres.is_empty()
+            && genre_source.as_deref() != Some(resolved.source.as_str())
         {
-            self.wave.apply_enrichment(
+            Some(self.wave.apply_enrichment(
                 &crate::recommendations::wave::EnrichmentContext {
                     track_id,
                     playback_id,
@@ -1305,9 +1306,11 @@ impl RecommendationEngine {
                 title,
                 &resolved,
                 now_epoch(),
-            );
-        }
-        resolved
+            ))
+        } else {
+            None
+        };
+        (resolved, wave_apply)
     }
 }
 

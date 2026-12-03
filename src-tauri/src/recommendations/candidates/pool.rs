@@ -10,6 +10,8 @@ pub struct ProfileAffinityLink {
     pub short_term_affinity: f64,
     pub session_affinity: f64,
     pub matched_via: String,
+    #[serde(default)]
+    pub additional_similar_artist_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

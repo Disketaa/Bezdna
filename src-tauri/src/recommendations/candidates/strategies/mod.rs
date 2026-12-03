@@ -146,6 +146,7 @@ mod cache_key_tests {
                     short_term_affinity: 0.0,
                     session_affinity: 0.0,
                     matched_via: "profile".into(),
+                    additional_similar_artist_ids: Vec::new(),
                 },
             )],
             seed_genres: vec![],

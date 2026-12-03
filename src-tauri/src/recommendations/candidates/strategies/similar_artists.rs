@@ -80,6 +80,7 @@ impl CandidateStrategy for SimilarArtistsStrategy {
                         .as_ref()
                         .map(|p| format!("{}:{}", p.relation, p.from_artist_id))
                         .unwrap_or_else(|| "similar_artists".into()),
+                    additional_similar_artist_ids: Vec::new(),
                 };
                 all.extend(wrap_tracks(
                     tracks,
