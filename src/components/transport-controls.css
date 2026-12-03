@@ -46,7 +46,10 @@ transport-controls {
 
 .transport-toggle[toggled] .icon-button,
 .transport-toggle[toggled] .icon-button:hover {
-  filter: drop-shadow(0 0 calc(var(--space-2) * var(--blur-factor)) color-mix(in srgb, var(--color-interaction) calc(var(--pause-glow, 0.25) * 100%), transparent));
+  filter: drop-shadow(
+    0 0 calc(var(--space-2) * var(--blur-factor))
+      color-mix(in srgb, var(--color-interaction) calc(var(--pause-glow, 0.25) * 100%), transparent)
+  );
 }
 
 transport-controls icon-button[disabled] .icon-button,

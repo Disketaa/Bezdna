@@ -85,7 +85,9 @@
   --ghost-size: 40px;
   --icon-size: 32px;
   --color-canvas: color-mix(in srgb, var(--color-interaction) 6%, #0e0f18);
-  --readability-shadow: drop-shadow(0 var(--border-width) var(--space-2) color-mix(in srgb, var(--color-canvas) 75%, transparent))
+  --readability-shadow: drop-shadow(
+      0 var(--border-width) var(--space-2) color-mix(in srgb, var(--color-canvas) 75%, transparent)
+    )
     drop-shadow(0 0 var(--space-3) color-mix(in srgb, var(--color-canvas) 65%, transparent));
   --color-mica: #202232;
   --color-acrylic: color-mix(in srgb, var(--color-interaction) 10%, #282a3b);

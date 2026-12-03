@@ -467,23 +467,33 @@ settings-view.scroll-container--inset {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-no-glint]) .settings-view__toggle-row:has(#general-dive:checked) .settings-view__marquee > span {
+  :root:not([data-no-glint])
+    .settings-view__toggle-row:has(#general-dive:checked)
+    .settings-view__marquee
+    > span {
     background: var(--glint-rainbow-gradient) 100% 0 / 300% 100%;
     background-clip: text;
     -webkit-text-fill-color: transparent;
     animation: text-glint 4.8s ease-in-out infinite;
   }
 
-  :root:not([data-no-glint]) .settings-view__toggle-row:has(#general-dive:checked) .settings-view__marquee > span,
+  :root:not([data-no-glint])
+    .settings-view__toggle-row:has(#general-dive:checked)
+    .settings-view__marquee
+    > span,
   :root:not([data-no-glint]) .settings-view__switch-control:has(> #general-dive:checked) {
     filter: drop-shadow(0 0 calc(var(--space-1) * var(--blur-factor)) var(--color-interaction));
   }
 
-  :root:not([data-no-glint]) .settings-view__toggle-row:has(#general-dive:checked) .settings-view__marquee:not(.marquee--overflow) {
+  :root:not([data-no-glint])
+    .settings-view__toggle-row:has(#general-dive:checked)
+    .settings-view__marquee:not(.marquee--overflow) {
     overflow: visible;
   }
 
-  :root:not([data-no-glint]) .settings-view__toggle-row:has(#general-dive:checked) .settings-view__marquee.marquee--overflow {
+  :root:not([data-no-glint])
+    .settings-view__toggle-row:has(#general-dive:checked)
+    .settings-view__marquee.marquee--overflow {
     padding-block: var(--space-1);
     margin-block: calc(-1 * var(--space-1));
   }
@@ -492,10 +502,14 @@ settings-view.scroll-container--inset {
 :root:not([data-no-glint]) #general-dive:checked + .settings-view__disc {
   background-image: var(--glint-rainbow-gradient);
   background-size: 300% 100%;
-  animation: settings-disc-spin 12s linear infinite, text-glint 4.8s ease-in-out infinite;
+  animation:
+    settings-disc-spin 12s linear infinite,
+    text-glint 4.8s ease-in-out infinite;
 }
 
-:root:not([data-no-glint]) #general-dive.settings-view__switch--animated:checked + .settings-view__disc {
+:root:not([data-no-glint])
+  #general-dive.settings-view__switch--animated:checked
+  + .settings-view__disc {
   animation:
     settings-disc-on 650ms cubic-bezier(0.22, 1, 0.36, 1),
     settings-disc-spin 12s linear 650ms infinite,
@@ -530,7 +544,9 @@ settings-view.scroll-container--inset {
 
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-no-glint]) #general-dive:checked + .settings-view__disc,
-  :root:not([data-no-glint]) #general-dive.settings-view__switch--animated:checked + .settings-view__disc {
+  :root:not([data-no-glint])
+    #general-dive.settings-view__switch--animated:checked
+    + .settings-view__disc {
     background-image: none;
     background-color: var(--color-interaction);
     animation: none;
