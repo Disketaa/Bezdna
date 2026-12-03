@@ -315,6 +315,7 @@ export const player = {
   diveDisable: () => invoke<DiveState>("dive_disable"),
   diveGetState: () => invoke<DiveState>("dive_get_state"),
   diveAnchorRevision: () => invoke<number>("dive_anchor_revision"),
+  diveSessionAnchorExists: () => invoke<boolean>("dive_session_anchor_exists"),
   diveExportTrace: () => invoke<string>("dive_export_trace"),
   diveAppendToPlaybackQueue: (currentEntryId: string | null, selectNew: boolean) =>
     invoke<PlaybackState | null>("dive_append_to_playback_queue", { currentEntryId, selectNew }),

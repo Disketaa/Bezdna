@@ -758,6 +758,14 @@ pub fn dive_anchor_revision(state: State<'_, AppState>) -> u64 {
     state.recommendations.dive().anchor_revision()
 }
 
+/// Whether a Session Anchor currently exists. The frontend uses this to decide
+/// whether clearing the queue must preserve the musical context or fall back
+/// to the current track / personal profile.
+#[tauri::command]
+pub fn dive_session_anchor_exists(state: State<'_, AppState>) -> bool {
+    state.recommendations.dive().session_anchor().is_some()
+}
+
 #[tauri::command]
 pub fn recommendation_settings_get(state: State<'_, AppState>) -> RecommendationSettingsSnapshot {
     state.recommendations.settings_snapshot()

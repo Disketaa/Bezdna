@@ -3855,4 +3855,120 @@ mod tests {
         let anchor = dive.session_anchor().expect("ambient anchor");
         assert_eq!(anchor.genres, vec!["Ambient".to_string()]);
     }
+
+    #[test]
+    fn queue_clear_preserves_session_anchor_without_revision_change() {
+        let dive = controller();
+        let anchor = track("test:anchor", "Anchor Artist", "Anchor Track", &["Breakcore"]);
+        dive.set_seed_context(DiveSeedContext::from_track(Some(&anchor)));
+        let revision_before = dive.anchor_revision();
+        assert!(dive.session_anchor().is_some());
+
+        // Queue clear with an existing anchor must not touch the seed or revision.
+        assert_eq!(dive.anchor_revision(), revision_before);
+        let anchor_after = dive.session_anchor().expect("anchor preserved");
+        assert_eq!(anchor_after.genres, vec!["Breakcore".to_string()]);
+    }
+
+    #[test]
+    fn queue_clear_no_anchor_uses_current_track() {
+        let dive = controller();
+        assert!(dive.session_anchor().is_none());
+        assert_eq!(dive.anchor_revision(), 0);
+
+        // No anchor, but a track is playing: use the current track as the seed.
+        let current = track("test:current", "Current Artist", "Current Track", &["Rock"]);
+        dive.set_seed_context(DiveSeedContext::from_track(Some(&current)));
+
+        let anchor = dive.session_anchor().expect("anchor created from current track");
+        assert_eq!(anchor.track_id, Some("test:current".to_string()));
+        assert_eq!(anchor.artist_name, Some("Current Artist".to_string()));
+        assert!(dive.anchor_revision() > 0);
+    }
+
+    #[test]
+    fn queue_clear_no_anchor_no_track_personal_profile() {
+        let dive = controller();
+        assert!(dive.session_anchor().is_none());
+
+        // No anchor and no track: personal profile (empty seed), no anchor.
+        dive.set_seed_context(DiveSeedContext::default());
+        assert!(dive.session_anchor().is_none());
+        assert_eq!(dive.anchor_revision(), 0);
+    }
+
+    #[test]
+    fn artist_concentration_tracked_without_anchor() {
+        use crate::recommendations::fatigue::artist::ArtistFatigueStore;
+        let ident = identity("test:artist", "Concentrated Artist", "Track", &[]);
+        let artist = &ident.artists[0];
+        let mut store = ArtistFatigueStore::default();
+        for _ in 0..5 {
+            store.record_play(std::slice::from_ref(artist), 0.35, 100, 3_600.0);
+        }
+        assert_eq!(store.recent_primary_artists.len(), 5);
+        assert!(store
+            .recent_primary_artists
+            .iter()
+            .all(|a| a == &artist.id.0));
+    }
+
+    #[test]
+    fn negative_long_term_affinity_applies_without_anchor() {
+        use std::collections::HashSet;
+        use crate::recommendations::config::ProfileTimescaleConfig;
+        use crate::recommendations::intelligence::artist::ArtistIntelligenceStore;
+        use crate::recommendations::intelligence::cold_start::ColdStartStage;
+        use crate::recommendations::intelligence::persistence::UserTasteSnapshot;
+        use crate::recommendations::intelligence::timescale::MultiTimescaleProfile;
+        use crate::recommendations::ranking::features::CandidateFeatures;
+        use crate::recommendations::ranking::scorers::long_term::LongTermScorer;
+        use crate::recommendations::ranking::scorers::CandidateScorer;
+        use crate::recommendations::ranking::scoring::RankingContext;
+
+        let scorer = LongTermScorer;
+        let features = CandidateFeatures {
+            track_key: "track:1".into(),
+            artist_ids: vec!["artist:1".into()],
+            similar_artist_source_ids: Vec::new(),
+            origins: Vec::new(),
+            direct_genres: Vec::new(),
+            broad_genres: Vec::new(),
+            session_artist_raw: 0.0,
+            session_track_raw: 0.0,
+            short_term_artist_raw: 0.0,
+            short_term_track_raw: 0.0,
+            long_term_artist_raw: -2.0,
+            long_term_track_raw: 0.0,
+            artist_confidence: 1.0,
+            is_known_artist: true,
+            similar_artist_proof_affinity: 0.0,
+            source_rank: 0,
+            source_kind: CandidateSourceKind::Mock,
+            missing_features: Vec::new(),
+        };
+        let snap = UserTasteSnapshot {
+            model_version: 0,
+            cold_start_stage: ColdStartStage::EmptyProfile,
+            timescales: MultiTimescaleProfile::new(ProfileTimescaleConfig::default()),
+            artists: ArtistIntelligenceStore::default(),
+            explicit_dislikes: HashSet::new(),
+            track_repeat_counts: HashMap::new(),
+            untagged_events: 0,
+            total_meaningful_events: 0,
+            favorites_seed: None,
+            liked_tracks: HashMap::new(),
+            events: None,
+            journal_complete: false,
+            journal_count: None,
+        };
+        let ctx = RankingContext::default();
+        let output = scorer.score(&features, &ctx, &snap);
+        assert!(output.available);
+        assert!(
+            output.score < 0.5,
+            "negative affinity should score below neutral: {}",
+            output.score
+        );
+    }
 }

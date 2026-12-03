@@ -1621,11 +1621,18 @@ if (app) {
     radioSnapshot = null;
     void queueExecutor
       .execute(replaceQueue([], null))
-      .then((confirmed) => {
+      .then(async (confirmed) => {
         historyIds = [];
         applyConfirmedState(confirmed);
+        const kept = currentTrack;
         currentTrack = null;
-        setManualDiveSeed(null, false);
+        // Preserve the Session Anchor if one exists: do not touch the seed or
+        // change the anchor revision. Otherwise fall back to the current track
+        // (if playing) or the personal profile (null).
+        const anchorExists = await player.diveSessionAnchorExists();
+        if (!anchorExists) {
+          setManualDiveSeed(kept, false);
+        }
         isPlaying = false;
         transport.toggleAttribute("playing", false);
         prefetchedForIndex = -1;
