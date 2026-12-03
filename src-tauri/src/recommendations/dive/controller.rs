@@ -1557,6 +1557,7 @@ impl DiveController {
                     Err(_) => "error",
                 };
                 let mut anchor_updated = false;
+                let mut candidate_updated = false;
                 if let Ok(mut g) = inner.lock() {
                     g.language_inflight.remove(&task_key);
                     if let Ok(hint) = &result {
@@ -1575,8 +1576,13 @@ impl DiveController {
                         if let Err(error) = controller.db.upsert_track_language(&entry) {
                             tracing::debug!(%error, "[LANGUAGE] Failed to persist lookup");
                         }
-                        anchor_updated = hint.status == LanguageStatus::Known
-                            && anchor_key.as_deref() == Some(task_key.as_str());
+                        if hint.status == LanguageStatus::Known {
+                            if anchor_key.as_deref() == Some(task_key.as_str()) {
+                                anchor_updated = true;
+                            } else {
+                                candidate_updated = true;
+                            }
+                        }
                     }
                 }
                 tracing::debug!(
@@ -1587,6 +1593,8 @@ impl DiveController {
                 );
                 if anchor_updated {
                     controller.rebuild_future_after_anchor_language(revision);
+                } else if candidate_updated {
+                    controller.revalidate_future_after_candidate_language(revision);
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             });
@@ -1619,6 +1627,78 @@ impl DiveController {
             before,
             after = g.queue.future_dive_count(),
             "[LANGUAGE] Future buffer rebuilt after anchor enrichment"
+        );
+    }
+
+    /// Re-checks already buffered future Dive entries after a candidate
+    /// language becomes known. Under strict affinity, confirmed mismatches are
+    /// removed and the buffer is refilled. The current track, played history
+    /// and manual queue are never touched.
+    fn revalidate_future_after_candidate_language(&self, revision: u64) {
+        use crate::recommendations::dive::LanguageAffinityPreset;
+        let snapshot = match self.intelligence.lock() {
+            Ok(intel) => intel.snapshot(),
+            Err(_) => return,
+        };
+        let Ok(mut g) = self.inner.lock() else { return };
+        if g.anchor_revision != revision
+            || g.config.language_affinity_preset != LanguageAffinityPreset::SourceLanguage
+            || matches!(g.state, DiveState::Disabled)
+        {
+            return;
+        }
+        let now = crate::db::now_epoch();
+        let get_language = |key: &str| {
+            g.language_cache
+                .get(key)
+                .filter(|(_, ts)| now.saturating_sub(*ts) < LANGUAGE_CACHE_TTL_SECS)
+                .and_then(|(hint, _)| hint.known_language())
+        };
+        let anchor_language = g
+            .session_anchor
+            .as_ref()
+            .and_then(|anchor| anchor.track_id.as_deref())
+            .filter(|id| id.starts_with("ym:"))
+            .and_then(language_track_key)
+            .and_then(|key| get_language(&key).map(str::to_string));
+        let Some(anchor_language) = anchor_language else {
+            return;
+        };
+        let stale: HashSet<String> = g
+            .queue
+            .items
+            .iter()
+            .filter(|entry| {
+                let language = entry
+                    .track
+                    .provider_track_id("yandex")
+                    .and_then(language_track_key)
+                    .and_then(|key| get_language(&key));
+                matches!(
+                    (Some(anchor_language.as_str()), language),
+                    (Some(anchor), Some(candidate)) if anchor != candidate
+                )
+            })
+            .map(|entry| entry.entry_id.clone())
+            .collect();
+        if stale.is_empty() {
+            return;
+        }
+        let before = g.queue.future_dive_count();
+        g.queue
+            .remove_future_dive_items_where(|entry| stale.contains(&entry.entry_id));
+        let removed = before.saturating_sub(g.queue.future_dive_count());
+        if removed == 0 {
+            return;
+        }
+        self.refresh_buffer_locked(&mut g, &snapshot, now);
+        tracing::info!(
+            target: "dive",
+            anchor_language = anchor_language.as_str(),
+            before,
+            removed,
+            after = g.queue.future_dive_count(),
+            "[LANGUAGE] Future buffer revalidated after candidate enrichment"
         );
     }
 
@@ -3399,6 +3479,152 @@ mod tests {
         tokio::time::timeout(std::time::Duration::from_secs(2), started.notified()).await.unwrap();
         assert!(dive.inner.lock().unwrap().language_cache.is_empty());
         release.notify_one();
+    }
+
+    #[tokio::test]
+    async fn strict_language_revalidates_buffered_future_after_candidate_enrichment() {
+        use crate::error::AppError;
+        use crate::recommendations::dive::LanguageAffinityPreset;
+        use crate::recommendations::language::{
+            LanguageHint, LanguageLookup, LanguageRequest,
+        };
+        use crate::recommendations::providers::mock::MockMusicProvider;
+
+        struct ForeignLookup {
+            started: Arc<tokio::sync::Notify>,
+            release: Arc<tokio::sync::Notify>,
+        }
+        #[async_trait::async_trait]
+        impl LanguageLookup for ForeignLookup {
+            async fn lookup(&self, _: &LanguageRequest) -> Result<LanguageHint, AppError> {
+                self.started.notify_one();
+                self.release.notified().await;
+                Ok(LanguageHint::known("eng", 0.95))
+            }
+        }
+
+        let yandex_track =
+            |id: &str, title: &str| TrackIdentity::from_source_track(&track(id, "Artist", title, &[]), "yandex");
+        let started = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        let db = Database::open_in_memory().unwrap();
+        let intelligence = Arc::new(Mutex::new(ListeningIntelligenceEngine::new(
+            crate::recommendations::config::RecommendationEngineConfig::default(),
+        )));
+        let dive = DiveController::new_with_language_lookup(
+            db,
+            intelligence,
+            None,
+            Arc::new(ForeignLookup {
+                started: started.clone(),
+                release: release.clone(),
+            }),
+        );
+        dive.set_seed_context(DiveSeedContext::from_track(Some(&track(
+            "ym:100", "Anchor", "Anchor", &[],
+        ))));
+        let now = crate::db::now_epoch();
+        {
+            let mut g = dive.inner.lock().unwrap();
+            g.config.language_affinity_preset = LanguageAffinityPreset::SourceLanguage;
+            g.config.buffer_size = 4;
+            g.state = DiveState::Active;
+            g.language_cache
+                .insert("ym:100".into(), (LanguageHint::known("rus", 0.95), now));
+            // Only the foreign candidate needs a lookup; the rest are already Russian.
+            g.language_cache
+                .insert("ym:202".into(), (LanguageHint::known("rus", 0.95), now));
+            g.language_cache
+                .insert("ym:203".into(), (LanguageHint::known("rus", 0.95), now));
+            g.pool.items = (201..=203)
+                .map(|id| {
+                    let mut item = candidate(&format!("ym:{id}"), &format!("Track {id}"), &[]);
+                    item.track = yandex_track(&format!("ym:{id}"), &format!("Track {id}"));
+                    item
+                })
+                .collect();
+            g.queue.current_index = Some(0);
+            g.queue.items = vec![
+                QueueEntry {
+                    entry_id: "current".into(),
+                    track: yandex_track("ym:300", "Current"),
+                    origin: QueueItemOrigin::Dive,
+                    pinned: false,
+                    stage: TrackLifecycleStage::Buffered,
+                    discovery: None,
+                },
+                QueueEntry {
+                    entry_id: "manual".into(),
+                    track: yandex_track("ym:301", "Manual"),
+                    origin: QueueItemOrigin::Manual,
+                    pinned: true,
+                    stage: TrackLifecycleStage::Buffered,
+                    discovery: None,
+                },
+                QueueEntry {
+                    entry_id: "foreign".into(),
+                    track: yandex_track("ym:201", "Foreign"),
+                    origin: QueueItemOrigin::Dive,
+                    pinned: false,
+                    stage: TrackLifecycleStage::Buffered,
+                    discovery: None,
+                },
+            ];
+            g.queue.played_history = vec![QueueEntry {
+                entry_id: "history".into(),
+                track: yandex_track("ym:302", "History"),
+                origin: QueueItemOrigin::Dive,
+                pinned: false,
+                stage: TrackLifecycleStage::Buffered,
+                discovery: None,
+            }];
+        }
+        let mock = Arc::new(MockMusicProvider::new(vec![], vec![]));
+        let provider = Arc::new(RegisteredProvider {
+            id: "yandex",
+            enabled: true,
+            catalog: mock.clone(),
+            recommendations: mock.clone(),
+            resolver: mock,
+        });
+        {
+            let mut g = dive.inner.lock().unwrap();
+            dive.schedule_language_enrichment_locked(&mut g, &provider, now);
+            assert_eq!(g.language_inflight.len(), 1);
+            assert!(g.language_inflight.contains("ym:201"));
+        }
+        tokio::time::timeout(std::time::Duration::from_secs(2), started.notified())
+            .await
+            .unwrap();
+        release.notify_one();
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            loop {
+                if !dive
+                    .inner
+                    .lock()
+                    .unwrap()
+                    .queue
+                    .items
+                    .iter()
+                    .any(|entry| entry.entry_id == "foreign")
+                {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+
+        let g = dive.inner.lock().unwrap();
+        assert_eq!(g.queue.items[0].entry_id, "current");
+        assert_eq!(g.queue.items[1].entry_id, "manual");
+        assert_eq!(g.queue.played_history[0].entry_id, "history");
+        assert!(!g.queue.items.iter().any(|entry| entry.entry_id == "foreign"));
+        assert!(g.queue.future_dive_count() > 0);
+        assert!(g.queue.items.iter().all(|entry| {
+            entry.track.provider_track_id("yandex") != Some("ym:201")
+        }));
     }
 
     #[test]

@@ -193,13 +193,23 @@ impl UnifiedQueue {
 
     /// Removes ONLY unpinned future Dive items (called on `dive_disable`).
     pub fn remove_future_dive_items(&mut self) {
+        self.remove_future_dive_items_where(|_| true);
+    }
+
+    /// Removes selected unpinned future Dive items without touching the current
+    /// track, played history, manual entries or pinned items.
+    pub fn remove_future_dive_items_where(
+        &mut self,
+        mut predicate: impl FnMut(&QueueEntry) -> bool,
+    ) {
         let after_current = self.current_index.map(|i| i + 1).unwrap_or(0);
         if after_current >= self.items.len() {
             return;
         }
         let mut kept = self.items[..after_current].to_vec();
         for item in self.items.drain(after_current..) {
-            if item.origin != QueueItemOrigin::Dive || item.pinned {
+            let removable = item.origin == QueueItemOrigin::Dive && !item.pinned;
+            if !(removable && predicate(&item)) {
                 kept.push(item);
             }
         }

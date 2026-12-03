@@ -24,8 +24,11 @@
   instrumental/unknown status are cached in SQLite, never lyrics text. Network
   errors are not cached as missing lyrics. The Session Anchor is resolved first
   and its confirmed language rebuilds only unpinned future automatic buffer
-  entries. Strict affinity excludes confirmed language mismatches; unknown and
-  instrumental candidates stay eligible and neutral. Real-playback validation
+  entries. When a candidate language arrives later, already buffered future
+  automatic entries are re-checked and confirmed mismatches are removed and
+  replenished under strict affinity. Strict affinity excludes confirmed
+  language mismatches; unknown and instrumental candidates stay eligible and
+  neutral. Real-playback validation
   is still required for both the explicit Session Anchor and candidates. Low
   confidence, short, repetitive, missing and mixed-language lyrics must remain
   unknown; evaluate false positives and coverage before calibrating the current
