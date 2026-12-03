@@ -27,6 +27,7 @@ album-metadata {
   position: relative;
   display: grid;
   width: max-content;
+  padding-inline: var(--space-2);
 }
 
 .album-metadata__title,

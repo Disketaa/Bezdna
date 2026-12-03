@@ -7,8 +7,12 @@ export function attachMarquee(viewport: HTMLElement, content: HTMLElement): { up
   let hovered = false;
   let focused = false;
   let previous = "";
-  let previousText = "";
-  let measureDirty = false;
+  let previousText: string | null = null;
+  let measureDirty = true;
+  let motionDirty = false;
+  let dimensions: { clientWidth: number; overflow: boolean; distance: number } | null = null;
+  let viewportWidth: number | undefined;
+  let contentWidth: number | undefined;
   let timing: { pause: number; travel: number; distance: number } | null = null;
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const isPaused = (): boolean => hovered || focused;
@@ -95,27 +99,38 @@ export function attachMarquee(viewport: HTMLElement, content: HTMLElement): { up
       frame = 0;
       animation?.cancel();
       animation = null;
+      previous = "";
+      motionDirty = true;
       return;
     }
     frame = 0;
     const text = content.textContent;
-    if (!measureDirty && text === previousText) return;
+    if (!measureDirty && !motionDirty && text === previousText) return;
+    if (measureDirty || text !== previousText || !dimensions) {
+      const style = getComputedStyle(content);
+      const padding = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+      const clientWidth = viewport.clientWidth;
+      dimensions = {
+        clientWidth,
+        overflow: content.scrollWidth - padding - clientWidth >= 1 && clientWidth > 0,
+        distance: Math.max(0, content.offsetWidth - clientWidth),
+      };
+    }
     previousText = text;
     measureDirty = false;
-    const style = getComputedStyle(content);
-    const padding = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
-    const clientWidth = viewport.clientWidth;
-    const overflow = content.scrollWidth - padding - clientWidth >= 1 && clientWidth > 0;
-    const distance = Math.max(0, content.offsetWidth - clientWidth);
-    viewport.classList.toggle("marquee--overflow", overflow);
-    const key = `${distance}:${content.textContent}:${motion.matches}`;
+    motionDirty = false;
+    const { clientWidth, overflow, distance } = dimensions;
+    if (viewport.classList.contains("marquee--overflow") !== overflow) {
+      viewport.classList.toggle("marquee--overflow", overflow);
+    }
+    const key = `${distance}:${overflow}:${text}:${motion.matches}`;
     if (key === previous) return;
     previous = key;
     cancelTween();
     animation?.cancel();
     animation = null;
     timing = null;
-    if (distance < 1 || motion.matches || clientWidth === 0) return;
+    if (!overflow || distance < 1 || motion.matches || clientWidth === 0) return;
     const travel = Math.max(2000, distance * 35);
     const pause = 1200;
     const duration = 2 * (travel + pause);
@@ -131,33 +146,60 @@ export function attachMarquee(viewport: HTMLElement, content: HTMLElement): { up
   };
   const update = (): void => {
     if (!isVisualVisible()) {
-      frame = 0;
       return;
     }
-    measureDirty = true;
+    if (!measureDirty && !motionDirty && content.textContent === previousText) return;
     if (!frame) frame = requestAnimationFrame(measure);
   };
-  const observer = new ResizeObserver(update);
-  observer.observe(viewport);
-  observer.observe(content);
+  const invalidate = (): void => {
+    measureDirty = true;
+    update();
+  };
+  const observer = new ResizeObserver((entries) => {
+    let changed = false;
+    for (const entry of entries) {
+      const width = entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect.width;
+      if (entry.target === viewport && viewportWidth !== width) {
+        viewportWidth = width;
+        changed = true;
+      } else if (entry.target === content && contentWidth !== width) {
+        contentWidth = width;
+        changed = true;
+      }
+    }
+    if (changed) invalidate();
+  });
+  observer.observe(viewport, { box: "border-box" });
+  observer.observe(content, { box: "border-box" });
+  const textObserver = new MutationObserver(update);
+  textObserver.observe(content, { childList: true, characterData: true, subtree: true });
   viewport.addEventListener("pointerenter", onEnter);
   viewport.addEventListener("pointerleave", onLeave);
   viewport.addEventListener("pointerover", onPointerOver);
   viewport.addEventListener("focusin", onFocusIn);
   viewport.addEventListener("focusout", onFocusOut);
-  motion.addEventListener("change", update);
+  const onMotionChange = (): void => {
+    motionDirty = true;
+    update();
+  };
+  motion.addEventListener("change", onMotionChange);
+  document.fonts?.addEventListener("loadingdone", invalidate);
+  document.fonts?.addEventListener("loadingerror", invalidate);
   const unlistenVisibility = subscribeVisualVisibility((visible) => {
     if (visible) update();
   });
   update();
   return { update, stop: () => {
     observer.disconnect();
+    textObserver.disconnect();
     viewport.removeEventListener("pointerenter", onEnter);
     viewport.removeEventListener("pointerleave", onLeave);
     viewport.removeEventListener("pointerover", onPointerOver);
     viewport.removeEventListener("focusin", onFocusIn);
     viewport.removeEventListener("focusout", onFocusOut);
-    motion.removeEventListener("change", update);
+    motion.removeEventListener("change", onMotionChange);
+    document.fonts?.removeEventListener("loadingdone", invalidate);
+    document.fonts?.removeEventListener("loadingerror", invalidate);
     unlistenVisibility();
     if (frame) cancelAnimationFrame(frame);
     cancelTween();
