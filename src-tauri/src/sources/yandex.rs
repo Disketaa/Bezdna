@@ -413,6 +413,15 @@ impl YandexSource {
             .collect())
     }
 
+    /// Returns the raw `/artists/{id}/brief-info` response for diagnostics.
+    /// Does not alter any production logic — read-only accessor.
+    pub async fn brief_info_raw(&self, id: &str) -> Result<Value, AppError> {
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(AppError::Source("invalid artist ID".into()));
+        }
+        self.api_get(&format!("/artists/{id}/brief-info"), &[]).await
+    }
+
     /// Fetches tracks from Yandex Music `/landing3/new-releases`.
     pub async fn new_releases(&self, limit: usize) -> Result<Vec<Track>, AppError> {
         if limit == 0 {

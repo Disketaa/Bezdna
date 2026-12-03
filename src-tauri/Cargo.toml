@@ -27,7 +27,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 toml = "0.8"
 directories = "6"
 async-trait = "0.1"
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
 rodio = "0.23"
 ebur128 = "0.1"
 reqwest = { version = "0.13", features = ["json", "gzip", "brotli", "form", "query"] }
@@ -41,6 +41,10 @@ url = "2"
 urlencoding = "2"
 unicode-normalization = "0.1"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
+whatlang = "0.16"
+hmac = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
 
 [profile.dev.package."*"]
 opt-level = 1
