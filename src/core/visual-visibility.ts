@@ -1,7 +1,9 @@
 type NativeVisibility = {
   listenResize: (callback: () => void) => Promise<() => void>;
   listenMinimized?: (callback: (minimized: boolean) => void) => Promise<() => void>;
+  listenOccluded?: (callback: (occluded: boolean) => void) => Promise<() => void>;
   isMinimized: () => Promise<boolean>;
+  isOccluded?: () => Promise<boolean>;
 };
 
 let visible = typeof document === "undefined" || !document.hidden;
@@ -30,7 +32,10 @@ function nativeVisibility(): NativeVisibility | undefined {
     listenResize: (callback) => event.listen("tauri://resize", () => callback()),
     listenMinimized: (callback) =>
       event.listen<boolean>("window:minimized", (msg) => callback(Boolean(msg.payload))),
+    listenOccluded: (callback) =>
+      event.listen<boolean>("window:occluded", (msg) => callback(Boolean(msg.payload))),
     isMinimized: async () => Boolean(await core.invoke("window_is_minimized")),
+    isOccluded: async () => Boolean(await core.invoke("window_is_occluded")),
   };
 }
 
@@ -40,13 +45,15 @@ export function watchVisualVisibility(
   native: NativeVisibility | undefined = nativeVisibility(),
 ): () => void {
   let stopped = false;
-  let minimized = !!native;
+  let minimized = false;
+  let occluded = false;
   let sequence = 0;
   let unlisten: (() => void) | undefined;
   let unlistenMinimized: (() => void) | undefined;
+  let unlistenOccluded: (() => void) | undefined;
   let reported: boolean | undefined;
   const update = (): void => {
-    const next = !doc.hidden && !minimized;
+    const next = !doc.hidden && !minimized && !occluded;
     if (visible !== next) {
       visible = next;
       for (const callback of subscribers) callback(next);
@@ -70,6 +77,19 @@ export function watchVisualVisibility(
         update();
       }
     });
+    if (native.isOccluded) {
+      void native.isOccluded().then((value) => {
+        if (stopped || request !== sequence) return;
+        occluded = value;
+        update();
+      }).catch((error: unknown) => {
+        if (!stopped && request === sequence) {
+          console.error("Failed to query window occlusion state", error);
+          occluded = false;
+          update();
+        }
+      });
+    }
   };
   doc.addEventListener("visibilitychange", update);
   update();
@@ -82,6 +102,7 @@ export function watchVisualVisibility(
       if (!stopped) {
         console.error("Failed to listen for window resize", error);
         minimized = false;
+        occluded = false;
         update();
       }
     });
@@ -96,6 +117,19 @@ export function watchVisualVisibility(
         unlistenMinimized = dispose;
       }).catch(() => {});
     }
+    if (native.listenOccluded) {
+      void native.listenOccluded((value) => {
+        if (stopped) return;
+        sequence++;
+        occluded = value;
+        update();
+      }).then((dispose) => {
+        if (stopped) { dispose(); return; }
+        unlistenOccluded = dispose;
+      }).catch((error: unknown) => {
+        if (!stopped) console.error("Failed to listen for window occlusion", error);
+      });
+    }
   }
   return () => {
     stopped = true;
@@ -103,5 +137,6 @@ export function watchVisualVisibility(
     doc.removeEventListener("visibilitychange", update);
     unlisten?.();
     unlistenMinimized?.();
+    unlistenOccluded?.();
   };
 }

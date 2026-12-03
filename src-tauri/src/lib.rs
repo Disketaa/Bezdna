@@ -11,6 +11,7 @@ pub mod queue;
 pub mod recommendations;
 pub mod sources;
 pub mod updater;
+pub mod window_occlusion;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -74,7 +75,7 @@ pub fn run() {
                 let _ = handle.emit("player:state", state);
             });
             let peaks_fn: audio::PeaksFn = Arc::new(move |peaks| {
-                if !WINDOW_MINIMIZED.load(Ordering::Relaxed) {
+                if !WINDOW_MINIMIZED.load(Ordering::Relaxed) && !window_occlusion::is_occluded() {
                     let _ = peaks_handle.emit("player:peaks", peaks);
                 }
             });
@@ -207,6 +208,19 @@ pub fn run() {
                 search_config: config.search.clone(),
                 sources_config: config.sources.clone(),
             });
+            #[cfg(windows)]
+            {
+                let occlusion_app = app.handle().clone();
+                match app.get_webview_window("main") {
+                    Some(window) => match window.hwnd() {
+                        Ok(hwnd) => window_occlusion::start_monitor(occlusion_app, hwnd.0 as isize),
+                        Err(error) => {
+                            tracing::warn!(%error, "failed to resolve main window handle for occlusion detection")
+                        }
+                    },
+                    None => tracing::warn!("main window unavailable for occlusion detection"),
+                }
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -219,6 +233,13 @@ pub fn run() {
                 if let Ok(minimized) = window.is_minimized() {
                     let prev = WINDOW_MINIMIZED.swap(minimized, Ordering::Relaxed);
                     if prev != minimized {
+                        tracing::info!(
+                            target: "window",
+                            event = "window_visibility_changed",
+                            minimized,
+                            occluded = window_occlusion::is_occluded(),
+                            "window visibility changed"
+                        );
                         let _ = window.emit("window:minimized", minimized);
                     }
                 }
@@ -250,6 +271,7 @@ pub fn run() {
             commands::window_close,
             commands::window_is_maximized,
             commands::window_is_minimized,
+            commands::window_is_occluded,
             commands::window_set_title,
             commands::radio_start,
             commands::radio_snapshot,

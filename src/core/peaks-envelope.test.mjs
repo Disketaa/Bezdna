@@ -109,7 +109,7 @@ test("native minimization cancels and restores glow without changing playback", 
   const loop = new GlowEnvelopeLoop(() => {});
   try {
     loop.setPlaying(true);
-    assert.equal(frame, undefined);
+    assert.equal(typeof frame, "function");
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.equal(typeof frame, "function");
     minimized = true;

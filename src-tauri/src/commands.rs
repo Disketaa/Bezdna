@@ -521,6 +521,11 @@ pub fn window_is_minimized(window: tauri::WebviewWindow) -> Result<bool, AppErro
 }
 
 #[tauri::command]
+pub fn window_is_occluded() -> bool {
+    crate::window_occlusion::is_occluded()
+}
+
+#[tauri::command]
 pub fn window_set_title(window: tauri::WebviewWindow, title: String) -> Result<(), AppError> {
     window
         .set_title(&title)

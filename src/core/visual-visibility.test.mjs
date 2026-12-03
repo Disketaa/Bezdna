@@ -38,7 +38,7 @@ test("native minimized state is initialized after subscription and ignores stale
   const events = [];
   const unsubscribe = subscribeVisualVisibility((value) => events.push(value));
   const stop = watchVisualVisibility(doc, (value) => changes.push(value), native);
-  assert.equal(isVisualVisible(), false);
+  assert.equal(isVisualVisible(), true);
   assert.equal(queries.length, 0);
   registration.resolve(() => { disposed = true; });
   await Promise.resolve();
@@ -58,7 +58,7 @@ test("native minimized state is initialized after subscription and ignores stale
   doc.dispatchEvent(new Event("visibilitychange"));
   doc.hidden = false;
   doc.dispatchEvent(new Event("visibilitychange"));
-  assert.deepEqual(changes, [false, true, false, true]);
+  assert.deepEqual(changes, [true, false, true, false, true]);
   assert.deepEqual(events.slice(-4), [false, true, false, true]);
   resize();
   stop();
@@ -67,6 +67,49 @@ test("native minimized state is initialized after subscription and ignores stale
   assert.equal(isVisualVisible(), true);
   assert.equal(disposed, true);
   unsubscribe();
+});
+
+test("native occlusion hides visuals and restores when the window is exposed", async () => {
+  const doc = new EventTarget();
+  doc.hidden = false;
+  let occluded = true;
+  let notifyOcclusion;
+  const changes = [];
+  const stop = watchVisualVisibility(doc, (value) => changes.push(value), {
+    listenResize: async () => () => {},
+    listenOccluded: async (callback) => { notifyOcclusion = callback; return () => {}; },
+    isMinimized: async () => false,
+    isOccluded: async () => occluded,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(isVisualVisible(), false);
+  assert.deepEqual(changes, [true, false]);
+  occluded = false;
+  notifyOcclusion(false);
+  assert.equal(isVisualVisible(), true);
+  assert.deepEqual(changes, [true, false, true]);
+  stop();
+});
+
+test("unknown occlusion state leaves visuals visible", async () => {
+  const doc = new EventTarget();
+  doc.hidden = false;
+  const original = console.error;
+  console.error = () => {};
+  try {
+    const changes = [];
+    const stop = watchVisualVisibility(doc, (value) => changes.push(value), {
+      listenResize: async () => () => {},
+      isMinimized: async () => false,
+      isOccluded: async () => { throw new Error("unavailable"); },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(isVisualVisible(), true);
+    assert.deepEqual(changes, [true]);
+    stop();
+  } finally {
+    console.error = original;
+  }
 });
 
 test("late native registration is disposed without querying after cleanup", async () => {
@@ -98,7 +141,7 @@ test("native API failure falls back to document visibility", async () => {
       isMinimized: async () => false,
     });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.deepEqual(changes, [false, true]);
+    assert.deepEqual(changes, [true]);
     doc.hidden = true;
     doc.dispatchEvent(new Event("visibilitychange"));
     assert.equal(isVisualVisible(), false);

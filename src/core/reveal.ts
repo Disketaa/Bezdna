@@ -1,3 +1,5 @@
+import { isVisualVisible } from "./visual-visibility.ts";
+
 const REVEAL_SELECTOR = ".reveal-outline";
 const REVEAL_PROXIMITY_PX = 160;
 
@@ -13,6 +15,10 @@ export function initRevealOutline(): () => void {
   const activeState = new WeakMap<HTMLElement, boolean>();
 
   const flush = (): void => {
+    if (!isVisualVisible()) {
+      rafId = 0;
+      return;
+    }
     rafId = 0;
     const targets = document.querySelectorAll<HTMLElement>(REVEAL_SELECTOR);
     if (!pointerActive || document.documentElement.hasAttribute("data-no-reveal")) {
@@ -54,9 +60,8 @@ export function initRevealOutline(): () => void {
   };
 
   const schedule = (): void => {
-    if (!rafId) {
-      rafId = requestAnimationFrame(flush);
-    }
+    if (!isVisualVisible() || rafId) return;
+    rafId = requestAnimationFrame(flush);
   };
 
   const onPointerMove = (event: PointerEvent): void => {
