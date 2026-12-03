@@ -21,6 +21,9 @@ CATEGORIES = {
 }
 MAX_CACHED_INTERVALS = 400000
 
+GPU_THREAD_PREFIXES = ('CrGpuMain', 'Compositor', 'CompositorTileWorker', 'Chrome_ChildIOThread')
+FRAME_EVENTS = ('BeginFrame', 'DrawFrame', 'Commit')
+
 
 def events(path):
     """Incrementally decode the top-level traceEvents array, irrespective of formatting."""
@@ -116,8 +119,13 @@ def interval_event(e):
     else:
         return None
     name = e.get('name', '')
-    fn = str(e.get('args', {}).get('data', {}).get('functionName', '')) if name == 'FunctionCall' and phase != 'E' else ''
-    return (ts, kind, end_or_phase, name, fn)
+    args = e.get('args', {}) or {}
+    data = args.get('data', {}) or {}
+    fn = str(data.get('functionName', '')) if name == 'FunctionCall' and phase != 'E' else ''
+    url = str(data.get('url', '')) if name == 'FunctionCall' and phase != 'E' else ''
+    line = data.get('lineNumber', '') if name == 'FunctionCall' and phase != 'E' else ''
+    col = data.get('columnNumber', '') if name == 'FunctionCall' and phase != 'E' else ''
+    return (ts, kind, end_or_phase, name, fn, url, line, col)
 
 
 def analyze(path):
@@ -125,12 +133,23 @@ def analyze(path):
     seen, late, cached = set(), set(), {}
     cache_count, caching = 0, True
     bounds = {}
+    # Additional tracking
+    all_thread_bounds = {}  # (pid, tid) -> (first_ts, last_ts)
+    all_thread_busy = defaultdict(float)  # (pid, tid) -> busy duration
+    thread_names = {}  # (pid, tid) -> thread name
+    frame_events = []  # list of (ts, name) for frame events
+    other_events = defaultdict(lambda: [0, 0])  # name -> [count, total_duration]
+    layout_sources = defaultdict(lambda: [0, 0])  # source_key -> [count, total_duration]
+    function_details = defaultdict(lambda: [0, 0, set()])  # fn -> [count, total_duration, set of (url,line,col)]
     for e in events(path):
         key = (e.get('pid'), e.get('tid'))
-        if e.get('ph') == 'M' and e.get('name') == 'thread_name' and e.get('args', {}).get('name') == 'CrRendererMain':
-            threads.add(key)
-            if key in seen:
-                late.add(key)
+        if e.get('ph') == 'M' and e.get('name') == 'thread_name':
+            tname = e.get('args', {}).get('name', '')
+            thread_names[key] = tname
+            if tname == 'CrRendererMain':
+                threads.add(key)
+                if key in seen:
+                    late.add(key)
         ts, dur = e.get('ts'), e.get('dur')
         phase = e.get('ph')
         complete = phase == 'X' and number(dur) and dur > 0
@@ -139,6 +158,11 @@ def analyze(path):
             finish = ts + dur if complete else ts
             first, last = bounds.get(key, (math.inf, -math.inf))
             bounds[key] = (min(first, ts), max(last, finish))
+            # Track all thread bounds for busy%
+            f, l = all_thread_bounds.get(key, (math.inf, -math.inf))
+            all_thread_bounds[key] = (min(f, ts), max(l, finish))
+            if complete:
+                all_thread_busy[key] += dur
         if e.get('name') == 'RunTask' and complete:
             task_time[key] += dur
         if caching and key in threads and key not in late:
@@ -168,15 +192,15 @@ def analyze(path):
                     raw.append(item)
     raw.sort(key=lambda x: x[0])
     intervals, stack, unmatched = [], [], 0
-    for ts, kind, end_or_phase, name, fn in raw:
+    for ts, kind, end_or_phase, name, fn, url, line, col in raw:
         if kind == 0:
-            intervals.append((ts, end_or_phase, name, fn))
+            intervals.append((ts, end_or_phase, name, fn, url, line, col))
         elif end_or_phase == 'B':
-            stack.append((ts, name, fn))
+            stack.append((ts, name, fn, url, line, col))
         elif stack:
-            begin, begin_name, begin_fn = stack.pop()
+            begin, begin_name, begin_fn, begin_url, begin_line, begin_col = stack.pop()
             if ts > begin:
-                intervals.append((begin, ts, begin_name, begin_fn))
+                intervals.append((begin, ts, begin_name, begin_fn, begin_url, begin_line, begin_col))
             else:
                 unmatched += 1
         else:
@@ -185,18 +209,33 @@ def analyze(path):
     totals, functions = Counter(), defaultdict(lambda: [0, 0])
     layout_count, layout_time, long_tasks = 0, 0, []
     points = []
-    for i, (begin, finish, name, fn) in enumerate(intervals):
+    for i, (begin, finish, name, fn, url, line, col) in enumerate(intervals):
         duration = finish - begin
         points.append((begin, 1, i))
         points.append((finish, 0, i))
         if name == 'UpdateLayoutTree':
             layout_count += 1
             layout_time += duration
+            # Track layout source
+            source_key = f'{fn}@{url}:{line}:{col}' if fn else f'{name}@{url}:{line}:{col}'
+            layout_sources[source_key][0] += 1
+            layout_sources[source_key][1] += duration
         if name == 'FunctionCall':
             functions[fn][0] += 1
             functions[fn][1] += duration
+            function_details[fn][0] += 1
+            function_details[fn][1] += duration
+            if url or line or col:
+                function_details[fn][2].add((url, str(line), str(col)))
         if name == 'RunTask' and duration > 50000:
             long_tasks.append((duration, begin - start))
+        # Track "Other events" breakdown
+        if name not in CATEGORIES and name not in ('RunTask',):
+            other_events[name][0] += 1
+            other_events[name][1] += duration
+        # Track frame events
+        if name in FRAME_EVENTS:
+            frame_events.append((ts, name))
     points.sort()
     heap, active = [], set()
     previous = start
@@ -207,12 +246,34 @@ def analyze(path):
         totals[category] += timestamp - previous
         if is_begin:
             active.add(i)
-            begin, finish, _, _ = intervals[i]
+            begin, finish, _, _, _, _, _ = intervals[i]
             heapq.heappush(heap, (-begin, finish, i))
         else:
             active.discard(i)
         previous = timestamp
     totals['No event'] += end - previous
+
+    # Compute GPU thread busy%
+    gpu_busy_list = []
+    for key, (first, last) in all_thread_bounds.items():
+        tname = thread_names.get(key, '')
+        if any(tname.startswith(p) for p in GPU_THREAD_PREFIXES):
+            total = last - first if last > first else 0
+            busy = all_thread_busy.get(key, 0)
+            busy_pct = (busy / total * 100) if total > 0 else 0
+            gpu_busy_list.append((tname, key[0], key[1], total, busy, busy_pct))
+    gpu_busy_list.sort(key=lambda x: -x[5])
+
+    # Frame rate analysis
+    frame_events.sort()
+    frame_count = len(frame_events)
+    fps = frame_count / ((end - start) / 1_000_000) if end > start else 0
+    # Count frame event types
+    frame_type_count = Counter(name for _, name in frame_events)
+
+    # UpdateLayoutTree per frame
+    layout_per_frame = layout_count / frame_count if frame_count > 0 else 0
+
     return locals()
 
 
@@ -232,10 +293,30 @@ def main():
     for name, value in r['totals'].most_common():
         print(f'  {name}: {ms(value)} ms ({100 * value / window:.1f}%)')
     print(f"UpdateLayoutTree: {r['layout_count']} events, {ms(r['layout_time'])} ms inclusive wall; {ms(r['totals']['Style'])} ms exclusive wall")
+    print(f"Frames: {r['frame_count']} events, {r['fps']:.1f} fps, {r['layout_per_frame']:.1f} UpdateLayoutTree per frame")
+    print('Frame event types:')
+    for name, count in r['frame_type_count'].most_common():
+        print(f'  {name}: {count}')
     print('FunctionCall frequency (anonymous labels, inclusive wall; names and locations suppressed):')
     ranked = sorted(r['functions'].values(), key=lambda x: (-x[0], -x[1]))
     for i, (count, duration) in enumerate(ranked[:10], 1):
         print(f'  F{i}: {count} calls, {ms(duration)} ms inclusive')
+    print('FunctionCall top-10 by self-time (functionName @ url:line:col):')
+    fn_ranked = sorted(r['function_details'].items(), key=lambda x: (-x[1][1], -x[1][0]))[:10]
+    for i, (fn, (count, duration, locs)) in enumerate(fn_ranked, 1):
+        loc_str = ', '.join(f'{u}:{l}:{c}' for u, l, c in sorted(locs)) if locs else '-'
+        print(f'  {i}. {fn} @ {loc_str}: {count} calls, {ms(duration)} ms inclusive')
+    print('Other events breakdown (top-15 by time):')
+    other_ranked = sorted(r['other_events'].items(), key=lambda x: -x[1][1])[:15]
+    for name, (count, duration) in other_ranked:
+        print(f'  {name}: {count} events, {ms(duration)} ms ({100 * duration / window:.1f}%)')
+    print('GPU thread busy%:')
+    for tname, pid, tid, total, busy, busy_pct in r['gpu_busy_list']:
+        print(f'  {tname} (pid:{pid} tid:{tid}): {ms(busy)} / {ms(total)} ms = {busy_pct:.1f}%')
+    print('UpdateLayoutTree sources (top-10):')
+    layout_ranked = sorted(r['layout_sources'].items(), key=lambda x: -x[1][1])[:10]
+    for source, (count, duration) in layout_ranked:
+        print(f'  {source}: {count} events, {ms(duration)} ms')
     tasks = sorted(r['long_tasks'], reverse=True)
     print(f'Long RunTask intervals (>50 ms inclusive wall): {len(tasks)}; longest 10:')
     for duration, offset in tasks[:10]:

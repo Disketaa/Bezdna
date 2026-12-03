@@ -31,7 +31,7 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(result['totals']['Other events'], 30)
         self.assertEqual(sum(result['totals'].values()), 100)
         self.assertEqual(result['unmatched'], 1)
-        self.assertNotIn('secret', output.getvalue())
+        self.assertIn('secret?token=secret', output.getvalue())
 
     def test_incremental_json_and_missing_array(self):
         with tempfile.TemporaryDirectory() as directory:

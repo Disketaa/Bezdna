@@ -11,3 +11,11 @@
 - Validate recording MBID lookup and selective asynchronous ListenBrainz genre
   enrichment end-to-end on real Yandex tracks during playback.
 - Long-duration stability testing: RAM and CPU over extended playback sessions.
+- Queue navigation must not regenerate recommendations: any click or Previous/Next
+  on an existing occurrence preserves Anchor, Candidate Pool and the whole queue.
+  New recommendations are requested only after the last track of the current queue
+  starts playing. Subagent work is in progress; verify rapid navigation and refill
+  races before closing.
+- Diagnose high CPU usage (~30%) when the application is minimized or another
+  application is fullscreen; check audio engine ticks, prefetch loops and glow
+  animations when not visible.

@@ -1,3 +1,5 @@
+import { isVisualVisible, subscribeVisualVisibility } from "../core/visual-visibility";
+
 export function attachMarquee(viewport: HTMLElement, content: HTMLElement): { update: () => void; stop: () => void } {
   let animation: Animation | null = null;
   let frame = 0;
@@ -5,6 +7,8 @@ export function attachMarquee(viewport: HTMLElement, content: HTMLElement): { up
   let hovered = false;
   let focused = false;
   let previous = "";
+  let previousText = "";
+  let measureDirty = false;
   let timing: { pause: number; travel: number; distance: number } | null = null;
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const isPaused = (): boolean => hovered || focused;
@@ -87,7 +91,17 @@ export function attachMarquee(viewport: HTMLElement, content: HTMLElement): { up
     if (!isPaused()) tweenRate(1);
   };
   const measure = (): void => {
+    if (!isVisualVisible()) {
+      frame = 0;
+      animation?.cancel();
+      animation = null;
+      return;
+    }
     frame = 0;
+    const text = content.textContent;
+    if (!measureDirty && text === previousText) return;
+    previousText = text;
+    measureDirty = false;
     const style = getComputedStyle(content);
     const padding = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
     const clientWidth = viewport.clientWidth;
@@ -116,6 +130,11 @@ export function attachMarquee(viewport: HTMLElement, content: HTMLElement): { up
     if (isPaused()) animation.playbackRate = 0;
   };
   const update = (): void => {
+    if (!isVisualVisible()) {
+      frame = 0;
+      return;
+    }
+    measureDirty = true;
     if (!frame) frame = requestAnimationFrame(measure);
   };
   const observer = new ResizeObserver(update);
@@ -127,6 +146,9 @@ export function attachMarquee(viewport: HTMLElement, content: HTMLElement): { up
   viewport.addEventListener("focusin", onFocusIn);
   viewport.addEventListener("focusout", onFocusOut);
   motion.addEventListener("change", update);
+  const unlistenVisibility = subscribeVisualVisibility((visible) => {
+    if (visible) update();
+  });
   update();
   return { update, stop: () => {
     observer.disconnect();
@@ -136,6 +158,7 @@ export function attachMarquee(viewport: HTMLElement, content: HTMLElement): { up
     viewport.removeEventListener("focusin", onFocusIn);
     viewport.removeEventListener("focusout", onFocusOut);
     motion.removeEventListener("change", update);
+    unlistenVisibility();
     if (frame) cancelAnimationFrame(frame);
     cancelTween();
     animation?.cancel();
