@@ -46,6 +46,9 @@ use crate::recommendations::types::{canonical_track_key, RecommendationProvider}
 const ENRICHMENT_GENRE_WEIGHT: f64 = 0.25;
 const MAX_CANDIDATE_GENRE_LOOKUPS: usize = 5;
 const CANDIDATE_GENRE_LOOKUP_CONCURRENCY: usize = 2;
+/// Upper bound for language lookups kept in memory. Candidate enrichment is
+/// scheduled in bounded waves and never retries the same key in a wave.
+const MAX_LANGUAGE_CACHE_ENTRIES: usize = 512;
 
 fn needs_pool_refill(state: &DiveState, pool_size: usize, threshold: usize) -> bool {
     matches!(state, DiveState::Degraded) || pool_size < threshold
@@ -1446,11 +1449,80 @@ impl DiveController {
         request_count
     }
 
+    /// Collects candidate lookups in playback order: the nearest buffered
+    /// future Dive tracks first, then the remaining candidate pool. Already
+    /// cached, in-flight or duplicate keys are skipped, and the batch is
+    /// bounded so a lookup error is retried on the next refill rather than in
+    /// a tight loop.
+    fn collect_candidate_language_requests(
+        g: &DiveInner,
+        anchor_key: &str,
+    ) -> Vec<(String, LanguageRequest)> {
+        let mut pending = Vec::new();
+        let mut seen = HashSet::new();
+        let mut consider = |track: &crate::recommendations::models::TrackIdentity| {
+            if pending.len() >= MAX_LANGUAGE_CACHE_ENTRIES
+                || g.language_cache.len() + pending.len() >= MAX_LANGUAGE_CACHE_ENTRIES
+            {
+                return;
+            }
+            let Some(key) = track
+                .provider_track_id("yandex")
+                .and_then(language_track_key)
+            else {
+                return;
+            };
+            if key == anchor_key
+                || !seen.insert(key.clone())
+                || g.language_cache.contains_key(&key)
+                || g.language_inflight.contains(&key)
+            {
+                return;
+            }
+            let Some(request) = language_request_from_track(track) else {
+                return;
+            };
+            pending.push((key, request));
+        };
+
+        let after_current = g.queue.current_index.map(|index| index + 1).unwrap_or(0);
+        for entry in g.queue.items.iter().skip(after_current) {
+            if entry.origin == QueueItemOrigin::Dive && !entry.pinned {
+                consider(&entry.track);
+            }
+        }
+        for item in &g.pool.items {
+            consider(&item.track);
+        }
+        pending
+    }
+
+    fn schedule_candidate_language_requests_locked(
+        &self,
+        g: &mut DiveInner,
+        provider: &Arc<RegisteredProvider>,
+        anchor_key: &str,
+    ) {
+        let pending = Self::collect_candidate_language_requests(g, anchor_key);
+        if pending.is_empty() {
+            return;
+        }
+        for (key, _) in &pending {
+            g.language_inflight.insert(key.clone());
+        }
+        self.spawn_language_lookups_locked(
+            pending,
+            Some(anchor_key.to_string()),
+            g.anchor_revision,
+            Some(Arc::clone(provider)),
+        );
+    }
+
     fn schedule_language_enrichment_locked(
         &self,
         g: &mut DiveInner,
         provider: &Arc<RegisteredProvider>,
-        _now: i64,
+        now: i64,
     ) {
         use crate::recommendations::dive::LanguageAffinityPreset;
         if provider.id != "yandex"
@@ -1459,7 +1531,7 @@ impl DiveController {
             return;
         }
         g.language_cache
-            .retain(|_, (_, ts)| _now.saturating_sub(*ts) < LANGUAGE_CACHE_TTL_SECS);
+            .retain(|_, (_, ts)| now.saturating_sub(*ts) < LANGUAGE_CACHE_TTL_SECS);
 
         let Some(anchor_key) = g
             .seed
@@ -1488,35 +1560,48 @@ impl DiveController {
                         vec![(anchor_key.clone(), request)],
                         Some(anchor_key),
                         g.anchor_revision,
+                        Some(Arc::clone(provider)),
                     );
                 }
                 return;
             }
         }
 
-        let mut pending = Vec::new();
-        for item in &g.pool.items {
-            if pending.len() >= 32 || g.language_cache.len() >= 512 {
-                break;
-            }
-            let Some(key) = item
-                .track
-                .provider_track_id("yandex")
-                .and_then(language_track_key)
-            else {
-                continue;
-            };
-            if g.language_cache.contains_key(&key) || g.language_inflight.contains(&key) {
-                continue;
-            }
-            let Some(request) = language_request_from_track(&item.track) else {
-                continue;
-            };
-            if g.language_inflight.insert(key.clone()) {
-                pending.push((key, request));
-            }
+        self.schedule_candidate_language_requests_locked(g, provider, &anchor_key);
+    }
+
+    /// Runs immediately after the Session Anchor lookup reaches a definitive
+    /// outcome, so candidates are enriched without waiting for another refill.
+    fn schedule_candidate_language_enrichment_after_anchor(
+        &self,
+        provider: &Arc<RegisteredProvider>,
+        revision: u64,
+    ) {
+        use crate::recommendations::dive::LanguageAffinityPreset;
+        if provider.id != "yandex" {
+            return;
         }
-        self.spawn_language_lookups_locked(pending, Some(anchor_key), g.anchor_revision);
+        let Ok(mut g) = self.inner.lock() else {
+            return;
+        };
+        if g.anchor_revision != revision
+            || g.config.language_affinity_preset == LanguageAffinityPreset::Flexible
+            || matches!(g.state, DiveState::Disabled)
+        {
+            return;
+        }
+        let Some(anchor_key) = g
+            .seed
+            .track
+            .as_ref()
+            .and_then(|track| language_track_key(&track.provider_track_id))
+        else {
+            return;
+        };
+        if !g.language_cache.contains_key(&anchor_key) {
+            return;
+        }
+        self.schedule_candidate_language_requests_locked(&mut g, provider, &anchor_key);
     }
 
     fn spawn_language_lookups_locked(
@@ -1524,6 +1609,7 @@ impl DiveController {
         pending: Vec<(String, LanguageRequest)>,
         anchor_key: Option<String>,
         revision: u64,
+        provider: Option<Arc<RegisteredProvider>>,
     ) {
         use crate::recommendations::dive::LanguageAffinityPreset;
         let scheduled = pending.len();
@@ -1533,6 +1619,7 @@ impl DiveController {
             let gate = Arc::clone(&self.language_gate);
             let controller = self.clone();
             let anchor_key = anchor_key.clone();
+            let provider = provider.clone();
             let task_key = key.clone();
             tokio::spawn(async move {
                 let Ok(_permit) = gate.acquire().await else {
@@ -1557,6 +1644,7 @@ impl DiveController {
                     Err(_) => "error",
                 };
                 let mut anchor_updated = false;
+                let mut anchor_resolved = false;
                 let mut candidate_updated = false;
                 if let Ok(mut g) = inner.lock() {
                     g.language_inflight.remove(&task_key);
@@ -1576,8 +1664,12 @@ impl DiveController {
                         if let Err(error) = controller.db.upsert_track_language(&entry) {
                             tracing::debug!(%error, "[LANGUAGE] Failed to persist lookup");
                         }
+                        let is_anchor = anchor_key.as_deref() == Some(task_key.as_str());
+                        if is_anchor {
+                            anchor_resolved = true;
+                        }
                         if hint.status == LanguageStatus::Known {
-                            if anchor_key.as_deref() == Some(task_key.as_str()) {
+                            if is_anchor {
                                 anchor_updated = true;
                             } else {
                                 candidate_updated = true;
@@ -1591,6 +1683,13 @@ impl DiveController {
                     outcome,
                     "[LANGUAGE] Background lookup completed"
                 );
+                if anchor_resolved {
+                    if let Some(provider) = provider.as_ref() {
+                        controller.schedule_candidate_language_enrichment_after_anchor(
+                            provider, revision,
+                        );
+                    }
+                }
                 if anchor_updated {
                     controller.rebuild_future_after_anchor_language(revision);
                 } else if candidate_updated {
@@ -1700,6 +1799,30 @@ impl DiveController {
             after = g.queue.future_dive_count(),
             "[LANGUAGE] Future buffer revalidated after candidate enrichment"
         );
+    }
+
+    /// Strict-affinity ordering tier: confirmed same-language candidates come
+    /// before unknown/instrumental ones. Confirmed mismatches are already
+    /// filtered out by `apply_language_adjustment`.
+    fn strict_language_tier(
+        item: &crate::recommendations::ranking::RankedPoolItem,
+        g: &DiveInner,
+        now: i64,
+        anchor_language: Option<&str>,
+    ) -> u8 {
+        let language = item
+            .candidate
+            .track
+            .provider_track_id("yandex")
+            .and_then(language_track_key)
+            .and_then(|key| g.language_cache.get(&key))
+            .filter(|(_, ts)| now.saturating_sub(*ts) < LANGUAGE_CACHE_TTL_SECS)
+            .and_then(|(hint, _)| hint.known_language());
+        match (anchor_language, language) {
+            (Some(anchor), Some(candidate)) if anchor == candidate => 0,
+            (Some(_), Some(_)) => 2,
+            _ => 1,
+        }
     }
 
     fn apply_language_adjustment(
@@ -2135,6 +2258,7 @@ impl DiveController {
         now: i64,
         excluded_keys: Option<&HashSet<String>>,
     ) {
+        use crate::recommendations::dive::LanguageAffinityPreset;
         if matches!(g.state, DiveState::Disabled) || g.pool.items.is_empty() {
             return;
         }
@@ -2198,11 +2322,33 @@ impl DiveController {
         // Apply soft ranking factors before fatigue and the discovery context gate.
         Self::apply_popularity_adjustment(&mut ranked, g, now);
         Self::apply_language_adjustment(&mut ranked, g, now);
-        // Re-sort after popularity adjustment.
+        let strict_language =
+            g.config.language_affinity_preset == LanguageAffinityPreset::SourceLanguage;
+        let anchor_language = if strict_language {
+            g.session_anchor
+                .as_ref()
+                .and_then(|anchor| anchor.track_id.as_deref())
+                .filter(|id| id.starts_with("ym:"))
+                .and_then(language_track_key)
+                .and_then(|key| g.language_cache.get(&key))
+                .filter(|(_, ts)| now.saturating_sub(*ts) < LANGUAGE_CACHE_TTL_SECS)
+                .and_then(|(hint, _)| hint.known_language().map(str::to_string))
+        } else {
+            None
+        };
+        // Under strict affinity, confirmed same-language candidates are placed
+        // ahead of unknown/instrumental ones; scores order candidates within a
+        // tier. Weights themselves are unchanged.
         ranked.sort_by(|a, b| {
-            b.breakdown
-                .final_score
-                .total_cmp(&a.breakdown.final_score)
+            let language_order = if strict_language {
+                Self::strict_language_tier(a, g, now, anchor_language.as_deref()).cmp(
+                    &Self::strict_language_tier(b, g, now, anchor_language.as_deref()),
+                )
+            } else {
+                std::cmp::Ordering::Equal
+            };
+            language_order
+                .then_with(|| b.breakdown.final_score.total_cmp(&a.breakdown.final_score))
                 .then_with(|| a.candidate.source_rank.cmp(&b.candidate.source_rank))
                 .then_with(|| {
                     a.candidate
@@ -3625,6 +3771,192 @@ mod tests {
         assert!(g.queue.items.iter().all(|entry| {
             entry.track.provider_track_id("yandex") != Some("ym:201")
         }));
+    }
+
+    #[tokio::test]
+    async fn anchor_language_completion_enriches_candidates_and_revalidates_buffer() {
+        use crate::error::AppError;
+        use crate::recommendations::dive::LanguageAffinityPreset;
+        use crate::recommendations::language::{LanguageHint, LanguageLookup, LanguageRequest};
+        use crate::recommendations::providers::mock::MockMusicProvider;
+
+        struct RecordingLookup {
+            requests: Arc<Mutex<Vec<String>>>,
+        }
+        #[async_trait::async_trait]
+        impl LanguageLookup for RecordingLookup {
+            async fn lookup(&self, request: &LanguageRequest) -> Result<LanguageHint, AppError> {
+                self.requests.lock().unwrap().push(request.title.clone());
+                let language = if request.title.contains("Foreign") {
+                    "eng"
+                } else {
+                    "rus"
+                };
+                Ok(LanguageHint::known(language, 0.95))
+            }
+        }
+
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let db = Database::open_in_memory().unwrap();
+        let intelligence = Arc::new(Mutex::new(ListeningIntelligenceEngine::new(
+            crate::recommendations::config::RecommendationEngineConfig::default(),
+        )));
+        let dive = DiveController::new_with_language_lookup(
+            db,
+            intelligence,
+            None,
+            Arc::new(RecordingLookup {
+                requests: requests.clone(),
+            }),
+        );
+        let yandex_track = |id: &str, title: &str| {
+            TrackIdentity::from_source_track(&track(id, "Artist", title, &[]), "yandex")
+        };
+        dive.set_seed_context(DiveSeedContext::from_track(Some(&track(
+            "ym:100", "Anchor", "Anchor", &[],
+        ))));
+        let now = crate::db::now_epoch();
+        {
+            let mut g = dive.inner.lock().unwrap();
+            g.config.language_affinity_preset = LanguageAffinityPreset::SourceLanguage;
+            g.config.buffer_size = 4;
+            g.state = DiveState::Active;
+            g.pool.items = [("201", "Foreign"), ("202", "Russian"), ("203", "Pool 203"), ("204", "Pool 204")]
+                .into_iter()
+                .map(|(id, title)| {
+                    let mut item = candidate(&format!("ym:{id}"), title, &[]);
+                    item.track = yandex_track(&format!("ym:{id}"), title);
+                    item
+                })
+                .collect();
+            g.queue.current_index = Some(0);
+            g.queue.items = vec![
+                QueueEntry {
+                    entry_id: "current".into(),
+                    track: yandex_track("ym:300", "Current"),
+                    origin: QueueItemOrigin::Dive,
+                    pinned: false,
+                    stage: TrackLifecycleStage::Buffered,
+                    discovery: None,
+                },
+                QueueEntry {
+                    entry_id: "foreign".into(),
+                    track: yandex_track("ym:201", "Foreign"),
+                    origin: QueueItemOrigin::Dive,
+                    pinned: false,
+                    stage: TrackLifecycleStage::Buffered,
+                    discovery: None,
+                },
+                QueueEntry {
+                    entry_id: "russian".into(),
+                    track: yandex_track("ym:202", "Russian"),
+                    origin: QueueItemOrigin::Dive,
+                    pinned: false,
+                    stage: TrackLifecycleStage::Buffered,
+                    discovery: None,
+                },
+            ];
+        }
+        let mock = Arc::new(MockMusicProvider::new(vec![], vec![]));
+        let provider = Arc::new(RegisteredProvider {
+            id: "yandex",
+            enabled: true,
+            catalog: mock.clone(),
+            recommendations: mock.clone(),
+            resolver: mock,
+        });
+        {
+            let mut g = dive.inner.lock().unwrap();
+            dive.schedule_language_enrichment_locked(&mut g, &provider, now);
+            // Anchor-first: candidates are not scheduled until the anchor
+            // lookup reaches a definitive outcome.
+            assert!(g.language_inflight.contains("ym:100"));
+            assert!(!g.language_inflight.contains("ym:201"));
+        }
+
+        let completed = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            loop {
+                let ready = {
+                    let g = dive.inner.lock().unwrap();
+                    ["ym:100", "ym:201", "ym:202", "ym:203", "ym:204"]
+                        .iter()
+                        .all(|key| g.language_cache.contains_key(*key))
+                        && !g
+                            .queue
+                            .items
+                            .iter()
+                            .any(|entry| entry.entry_id == "foreign")
+                        && g.queue.future_dive_count() > 0
+                };
+                if ready {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            }
+        })
+        .await;
+        assert!(
+            completed.is_ok(),
+            "language enrichment did not complete: {:?}",
+            requests.lock().unwrap()
+        );
+
+        let recorded = requests.lock().unwrap().clone();
+        assert_eq!(
+            recorded.iter().filter(|title| title.as_str() == "Anchor").count(),
+            1,
+            "the anchor must not be looked up again: {recorded:?}"
+        );
+        let position = |needle: &str| {
+            recorded
+                .iter()
+                .position(|title| title == needle)
+                .unwrap_or_else(|| panic!("missing {needle}: {recorded:?}"))
+        };
+        let anchor = position("Anchor");
+        let foreign = position("Foreign");
+        assert_eq!(anchor, 0, "anchor must be resolved first: {recorded:?}");
+        assert!(
+            foreign < position("Pool 203"),
+            "nearest future track must be looked up before pool-only candidates: {recorded:?}"
+        );
+        assert!(
+            position("Russian") < position("Pool 203"),
+            "the whole nearest future buffer must precede pool-only candidates: {recorded:?}"
+        );
+
+        let g = dive.inner.lock().unwrap();
+        assert!(g.language_inflight.is_empty());
+        assert!(!g
+            .queue
+            .items
+            .iter()
+            .any(|entry| entry.entry_id == "foreign"));
+        assert!(g.queue.future_dive_count() > 0);
+        for entry in g
+            .queue
+            .items
+            .iter()
+            .filter(|entry| entry.origin == QueueItemOrigin::Dive && !entry.pinned)
+        {
+            let Some(key) = entry
+                .track
+                .provider_track_id("yandex")
+                .and_then(language_track_key)
+            else {
+                continue;
+            };
+            if let Some(language) = g
+                .language_cache
+                .get(&key)
+                .and_then(|(hint, _)| hint.known_language())
+            {
+                assert_ne!(
+                    language, "eng",
+                    "strict affinity must not buffer a confirmed language mismatch"
+                );
+            }
+        }
     }
 
     #[test]
