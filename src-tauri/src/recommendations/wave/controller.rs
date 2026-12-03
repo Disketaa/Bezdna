@@ -220,21 +220,18 @@ fn ranking_context_for_seed(seed: &WaveSeedContext) -> RankingContext {
         .track
         .as_ref()
         .map(|track| track.provider_track_id.clone());
-    let anchor_provider = anchor_track_id
-        .as_deref()
-        .map(crate::recommendations::models::provider_for_track_id)
-        .unwrap_or("local");
+    let anchor_provider = seed.artist_provider();
     let anchor_artist_refs = seed
         .artist_ids
         .iter()
-        .map(|artist_id| {
-            crate::recommendations::models::ExternalRef::new(anchor_provider, artist_id)
+        .filter_map(|artist_id| {
+            anchor_provider.map(|provider| crate::recommendations::models::ExternalRef::new(provider, artist_id))
         })
         .collect();
     let anchor_artist_ids = seed
         .artist_ids
         .iter()
-        .map(|artist_id| format!("bzd:artist:{anchor_provider}:{artist_id}"))
+        .filter_map(|artist_id| anchor_provider.map(|provider| format!("bzd:artist:{provider}:{artist_id}")))
         .collect();
     RankingContext {
         seed_genres,
@@ -299,7 +296,7 @@ impl WaveController {
     ) -> Self {
         let genre_enricher = GenreEnricher::new(db.clone());
         let persisted = WavePersistence::load(&db).ok().flatten();
-        let (config, initial_state) = match persisted {
+        let (config, initial_state, seed) = match persisted {
             Some(p) => {
                 let state = if p.config.use_infinite_wave && !matches!(p.state, WaveState::Disabled)
                 {
@@ -307,10 +304,12 @@ impl WaveController {
                 } else {
                     WaveState::Disabled
                 };
-                (p.config, state)
+                (p.config, state, p.seed)
             }
-            None => (WaveConfig::default(), WaveState::Disabled),
+            None => (WaveConfig::default(), WaveState::Disabled, WaveSeedContext::default()),
         };
+        let session_anchor = SessionAnchor::from_seed(&seed, crate::db::now_epoch(), 1);
+        let anchor_revision = u64::from(session_anchor.is_some());
 
         let fatigue = match FatigueEngine::load_or_rebuild(&db, FatigueConfig::default()) {
             Ok(fatigue) => fatigue,
@@ -338,7 +337,7 @@ impl WaveController {
                 lifecycle: WaveLifecycle::new(),
                 queue: UnifiedQueue::default(),
                 pool: CandidatePool::default(),
-                seed: WaveSeedContext::default(),
+                seed,
                 fatigue,
                 discovery,
                 favorites: HashSet::new(),
@@ -355,8 +354,8 @@ impl WaveController {
                 trace_session_id: SessionId::new(),
                 trace_generation: None,
                 trace_ordinals: HashMap::new(),
-                anchor_revision: 0,
-                session_anchor: None,
+                anchor_revision,
+                session_anchor,
                 last_playback_id: None,
             })),
             db,
@@ -464,6 +463,7 @@ impl WaveController {
             &WavePersistedState {
                 config: g.config.clone(),
                 state: g.state.clone(),
+                seed: g.seed.clone(),
             },
         );
         next
@@ -670,7 +670,24 @@ impl WaveController {
             g.seed = next;
             Self::update_anchor_locked(&mut g, crate::db::now_epoch());
             log_anchor(&g.seed, g.anchor_revision);
+            let _ = WavePersistence::save(&self.db, &WavePersistedState {
+                config: g.config.clone(), state: g.state.clone(), seed: g.seed.clone(),
+            });
         }
+    }
+
+    pub fn restore_missing_anchor(&self, mut seed: WaveSeedContext) {
+        self.apply_cached_seed_genres(&mut seed);
+        let mut g = self.inner.lock().expect("wave lock");
+        if g.session_anchor.is_some() || SessionAnchor::from_seed(&seed, 0, 0).is_none() {
+            return;
+        }
+        self.invalidate_locked(&mut g);
+        g.seed = seed;
+        Self::update_anchor_locked(&mut g, crate::db::now_epoch());
+        let _ = WavePersistence::save(&self.db, &WavePersistedState {
+            config: g.config.clone(), state: g.state.clone(), seed: g.seed.clone(),
+        });
     }
 
     pub fn disable(&self) -> WaveState {
@@ -683,6 +700,7 @@ impl WaveController {
             &WavePersistedState {
                 config: g.config.clone(),
                 state: g.state.clone(),
+                seed: g.seed.clone(),
             },
         );
         g.state.clone()
@@ -714,6 +732,9 @@ impl WaveController {
             g.trace_ordinals.clear();
             g.config.use_infinite_wave = true;
             g.state = WaveState::Initializing;
+            let _ = WavePersistence::save(&self.db, &WavePersistedState {
+                config: g.config.clone(), state: g.state.clone(), seed: g.seed.clone(),
+            });
             (gen_id, cancel, g.config.clone(), g.seed.clone())
         };
 
@@ -1030,6 +1051,7 @@ impl WaveController {
             &WavePersistedState {
                 config: g.config.clone(),
                 state: g.state.clone(),
+                seed: g.seed.clone(),
             },
         );
     }
@@ -1551,6 +1573,9 @@ impl WaveController {
                 }
                 g.session_anchor = SessionAnchor::from_seed(&g.seed, now, g.anchor_revision);
                 log_anchor(&g.seed, g.anchor_revision);
+                let _ = WavePersistence::save(&self.db, &WavePersistedState {
+                    config: g.config.clone(), state: g.state.clone(), seed: g.seed.clone(),
+                });
             }
             result.seed_updated = changed;
         }
@@ -2246,6 +2271,19 @@ mod tests {
     }
 
     #[test]
+    fn artist_only_ranking_requires_explicit_provider() {
+        let mut seed = WaveSeedContext {
+            artist_ids: vec!["123".into()],
+            ..WaveSeedContext::default()
+        };
+        assert!(ranking_context_for_seed(&seed).anchor_artist_ids.is_empty());
+        seed.artist_provider = Some("yandex".into());
+        let context = ranking_context_for_seed(&seed);
+        assert_eq!(context.anchor_artist_ids, vec!["bzd:artist:yandex:123"]);
+        assert_eq!(context.anchor_artist_refs[0].provider, "yandex");
+    }
+
+    #[test]
     fn ranking_context_preserves_seed_genre_source_confidence() {
         let album_seed = WaveSeedContext {
             genres: vec!["Breakcore".into()],
@@ -2304,6 +2342,49 @@ mod tests {
             crate::recommendations::config::RecommendationEngineConfig::default(),
         )));
         WaveController::new(db, intelligence, None)
+    }
+
+    #[test]
+    fn restart_restores_anchor_and_fallback_never_replaces_it() {
+        let wave = controller();
+        let seed = WaveSeedContext {
+            artist_ids: vec!["123".into()],
+            artist_provider: Some("yandex".into()),
+            genres: vec!["Video Game Soundtrack".into()],
+            genre: Some("Video Game Soundtrack".into()),
+            ..WaveSeedContext::default()
+        };
+        wave.set_seed_context(seed.clone());
+        let restored = WaveController::new(wave.db.clone(), wave.intelligence.clone(), None);
+        assert_eq!(restored.seed_context(), seed);
+        assert_eq!(restored.session_anchor().unwrap().genres, vec!["Video Game Soundtrack"]);
+        restored.restore_missing_anchor(WaveSeedContext {
+            genres: vec!["Rock".into()],
+            ..WaveSeedContext::default()
+        });
+        assert_eq!(restored.seed_context(), seed);
+    }
+
+    #[test]
+    fn old_saved_state_accepts_track_fallback_once() {
+        let wave = controller();
+        let mut saved = serde_json::to_value(WavePersistedState {
+            config: WaveConfig::default(), state: WaveState::Active,
+            seed: WaveSeedContext::default(),
+        }).unwrap();
+        saved.as_object_mut().unwrap().remove("seed");
+        let legacy: WavePersistedState = serde_json::from_value(saved).unwrap();
+        WavePersistence::save(&wave.db, &legacy).unwrap();
+        let restored = WaveController::new(wave.db.clone(), wave.intelligence.clone(), None);
+        assert!(restored.session_anchor().is_none());
+        let fallback = WaveSeedContext {
+            genres: vec!["Rock".into()],
+            ..WaveSeedContext::default()
+        };
+        restored.restore_missing_anchor(fallback.clone());
+        assert_eq!(restored.seed_context(), fallback);
+        let restarted = WaveController::new(wave.db.clone(), wave.intelligence.clone(), None);
+        assert_eq!(restarted.seed_context(), fallback);
     }
 
     #[test]

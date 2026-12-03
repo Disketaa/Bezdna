@@ -20,16 +20,17 @@ pub struct RefillOutcome {
     pub latency_ms: u64,
 }
 
-// Artist IDs in WaveSeedContext have no provider of their own. An artist-only
-// seed, or one with an unprefixed track ID, cannot safely seed provider APIs.
-fn anchor_artist_ids<'a>(seed: &'a WaveSeedContext, provider: &str) -> &'a [String] {
-    let matches_provider = seed.track.as_ref().is_some_and(|track| {
+fn anchor_track<'a>(seed: &'a WaveSeedContext, provider: &str) -> Option<&'a crate::recommendations::wave::state::WaveSeedTrack> {
+    seed.track.as_ref().filter(|track| {
         let id = track.provider_track_id.as_str();
         id.split_once(':')
             .is_some_and(|(prefix, value)| !prefix.is_empty() && !value.trim().is_empty())
             && provider_for_track_id(id) == provider
-    });
-    if matches_provider {
+    })
+}
+
+fn anchor_artist_ids<'a>(seed: &'a WaveSeedContext, provider: &str) -> &'a [String] {
+    if seed.artist_provider() == Some(provider) {
         &seed.artist_ids
     } else {
         &[]
@@ -59,8 +60,7 @@ pub async fn execute_pool_refill(
             .generate_pool_with_artists(
                 Arc::clone(&provider),
                 snapshot,
-                seed.track
-                    .as_ref()
+                anchor_track(&seed, provider.id)
                     .map(|track| (track.provider_track_id.clone(), track.label.clone())),
                 seed.genre.clone(),
                 anchor_artist_ids(&seed, provider.id),
@@ -102,6 +102,10 @@ mod tests {
             ..WaveSeedContext::default()
         };
         assert!(anchor_artist_ids(&seed, "yandex").is_empty());
+        seed.artist_provider = Some("yandex".into());
+        assert_eq!(anchor_artist_ids(&seed, "yandex"), seed.artist_ids);
+        assert!(anchor_artist_ids(&seed, "soundcloud").is_empty());
+        seed.artist_provider = None;
         for id in ["sc:123", "123", "ym:", ":123", "bzd:track:yandex:123"] {
             seed.track = Some(WaveSeedTrack {
                 provider_track_id: id.into(),
@@ -113,11 +117,15 @@ mod tests {
                 tags: Vec::new(),
             });
             assert!(anchor_artist_ids(&seed, "yandex").is_empty(), "{id}");
+            assert!(anchor_track(&seed, "yandex").is_none(), "{id}");
         }
         seed.track.as_mut().unwrap().provider_track_id = "ym:123".into();
         assert_eq!(anchor_artist_ids(&seed, "yandex"), seed.artist_ids);
+        assert!(anchor_track(&seed, "yandex").is_some());
         assert!(anchor_artist_ids(&seed, "soundcloud").is_empty());
+        assert!(anchor_track(&seed, "soundcloud").is_none());
         seed.track.as_mut().unwrap().provider_track_id = "mock:123".into();
         assert_eq!(anchor_artist_ids(&seed, "mock"), seed.artist_ids);
+        assert!(anchor_track(&seed, "mock").is_some());
     }
 }

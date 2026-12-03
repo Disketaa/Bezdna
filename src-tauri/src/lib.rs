@@ -270,6 +270,7 @@ pub fn run() {
             commands::recommendation_set_token,
             commands::wave_enable,
             commands::wave_set_seed,
+            commands::wave_restore_anchor,
             commands::wave_playback_start,
             commands::wave_disable,
             commands::wave_get_state,

@@ -26,6 +26,8 @@ pub struct WaveSeedContext {
     #[serde(default)]
     pub artist_ids: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artist_provider: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artist_name: Option<String>,
     #[serde(default)]
     pub genres: Vec<String>,
@@ -43,6 +45,8 @@ pub struct SessionAnchor {
     pub track_id: Option<String>,
     #[serde(default)]
     pub artist_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artist_provider: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artist_name: Option<String>,
     #[serde(default)]
@@ -66,6 +70,7 @@ impl WaveSeedContext {
             genre,
             artist_name: None,
             artist_ids: Vec::new(),
+            artist_provider: None,
             genres: Vec::new(),
             genre_source: None,
             genre_source_level: None,
@@ -96,6 +101,7 @@ impl WaveSeedContext {
                         .filter_map(|artist| artist.id.clone())
                         .collect()
                 },
+                artist_provider: None,
                 genres: track.genres.clone(),
                 genre_source: track.genre_source.clone(),
                 genre_source_level: track.genre_source_level,
@@ -103,6 +109,18 @@ impl WaveSeedContext {
             },
             None => Self::default(),
         }
+    }
+
+    pub(crate) fn artist_provider(&self) -> Option<&str> {
+        if let Some(provider) = self.artist_provider.as_deref().filter(|s| !s.trim().is_empty()) {
+            return Some(provider);
+        }
+        let id = self.track.as_ref()?.provider_track_id.as_str();
+        let (prefix, value) = id.split_once(':')?;
+        if prefix.is_empty() || value.trim().is_empty() {
+            return None;
+        }
+        Some(crate::recommendations::models::provider_for_track_id(id))
     }
 }
 
@@ -131,6 +149,7 @@ impl SessionAnchor {
                 .as_ref()
                 .map(|track| track.provider_track_id.clone()),
             artist_ids: seed.artist_ids.clone(),
+            artist_provider: seed.artist_provider().map(str::to_string),
             artist_name: seed.artist_name.clone(),
             genres,
             updated_at,

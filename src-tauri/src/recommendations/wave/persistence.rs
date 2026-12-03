@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::db::Database;
 use crate::recommendations::error::RecommendationError;
 use crate::recommendations::wave::config::WaveConfig;
-use crate::recommendations::wave::state::WaveState;
+use crate::recommendations::wave::state::{WaveSeedContext, WaveState};
 
 const WAVE_STATE_KEY: &str = "wave_controller_state_v1";
 
@@ -13,6 +13,8 @@ const WAVE_STATE_KEY: &str = "wave_controller_state_v1";
 pub struct WavePersistedState {
     pub config: WaveConfig,
     pub state: WaveState,
+    #[serde(default)]
+    pub seed: WaveSeedContext,
 }
 
 pub struct WavePersistence;

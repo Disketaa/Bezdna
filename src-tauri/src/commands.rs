@@ -783,12 +783,21 @@ pub async fn wave_enable(
 }
 
 #[tauri::command]
+pub fn wave_restore_anchor(state: State<'_, AppState>, track: crate::sources::Track) {
+    state.recommendations.wave().restore_missing_anchor(
+        crate::recommendations::wave::WaveSeedContext::from_track(Some(&track)),
+    );
+}
+
+#[tauri::command]
 pub fn wave_set_seed(
     state: State<'_, AppState>,
     track: Option<crate::sources::Track>,
     manual: bool,
     genre: Option<String>,
     artist: Option<String>,
+    artist_ids: Option<Vec<String>>,
+    artist_provider: Option<String>,
 ) {
     if manual {
         if let Some(track) = track.as_ref() {
@@ -831,6 +840,10 @@ pub fn wave_set_seed(
     }
     if let Some(artist) = artist.filter(|artist| !artist.trim().is_empty()) {
         seed.artist_name = Some(artist);
+    }
+    if let (Some(ids), Some(provider)) = (artist_ids, artist_provider.filter(|p| !p.trim().is_empty())) {
+        seed.artist_ids = ids.into_iter().filter(|id| !id.trim().is_empty()).collect();
+        seed.artist_provider = Some(provider);
     }
     state.recommendations.wave().set_seed_context(seed);
 }

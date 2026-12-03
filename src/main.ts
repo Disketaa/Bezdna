@@ -2447,9 +2447,10 @@ if (app) {
   waveButton?.setAttribute("disabled", "");
   void queueReady
     .then(() => player.waveGetState())
-    .then((state) => {
+    .then(async (state) => {
       applyWaveState(state);
       if (waveEnabled && currentTrack) {
+        await player.waveRestoreAnchor(currentTrack).catch((error) => console.error("failed to restore Dive anchor", error));
         prepareWaveTrack(false, true);
       } else if (waveEnabled) prepareWaveTrack();
     })

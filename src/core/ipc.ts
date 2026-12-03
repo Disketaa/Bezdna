@@ -296,12 +296,15 @@ export const player = {
   radioCancel: () => invoke<void>("radio_cancel"),
 
   waveEnable: (track: Track | null) => invoke<WaveState>("wave_enable", { track }),
+  waveRestoreAnchor: (track: Track) => invoke<void>("wave_restore_anchor", { track }),
   waveSetSeed: (
     track: Track | null,
     manual: boolean,
     genre: string | null = null,
     artist: string | null = null,
-  ) => invoke<void>("wave_set_seed", { track, manual, genre, artist }),
+    artistIds: string[] | null = null,
+    artistProvider: string | null = null,
+  ) => invoke<void>("wave_set_seed", { track, manual, genre, artist, artistIds, artistProvider }),
   wavePlaybackStart: (track: Track, playbackId: string) =>
     invoke<void>("wave_playback_start", { track, playbackId, recommended: Boolean(track.wave_generated) }),
   waveDisable: () => invoke<WaveState>("wave_disable"),
