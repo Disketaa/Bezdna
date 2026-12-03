@@ -29,6 +29,10 @@ test("settings omit background effects without reading legacy storage", async ()
   for (const id of ["audio-norm-toggle", "audio-clip-toggle", "yandex-action", "listenbrainz-action"]) {
     assert.match(template.innerHTML, new RegExp(`id="${id}"`));
   }
+  for (const key of ["language_affinity_preset", "popularity_preset", "genre_affinity_preset", "discovery_preset"]) {
+    assert.equal((template.innerHTML.match(new RegExp(`data-dive-key="${key}"`, "g")) ?? []).length, 1);
+  }
+  assert.equal((template.innerHTML.match(/data-enabled-by="general-dive"/g) ?? []).length, 4);
   const view = new SettingsView();
   view.classList = { toggle() {} };
   view.appendChild = () => {};

@@ -1160,6 +1160,47 @@ pub fn dive_export_dive_trace(state: State<'_, AppState>) -> Result<String, AppE
 }
 
 #[tauri::command]
+pub fn dive_get_config(state: State<'_, AppState>) -> crate::recommendations::dive::DiveConfig {
+    state.recommendations.dive().get_config()
+}
+
+#[tauri::command]
+pub fn dive_set_popularity_preset(
+    state: State<'_, AppState>,
+    preset: crate::recommendations::dive::PopularityPreset,
+) -> Result<crate::recommendations::dive::DiveConfig, AppError> {
+    state
+        .recommendations
+        .dive()
+        .set_popularity_preset(preset)
+        .map_err(AppError::from)
+}
+
+#[tauri::command]
+pub fn dive_set_genre_affinity_preset(
+    state: State<'_, AppState>,
+    preset: crate::recommendations::dive::GenreAffinityPreset,
+) -> Result<crate::recommendations::dive::DiveConfig, AppError> {
+    state.recommendations.dive().set_genre_affinity_preset(preset).map_err(AppError::from)
+}
+
+#[tauri::command]
+pub fn dive_set_discovery_preset(
+    state: State<'_, AppState>,
+    preset: crate::recommendations::dive::DiscoveryPreset,
+) -> Result<crate::recommendations::dive::DiveConfig, AppError> {
+    state.recommendations.dive().set_discovery_preset(preset).map_err(AppError::from)
+}
+
+#[tauri::command]
+pub fn dive_set_language_affinity_preset(
+    state: State<'_, AppState>,
+    preset: crate::recommendations::dive::LanguageAffinityPreset,
+) -> Result<crate::recommendations::dive::DiveConfig, AppError> {
+    state.recommendations.dive().set_language_affinity_preset(preset).map_err(AppError::from)
+}
+
+#[tauri::command]
 pub fn dive_update_config(
     state: State<'_, AppState>,
     config: crate::recommendations::dive::DiveConfig,

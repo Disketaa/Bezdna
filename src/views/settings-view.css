@@ -468,6 +468,15 @@ settings-view.scroll-container--inset {
 
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-no-glint])
+    .settings-view__entry[data-dive-key]:not(:disabled)
+    .settings-view__dive-current-text {
+    background: var(--glint-rainbow-gradient) 100% 0 / 300% 100%;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: text-glint 4.8s ease-in-out infinite;
+  }
+
+  :root:not([data-no-glint])
     .settings-view__toggle-row:has(#general-dive:checked)
     .settings-view__marquee
     > span {

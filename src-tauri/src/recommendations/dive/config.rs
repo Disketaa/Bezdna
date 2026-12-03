@@ -2,6 +2,49 @@
 
 use serde::{Deserialize, Serialize};
 
+/// User-facing popularity preference for Dive recommendations.
+///
+/// - `Niche` — prefers artists with smaller monthly audiences.
+/// - `Balanced` — current engine behavior, no popularity shift.
+/// - `Popular` — prefers artists with larger monthly audiences.
+///
+/// Popularity is a soft ranking factor, not a filter. Unknown popularity is neutral.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PopularityPreset {
+    #[default]
+    Balanced,
+    Niche,
+    Popular,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum GenreAffinityPreset {
+    Broad,
+    #[default]
+    Balanced,
+    Strict,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum DiscoveryPreset {
+    Familiar,
+    #[default]
+    Balanced,
+    Exploratory,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum LanguageAffinityPreset {
+    Flexible,
+    Balanced,
+    #[default]
+    SourceLanguage,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DiveConfig {
@@ -22,6 +65,11 @@ pub struct DiveConfig {
     pub base_backoff_ms: u64,
     /// Per-request timeout in milliseconds.
     pub request_timeout_ms: u64,
+    /// User-facing popularity preference for Dive recommendations.
+    pub popularity_preset: PopularityPreset,
+    pub genre_affinity_preset: GenreAffinityPreset,
+    pub discovery_preset: DiscoveryPreset,
+    pub language_affinity_preset: LanguageAffinityPreset,
 }
 
 impl Default for DiveConfig {
@@ -35,6 +83,37 @@ impl Default for DiveConfig {
             max_retries: 3,
             base_backoff_ms: 300,
             request_timeout_ms: 4_000,
+            popularity_preset: PopularityPreset::Balanced,
+            genre_affinity_preset: GenreAffinityPreset::Balanced,
+            discovery_preset: DiscoveryPreset::Balanced,
+            language_affinity_preset: LanguageAffinityPreset::SourceLanguage,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn older_dive_configs_default_new_presets_to_balanced() {
+        let config: DiveConfig = serde_json::from_str(r#"{"use_infinite_dive":true}"#).unwrap();
+        assert!(config.use_infinite_dive);
+        assert_eq!(config.genre_affinity_preset, GenreAffinityPreset::Balanced);
+        assert_eq!(config.discovery_preset, DiscoveryPreset::Balanced);
+        assert_eq!(config.language_affinity_preset, LanguageAffinityPreset::SourceLanguage);
+    }
+
+    #[test]
+    fn presets_round_trip_in_persisted_config() {
+        let config = DiveConfig {
+            genre_affinity_preset: GenreAffinityPreset::Strict,
+            discovery_preset: DiscoveryPreset::Exploratory,
+            ..DiveConfig::default()
+        };
+        let json = serde_json::to_string(&config).unwrap();
+        let restored: DiveConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored.genre_affinity_preset, GenreAffinityPreset::Strict);
+        assert_eq!(restored.discovery_preset, DiscoveryPreset::Exploratory);
     }
 }

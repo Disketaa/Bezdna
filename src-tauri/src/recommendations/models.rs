@@ -199,6 +199,10 @@ pub struct TrackIdentity {
     pub version_flags: VersionFlags,
     #[serde(default)]
     pub external_refs: Vec<ExternalRef>,
+    /// Monthly listeners from Yandex Music `/artists/{id}/brief-info` stats.
+    /// `None` when popularity is unknown — treated as neutral in ranking.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monthly_listeners: Option<u64>,
 }
 
 mod version_flags_serde {
@@ -322,6 +326,7 @@ impl TrackIdentity {
                 external_id: track.id.clone(),
                 url: track.permalink_url.clone(),
             }],
+            monthly_listeners: None,
         }
     }
 

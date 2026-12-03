@@ -11,7 +11,7 @@ pub mod refill;
 pub mod state;
 
 pub use buffer::{QueueEntry, QueueItemOrigin, UnifiedQueue};
-pub use config::DiveConfig;
+pub use config::{DiscoveryPreset, DiveConfig, GenreAffinityPreset, LanguageAffinityPreset, PopularityPreset};
 pub use controller::{DiveController, EnrichmentApplyResult, EnrichmentContext};
 pub use diagnostics::DiveDiagnostics;
 pub use state::{

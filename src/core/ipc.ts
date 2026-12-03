@@ -145,6 +145,21 @@ export interface RecommendationSettingsSnapshot {
   listening_events: number;
 }
 
+export interface DiveConfig {
+  use_infinite_dive: boolean;
+  target_pool_size: number;
+  buffer_size: number;
+  refill_threshold: number;
+  min_refill_cooldown_secs: number;
+  max_retries: number;
+  base_backoff_ms: number;
+  request_timeout_ms: number;
+  popularity_preset: "niche" | "balanced" | "popular";
+  genre_affinity_preset: "broad" | "balanced" | "strict";
+  discovery_preset: "familiar" | "balanced" | "exploratory";
+  language_affinity_preset: "flexible" | "balanced" | "source_language";
+}
+
 export interface AudioSettings {
   normalization_enabled: boolean;
   target_lufs: number;
@@ -277,7 +292,8 @@ export const player = {
   fetchImage: (url: string) => invoke<ArrayBuffer>("fetch_image", { url }),
   playTrack: (trackId: string, durationMs: number, crossfadeMs?: number, playSeq?: number) =>
     invoke<void>("play_track", { trackId, durationMs, crossfadeMs, playSeq }),
-  prefetchTrack: (trackId: string) => invoke<"ready" | "deferred" | "unsupported" | "superseded">("prefetch_track", { trackId }),
+  prefetchTrack: (trackId: string) =>
+    invoke<"ready" | "deferred" | "unsupported" | "superseded">("prefetch_track", { trackId }),
   pause: () => invoke<void>("player_pause"),
   resume: () => invoke<void>("player_resume"),
   seek: (positionMs: number) => invoke<void>("player_seek", { positionMs }),
@@ -305,13 +321,21 @@ export const player = {
     artistIds: string[] | null = null,
     artistProvider: string | null = null,
     reason: "manual_search" | "manual_queue_select" | "other" = "other",
-  ) => invoke<void>("dive_set_seed", {
-    track, manual, genre, artist,
-    artistSeed: artistIds && artistProvider ? { ids: artistIds, provider: artistProvider } : null,
-    reason,
-  }),
+  ) =>
+    invoke<void>("dive_set_seed", {
+      track,
+      manual,
+      genre,
+      artist,
+      artistSeed: artistIds && artistProvider ? { ids: artistIds, provider: artistProvider } : null,
+      reason,
+    }),
   divePlaybackStart: (track: Track, playbackId: string) =>
-    invoke<void>("dive_playback_start", { track, playbackId, recommended: Boolean(track.dive_generated) }),
+    invoke<void>("dive_playback_start", {
+      track,
+      playbackId,
+      recommended: Boolean(track.dive_generated),
+    }),
   diveDisable: () => invoke<DiveState>("dive_disable"),
   diveGetState: () => invoke<DiveState>("dive_get_state"),
   diveAnchorRevision: () => invoke<number>("dive_anchor_revision"),
@@ -374,6 +398,20 @@ export const player = {
 
   getRecommendationSettings: () =>
     invoke<RecommendationSettingsSnapshot>("recommendation_settings_get"),
+
+  getDiveConfig: () => invoke<DiveConfig>("dive_get_config"),
+
+  setDivePopularityPreset: (preset: DiveConfig["popularity_preset"]) =>
+    invoke<DiveConfig>("dive_set_popularity_preset", { preset }),
+
+  setDiveGenreAffinityPreset: (preset: DiveConfig["genre_affinity_preset"]) =>
+    invoke<DiveConfig>("dive_set_genre_affinity_preset", { preset }),
+
+  setDiveDiscoveryPreset: (preset: DiveConfig["discovery_preset"]) =>
+    invoke<DiveConfig>("dive_set_discovery_preset", { preset }),
+
+  setDiveLanguageAffinityPreset: (preset: DiveConfig["language_affinity_preset"]) =>
+    invoke<DiveConfig>("dive_set_language_affinity_preset", { preset }),
 
   clearRecommendationData: () =>
     invoke<RecommendationSettingsSnapshot>("recommendation_data_clear"),

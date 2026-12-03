@@ -2,9 +2,12 @@
 
 use std::time::Duration;
 
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+use hmac::{Hmac, Mac};
 use reqwest::{redirect::Policy, Client, Url};
 use scraper::{Html, Selector};
 use serde_json::Value;
+use sha2::Sha256;
 use unicode_normalization::UnicodeNormalization;
 
 use super::{
@@ -15,6 +18,22 @@ use crate::error::AppError;
 
 const API: &str = "https://api.music.yandex.net";
 const SALT: &str = "XGRlBW9FXlekgbPrRHuSiA";
+const LYRICS_SIGN_KEY: &[u8] = b"p93jhgh689SBReK6ghtw62";
+const MAX_LYRICS_BYTES: usize = 128 * 1024;
+
+fn detect_lyrics_language(text: &str) -> Option<String> {
+    let letters = text.chars().filter(|c| c.is_alphabetic()).count();
+    let words: std::collections::HashSet<String> = text
+        .split(|c: char| !c.is_alphabetic())
+        .filter(|word| word.chars().count() >= 2)
+        .map(str::to_lowercase)
+        .collect();
+    if letters < 80 || words.len() < 12 {
+        return None;
+    }
+    let info = whatlang::detect(text)?;
+    (info.confidence() >= 0.8).then(|| info.lang().code().to_string())
+}
 
 pub struct YandexSource {
     http: Client,
@@ -65,6 +84,48 @@ impl YandexSource {
             .json()
             .await
             .map_err(|_| failure("invalid Yandex Music API response"))
+    }
+
+    /// Detect a single reliable lyrics language without retaining the lyrics.
+    pub async fn track_lyrics_language(&self, external_id: &str) -> Result<Option<String>, AppError> {
+        let raw = external_id.strip_prefix("ym:").unwrap_or(external_id);
+        let mut parts = raw.split(':');
+        let id = parts.next().unwrap_or_default();
+        if id.is_empty() || !id.bytes().all(|c| c.is_ascii_digit())
+            || parts.any(|part| part.is_empty() || !part.bytes().all(|c| c.is_ascii_digit()))
+        {
+            return Ok(None);
+        }
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs()
+            .to_string();
+        let mut mac = Hmac::<Sha256>::new_from_slice(LYRICS_SIGN_KEY)
+            .expect("HMAC accepts any key size");
+        mac.update(format!("{id}{timestamp}").as_bytes());
+        let sign = BASE64.encode(mac.finalize().into_bytes());
+        let response = self.api_get(
+            &format!("/tracks/{id}/lyrics"),
+            &[("format", "TEXT"), ("timeStamp", &timestamp), ("sign", &sign)],
+        ).await?;
+        let Some(url) = response["result"]["downloadUrl"].as_str().and_then(trusted_url) else {
+            return Ok(None);
+        };
+        let mut response = self.http.get(url).send().await.map_err(|_| failure("lyrics request failed"))?;
+        if !response.status().is_success()
+            || response.content_length().is_some_and(|len| len > MAX_LYRICS_BYTES as u64)
+        {
+            return Ok(None);
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|_| failure("lyrics read failed"))? {
+            if bytes.len().saturating_add(chunk.len()) > MAX_LYRICS_BYTES {
+                return Ok(None);
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(std::str::from_utf8(&bytes).ok().and_then(detect_lyrics_language))
     }
 }
 
@@ -422,6 +483,19 @@ impl YandexSource {
         self.api_get(&format!("/artists/{id}/brief-info"), &[]).await
     }
 
+    /// Fetches `stats.lastMonthListeners` from `/artists/{id}/brief-info`.
+    /// Returns `None` when the field is missing or the artist ID is invalid.
+    pub async fn artist_monthly_listeners(&self, id: &str) -> Result<Option<u64>, AppError> {
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+            return Ok(None);
+        }
+        let response = self.api_get(&format!("/artists/{id}/brief-info"), &[]).await?;
+        let listeners = response["result"]["artist"]["stats"]["lastMonthListeners"]
+            .as_u64()
+            .or_else(|| response["result"]["stats"]["lastMonthListeners"].as_u64());
+        Ok(listeners)
+    }
+
     /// Fetches tracks from Yandex Music `/landing3/new-releases`.
     pub async fn new_releases(&self, limit: usize) -> Result<Vec<Track>, AppError> {
         if limit == 0 {
@@ -711,6 +785,21 @@ impl MusicSource for YandexSource {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn lyrics_language_rejects_short_or_repetitive_text() {
+        assert_eq!(detect_lyrics_language("hello"), None);
+        assert_eq!(detect_lyrics_language(&"hello ".repeat(100)), None);
+        assert_eq!(detect_lyrics_language(""), None);
+    }
+
+    #[test]
+    fn lyrics_language_detects_a_long_reliable_english_sample() {
+        let text = "There was a time when every road seemed open before us, and all the small \
+                    adventures of the world were waiting beyond the quiet streets of our old town. \
+                    We followed the river through the fields and watched the birds return at sunset.";
+        assert_eq!(detect_lyrics_language(text).as_deref(), Some("eng"));
+    }
 
     #[test]
     fn preserves_structured_artist_credits() {

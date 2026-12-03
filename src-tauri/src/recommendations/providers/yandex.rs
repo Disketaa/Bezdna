@@ -201,6 +201,27 @@ impl CatalogProvider for YandexRecommendationProvider {
             .map(|t| TrackIdentity::from_source_track(t, YANDEX_PROVIDER_ID))
             .collect())
     }
+
+    async fn artist_monthly_listeners(
+        &self,
+        external_artist_id: &str,
+    ) -> Result<Option<u64>, RecommendationError> {
+        let raw_id = strip_provider_prefix(external_artist_id, "ym:");
+        self.source
+            .artist_monthly_listeners(raw_id)
+            .await
+            .map_err(|e| self.map_err(e))
+    }
+
+    async fn track_lyrics_language(
+        &self,
+        external_track_id: &str,
+    ) -> Result<Option<String>, RecommendationError> {
+        self.source
+            .track_lyrics_language(external_track_id)
+            .await
+            .map_err(|e| self.map_err(e))
+    }
 }
 
 #[async_trait]

@@ -10,6 +10,8 @@ type BooleanAudioKey = {
 type NumberAudioKey = {
   [K in keyof AudioSettings]: AudioSettings[K] extends number ? K : never;
 }[keyof AudioSettings];
+type DivePresetKey =
+  "language_affinity_preset" | "popularity_preset" | "genre_affinity_preset" | "discovery_preset";
 
 interface Option<T> {
   value: T;
@@ -23,6 +25,13 @@ type SegmentedOption = { value: number; caption?: TextKey; tooltip?: string } & 
 type Field =
   | { type: "language"; id: string; label: TextKey; options: Option<string>[] }
   | { type: "dive-toggle"; id: string; label: TextKey; hint: TextKey }
+  | {
+      type: "dive-preset";
+      id: string;
+      label: TextKey;
+      key: DivePresetKey;
+      options: Option<string>[];
+    }
   | {
       type: "toggle";
       id: string;
@@ -57,6 +66,50 @@ export const settingsSections: { title: TextKey; icon: SettingsIcon; fields: Fie
     icon: "language",
     fields: [
       { type: "dive-toggle", id: "general-dive", label: "dive", hint: "diveSettingsHint" },
+      {
+        type: "dive-preset",
+        id: "dive-language-affinity",
+        label: "diveLanguageAffinity",
+        key: "language_affinity_preset",
+        options: [
+          { value: "flexible", label: "diveFlexible" },
+          { value: "balanced", label: "balanced" },
+          { value: "source_language", label: "diveSourceLanguage" },
+        ],
+      },
+      {
+        type: "dive-preset",
+        id: "dive-popularity",
+        label: "divePopularity",
+        key: "popularity_preset",
+        options: [
+          { value: "niche", label: "diveNiche" },
+          { value: "balanced", label: "balanced" },
+          { value: "popular", label: "divePopular" },
+        ],
+      },
+      {
+        type: "dive-preset",
+        id: "dive-genre-affinity",
+        label: "diveGenreAffinity",
+        key: "genre_affinity_preset",
+        options: [
+          { value: "broad", label: "diveBroad" },
+          { value: "balanced", label: "balanced" },
+          { value: "strict", label: "diveStrict" },
+        ],
+      },
+      {
+        type: "dive-preset",
+        id: "dive-discovery",
+        label: "diveDiscovery",
+        key: "discovery_preset",
+        options: [
+          { value: "familiar", label: "diveFamiliar" },
+          { value: "balanced", label: "balanced" },
+          { value: "exploratory", label: "diveExploratory" },
+        ],
+      },
       {
         type: "language",
         id: "interface-language",
@@ -260,14 +313,27 @@ export function renderSettingsFields(): string {
               hint: '<span class="settings-view__hint marquee-viewport settings-view__marquee"><span class="settings-view__language-current"></span></span>',
               control: `<span class="settings-view__language-value">${t("switchLanguage")}</span>`,
             });
-          if (field.type === "toggle" || field.type === "appearance-toggle" || field.type === "dive-toggle")
+          if (
+            field.type === "toggle" ||
+            field.type === "appearance-toggle" ||
+            field.type === "dive-toggle"
+          )
             return renderSettingsRow({
               tag: "label",
               className: "settings-view__entry",
-              attributes: `data-enabled-by="${"enabledBy" in field ? field.enabledBy ?? "" : ""}" data-search-keys="${field.label} ${field.hint}" data-tooltip="${t("enable")}" data-tooltip-persist data-tooltip-anchor=".settings-view__switch-control"`,
+              attributes: `data-enabled-by="${"enabledBy" in field ? (field.enabledBy ?? "") : ""}" data-search-keys="${field.label} ${field.hint}" data-tooltip="${t("enable")}" data-tooltip-persist data-tooltip-anchor=".settings-view__switch-control"`,
               title: t(field.label),
               hint: `<span class="settings-view__hint marquee-viewport settings-view__marquee"><span>${t(field.hint)}</span></span>`,
               control: `<span class="settings-view__switch-control"><input id="${field.id}" class="settings-view__switch" type="checkbox" ${field.type === "dive-toggle" ? "disabled" : `data-${field.type === "toggle" ? "audio" : "appearance"}-key="${field.key}"`} />${field.type === "appearance-toggle" && section.fields.some((item) => "enabledBy" in item && item.enabledBy === field.key) ? chevronUp("settings-view__switch-chevron") : '<span class="settings-view__disc" aria-hidden="true"></span>'}</span>`,
+            });
+          if (field.type === "dive-preset")
+            return renderSettingsRow({
+              tag: "button",
+              className: "settings-view__entry",
+              attributes: `type="button" id="${field.id}" data-enabled-by="general-dive" data-dive-key="${field.key}" data-search-keys="${field.label} ${field.options.map((option) => option.label).join(" ")}" disabled`,
+              title: t(field.label),
+              hint: "",
+              control: `<span class="settings-view__language-value settings-view__dive-current"><span class="settings-view__dive-current-text">${field.key === "language_affinity_preset" ? t("diveSourceLanguage") : t("balanced")}</span></span>`,
             });
           return `
           <div class="settings-view__field settings-view__entry" data-enabled-by="${field.enabledBy ?? ""}" data-search-keys="${field.label} ${field.hint ?? ""} ${field.options.flatMap((option) => [option.literal ? "" : option.label, option.caption ?? ""]).join(" ")}">

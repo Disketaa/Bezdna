@@ -12,7 +12,7 @@ use crate::recommendations::candidates::{CandidateEngine, SchedulerConfig};
 use crate::recommendations::discovery::diagnostics::DiscoveryRejectionReason;
 use crate::recommendations::discovery::{DiscoveryConfig, DiscoveryEngine, FamiliarityCategory};
 use crate::recommendations::dive::buffer::{QueueEntry, QueueItemOrigin, UnifiedQueue};
-use crate::recommendations::dive::config::DiveConfig;
+use crate::recommendations::dive::config::{DiveConfig, PopularityPreset};
 use crate::recommendations::dive::diagnostics::DiveDiagnostics;
 use crate::recommendations::dive::feedback::process_dive_feedback;
 use crate::recommendations::dive::lifecycle::DiveLifecycle;
@@ -255,43 +255,48 @@ fn ranking_context_for_seed(seed: &DiveSeedContext) -> RankingContext {
     }
 }
 
-struct DiveInner {
-    config: DiveConfig,
-    state: DiveState,
-    lifecycle: DiveLifecycle,
-    queue: UnifiedQueue,
-    pool: CandidatePool,
-    seed: DiveSeedContext,
-    fatigue: FatigueEngine,
-    discovery: DiscoveryEngine,
-    favorites: HashSet<String>,
-    refill_count: usize,
-    duplicate_count: usize,
-    manual_queue_mutations: usize,
-    buffer_starvation_count: usize,
-    total_api_requests: usize,
-    cache_hit_rate: Option<f64>,
-    last_refill_latency_ms: Option<u64>,
-    last_refill_at: Option<i64>,
-    last_refill_attempt_at: Option<i64>,
-    last_refill_yield: usize,
-    shown_keys: HashSet<String>,
-    trace_session_id: SessionId,
-    trace_generation: Option<GenerationId>,
-    trace_ordinals: HashMap<String, u32>,
+pub(crate) struct DiveInner {
+    pub(crate) config: DiveConfig,
+    pub(crate) state: DiveState,
+    pub(crate) lifecycle: DiveLifecycle,
+    pub(crate) queue: UnifiedQueue,
+    pub(crate) pool: CandidatePool,
+    pub(crate) seed: DiveSeedContext,
+    pub(crate) fatigue: FatigueEngine,
+    pub(crate) discovery: DiscoveryEngine,
+    pub(crate) favorites: HashSet<String>,
+    pub(crate) refill_count: usize,
+    pub(crate) duplicate_count: usize,
+    pub(crate) manual_queue_mutations: usize,
+    pub(crate) buffer_starvation_count: usize,
+    pub(crate) total_api_requests: usize,
+    pub(crate) cache_hit_rate: Option<f64>,
+    pub(crate) last_refill_latency_ms: Option<u64>,
+    pub(crate) last_refill_at: Option<i64>,
+    pub(crate) last_refill_attempt_at: Option<i64>,
+    pub(crate) last_refill_yield: usize,
+    pub(crate) shown_keys: HashSet<String>,
+    pub(crate) trace_session_id: SessionId,
+    pub(crate) trace_generation: Option<GenerationId>,
+    pub(crate) trace_ordinals: HashMap<String, u32>,
     /// Incremented only when the explicit anchor changes. Used to discard
     /// asynchronous results that belong to an older context.
-    anchor_revision: u64,
-    session_anchor: Option<SessionAnchor>,
+    pub(crate) anchor_revision: u64,
+    pub(crate) session_anchor: Option<SessionAnchor>,
     /// Playback that last reported a `PlaybackStart` event.
-    last_playback_id: Option<String>,
+    pub(crate) last_playback_id: Option<String>,
+    /// Artist monthly listeners cache (24h TTL). Populated during async refill,
+    /// consumed synchronously during ranking. Unknown popularity is neutral.
+    pub(crate) popularity_cache: HashMap<String, (u64, i64)>,
+    pub(crate) language_cache: HashMap<String, (Option<String>, i64)>,
+    language_inflight: HashSet<String>,
 }
 
 #[derive(Clone)]
 pub struct DiveController {
-    inner: Arc<Mutex<DiveInner>>,
+    pub(crate) inner: Arc<Mutex<DiveInner>>,
     db: Database,
-    intelligence: Arc<Mutex<ListeningIntelligenceEngine>>,
+    pub(crate) intelligence: Arc<Mutex<ListeningIntelligenceEngine>>,
     candidate_engine: Arc<CandidateEngine>,
     ranking_engine: Arc<BezdnaRankingEngine>,
     provider: Arc<std::sync::RwLock<Option<Arc<RegisteredProvider>>>>,
@@ -301,6 +306,19 @@ pub struct DiveController {
     trace: Arc<Mutex<crate::recommendations::trace::RecommendationTrace>>,
     refill_gate: Arc<tokio::sync::Mutex<()>>,
     append_gate: Arc<tokio::sync::Mutex<()>>,
+    language_gate: Arc<tokio::sync::Semaphore>,
+}
+
+fn language_track_key(track_id: &str) -> Option<String> {
+    let raw = track_id.strip_prefix("ym:").unwrap_or(track_id);
+    let mut parts = raw.split(':');
+    let id = parts.next()?;
+    if id.is_empty() || !id.bytes().all(|c| c.is_ascii_digit())
+        || parts.any(|part| part.is_empty() || !part.bytes().all(|c| c.is_ascii_digit()))
+    {
+        return None;
+    }
+    Some(format!("ym:{id}"))
 }
 
 fn track_matches_exclusions(
@@ -312,6 +330,17 @@ fn track_matches_exclusions(
             let id = crate::recommendations::models::external_track_id(&reference.external_id);
             keys.contains(&format!("provider:{}:{id}", reference.provider))
         })
+}
+
+#[derive(Debug, Clone)]
+#[allow(dead_code)]
+pub(crate) struct PopularityStageDiagnostic {
+    pub stage: String,
+    pub total: usize,
+    pub unknown: usize,
+    pub niche: usize,   // < 50k
+    pub mid: usize,     // 50k-500k
+    pub popular: usize, // > 500k
 }
 
 impl DiveController {
@@ -334,10 +363,10 @@ impl DiveController {
             }
             None => (
                 DiveConfig {
-                    use_infinite_dive: true,
+                    use_infinite_dive: false,
                     ..DiveConfig::default()
                 },
-                DiveState::Initializing,
+                DiveState::Disabled,
                 DiveSeedContext::default(),
             ),
         };
@@ -399,6 +428,9 @@ impl DiveController {
                 anchor_revision,
                 session_anchor,
                 last_playback_id: None,
+                popularity_cache: HashMap::new(),
+                language_cache: HashMap::new(),
+                language_inflight: HashSet::new(),
             })),
             db,
             intelligence,
@@ -413,6 +445,7 @@ impl DiveController {
             )),
             refill_gate: Arc::new(tokio::sync::Mutex::new(())),
             append_gate: Arc::new(tokio::sync::Mutex::new(())),
+            language_gate: Arc::new(tokio::sync::Semaphore::new(1)),
         }
     }
 
@@ -497,6 +530,92 @@ impl DiveController {
             .lock()
             .map(|g| g.config.clone())
             .unwrap_or_default()
+    }
+
+    pub fn set_popularity_preset(
+        &self,
+        preset: PopularityPreset,
+    ) -> Result<DiveConfig, crate::recommendations::error::RecommendationError> {
+        let mut g = self.inner.lock().expect("wave lock");
+        let mut config = g.config.clone();
+        config.popularity_preset = preset;
+        DivePersistence::save(
+            &self.db,
+            &DivePersistedState {
+                config: config.clone(),
+                state: g.state.clone(),
+                seed: g.seed.clone(),
+            },
+        )?;
+        g.config = config.clone();
+        Ok(config)
+    }
+
+    pub fn set_genre_affinity_preset(
+        &self,
+        preset: crate::recommendations::dive::GenreAffinityPreset,
+    ) -> Result<DiveConfig, crate::recommendations::error::RecommendationError> {
+        let mut g = self.inner.lock().expect("wave lock");
+        let mut config = g.config.clone();
+        config.genre_affinity_preset = preset;
+        DivePersistence::save(
+            &self.db,
+            &DivePersistedState {
+                config: config.clone(),
+                state: g.state.clone(),
+                seed: g.seed.clone(),
+            },
+        )?;
+        g.config = config.clone();
+        Ok(config)
+    }
+
+    pub fn set_discovery_preset(
+        &self,
+        preset: crate::recommendations::dive::DiscoveryPreset,
+    ) -> Result<DiveConfig, crate::recommendations::error::RecommendationError> {
+        let mut g = self.inner.lock().expect("wave lock");
+        let mut config = g.config.clone();
+        config.discovery_preset = preset;
+        DivePersistence::save(
+            &self.db,
+            &DivePersistedState {
+                config: config.clone(),
+                state: g.state.clone(),
+                seed: g.seed.clone(),
+            },
+        )?;
+        g.config = config.clone();
+        Ok(config)
+    }
+
+    pub fn set_language_affinity_preset(
+        &self,
+        preset: crate::recommendations::dive::LanguageAffinityPreset,
+    ) -> Result<DiveConfig, crate::recommendations::error::RecommendationError> {
+        let mut g = self.inner.lock().expect("wave lock");
+        let mut config = g.config.clone();
+        config.language_affinity_preset = preset;
+        DivePersistence::save(
+            &self.db,
+            &DivePersistedState {
+                config: config.clone(),
+                state: g.state.clone(),
+                seed: g.seed.clone(),
+            },
+        )?;
+        g.config = config.clone();
+        drop(g);
+        let controller = self.clone();
+        tauri::async_runtime::spawn(async move {
+            let provider = controller.provider.read().ok().and_then(|p| p.clone());
+            if let Some(provider) = provider {
+                if let Ok(mut g) = controller.inner.lock() {
+                    controller.schedule_language_enrichment_locked(&mut g, &provider, crate::db::now_epoch());
+                }
+            }
+        });
+        Ok(config)
     }
 
     pub fn update_config(&self, next: DiveConfig) -> DiveConfig {
@@ -970,7 +1089,7 @@ impl DiveController {
         };
         let outcome = execute_pool_refill(
             &self.candidate_engine,
-            provider,
+            provider.clone(),
             &snap,
             seed.clone(),
             format!("wave-gen-{gen_id}"),
@@ -1001,6 +1120,19 @@ impl DiveController {
         out.latency_ms = out
             .latency_ms
             .saturating_add(enrichment_started.elapsed().as_millis() as u64);
+
+        // Fetch artist popularity asynchronously (non-blocking, cached 24h).
+        // Skip when Balanced — popularity adjustment is a no-op, so no need to load stats.
+        if cfg.popularity_preset != PopularityPreset::Balanced {
+            self.fetch_popularity_for_pool(
+                &mut out.pool,
+                &provider,
+                &cancel,
+                now,
+            )
+            .await;
+        }
+
         if cancel.load(std::sync::atomic::Ordering::Acquire) {
             let mut g = self.inner.lock().expect("wave lock");
             g.lifecycle.record_stale_discarded();
@@ -1128,6 +1260,7 @@ impl DiveController {
             g.state = DiveState::Active;
         }
 
+        self.schedule_language_enrichment_locked(&mut g, &provider, now);
         self.refresh_buffer_locked(&mut g, &snap, now);
         self.trace_event(
             &g,
@@ -1264,6 +1397,455 @@ impl DiveController {
         request_count
     }
 
+    fn schedule_language_enrichment_locked(
+        &self,
+        g: &mut DiveInner,
+        provider: &Arc<RegisteredProvider>,
+        now: i64,
+    ) {
+        use crate::recommendations::dive::LanguageAffinityPreset;
+        if provider.id != "yandex" || g.config.language_affinity_preset == LanguageAffinityPreset::Flexible {
+            return;
+        }
+        let Some(anchor) = g.session_anchor.as_ref().and_then(|a| a.track_id.as_deref())
+            .filter(|id| id.starts_with("ym:"))
+            .and_then(language_track_key) else { return };
+        g.language_cache.retain(|_, (_, ts)| now.saturating_sub(*ts) < 86_400);
+        let keys: Vec<String> = std::iter::once(anchor)
+            .chain(g.pool.items.iter().filter_map(|item| {
+                item.track.provider_track_id("yandex").and_then(language_track_key)
+            }))
+            .take(32)
+            .collect();
+        let mut scheduled = 0;
+        for key in keys {
+            if g.language_inflight.len() >= 32 || g.language_cache.len() >= 512 {
+                break;
+            }
+            if g.language_cache.contains_key(&key) || !g.language_inflight.insert(key.clone()) {
+                continue;
+            }
+            scheduled += 1;
+            let inner = Arc::clone(&self.inner);
+            let catalog = Arc::clone(&provider.catalog);
+            let gate = Arc::clone(&self.language_gate);
+            let revision = g.anchor_revision;
+            tokio::spawn(async move {
+                let Ok(_permit) = gate.acquire().await else { return };
+                if let Ok(mut g) = inner.lock() {
+                    if g.anchor_revision != revision
+                        || g.config.language_affinity_preset == LanguageAffinityPreset::Flexible
+                    {
+                        g.language_inflight.remove(&key);
+                        return;
+                    }
+                } else {
+                    return;
+                }
+                let result = catalog.track_lyrics_language(&key).await;
+                let outcome = match &result {
+                    Ok(Some(_)) => "known",
+                    Ok(None) => "unknown",
+                    Err(_) => "error",
+                };
+                tracing::debug!(target: "dive", outcome, "[LANGUAGE] Background lookup completed");
+                if let Ok(mut g) = inner.lock() {
+                    g.language_inflight.remove(&key);
+                    if let Ok(language) = result {
+                        g.language_cache.insert(key, (language, crate::db::now_epoch()));
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            });
+        }
+        if scheduled > 0 {
+            tracing::info!(target: "dive", scheduled, "[LANGUAGE] Background lookups scheduled");
+        }
+    }
+
+    fn apply_language_adjustment(
+        ranked: &mut [crate::recommendations::ranking::RankedPoolItem],
+        g: &DiveInner,
+        now: i64,
+    ) {
+        use crate::recommendations::dive::LanguageAffinityPreset;
+        let strength = match g.config.language_affinity_preset {
+            LanguageAffinityPreset::Flexible => 0.0,
+            LanguageAffinityPreset::Balanced => 0.06,
+            LanguageAffinityPreset::SourceLanguage => 0.12,
+        };
+        if strength == 0.0 { return; }
+        let get_language = |key: &str| g.language_cache.get(key)
+            .filter(|(_, ts)| now.saturating_sub(*ts) < 86_400)
+            .and_then(|(lang, _)| lang.as_deref());
+        let anchor = g.session_anchor.as_ref().and_then(|a| a.track_id.as_deref())
+            .filter(|id| id.starts_with("ym:"))
+            .and_then(language_track_key);
+        let anchor_language = anchor.as_deref().and_then(get_language);
+        let (mut same, mut different, mut unknown) = (0, 0, 0);
+        for item in ranked {
+            let language = item.candidate.track.provider_track_id("yandex")
+                .and_then(language_track_key)
+                .and_then(|key| get_language(&key));
+            match (anchor_language, language) {
+                (Some(anchor_language), Some(language)) if language == anchor_language => {
+                    same += 1;
+                    item.breakdown.final_score += strength;
+                }
+                (Some(_), Some(_)) => {
+                    different += 1;
+                    item.breakdown.final_score += -strength;
+                }
+                _ => unknown += 1,
+            }
+        }
+        tracing::info!(target: "dive", preset = ?g.config.language_affinity_preset,
+            anchor_known = anchor_language.is_some(), anchor_language = anchor_language.unwrap_or("unknown"),
+            same, different, unknown,
+            "[LANGUAGE] Ranking adjustment");
+    }
+
+    /// Fetches `lastMonthListeners` for unique artists in the candidate pool
+    /// and stores the result in `g.popularity_cache` (24h TTL).
+    /// Non-blocking: failures are silently ignored, unknown popularity is neutral.
+    async fn fetch_popularity_for_pool(
+        &self,
+        pool: &mut CandidatePool,
+        provider: &Arc<RegisteredProvider>,
+        cancel: &Arc<AtomicBool>,
+        now: i64,
+    ) {
+        let ttl_secs = 24 * 60 * 60;
+        let cutoff = now - ttl_secs;
+
+        // Collect unique artist IDs that need popularity lookup.
+        let mut artist_ids: Vec<String> = Vec::new();
+        let mut seen = HashSet::new();
+        for item in &pool.items {
+            for artist in &item.track.artists {
+                let aid = &artist.id.0;
+                if seen.insert(aid.clone()) {
+                    // Skip if already cached and fresh.
+                    if let Some((_, cached_at)) = self
+                        .inner
+                        .lock()
+                        .expect("wave lock")
+                        .popularity_cache
+                        .get(aid)
+                    {
+                        if *cached_at >= cutoff {
+                            continue;
+                        }
+                    }
+                    artist_ids.push(aid.clone());
+                }
+            }
+        }
+
+        if artist_ids.is_empty() {
+            return;
+        }
+
+        // Fetch popularity concurrently, respecting cancellation.
+        let provider_catalog = provider.catalog.clone();
+        let cancel = Arc::clone(cancel);
+        let mut tasks = tokio::task::JoinSet::new();
+        for aid in artist_ids {
+            let catalog = provider_catalog.clone();
+            let cancel = cancel.clone();
+            tasks.spawn(async move {
+                if cancel.load(std::sync::atomic::Ordering::Acquire) {
+                    return (aid, None);
+                }
+                let result = catalog.artist_monthly_listeners(&aid).await;
+                match result {
+                    Ok(listeners) => (aid, listeners),
+                    Err(_) => (aid, None),
+                }
+            });
+        }
+
+        let mut results: HashMap<String, Option<u64>> = HashMap::new();
+        while let Some(joined) = tasks.join_next().await {
+            match joined {
+                Ok((aid, listeners)) => {
+                    results.insert(aid, listeners);
+                }
+                Err(error) if error.is_cancelled() => {}
+                Err(error) => {
+                    tracing::warn!(%error, "popularity lookup task failed");
+                }
+            }
+        }
+
+        // Store results in the cache.
+        let mut g = self.inner.lock().expect("wave lock");
+        for (aid, listeners) in results {
+            g.popularity_cache.insert(aid, (listeners.unwrap_or(0), now));
+        }
+    }
+
+    /// Applies popularity as a soft ranking factor to already-ranked items.
+    /// Unknown popularity is neutral. Balanced preset makes no adjustment.
+    ///
+    /// Uses a stable logarithmic scale with fixed boundaries (not dynamic
+    /// min-max from the current pool) so the adjustment is deterministic
+    /// regardless of which candidates happen to be in the pool.
+    fn apply_popularity_adjustment(
+        ranked: &mut [crate::recommendations::ranking::RankedPoolItem],
+        g: &DiveInner,
+        now: i64,
+    ) {
+        let preset = g.config.popularity_preset;
+        if preset == PopularityPreset::Balanced {
+            return;
+        }
+
+        // Stable logarithmic boundaries: 1k to 10M monthly listeners.
+        const MIN_LOG: f64 = 3.0; // log10(1_000)
+        const MAX_LOG: f64 = 7.0; // log10(10_000_000)
+        const LOG_RANGE: f64 = MAX_LOG - MIN_LOG; // 4.0
+
+        // Soft symmetric shift: strength 0.05 on a 0-1 score scale.
+        const STRENGTH: f64 = 0.05;
+
+        let ttl_secs = 24 * 60 * 60;
+        let cutoff = now - ttl_secs;
+
+        for item in ranked.iter_mut() {
+            let mut popularity_score: Option<f64> = None;
+            if let Some(artist) = item.candidate.track.artists.first() {
+                let aid = &artist.id.0;
+                if let Some((listeners, cached_at)) = g.popularity_cache.get(aid) {
+                    if *cached_at >= cutoff && *listeners > 0 {
+                        let log_val = (*listeners as f64).log10();
+                        let normalized = ((log_val - MIN_LOG) / LOG_RANGE).clamp(0.0, 1.0);
+                        let signal = normalized * 2.0 - 1.0; // -1.0 = niche, 0.0 = mid, 1.0 = popular
+                        popularity_score = Some(signal);
+                    }
+                }
+            }
+
+            let Some(signal) = popularity_score else {
+                // Unknown popularity is neutral.
+                continue;
+            };
+
+            let adjustment = match preset {
+                PopularityPreset::Popular => signal * STRENGTH,
+                PopularityPreset::Niche => -signal * STRENGTH,
+                PopularityPreset::Balanced => 0.0,
+            };
+
+            item.breakdown.final_score += adjustment;
+        }
+    }
+
+    // ---------------------------------------------------------------------------
+    // Diagnostic: popularity distribution at each pipeline stage
+    // ---------------------------------------------------------------------------
+
+    fn popularity_distribution_of_items(
+        items: &[crate::recommendations::candidates::pool::PooledCandidate],
+        g: &DiveInner,
+        now: i64,
+    ) -> (usize, usize, usize, usize) {
+        let ttl_secs = 24 * 60 * 60;
+        let cutoff = now - ttl_secs;
+        let mut unknown = 0usize;
+        let mut niche = 0usize;
+        let mut mid = 0usize;
+        let mut popular = 0usize;
+        for item in items {
+            let mut found = false;
+            if let Some(artist) = item.track.artists.first() {
+                let aid = &artist.id.0;
+                if let Some((listeners, cached_at)) = g.popularity_cache.get(aid) {
+                    if *cached_at >= cutoff && *listeners > 0 {
+                        found = true;
+                        if *listeners < 50_000 {
+                            niche += 1;
+                        } else if *listeners <= 500_000 {
+                            mid += 1;
+                        } else {
+                            popular += 1;
+                        }
+                    }
+                }
+            }
+            if !found {
+                unknown += 1;
+            }
+        }
+        (unknown, niche, mid, popular)
+    }
+
+    fn popularity_distribution_of_ranked(
+        ranked: &[crate::recommendations::ranking::RankedPoolItem],
+        g: &DiveInner,
+        now: i64,
+    ) -> (usize, usize, usize, usize) {
+        let ttl_secs = 24 * 60 * 60;
+        let cutoff = now - ttl_secs;
+        let mut unknown = 0usize;
+        let mut niche = 0usize;
+        let mut mid = 0usize;
+        let mut popular = 0usize;
+        for item in ranked {
+            let mut found = false;
+            if let Some(artist) = item.candidate.track.artists.first() {
+                let aid = &artist.id.0;
+                if let Some((listeners, cached_at)) = g.popularity_cache.get(aid) {
+                    if *cached_at >= cutoff && *listeners > 0 {
+                        found = true;
+                        if *listeners < 50_000 {
+                            niche += 1;
+                        } else if *listeners <= 500_000 {
+                            mid += 1;
+                        } else {
+                            popular += 1;
+                        }
+                    }
+                }
+            }
+            if !found {
+                unknown += 1;
+            }
+        }
+        (unknown, niche, mid, popular)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn diagnose_popularity_pipeline(
+        &self,
+        g: &mut DiveInner,
+        snap: &crate::recommendations::intelligence::persistence::UserTasteSnapshot,
+        now: i64,
+    ) -> Vec<PopularityStageDiagnostic> {
+        let mut stages = Vec::new();
+
+        // Stage 1: Candidate Pool
+        let (u, n, m, p) = Self::popularity_distribution_of_items(&g.pool.items, g, now);
+        stages.push(PopularityStageDiagnostic {
+            stage: "Candidate Pool".to_string(),
+            total: g.pool.items.len(),
+            unknown: u, niche: n, mid: m, popular: p,
+        });
+
+        // Stage 2: After filtering (Context Gate pre-filter)
+        let mut rankable_pool = g.pool.clone();
+        rankable_pool.items.retain(|candidate| {
+            let key = &candidate.track.canonical_key;
+            !track_matches_exclusions(&candidate.track, &HashSet::new())
+                && !g.queue.contains_track(&candidate.track)
+                && !g.queue.contains_scheduled_recording(&candidate.track)
+                && matches!(
+                    g.fatigue.cooldown_status(&candidate.track, g.favorites.contains(key), now),
+                    crate::recommendations::fatigue::CooldownStatus::Clear
+                )
+        });
+        let (u, n, m, p) = Self::popularity_distribution_of_items(&rankable_pool.items, g, now);
+        stages.push(PopularityStageDiagnostic {
+            stage: "After Filtering".to_string(),
+            total: rankable_pool.items.len(),
+            unknown: u, niche: n, mid: m, popular: p,
+        });
+
+        // Stage 3: After Ranking
+        let ranking_ctx = ranking_context_for_seed(&g.seed);
+        let mut ranked = if rankable_pool.items.is_empty() {
+            Vec::new()
+        } else {
+            self.ranking_engine.rank(&rankable_pool, snap, &ranking_ctx)
+        };
+        let (u, n, m, p) = Self::popularity_distribution_of_ranked(&ranked, g, now);
+        stages.push(PopularityStageDiagnostic {
+            stage: "After Ranking".to_string(),
+            total: ranked.len(),
+            unknown: u, niche: n, mid: m, popular: p,
+        });
+
+        // Stage 4: After Popularity Adjustment
+        Self::apply_popularity_adjustment(&mut ranked, g, now);
+        Self::apply_language_adjustment(&mut ranked, g, now);
+        ranked.sort_by(|a, b| {
+            b.breakdown.final_score.total_cmp(&a.breakdown.final_score)
+                .then_with(|| a.candidate.source_rank.cmp(&b.candidate.source_rank))
+                .then_with(|| a.candidate.track.canonical_key.cmp(&b.candidate.track.canonical_key))
+        });
+        let (u, n, m, p) = Self::popularity_distribution_of_ranked(&ranked, g, now);
+        stages.push(PopularityStageDiagnostic {
+            stage: "After Popularity".to_string(),
+            total: ranked.len(),
+            unknown: u, niche: n, mid: m, popular: p,
+        });
+
+        // Stage 5: After Fatigue
+        let fatigue_candidate_limit = ranked.len();
+        let mut fat_res = g.fatigue.apply(
+            ranked,
+            &g.favorites,
+            &snap.explicit_dislikes,
+            fatigue_candidate_limit,
+            now,
+        );
+        fat_res.items.retain(|item| {
+            !matches!(
+                item.fatigue.cooldown_status,
+                crate::recommendations::fatigue::CooldownStatus::Relaxed { .. }
+                    | crate::recommendations::fatigue::CooldownStatus::Active { .. }
+            )
+        });
+        let ranked_from_fatigue: Vec<crate::recommendations::ranking::RankedPoolItem> =
+            fat_res.items.iter().map(|item| item.item.clone()).collect();
+        let (u, n, m, p) = Self::popularity_distribution_of_ranked(&ranked_from_fatigue, g, now);
+        stages.push(PopularityStageDiagnostic {
+            stage: "After Fatigue".to_string(),
+            total: ranked_from_fatigue.len(),
+            unknown: u, niche: n, mid: m, popular: p,
+        });
+
+        // Stage 6: After Discovery
+        let needed = g.config.buffer_size.clamp(3, 5)
+            .saturating_sub(g.queue.future_dive_count())
+            + usize::from(g.queue.items.is_empty());
+        let fat_res_for_discovery = crate::recommendations::fatigue::FatigueResult {
+            items: ranked_from_fatigue
+                .into_iter()
+                .map(|item| {
+                    let score = item.breakdown.final_score;
+                    crate::recommendations::fatigue::FatigueAdjustedItem {
+                        item,
+                        fatigue: crate::recommendations::fatigue::FatigueBreakdown {
+                            original_relevance_score: score,
+                            adjusted_score: score,
+                            track_fatigue: 0.0,
+                            artist_fatigue: 0.0,
+                            recording_fatigue: 0.0,
+                            recent_exposure_fatigue: 0.0,
+                            total_fatigue_penalty: 0.0,
+                            cooldown_status: crate::recommendations::fatigue::CooldownStatus::Clear,
+                            recovery_secs: 0,
+                            penalty_reasons: Vec::new(),
+                        },
+                    }
+                })
+                .collect(),
+            diagnostics: Default::default(),
+        };
+        let dres = g.discovery.select(fat_res_for_discovery, snap, needed);
+        let decision_items: Vec<crate::recommendations::ranking::RankedPoolItem> =
+            dres.decisions.iter().map(|d| d.item.item.clone()).collect();
+        let (u, n, m, p) = Self::popularity_distribution_of_ranked(&decision_items, g, now);
+        stages.push(PopularityStageDiagnostic {
+            stage: "After Discovery".to_string(),
+            total: decision_items.len(),
+            unknown: u, niche: n, mid: m, popular: p,
+        });
+
+        stages
+    }
+
     fn refresh_buffer_locked(
         &self,
         g: &mut DiveInner,
@@ -1334,11 +1916,28 @@ impl DiveController {
             }
             !cooling
         });
-        let ranked = if rankable_pool.items.is_empty() {
+        let mut ranked = if rankable_pool.items.is_empty() {
             Vec::new()
         } else {
             self.ranking_engine.rank(&rankable_pool, snap, &ranking_ctx)
         };
+
+        // Apply soft ranking factors before fatigue and the discovery context gate.
+        Self::apply_popularity_adjustment(&mut ranked, g, now);
+        Self::apply_language_adjustment(&mut ranked, g, now);
+        // Re-sort after popularity adjustment.
+        ranked.sort_by(|a, b| {
+            b.breakdown
+                .final_score
+                .total_cmp(&a.breakdown.final_score)
+                .then_with(|| a.candidate.source_rank.cmp(&b.candidate.source_rank))
+                .then_with(|| {
+                    a.candidate
+                        .track
+                        .canonical_key
+                        .cmp(&b.candidate.track.canonical_key)
+                })
+        });
         let ranked_keys: Vec<String> = ranked
             .iter()
             .map(|item| item.candidate.track.canonical_key.clone())
@@ -1477,7 +2076,9 @@ impl DiveController {
             g.state = DiveState::Degraded;
             return;
         }
-        let dres = g.discovery.select(fat_res, snap, needed);
+        let genre_preset = g.config.genre_affinity_preset;
+        let discovery_preset = g.config.discovery_preset;
+        let dres = g.discovery.select_with_presets(fat_res, snap, needed, genre_preset, discovery_preset);
         for decision in &dres.decisions {
             let key = &decision.item.item.candidate.track.canonical_key;
             self.trace_candidate(
@@ -1494,6 +2095,24 @@ impl DiveController {
                 }),
             );
             log_candidate_accept(decision);
+            let track = &decision.item.item.candidate.track;
+            let lookup = |id: &str| language_track_key(id)
+                .and_then(|key| g.language_cache.get(&key))
+                .filter(|(_, ts)| now.saturating_sub(*ts) < 86_400)
+                .and_then(|(language, _)| language.as_deref());
+            let anchor_language = g.session_anchor.as_ref()
+                .and_then(|anchor| anchor.track_id.as_deref())
+                .filter(|id| id.starts_with("ym:"))
+                .and_then(lookup);
+            let candidate_language = track.provider_track_id("yandex").and_then(lookup);
+            let comparison = match (anchor_language, candidate_language) {
+                (Some(anchor), Some(candidate)) if anchor == candidate => "same",
+                (Some(_), Some(_)) => "different",
+                _ => "unknown",
+            };
+            tracing::info!(target: "dive", "[LANGUAGE_SELECTED] {} — {} | anchor: {} | candidate: {} | comparison: {}",
+                safe_log_text(track.primary_artist_name()), safe_log_text(&track.title),
+                anchor_language.unwrap_or("unknown"), candidate_language.unwrap_or("unknown"), comparison);
         }
         for rejection in &dres.rejections {
             let key = &rejection.item.item.candidate.track.canonical_key;
@@ -2479,6 +3098,103 @@ mod tests {
     }
 
     #[test]
+    fn language_affinity_uses_stable_anchor_and_unknown_is_neutral() {
+        use crate::recommendations::dive::LanguageAffinityPreset;
+        let dive = controller();
+        let now = crate::db::now_epoch();
+        dive.set_seed_context(DiveSeedContext::from_track(Some(&track("ym:100", "Anchor", "Anchor", &["electronic"]))));
+        let pool = CandidatePool {
+            items: ["101", "102", "103"].into_iter().map(|id| {
+                let mut item = candidate(&format!("ym:{id}"), id, &["electronic"]);
+                item.track = TrackIdentity::from_source_track(&track(&format!("ym:{id}"), "Artist", id, &["electronic"]), "yandex");
+                item
+            }).collect(),
+            target_size: 3,
+            created_at: now,
+        };
+        let snap = dive.intelligence.lock().unwrap().snapshot();
+        let ranked = dive.ranking_engine.rank(&pool, &snap, &RankingContext::default());
+        let mut g = dive.inner.lock().unwrap();
+        g.language_cache.insert("ym:100".into(), (Some("rus".into()), now));
+        g.language_cache.insert("ym:101".into(), (Some("rus".into()), now));
+        g.language_cache.insert("ym:102".into(), (Some("eng".into()), now));
+        // A later automatic track must not replace the explicit session anchor.
+        g.seed = DiveSeedContext::from_track(Some(&track("ym:102", "Auto", "Auto", &["electronic"])));
+        let mut score = |preset| {
+            g.config.language_affinity_preset = preset;
+            let mut rows = ranked.clone();
+            DiveController::apply_language_adjustment(&mut rows, &g, now);
+            rows.iter().map(|r| {
+                let id = r.candidate.track.provider_track_id("yandex").unwrap().to_string();
+                let base = ranked.iter().find(|r| r.candidate.track.provider_track_id("yandex") == Some(id.as_str())).unwrap();
+                (id, r.breakdown.final_score - base.breakdown.final_score)
+            }).collect::<HashMap<_, _>>()
+        };
+        let flexible = score(LanguageAffinityPreset::Flexible);
+        assert!(flexible.values().all(|v| *v == 0.0));
+        let balanced = score(LanguageAffinityPreset::Balanced);
+        let strong = score(LanguageAffinityPreset::SourceLanguage);
+        assert!(strong["ym:101"] > balanced["ym:101"] && balanced["ym:101"] > 0.0);
+        assert!(strong["ym:102"] < balanced["ym:102"] && balanced["ym:102"] < 0.0);
+        assert_eq!(strong["ym:103"], 0.0);
+        let mut stale = ranked.clone();
+        DiveController::apply_language_adjustment(&mut stale, &g, now + 86_400);
+        assert!(stale.iter().zip(&ranked).all(|(a, b)| a.breakdown.final_score == b.breakdown.final_score));
+    }
+
+    #[tokio::test]
+    async fn language_enrichment_is_background_and_coalesces_requests() {
+        use crate::recommendations::error::RecommendationError;
+        use crate::recommendations::models::ArtistIdentity;
+        use crate::recommendations::providers::{CatalogProvider, ProviderCapabilities};
+        use crate::recommendations::providers::mock::MockMusicProvider;
+
+        struct SlowCatalog {
+            started: Arc<tokio::sync::Notify>,
+            release: Arc<tokio::sync::Notify>,
+        }
+        #[async_trait::async_trait]
+        impl CatalogProvider for SlowCatalog {
+            fn provider_id(&self) -> &'static str { "yandex" }
+            fn capabilities(&self) -> ProviderCapabilities { ProviderCapabilities::default() }
+            async fn search_tracks(&self, _: &str, _: usize) -> Result<Vec<TrackIdentity>, RecommendationError> { Ok(vec![]) }
+            async fn get_track(&self, _: &str) -> Result<Option<TrackIdentity>, RecommendationError> { Ok(None) }
+            async fn get_artist_popular(&self, _: &str) -> Result<Vec<TrackIdentity>, RecommendationError> { Ok(vec![]) }
+            async fn get_artist_discography(&self, _: &str) -> Result<Vec<TrackIdentity>, RecommendationError> { Ok(vec![]) }
+            async fn get_similar_artists(&self, _: &str) -> Result<Vec<ArtistIdentity>, RecommendationError> { Ok(vec![]) }
+            async fn get_new_releases(&self, _: usize) -> Result<Vec<TrackIdentity>, RecommendationError> { Ok(vec![]) }
+            async fn track_lyrics_language(&self, _: &str) -> Result<Option<String>, RecommendationError> {
+                self.started.notify_one();
+                self.release.notified().await;
+                Ok(Some("rus".into()))
+            }
+        }
+
+        let dive = controller();
+        dive.set_seed_context(DiveSeedContext::from_track(Some(&track("ym:100", "Anchor", "Anchor", &[]))));
+        let started = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        let mock = Arc::new(MockMusicProvider::new(vec![], vec![]));
+        let provider = Arc::new(RegisteredProvider {
+            id: "yandex",
+            enabled: true,
+            catalog: Arc::new(SlowCatalog { started: started.clone(), release: release.clone() }),
+            recommendations: mock.clone(),
+            resolver: mock,
+        });
+        {
+            let mut g = dive.inner.lock().unwrap();
+            dive.schedule_language_enrichment_locked(&mut g, &provider, crate::db::now_epoch());
+            dive.schedule_language_enrichment_locked(&mut g, &provider, crate::db::now_epoch());
+            assert_eq!(g.language_inflight.len(), 1);
+            assert!(g.language_cache.is_empty());
+        }
+        tokio::time::timeout(std::time::Duration::from_secs(2), started.notified()).await.unwrap();
+        assert!(dive.inner.lock().unwrap().language_cache.is_empty());
+        release.notify_one();
+    }
+
+    #[test]
     fn dive_append_retains_candidate_on_failure_and_skips_excluded() {
         let dive = controller();
         let excluded = identity("test:excluded", "Artist", "Excluded", &[]);
@@ -2917,6 +3633,21 @@ mod tests {
                 waiter.await.unwrap();
                 assert_eq!(dive.inner.lock().unwrap().lifecycle.current_generation(), 0);
             });
+    }
+
+    #[test]
+    fn dive_user_presets_are_persisted_independently_across_restart() {
+        use crate::recommendations::dive::{DiscoveryPreset, GenreAffinityPreset, LanguageAffinityPreset};
+        let dive = controller();
+        dive.set_genre_affinity_preset(GenreAffinityPreset::Strict).unwrap();
+        dive.set_discovery_preset(DiscoveryPreset::Familiar).unwrap();
+        dive.set_language_affinity_preset(LanguageAffinityPreset::Balanced).unwrap();
+        let restored = DiveController::new(dive.db.clone(), dive.intelligence.clone(), None);
+        assert_eq!(restored.get_config().genre_affinity_preset, GenreAffinityPreset::Strict);
+        assert_eq!(restored.get_config().discovery_preset, DiscoveryPreset::Familiar);
+        assert_eq!(restored.get_config().language_affinity_preset, LanguageAffinityPreset::Balanced);
+        restored.set_genre_affinity_preset(GenreAffinityPreset::Broad).unwrap();
+        assert_eq!(restored.get_config().discovery_preset, DiscoveryPreset::Familiar);
     }
 
     #[test]
@@ -3970,5 +4701,168 @@ mod tests {
             "negative affinity should score below neutral: {}",
             output.score
         );
+    }
+
+    #[test]
+    fn popularity_preset_shifts_equally_relevant_candidates() {
+        use crate::recommendations::dive::config::PopularityPreset;
+        use crate::recommendations::models::CandidateOrigin;
+        use crate::recommendations::ranking::scoring::ScoreBreakdownV2;
+
+        fn make_item(
+            track_id: &str,
+            artist_id: &str,
+            listeners: Option<u64>,
+            base_score: f64,
+        ) -> crate::recommendations::ranking::RankedPoolItem {
+            let track = crate::recommendations::models::TrackIdentity {
+                id: crate::recommendations::models::BezdnaTrackId(format!("bzd:track:mock:{track_id}")),
+                canonical_key: format!("mock:{track_id}"),
+                title: format!("Track {track_id}"),
+                normalized_title: format!("track {track_id}"),
+                artists: vec![crate::recommendations::models::ArtistIdentity {
+                    id: crate::recommendations::models::BezdnaArtistId(format!("bzd:artist:mock:{artist_id}")),
+                    name: format!("Artist {artist_id}"),
+                    normalized_name: format!("artist {artist_id}"),
+                    external_refs: vec![crate::recommendations::models::ExternalRef::new("mock", artist_id)],
+                }],
+                album: None,
+                duration_ms: Some(180_000),
+                thumbnail_url: None,
+                avatar_url: None,
+                genres: vec!["electronic".into()],
+                tags: vec![],
+                genre_source: None,
+                genre_source_level: None,
+                genre_confidence: None,
+                release_year: None,
+                version_kind: crate::recommendations::models::TrackVersionKind::Original,
+                version_flags: Default::default(),
+                external_refs: vec![crate::recommendations::models::ExternalRef::new("mock", track_id)],
+                monthly_listeners: listeners,
+            };
+            crate::recommendations::ranking::RankedPoolItem {
+                candidate: crate::recommendations::candidates::pool::PooledCandidate {
+                    track,
+                    primary_origin: CandidateOrigin {
+                        provider: "mock".into(),
+                        source_kind: crate::recommendations::models::CandidateSourceKind::TrackRadio,
+                        station_id: None,
+                        seed_ref: Some("seed".into()),
+                        raw_score: Some(0.8),
+                    },
+                    all_origins: vec![],
+                    seed_label: None,
+                    fetched_at: 0,
+                    source_rank: 0,
+                    profile_link: None,
+                    playable: true,
+                    cache_hit: false,
+                },
+                breakdown: ScoreBreakdownV2 {
+                    final_score: base_score,
+                    session_score: 0.5,
+                    short_term_score: 0.5,
+                    long_term_score: 0.5,
+                    genre_score: 0.5,
+                    provider_score: 0.5,
+                    confidence: 1.0,
+                    context_compatibility: Default::default(),
+                    effective_weights: crate::recommendations::ranking::scoring::EffectiveWeights {
+                        mode: crate::recommendations::ranking::config::AdaptiveWeightMode::StableSession,
+                        session: 0.2,
+                        short_term: 0.2,
+                        long_term: 0.2,
+                        genre: 0.2,
+                        provider: 0.2,
+                    },
+                    missing_features: Vec::new(),
+                    reasons: Vec::new(),
+                },
+            }
+        }
+
+        let now: i64 = 1_750_000_000;
+
+        // Two candidates with identical relevance, different popularity.
+        let niche_item = make_item("niche-track", "niche-artist", Some(5_000), 0.5);
+        let popular_item = make_item("popular-track", "popular-artist", Some(5_000_000), 0.5);
+
+        // Build a controller to access apply_popularity_adjustment.
+        let db = crate::db::Database::open_in_memory().unwrap();
+        let intel = std::sync::Arc::new(std::sync::Mutex::new(
+            crate::recommendations::intelligence::ListeningIntelligenceEngine::new(
+                crate::recommendations::config::RecommendationEngineConfig::default(),
+            ),
+        ));
+        let ctrl = crate::recommendations::dive::DiveController::new(db, intel, None);
+
+        // Pre-populate popularity cache for deterministic test.
+        {
+            let mut g = ctrl.inner.lock().unwrap();
+            g.popularity_cache.insert("bzd:artist:mock:niche-artist".into(), (5_000, now));
+            g.popularity_cache.insert("bzd:artist:mock:popular-artist".into(), (5_000_000, now));
+        }
+
+        // --- Popular preset: more popular candidate should rank higher ---
+        {
+            let mut g = ctrl.inner.lock().unwrap();
+            g.config.popularity_preset = PopularityPreset::Popular;
+            let mut items = vec![niche_item.clone(), popular_item.clone()];
+            crate::recommendations::dive::controller::DiveController::apply_popularity_adjustment(&mut items, &g, now);
+            // Popular (5M) should get positive adjustment, Niche (5k) should get negative.
+            assert!(
+                items[1].breakdown.final_score > items[0].breakdown.final_score,
+                "Popular preset: popular candidate should rank higher ({} vs {})",
+                items[1].breakdown.final_score,
+                items[0].breakdown.final_score
+            );
+        }
+
+        // --- Niche preset: less popular candidate should rank higher ---
+        {
+            let mut g = ctrl.inner.lock().unwrap();
+            g.config.popularity_preset = PopularityPreset::Niche;
+            let mut items = vec![niche_item.clone(), popular_item.clone()];
+            crate::recommendations::dive::controller::DiveController::apply_popularity_adjustment(&mut items, &g, now);
+            // Niche (5k) should get positive adjustment, Popular (5M) should get negative.
+            assert!(
+                items[0].breakdown.final_score > items[1].breakdown.final_score,
+                "Niche preset: niche candidate should rank higher ({} vs {})",
+                items[0].breakdown.final_score,
+                items[1].breakdown.final_score
+            );
+        }
+
+        // --- Balanced preset: order should be preserved ---
+        {
+            let mut g = ctrl.inner.lock().unwrap();
+            g.config.popularity_preset = PopularityPreset::Balanced;
+            let mut items = vec![niche_item.clone(), popular_item.clone()];
+            crate::recommendations::dive::controller::DiveController::apply_popularity_adjustment(&mut items, &g, now);
+            assert!(
+                (items[0].breakdown.final_score - 0.5).abs() < f64::EPSILON,
+                "Balanced: niche score unchanged: {}",
+                items[0].breakdown.final_score
+            );
+            assert!(
+                (items[1].breakdown.final_score - 0.5).abs() < f64::EPSILON,
+                "Balanced: popular score unchanged: {}",
+                items[1].breakdown.final_score
+            );
+        }
+
+        // --- Unknown popularity is neutral ---
+        {
+            let mut g = ctrl.inner.lock().unwrap();
+            g.config.popularity_preset = PopularityPreset::Popular;
+            let mut items = vec![make_item("unknown-track", "unknown-artist", None, 0.5)];
+            crate::recommendations::dive::controller::DiveController::apply_popularity_adjustment(&mut items, &g, now);
+            assert!(
+                (items[0].breakdown.final_score - 0.5).abs() < f64::EPSILON,
+                "Unknown popularity should be neutral: {}",
+                items[0].breakdown.final_score
+            );
+        }
     }
 }

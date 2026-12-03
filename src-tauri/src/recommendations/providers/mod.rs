@@ -88,6 +88,24 @@ pub trait CatalogProvider: Send + Sync {
         &self,
         limit: usize,
     ) -> Result<Vec<TrackIdentity>, RecommendationError>;
+
+    /// Monthly listeners for an artist from the provider's stats endpoint.
+    /// Returns `None` when popularity is unknown — treated as neutral in ranking.
+    async fn artist_monthly_listeners(
+        &self,
+        external_artist_id: &str,
+    ) -> Result<Option<u64>, RecommendationError> {
+        let _ = external_artist_id;
+        Ok(None)
+    }
+
+    /// Language inferred from the provider's lyrics, if sufficiently reliable.
+    async fn track_lyrics_language(
+        &self,
+        _external_track_id: &str,
+    ) -> Result<Option<String>, RecommendationError> {
+        Ok(None)
+    }
 }
 
 /// Candidate generation from recommendation feeds, stations, and waves.

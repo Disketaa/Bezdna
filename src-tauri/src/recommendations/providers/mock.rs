@@ -164,6 +164,24 @@ impl CatalogProvider for MockMusicProvider {
         self.record_call()?;
         Ok(self.tracks.iter().take(limit).cloned().collect())
     }
+
+    async fn artist_monthly_listeners(
+        &self,
+        external_artist_id: &str,
+    ) -> Result<Option<u64>, RecommendationError> {
+        self.record_call()?;
+        // Look up the artist's monthly listeners from the track catalog.
+        for track in &self.tracks {
+            for artist in &track.artists {
+                if artist.external_refs.iter().any(|r| r.external_id == external_artist_id)
+                    || artist.id.0 == external_artist_id
+                {
+                    return Ok(track.monthly_listeners);
+                }
+            }
+        }
+        Ok(None)
+    }
 }
 
 #[async_trait]

@@ -5,6 +5,7 @@ import { animateHeightFrom, animatePositionFrom, animateRiseIn } from "../core/p
 import {
   player,
   type AudioSettings,
+  type DiveConfig,
   type RecommendationSettingsSnapshot,
   type YandexAuthStatus,
 } from "../core/ipc";
@@ -64,6 +65,16 @@ export class SettingsView extends Component {
   private hintEl: HTMLSpanElement | null = null;
 
   private audioSettings: AudioSettings = { ...DEFAULT_AUDIO_SETTINGS };
+  private diveEnabled = false;
+  private diveStateAvailable = false;
+  private popularityPreset: DiveConfig["popularity_preset"] = "balanced";
+  private popularityAvailable = false;
+  private genreAffinityPreset: DiveConfig["genre_affinity_preset"] = "balanced";
+  private discoveryPreset: DiveConfig["discovery_preset"] = "balanced";
+  private genreAffinityAvailable = false;
+  private discoveryAvailable = false;
+  private languageAffinityPreset: DiveConfig["language_affinity_preset"] = "source_language";
+  private languageAffinityAvailable = false;
   private appearanceSettings = getAppearanceSettings();
   private rendered = false;
   private yandexRequest = 0;
@@ -224,9 +235,80 @@ export class SettingsView extends Component {
           const input = this.querySelector<HTMLInputElement>(`#${field.id}`);
           input?.addEventListener("change", () => {
             input.classList.add("settings-view__switch--animated");
-            input.disabled = true;
-            this.dispatchEvent(new CustomEvent("dive-changed", { detail: { enabled: input.checked }, bubbles: true }));
+            this.setDiveState(input.checked, false);
+            this.dispatchEvent(
+              new CustomEvent("dive-changed", {
+                detail: { enabled: input.checked },
+                bubbles: true,
+              }),
+            );
           });
+        } else if (field.type === "dive-preset" && field.key === "popularity_preset") {
+          for (const button of this.querySelectorAll<HTMLButtonElement>(
+            `button[data-dive-key="${field.key}"]`,
+          )) {
+            button.addEventListener("click", () => {
+              const current = field.options.findIndex(
+                (option) => option.value === this.popularityPreset,
+              );
+              const preset = field.options[(current + 1) % field.options.length]?.value;
+              if (preset !== "niche" && preset !== "balanced" && preset !== "popular") return;
+              this.popularityAvailable = false;
+              this.renderDiveSettings();
+              void player
+                .setDivePopularityPreset(preset)
+                .then((config) => {
+                  this.popularityPreset = config.popularity_preset;
+                })
+                .catch(() => {
+                  // Keep the last confirmed value when saving fails.
+                })
+                .finally(() => {
+                  this.popularityAvailable = true;
+                  this.renderDiveSettings();
+                });
+            });
+          }
+        } else if (field.type === "dive-preset" && field.key === "language_affinity_preset") {
+          for (const button of this.querySelectorAll<HTMLButtonElement>(`button[data-dive-key="${field.key}"]`)) {
+            button.addEventListener("click", () => {
+              const current = field.options.findIndex((option) => option.value === this.languageAffinityPreset);
+              const preset = field.options[(current + 1) % field.options.length]?.value;
+              if (preset !== "flexible" && preset !== "balanced" && preset !== "source_language") return;
+              this.languageAffinityAvailable = false;
+              this.renderDiveSettings();
+              void player.setDiveLanguageAffinityPreset(preset)
+                .then((config) => { this.languageAffinityPreset = config.language_affinity_preset; })
+                .catch(() => {})
+                .finally(() => { this.languageAffinityAvailable = true; this.renderDiveSettings(); });
+            });
+          }
+        } else if (field.type === "dive-preset" && (field.key === "genre_affinity_preset" || field.key === "discovery_preset")) {
+          for (const button of this.querySelectorAll<HTMLButtonElement>(`button[data-dive-key="${field.key}"]`)) {
+            button.addEventListener("click", () => {
+              if (field.key === "genre_affinity_preset") {
+                const current = field.options.findIndex((option) => option.value === this.genreAffinityPreset);
+                const preset = field.options[(current + 1) % field.options.length]?.value;
+                if (preset !== "broad" && preset !== "balanced" && preset !== "strict") return;
+                this.genreAffinityAvailable = false;
+                this.renderDiveSettings();
+                void player.setDiveGenreAffinityPreset(preset)
+                  .then((config) => { this.genreAffinityPreset = config.genre_affinity_preset; })
+                  .catch(() => {})
+                  .finally(() => { this.genreAffinityAvailable = true; this.renderDiveSettings(); });
+              } else {
+                const current = field.options.findIndex((option) => option.value === this.discoveryPreset);
+                const preset = field.options[(current + 1) % field.options.length]?.value;
+                if (preset !== "familiar" && preset !== "balanced" && preset !== "exploratory") return;
+                this.discoveryAvailable = false;
+                this.renderDiveSettings();
+                void player.setDiveDiscoveryPreset(preset)
+                  .then((config) => { this.discoveryPreset = config.discovery_preset; })
+                  .catch(() => {})
+                  .finally(() => { this.discoveryAvailable = true; this.renderDiveSettings(); });
+              }
+            });
+          }
         } else if (field.type === "toggle") {
           const input = this.querySelector<HTMLInputElement>(`[data-audio-key="${field.key}"]`);
           input?.addEventListener("change", () => {
@@ -395,6 +477,26 @@ export class SettingsView extends Component {
   }
 
   async refresh(): Promise<void> {
+    void player
+      .getDiveConfig()
+      .then((config) => {
+        this.popularityPreset = config.popularity_preset;
+        this.genreAffinityPreset = config.genre_affinity_preset;
+        this.discoveryPreset = config.discovery_preset;
+        this.languageAffinityPreset = config.language_affinity_preset;
+        this.popularityAvailable = true;
+        this.genreAffinityAvailable = true;
+        this.discoveryAvailable = true;
+        this.languageAffinityAvailable = true;
+        this.renderDiveSettings();
+      })
+      .catch(() => {
+        this.popularityAvailable = false;
+        this.genreAffinityAvailable = false;
+        this.discoveryAvailable = false;
+        this.languageAffinityAvailable = false;
+        this.renderDiveSettings();
+      });
     try {
       const [recSnap, audioSnap] = await Promise.all([
         player.getRecommendationSettings(),
@@ -452,10 +554,46 @@ export class SettingsView extends Component {
   }
 
   setDiveState(enabled: boolean, available = true): void {
+    this.diveEnabled = enabled;
+    this.diveStateAvailable = available;
     const input = this.querySelector<HTMLInputElement>("#general-dive");
     if (!input) return;
     this.renderToggle(input, enabled);
     input.disabled = !available;
+    this.renderDiveSettings();
+    this.searchSettings(this.lastSearchQuery ?? "", true, true);
+  }
+
+  private renderDiveSettings(): void {
+    for (const [key, preset, available] of [
+      ["genre_affinity_preset", this.genreAffinityPreset, this.genreAffinityAvailable],
+      ["discovery_preset", this.discoveryPreset, this.discoveryAvailable],
+      ["language_affinity_preset", this.languageAffinityPreset, this.languageAffinityAvailable],
+    ] as const) {
+      const field = settingsSections.flatMap((section) => section.fields)
+        .find((item) => item.type === "dive-preset" && item.key === key);
+      if (field?.type !== "dive-preset") continue;
+      const option = field.options.find((item) => item.value === preset);
+      for (const button of this.querySelectorAll<HTMLButtonElement>(`button[data-dive-key="${key}"]`)) {
+        const value = button.querySelector<HTMLElement>(".settings-view__dive-current-text");
+        if (value && option) value.textContent = t(option.label);
+        if (option) button.setAttribute("aria-label", `${t(field.label)}: ${t(option.label)}`);
+        button.disabled = !this.diveEnabled || !this.diveStateAvailable || !available;
+      }
+    }
+    const field = settingsSections
+      .flatMap((section) => section.fields)
+      .find((item) => item.type === "dive-preset" && item.key === "popularity_preset");
+    if (field?.type !== "dive-preset") return;
+    for (const button of this.querySelectorAll<HTMLButtonElement>(
+      'button[data-dive-key="popularity_preset"]',
+    )) {
+      const option = field.options.find((item) => item.value === this.popularityPreset);
+      const value = button.querySelector<HTMLElement>(".settings-view__dive-current-text");
+      if (value && option) value.textContent = t(option.label);
+      if (option) button.setAttribute("aria-label", `${t(field.label)}: ${t(option.label)}`);
+      button.disabled = !this.diveEnabled || !this.diveStateAvailable || !this.popularityAvailable;
+    }
   }
 
   private scrollExpandedIntoView(
@@ -525,6 +663,7 @@ export class SettingsView extends Component {
         const enabled =
           !dependency ||
           dependency === "main-services" ||
+          (dependency === "general-dive" && this.diveEnabled) ||
           Boolean(
             dependency in this.appearanceSettings
               ? this.appearanceSettings[dependency as keyof typeof this.appearanceSettings]

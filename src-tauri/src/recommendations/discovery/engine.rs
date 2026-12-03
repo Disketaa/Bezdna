@@ -14,6 +14,7 @@ use crate::recommendations::discovery::exploration::AdaptiveExplorationState;
 use crate::recommendations::discovery::familiarity::{classify_familiarity, FamiliarityCategory};
 use crate::recommendations::discovery::feedback::ProgressiveArtistDiscovery;
 use crate::recommendations::discovery::novelty::user_novelty_score;
+use crate::recommendations::dive::{DiscoveryPreset, GenreAffinityPreset};
 use crate::recommendations::fatigue::cooldown::CooldownStatus;
 use crate::recommendations::fatigue::diagnostics::{FatigueAdjustedItem, PoolReplenishStatus};
 use crate::recommendations::fatigue::FatigueResult;
@@ -26,6 +27,39 @@ pub struct DiscoveryResult {
     pub decisions: Vec<DiscoveryDecision>,
     pub rejections: Vec<DiscoveryRejection>,
     pub diagnostics: DiscoveryDiagnostics,
+}
+
+fn preset_adjustment(
+    genre: GenreAffinityPreset,
+    discovery: DiscoveryPreset,
+    context: &ContextCompatibility,
+    category: FamiliarityCategory,
+) -> f64 {
+    let genre_signal = if matches!(context.genre_match, None | Some(GenreMatch::Unknown))
+        || !context.genre_compatibility.is_finite()
+    {
+        0.0
+    } else {
+        (context.genre_compatibility.clamp(0.0, 1.0) - 0.5) * 2.0
+    };
+    let genre_bias = match genre {
+        GenreAffinityPreset::Balanced => 0.0,
+        GenreAffinityPreset::Strict => 0.1 * genre_signal,
+        GenreAffinityPreset::Broad => -0.1 * genre_signal,
+    };
+    let familiarity = match category {
+        FamiliarityCategory::FamiliarTrack => -1.0,
+        FamiliarityCategory::NewTrackFamiliarArtist => -0.5,
+        FamiliarityCategory::RelatedArtist => 0.25,
+        FamiliarityCategory::NewArtist => 0.5,
+        FamiliarityCategory::AdjacentGenre | FamiliarityCategory::UnexploredTerritory => 1.0,
+    };
+    genre_bias
+        + match discovery {
+            DiscoveryPreset::Balanced => 0.0,
+            DiscoveryPreset::Familiar => -0.15 * familiarity,
+            DiscoveryPreset::Exploratory => 0.15 * familiarity,
+        }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -297,6 +331,23 @@ impl DiscoveryEngine {
         snap: &UserTasteSnapshot,
         limit: usize,
     ) -> DiscoveryResult {
+        self.select_with_presets(
+            fatigue_res,
+            snap,
+            limit,
+            GenreAffinityPreset::Balanced,
+            DiscoveryPreset::Balanced,
+        )
+    }
+
+    pub fn select_with_presets(
+        &mut self,
+        fatigue_res: FatigueResult,
+        snap: &UserTasteSnapshot,
+        limit: usize,
+        genre_preset: GenreAffinityPreset,
+        discovery_preset: DiscoveryPreset,
+    ) -> DiscoveryResult {
         let needs_replenishment = matches!(
             fatigue_res.diagnostics.replenish_status,
             Some(PoolReplenishStatus::NeedsReplenishment { .. })
@@ -413,7 +464,15 @@ impl DiscoveryEngine {
                     .map(|id| self.progressive.progressive_boost(&id.0))
                     .unwrap_or(0.0);
                 let novelty = user_novelty_score(cat);
-                let combined = (item.fatigue.adjusted_score + prog_boost).clamp(0.0, 1.2);
+                let combined = (item.fatigue.adjusted_score
+                    + prog_boost
+                    + preset_adjustment(
+                        genre_preset,
+                        discovery_preset,
+                        &item.item.breakdown.context_compatibility,
+                        cat,
+                    ))
+                    .clamp(0.0, 1.2);
                 Some(ScoredCand {
                     item,
                     cat,
@@ -629,6 +688,24 @@ impl Default for DiscoveryEngine {
 mod tests {
     use super::*;
     use crate::recommendations::ranking::scorers::genre::GenreMatch;
+
+    #[test]
+    fn dive_preset_adjustments_are_independent_and_balanced_is_neutral() {
+        let exact = ContextCompatibility::calculate(
+            1.0, 0.5, 0.5, 1.0, 0.0, 0.0, Some(GenreMatch::Exact),
+        );
+        let unknown = ContextCompatibility::default();
+        let familiar = FamiliarityCategory::FamiliarTrack;
+        let new = FamiliarityCategory::NewArtist;
+        assert_eq!(preset_adjustment(GenreAffinityPreset::Balanced, DiscoveryPreset::Balanced, &exact, familiar), 0.0);
+        assert!(preset_adjustment(GenreAffinityPreset::Strict, DiscoveryPreset::Balanced, &exact, familiar) > 0.0);
+        assert!(preset_adjustment(GenreAffinityPreset::Broad, DiscoveryPreset::Balanced, &exact, familiar) < 0.0);
+        assert_eq!(preset_adjustment(GenreAffinityPreset::Strict, DiscoveryPreset::Balanced, &unknown, familiar), 0.0);
+        assert!(preset_adjustment(GenreAffinityPreset::Balanced, DiscoveryPreset::Familiar, &exact, familiar)
+            > preset_adjustment(GenreAffinityPreset::Balanced, DiscoveryPreset::Familiar, &exact, new));
+        assert!(preset_adjustment(GenreAffinityPreset::Balanced, DiscoveryPreset::Exploratory, &exact, familiar)
+            < preset_adjustment(GenreAffinityPreset::Balanced, DiscoveryPreset::Exploratory, &exact, new));
+    }
 
     #[test]
     fn test_f_indie_anchor_gates_unrelated_genres_but_keeps_adjacent_candidates() {
