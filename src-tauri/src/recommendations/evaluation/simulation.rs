@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -1304,28 +1304,35 @@ fn report_simulation_progress(completed: usize, total: usize, detail: &str) {
     output.flush().expect("failed to flush simulation progress");
 }
 
-pub async fn run_full_simulation_suite() -> SimulationReport {
+pub async fn run_simulation_suite(
+    horizons: &[SimulationHorizon],
+    seeds: &[u64],
+    out_dir: PathBuf,
+    day1_all_algos: bool,
+) -> SimulationReport {
     let catalog = build_simulation_catalog(60, 10); // 600 tracks across 60 artists
-    let seeds = [101u64, 202u64];
 
-    let mut detailed_rows = Vec::new();
-    let baseline_combos = 2 * BaselineAlgorithm::all().len() * UserPersona::all().len()
-        + 5 * UserPersona::all().len();
-    let total_work_units = baseline_combos * seeds.len() + 4;
+    let algos_for = |h: &SimulationHorizon| match h {
+        SimulationHorizon::Day7 | SimulationHorizon::Day30 => BaselineAlgorithm::all().len(),
+        SimulationHorizon::Day1 => 5,
+    };
+    let baseline_combos: usize = horizons
+        .iter()
+        .map(|h| algos_for(h) * UserPersona::all().len() * seeds.len())
+        .sum();
+    let total_work_units = baseline_combos + 4;
     let mut completed_work_units = 0usize;
+    let mut detailed_rows = Vec::new();
     report_simulation_progress(
         completed_work_units,
         total_work_units,
         "starting full evaluation",
     );
     // All baselines on 7d and 30d; a representative subset also on 1d.
-    for &horizon in &[
-        SimulationHorizon::Day1,
-        SimulationHorizon::Day7,
-        SimulationHorizon::Day30,
-    ] {
+    for &horizon in horizons {
         let algos: Vec<BaselineAlgorithm> = match horizon {
             SimulationHorizon::Day7 | SimulationHorizon::Day30 => BaselineAlgorithm::all().to_vec(),
+            SimulationHorizon::Day1 if day1_all_algos => BaselineAlgorithm::all().to_vec(),
             SimulationHorizon::Day1 => vec![
                 BaselineAlgorithm::YandexRotorOrder,
                 BaselineAlgorithm::RankingOnly,
@@ -1338,7 +1345,7 @@ pub async fn run_full_simulation_suite() -> SimulationReport {
         for algo in algos {
             for &persona in UserPersona::all() {
                 let mut acc_rows = Vec::with_capacity(seeds.len());
-                for &seed in &seeds {
+                for &seed in seeds {
                     let detail = format!("{horizon:?} / {algo:?} / {persona:?} / seed {seed}");
                     report_simulation_progress(
                         completed_work_units,
@@ -1502,25 +1509,54 @@ pub async fn run_full_simulation_suite() -> SimulationReport {
     completed_work_units += 1;
     report_simulation_progress(completed_work_units, total_work_units, "robustness");
 
-    SimulationReport {
+    let report = SimulationReport {
         baseline_summaries,
         detailed_rows,
         genre_vs_artist,
         calibration,
         pool_scaling,
         robustness,
-    }
+    };
+    write_simulation_reports(&report, &out_dir);
+    report
 }
 
-pub fn write_simulation_reports(report: &SimulationReport) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+pub async fn run_full_simulation_suite() -> SimulationReport {
+    let full_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("target")
         .join("evaluation_reports");
-    let _ = fs::create_dir_all(&dir);
+    run_simulation_suite(
+        &[
+            SimulationHorizon::Day1,
+            SimulationHorizon::Day7,
+            SimulationHorizon::Day30,
+        ],
+        &[101u64, 202u64],
+        full_dir,
+        false,
+    )
+    .await
+}
 
-    let json_path = dir.join("simulation_report.json");
-    let csv_path = dir.join("simulation_report.csv");
-    let html_path = dir.join("simulation_report.html");
+pub async fn run_quick_evaluation_suite() -> SimulationReport {
+    let quick_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join("evaluation_reports_quick");
+    run_simulation_suite(
+        &[SimulationHorizon::Day1],
+        &[101u64],
+        quick_dir,
+        true,
+    )
+    .await
+}
+
+pub fn write_simulation_reports(report: &SimulationReport, out_dir: &Path) -> PathBuf {
+    let _ = fs::create_dir_all(out_dir);
+
+    let json_path = out_dir.join("simulation_report.json");
+    let csv_path = out_dir.join("simulation_report.csv");
+    let html_path = out_dir.join("simulation_report.html");
 
     if let Ok(json) = serde_json::to_string_pretty(report) {
         let _ = fs::write(&json_path, json);
@@ -1584,7 +1620,7 @@ pub fn write_simulation_reports(report: &SimulationReport) -> PathBuf {
     html.push_str("</table></body></html>");
     let _ = fs::write(&html_path, html);
 
-    dir
+    out_dir.to_path_buf()
 }
 
 #[cfg(test)]
@@ -1757,16 +1793,19 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "full evaluation: Day1/Day7/Day30, all personas x algorithms, 2 seeds; run explicitly, preferably --release"]
     fn simulation_full_evaluation_suite() {
         let rt = tokio::runtime::Runtime::new().unwrap();
         let report = rt.block_on(run_full_simulation_suite());
-        let out_dir = write_simulation_reports(&report);
+        let full_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join("evaluation_reports");
 
         assert!(!report.baseline_summaries.is_empty());
         assert!(!report.detailed_rows.is_empty());
-        assert!(out_dir.join("simulation_report.json").exists());
-        assert!(out_dir.join("simulation_report.csv").exists());
-        assert!(out_dir.join("simulation_report.html").exists());
+        assert!(full_dir.join("simulation_report.json").exists());
+        assert!(full_dir.join("simulation_report.csv").exists());
+        assert!(full_dir.join("simulation_report.html").exists());
 
         assert!(report.robustness.api_error_graceful);
         assert!(report.robustness.missing_genre_safe);
@@ -1809,7 +1848,64 @@ mod tests {
         }
         println!("=== ROBUSTNESS ===");
         println!("{:?}", report.robustness);
-        println!("Reports written to: {}", out_dir.display());
+        println!("Reports written to: {}", full_dir.display());
+    }
+
+    #[test]
+    fn simulation_quick_evaluation() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let report = rt.block_on(run_quick_evaluation_suite());
+        let quick_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join("evaluation_reports_quick");
+
+        assert!(!report.baseline_summaries.is_empty());
+        assert!(!report.detailed_rows.is_empty());
+        assert!(quick_dir.join("simulation_report.json").exists());
+        assert!(quick_dir.join("simulation_report.csv").exists());
+        assert!(quick_dir.join("simulation_report.html").exists());
+
+        // Quick covers Day1 only: 10 personas x 7 algorithms = 70 detailed rows.
+        assert_eq!(report.detailed_rows.len(), 70);
+        assert!(report
+            .detailed_rows
+            .iter()
+            .all(|r| r.horizon == "1d"));
+        assert!(report
+            .baseline_summaries
+            .iter()
+            .all(|s| s.horizon == "1d"));
+
+        assert!(report.robustness.api_error_graceful);
+        assert!(report.robustness.missing_genre_safe);
+        assert!(report.robustness.unplayable_filtered);
+        assert!(report.robustness.rapid_toggle_consistent);
+        assert!(report.robustness.manual_queue_1000_preserved);
+        assert!(report.robustness.sqlite_restart_preserved);
+        assert!(report.robustness.volume_feedback_disabled_by_default);
+        assert!((report.robustness.volume_feedback_boost_signal - 0.2).abs() < 1e-6);
+        assert_eq!(report.robustness.volume_feedback_decrease_signal, 0.0);
+
+        println!("=== QUICK EVALUATION (Day1, 10 personas x 7 algorithms, seed 101) ===");
+        for s in &report.baseline_summaries {
+            println!(
+                "[{}] {:30} | accept={:.1}% skip={:.1}% genre={:.1}% tr_rep={:.1}% ar_rep={:.1}% consec={:.1}% uniq_ar={:.1} new_ar={:.1}% intent={:.1}% forced={:.1}% step={:.1}us",
+                s.horizon,
+                s.algorithm,
+                s.acceptance_rate * 100.0,
+                s.skip_rate * 100.0,
+                s.genre_relevance * 100.0,
+                s.track_repeat_rate * 100.0,
+                s.artist_repeat_rate * 100.0,
+                s.consecutive_same_artist_rate * 100.0,
+                s.unique_artists,
+                s.new_artist_rate * 100.0,
+                s.intentional_exploration_rate * 100.0,
+                s.forced_discovery_rate * 100.0,
+                s.avg_step_us,
+            );
+        }
+        println!("Reports written to: {}", quick_dir.display());
     }
 
     #[test]
