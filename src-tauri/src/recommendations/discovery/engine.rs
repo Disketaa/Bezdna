@@ -69,6 +69,7 @@ impl QuotaBucket {
     }
 }
 
+#[derive(Clone)]
 pub struct DiscoveryEngine {
     config: DiscoveryConfig,
     graph: DiscoveryArtistGraph,

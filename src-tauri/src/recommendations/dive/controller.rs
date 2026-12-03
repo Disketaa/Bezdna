@@ -273,6 +273,7 @@ struct DiveInner {
     cache_hit_rate: Option<f64>,
     last_refill_latency_ms: Option<u64>,
     last_refill_at: Option<i64>,
+    last_refill_attempt_at: Option<i64>,
     last_refill_yield: usize,
     shown_keys: HashSet<String>,
     trace_session_id: SessionId,
@@ -298,6 +299,19 @@ pub struct DiveController {
     genre_enricher: Arc<std::sync::RwLock<GenreEnricher>>,
     radio_queue: Arc<std::sync::RwLock<Option<crate::queue::RadioQueue>>>,
     trace: Arc<Mutex<crate::recommendations::trace::RecommendationTrace>>,
+    refill_gate: Arc<tokio::sync::Mutex<()>>,
+    append_gate: Arc<tokio::sync::Mutex<()>>,
+}
+
+fn track_matches_exclusions(
+    track: &crate::recommendations::models::TrackIdentity,
+    keys: &HashSet<String>,
+) -> bool {
+    keys.contains(&track.canonical_key)
+        || track.external_refs.iter().any(|reference| {
+            let id = crate::recommendations::models::external_track_id(&reference.external_id);
+            keys.contains(&format!("provider:{}:{id}", reference.provider))
+        })
 }
 
 impl DiveController {
@@ -373,6 +387,7 @@ impl DiveController {
                 cache_hit_rate: None,
                 last_refill_latency_ms: None,
                 last_refill_at: None,
+                last_refill_attempt_at: None,
                 last_refill_yield: 0,
                 shown_keys: HashSet::new(),
                 trace_session_id: SessionId::new(),
@@ -393,6 +408,8 @@ impl DiveController {
             trace: Arc::new(Mutex::new(
                 crate::recommendations::trace::RecommendationTrace::default(),
             )),
+            refill_gate: Arc::new(tokio::sync::Mutex::new(())),
+            append_gate: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 
@@ -597,6 +614,7 @@ impl DiveController {
         g.lifecycle.cancel_active();
         g.pool.items.clear();
         g.last_refill_at = None;
+        g.last_refill_attempt_at = None;
         g.last_refill_yield = 0;
         let before = g.queue.items.clone();
         // Drop every Dive-sourced entry so candidates from a previous anchor
@@ -799,6 +817,30 @@ impl DiveController {
         _seed_genre: Option<String>,
         now: i64,
     ) {
+        self.refill_with_policy(now, false).await;
+    }
+
+    pub(crate) fn append_gate(&self) -> &tokio::sync::Mutex<()> {
+        &self.append_gate
+    }
+
+    pub(crate) async fn refill_after_unsuccessful_append(&self, now: i64) {
+        self.refill_with_policy(now, true).await;
+    }
+
+    async fn refill_with_policy(&self, now: i64, force: bool) {
+        let _refill = if force {
+            match self.refill_gate.try_lock() {
+                Ok(guard) => guard,
+                Err(_) => {
+                    // Another refill is already responsible for replenishment.
+                    let _pending = self.refill_gate.lock().await;
+                    return;
+                }
+            }
+        } else {
+            self.refill_gate.lock().await
+        };
         let should_refill = {
             let mut g = self.inner.lock().expect("wave lock");
             if matches!(g.state, DiveState::Disabled) {
@@ -811,14 +853,15 @@ impl DiveController {
             } else {
                 g.config.refill_threshold
             };
-            if !needs_pool_refill(&g.state, g.pool.items.len(), effective_threshold) {
+            if !force && !needs_pool_refill(&g.state, g.pool.items.len(), effective_threshold) {
                 return;
             }
-            if let Some(last_ts) = g.last_refill_at {
+            if let Some(last_ts) = g.last_refill_attempt_at.max(g.last_refill_at) {
                 if now.saturating_sub(last_ts) < g.config.min_refill_cooldown_secs {
                     return;
                 }
             }
+            g.last_refill_attempt_at = Some(now);
             let (gen_id, cancel) = g.lifecycle.begin_generation();
             g.trace_generation = Some(GenerationId::new());
             g.trace_ordinals.clear();
@@ -1224,18 +1267,31 @@ impl DiveController {
         snap: &crate::recommendations::intelligence::persistence::UserTasteSnapshot,
         now: i64,
     ) {
+        self.refresh_buffer_for_exclusions_locked(g, snap, now, None);
+    }
+
+    fn refresh_buffer_for_exclusions_locked(
+        &self,
+        g: &mut DiveInner,
+        snap: &crate::recommendations::intelligence::persistence::UserTasteSnapshot,
+        now: i64,
+        excluded_keys: Option<&HashSet<String>>,
+    ) {
         if matches!(g.state, DiveState::Disabled) || g.pool.items.is_empty() {
             return;
         }
         if g.queue.current_index.is_none() && !g.queue.items.is_empty() {
             g.queue.current_index = Some(0);
         }
-        let needed = g
-            .config
-            .buffer_size
-            .clamp(3, 5)
-            .saturating_sub(g.queue.future_dive_count())
-            + usize::from(g.queue.items.is_empty());
+        let needed = if excluded_keys.is_some() {
+            1
+        } else {
+            g.config
+                .buffer_size
+                .clamp(3, 5)
+                .saturating_sub(g.queue.future_dive_count())
+                + usize::from(g.queue.items.is_empty())
+        };
         if needed == 0 {
             return;
         }
@@ -1253,6 +1309,11 @@ impl DiveController {
                 .entry(format!("{:?}", candidate.primary_origin.source_kind))
                 .or_insert(0) += 1;
             let key = &candidate.track.canonical_key;
+            if excluded_keys.is_some_and(|keys| track_matches_exclusions(&candidate.track, keys))
+                || g.queue.contains_track(&candidate.track)
+            {
+                return false;
+            }
             if g.queue.contains_scheduled_recording(&candidate.track) {
                 self.trace_exclusion(g, key, trace::ExclusionReason::Other);
                 return false;
@@ -1476,14 +1537,21 @@ impl DiveController {
         }
         let eligible_count = dres.diagnostics.eligible_count;
         let needs_replenishment = dres.diagnostics.needs_candidate_replenishment;
-        let chosen_keys: HashSet<String> = dres
-            .decisions
-            .iter()
-            .map(|d| d.item.item.candidate.track.canonical_key.clone())
-            .collect();
         let before_len = g.queue.items.len();
-        g.queue
-            .fill_dive_buffer(dres.decisions, g.config.buffer_size);
+        if excluded_keys.is_some() {
+            let cap = g.queue.future_dive_count().saturating_add(1);
+            g.queue.fill_dive_buffer_with_limit(dres.decisions, cap);
+        } else {
+            g.queue
+                .fill_dive_buffer(dres.decisions, g.config.buffer_size);
+        }
+        let chosen_keys: HashSet<String> = g
+            .queue
+            .items
+            .iter()
+            .skip(before_len)
+            .map(|entry| entry.track.canonical_key.clone())
+            .collect();
         for (index, entry) in g.queue.items.iter().enumerate().skip(before_len) {
             tracing::info!(target: "dive", "[BUFFER_INSERTED] {} — {} | index: {} | anchor_revision: {}",
                 safe_log_text(entry.track.primary_artist_name()), safe_log_text(&entry.track.title), index, g.anchor_revision);
@@ -2147,80 +2215,56 @@ impl DiveController {
         now: i64,
         excluded_keys: &std::collections::HashSet<String>,
     ) -> Option<crate::sources::Track> {
+        self.commit_buffered_track_excluding(now, excluded_keys, &mut |_| Ok::<_, ()>(()))
+            .ok()
+            .flatten()
+    }
+
+    pub fn commit_buffered_track_excluding<E>(
+        &self,
+        now: i64,
+        excluded_keys: &std::collections::HashSet<String>,
+        commit: &mut dyn FnMut(crate::sources::Track) -> Result<(), E>,
+    ) -> Result<Option<crate::sources::Track>, E> {
         let snap = self.intelligence.lock().expect("intel lock").snapshot();
         let mut g = self.inner.lock().expect("wave lock");
         if matches!(g.state, DiveState::Disabled) {
-            return None;
+            return Ok(None);
         }
         let is_excluded = |track: &crate::recommendations::models::TrackIdentity| {
-            excluded_keys.contains(&track.canonical_key)
-                || track.external_refs.iter().any(|reference| {
-                    let id =
-                        crate::recommendations::models::external_track_id(&reference.external_id);
-                    excluded_keys.contains(&format!("provider:{}:{id}", reference.provider))
-                })
+            track_matches_exclusions(track, excluded_keys)
+        };
+        let find_candidate = |g: &DiveInner| {
+            g.queue
+                .items
+                .iter()
+                .position(|item| item.origin == QueueItemOrigin::Dive && !is_excluded(&item.track))
+        };
+        // A temporary overflow slot preserves excluded entries and is rolled back on failure.
+        let backup = if find_candidate(&g).is_none() {
+            let backup = (
+                g.queue.clone(),
+                g.pool.clone(),
+                g.discovery.clone(),
+                g.state.clone(),
+                g.buffer_starvation_count,
+            );
+            self.refresh_buffer_for_exclusions_locked(&mut g, &snap, now, Some(excluded_keys));
+            Some(backup)
+        } else {
+            None
         };
         let current_entry = g.queue.current_track().map(|entry| entry.entry_id.clone());
-        let removed: Vec<_> = g
-            .queue
-            .items
-            .iter()
-            .enumerate()
-            .filter(|(_, item)| item.origin == QueueItemOrigin::Dive && is_excluded(&item.track))
-            .map(|(i, item)| (i, item.track.canonical_key.clone()))
-            .collect();
-        let mut queue_len = g.queue.items.len();
-        for (index, key) in removed.iter().rev() {
-            self.trace_exclusion(&g, key, trace::ExclusionReason::Filtered);
-            self.trace_queue(
-                &g,
-                trace::QueueOperation::Remove,
-                g.trace_ordinals.get(key).copied(),
-                Some(*index),
-                None,
-                queue_len,
-                queue_len - 1,
-            );
-            queue_len -= 1;
-        }
-        for item in &g.pool.items {
-            if is_excluded(&item.track) {
-                self.trace_exclusion(
-                    &g,
-                    &item.track.canonical_key,
-                    trace::ExclusionReason::Filtered,
-                );
+        let Some(index) = find_candidate(&g) else {
+            if let Some((queue, pool, _, _, _)) = backup {
+                g.queue = queue;
+                g.pool = pool;
             }
-        }
-        g.queue
-            .items
-            .retain(|item| item.origin != QueueItemOrigin::Dive || !is_excluded(&item.track));
-        g.queue.current_index = current_entry
-            .as_ref()
-            .and_then(|id| g.queue.items.iter().position(|entry| &entry.entry_id == id));
-        g.pool.items.retain(|item| !is_excluded(&item.track));
-        let index = g
-            .queue
-            .items
-            .iter()
-            .position(|item| item.origin == QueueItemOrigin::Dive)?;
-        let entry = g.queue.items.remove(index);
-        self.trace_queue(
-            &g,
-            trace::QueueOperation::Remove,
-            g.trace_ordinals.get(&entry.track.canonical_key).copied(),
-            Some(index),
-            None,
-            g.queue.items.len() + 1,
-            g.queue.items.len(),
-        );
-        g.queue.current_index = current_entry
-            .as_ref()
-            .and_then(|id| g.queue.items.iter().position(|entry| &entry.entry_id == id));
-        self.refresh_buffer_locked(&mut g, &snap, now);
-        let identity = entry.track;
+            return Ok(None);
+        };
+        let identity = &g.queue.items[index].track;
         let external = identity.external_refs.first();
-        Some(crate::sources::Track {
+        let track = crate::sources::Track {
             id: external
                 .map(|r| r.external_id.clone())
                 .unwrap_or_else(|| identity.id.0.clone()),
@@ -2259,7 +2303,36 @@ impl DiveController {
             genre_source_level: identity.genre_source_level,
             genre_confidence: identity.genre_confidence,
             recording_mbid: None,
-        })
+        };
+        if let Err(err) = commit(track.clone()) {
+            if let Some((queue, pool, discovery, state, starvation_count)) = backup {
+                g.queue = queue;
+                g.pool = pool;
+                g.discovery = discovery;
+                g.state = state;
+                g.buffer_starvation_count = starvation_count;
+            }
+            return Err(err);
+        }
+        let entry = g.queue.items.remove(index);
+        self.trace_queue(
+            &g,
+            trace::QueueOperation::Remove,
+            g.trace_ordinals.get(&entry.track.canonical_key).copied(),
+            Some(index),
+            None,
+            g.queue.items.len() + 1,
+            g.queue.items.len(),
+        );
+        if let Some((queue, _, _, _, _)) = backup {
+            g.queue = queue;
+        } else {
+            g.queue.current_index = current_entry
+                .as_ref()
+                .and_then(|id| g.queue.items.iter().position(|entry| &entry.entry_id == id));
+        }
+        self.refresh_buffer_locked(&mut g, &snap, now);
+        Ok(Some(track))
     }
 
     pub fn previous_track(&self) -> Option<QueueEntry> {
@@ -2400,6 +2473,447 @@ mod tests {
             crate::recommendations::config::RecommendationEngineConfig::default(),
         )));
         DiveController::new(db, intelligence, None)
+    }
+
+    #[test]
+    fn dive_append_retains_candidate_on_failure_and_skips_excluded() {
+        let dive = controller();
+        let excluded = identity("test:excluded", "Artist", "Excluded", &[]);
+        let candidate = identity("test:candidate", "Artist", "Candidate", &[]);
+        {
+            let mut g = dive.inner.lock().unwrap();
+            g.state = DiveState::Active;
+            for (id, track) in [
+                ("excluded", excluded.clone()),
+                ("candidate", candidate.clone()),
+            ] {
+                g.queue.items.push(QueueEntry {
+                    entry_id: id.into(),
+                    track,
+                    origin: QueueItemOrigin::Dive,
+                    pinned: false,
+                    stage: TrackLifecycleStage::Buffered,
+                    discovery: None,
+                });
+            }
+        }
+        let excluded_keys = std::collections::HashSet::from([excluded.canonical_key.clone()]);
+        assert_eq!(
+            dive.commit_buffered_track_excluding(1, &excluded_keys, &mut |_| Err("failed")),
+            Err("failed")
+        );
+        assert_eq!(dive.inner.lock().unwrap().queue.items.len(), 2);
+        let selected = dive
+            .commit_buffered_track_excluding(1, &excluded_keys, &mut |_| Ok::<_, ()>(()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(selected.title, "Candidate");
+        let g = dive.inner.lock().unwrap();
+        assert!(g
+            .queue
+            .items
+            .iter()
+            .any(|entry| entry.track.canonical_key == excluded.canonical_key));
+        assert!(!g
+            .queue
+            .items
+            .iter()
+            .any(|entry| entry.track.canonical_key == candidate.canonical_key));
+    }
+
+    #[test]
+    fn dive_append_sqlite_failure_keeps_candidate_for_retry() {
+        let dive = controller();
+        let queue = crate::queue::PlaybackQueue::with_db(dive.db.clone());
+        {
+            let mut g = dive.inner.lock().unwrap();
+            g.state = DiveState::Active;
+            g.queue.items.push(QueueEntry {
+                entry_id: "candidate".into(),
+                track: identity("test:candidate", "Artist", "Candidate", &[]),
+                origin: QueueItemOrigin::Dive,
+                pinned: false,
+                stage: TrackLifecycleStage::Buffered,
+                discovery: None,
+            });
+        }
+        dive.db.with_conn(|conn| {
+            conn.execute_batch("CREATE TRIGGER fail_queue_insert BEFORE INSERT ON app_settings WHEN NEW.key = 'playback_queue_state_v1' BEGIN SELECT RAISE(FAIL, 'test failure'); END;")?;
+            Ok(())
+        }).unwrap();
+        let append = || {
+            queue.append_dive_with(None, true, |_, commit| {
+                Ok(dive
+                    .commit_buffered_track_excluding(1, &Default::default(), commit)?
+                    .is_some())
+            })
+        };
+        assert_eq!(
+            append(),
+            Err(crate::queue::PlaybackQueueError::PersistenceFailed)
+        );
+        assert!(queue.state().entries.is_empty());
+        assert_eq!(dive.inner.lock().unwrap().queue.items.len(), 1);
+        dive.db
+            .with_conn(|conn| {
+                conn.execute_batch("DROP TRIGGER fail_queue_insert")?;
+                Ok(())
+            })
+            .unwrap();
+        let committed = append().unwrap().unwrap();
+        assert_eq!(committed.entries[0].track.title, "Candidate");
+        assert_eq!(
+            crate::queue::PlaybackQueue::with_db(dive.db.clone()).state(),
+            committed
+        );
+        assert!(dive.inner.lock().unwrap().queue.items.is_empty());
+    }
+
+    #[test]
+    fn dive_append_disabled_does_not_refill_or_commit() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let dive = controller();
+            {
+                let mut g = dive.inner.lock().unwrap();
+                g.state = DiveState::Active;
+                g.queue.items.push(QueueEntry {
+                    entry_id: "candidate".into(),
+                    track: identity("test:candidate", "Artist", "Candidate", &[]),
+                    origin: QueueItemOrigin::Dive,
+                    pinned: false,
+                    stage: TrackLifecycleStage::Buffered,
+                    discovery: None,
+                });
+            }
+            dive.disable();
+            let generation = dive.inner.lock().unwrap().lifecycle.current_generation();
+            dive.refill_if_needed(None, None, 1).await;
+            assert_eq!(
+                dive.inner.lock().unwrap().lifecycle.current_generation(),
+                generation
+            );
+            let queue = crate::queue::PlaybackQueue::new();
+            let result = queue
+                .append_dive_with(None, true, |_, commit| {
+                    Ok(dive
+                        .commit_buffered_track_excluding(1, &Default::default(), commit)?
+                        .is_some())
+                })
+                .unwrap();
+            assert!(result.is_none());
+            assert!(queue.state().entries.is_empty());
+            assert!(matches!(dive.get_state(), DiveState::Disabled));
+        });
+    }
+
+    fn full_excluded_dive_buffer() -> (DiveController, crate::queue::PlaybackQueue, HashSet<String>)
+    {
+        let dive = controller();
+        let queue = crate::queue::PlaybackQueue::with_db(dive.db.clone());
+        let mut excluded = std::collections::HashSet::new();
+        let mut entries = Vec::new();
+        {
+            let mut g = dive.inner.lock().unwrap();
+            g.state = DiveState::Active;
+            g.config.buffer_size = 3;
+            for i in 0..4 {
+                let track = identity(&format!("test:{i}"), "Artist", &format!("Track {i}"), &[]);
+                excluded.insert(track.canonical_key.clone());
+                entries.push(crate::queue::PlaybackEntry {
+                    id: format!("playback-{i}"),
+                    origin: crate::queue::QueueOrigin::Manual,
+                    track: self::track(&format!("test:{i}"), "Artist", &format!("Track {i}"), &[]),
+                });
+                g.queue.items.push(QueueEntry {
+                    entry_id: format!("entry-{i}"),
+                    track,
+                    origin: QueueItemOrigin::Dive,
+                    pinned: false,
+                    stage: TrackLifecycleStage::Buffered,
+                    discovery: None,
+                });
+            }
+            g.queue.current_index = Some(0);
+            let blocked = candidate("test:blocked", "Blocked", &["rock"]);
+            excluded.insert("provider:test:test:blocked".into());
+            g.pool.items.push(blocked);
+            g.pool
+                .items
+                .push(candidate("test:available", "Available", &["rock"]));
+        }
+        entries.push(crate::queue::PlaybackEntry {
+            id: "current".into(),
+            origin: crate::queue::QueueOrigin::Manual,
+            track: track("test:blocked", "Candidate Artist", "Blocked", &["rock"]),
+        });
+        queue
+            .replace(
+                0,
+                crate::queue::PlaybackReplacement {
+                    current_index: Some(entries.len() - 1),
+                    entries,
+                    exclusions: vec![],
+                },
+            )
+            .unwrap();
+        (dive, queue, excluded)
+    }
+
+    #[test]
+    fn dive_append_full_excluded_buffer_selects_eligible_pool_candidate() {
+        let (dive, queue, excluded) = full_excluded_dive_buffer();
+        let state = queue
+            .append_dive_with(Some("current"), false, |_, commit| {
+                Ok(dive
+                    .commit_buffered_track_excluding(1_760_000_000, &excluded, commit)?
+                    .is_some())
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!(state.entries.last().unwrap().track.title, "Available");
+        let g = dive.inner.lock().unwrap();
+        assert_eq!(g.queue.items.len(), 4);
+        assert_eq!(g.pool.items.len(), 1);
+        assert_eq!(g.pool.items[0].track.title, "Blocked");
+        assert_eq!(g.queue.current_index, Some(0));
+    }
+
+    #[test]
+    fn dive_append_full_excluded_buffer_persistence_failure_preserves_pool_and_buffer() {
+        let (dive, queue, excluded) = full_excluded_dive_buffer();
+        let before = {
+            let mut g = dive.inner.lock().unwrap();
+            (
+                g.state.clone(),
+                g.buffer_starvation_count,
+                serde_json::to_value(g.discovery.exploration()).unwrap(),
+                serde_json::to_value(g.discovery.graph_mut()).unwrap(),
+            )
+        };
+        dive.db.with_conn(|conn| {
+            conn.execute_batch("CREATE TRIGGER fail_queue_insert BEFORE INSERT ON app_settings WHEN NEW.key = 'playback_queue_state_v1' BEGIN SELECT RAISE(FAIL, 'test failure'); END;")?;
+            Ok(())
+        }).unwrap();
+        let append = || {
+            queue.append_dive_with(Some("current"), false, |_, commit| {
+                Ok(dive
+                    .commit_buffered_track_excluding(1_760_000_000, &excluded, commit)?
+                    .is_some())
+            })
+        };
+        assert_eq!(
+            append(),
+            Err(crate::queue::PlaybackQueueError::PersistenceFailed)
+        );
+        assert_eq!(queue.state().entries.len(), 5);
+        {
+            let mut g = dive.inner.lock().unwrap();
+            assert_eq!(g.queue.items.len(), 4);
+            assert_eq!(g.pool.items.len(), 2);
+            assert!(g
+                .pool
+                .items
+                .iter()
+                .any(|item| item.track.title == "Available"));
+            assert_eq!(g.queue.current_index, Some(0));
+            assert_eq!(g.state, before.0);
+            assert_eq!(g.buffer_starvation_count, before.1);
+            assert_eq!(
+                serde_json::to_value(g.discovery.exploration()).unwrap(),
+                before.2
+            );
+            assert_eq!(
+                serde_json::to_value(g.discovery.graph_mut()).unwrap(),
+                before.3
+            );
+        }
+        dive.db
+            .with_conn(|conn| {
+                conn.execute_batch("DROP TRIGGER fail_queue_insert")?;
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            append()
+                .unwrap()
+                .unwrap()
+                .entries
+                .last()
+                .unwrap()
+                .track
+                .title,
+            "Available"
+        );
+    }
+
+    #[test]
+    fn dive_append_forced_refill_ignores_total_pool_size_and_throttles_failures() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let dive = controller();
+            {
+                let mut g = dive.inner.lock().unwrap();
+                g.state = DiveState::Active;
+                g.pool.items = (0..20)
+                    .map(|i| candidate(&format!("test:{i}"), &format!("Track {i}"), &[]))
+                    .collect();
+            }
+            dive.refill_if_needed(None, None, 100).await;
+            assert_eq!(dive.inner.lock().unwrap().lifecycle.current_generation(), 0);
+            dive.refill_after_unsuccessful_append(100).await;
+            let g = dive.inner.lock().unwrap();
+            assert_eq!(g.lifecycle.current_generation(), 1);
+            assert_eq!(g.pool.items.len(), 20);
+            drop(g);
+            dive.refill_after_unsuccessful_append(101).await;
+            assert_eq!(dive.inner.lock().unwrap().lifecycle.current_generation(), 1);
+        });
+    }
+
+    #[test]
+    fn dive_append_refills_when_large_pool_is_excluded() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let (dive, queue, _) = full_excluded_dive_buffer();
+            {
+                let mut g = dive.inner.lock().unwrap();
+                let blocked = g.pool.items[0].clone();
+                g.pool.items = vec![blocked; 20];
+            }
+            let called = std::cell::Cell::new(0);
+            let result = crate::commands::append_dive_with_refill(
+                &queue,
+                &dive,
+                Some("current"),
+                false,
+                || async {
+                    called.set(called.get() + 1);
+                    dive.inner.lock().unwrap().pool.items.push(candidate(
+                        "test:fresh",
+                        "Fresh",
+                        &["rock"],
+                    ));
+                },
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            assert_eq!(called.get(), 1);
+            assert_eq!(result.entries.last().unwrap().track.title, "Fresh");
+            let g = dive.inner.lock().unwrap();
+            assert_eq!(g.queue.items.len(), 4);
+            assert_eq!(g.pool.items.len(), 20);
+        });
+    }
+
+    #[test]
+    fn dive_append_uses_available_candidate_without_refill() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let (dive, queue, _) = full_excluded_dive_buffer();
+            let result = crate::commands::append_dive_with_refill(
+                &queue,
+                &dive,
+                Some("current"),
+                false,
+                || async { panic!("available candidate must not trigger refill") },
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            assert_eq!(result.entries.last().unwrap().track.title, "Available");
+        });
+    }
+
+    #[test]
+    fn dive_append_concurrent_calls_wait_for_one_refill() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let dive = controller();
+            dive.inner.lock().unwrap().state = DiveState::Active;
+            let queue = crate::queue::PlaybackQueue::new();
+            let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+            let (finish_tx, finish_rx) = tokio::sync::oneshot::channel();
+            let first_dive = dive.clone();
+            let first_queue = queue.clone();
+            let first = tokio::spawn(async move {
+                crate::commands::append_dive_with_refill(
+                    &first_queue,
+                    &first_dive,
+                    None,
+                    true,
+                    || async {
+                        started_tx.send(()).unwrap();
+                        finish_rx.await.unwrap();
+                        first_dive
+                            .inner
+                            .lock()
+                            .unwrap()
+                            .queue
+                            .items
+                            .push(QueueEntry {
+                                entry_id: "generated".into(),
+                                track: identity("test:generated", "Artist", "Generated", &[]),
+                                origin: QueueItemOrigin::Dive,
+                                pinned: false,
+                                stage: TrackLifecycleStage::Buffered,
+                                discovery: None,
+                            });
+                    },
+                )
+                .await
+            });
+            started_rx.await.unwrap();
+            let second_dive = dive.clone();
+            let second_queue = queue.clone();
+            let (second_tx, second_rx) = tokio::sync::oneshot::channel();
+            let second = tokio::spawn(async move {
+                second_tx.send(()).unwrap();
+                crate::commands::append_dive_with_refill(
+                    &second_queue,
+                    &second_dive,
+                    None,
+                    true,
+                    || async {
+                        panic!("second refill must not start");
+                    },
+                )
+                .await
+            });
+            second_rx.await.unwrap();
+            finish_tx.send(()).unwrap();
+            assert_eq!(
+                first.await.unwrap().unwrap().unwrap().entries[0]
+                    .track
+                    .title,
+                "Generated"
+            );
+            assert_eq!(
+                second.await.unwrap(),
+                Err(crate::queue::PlaybackQueueError::StaleCurrent)
+            );
+            assert_eq!(queue.state().entries.len(), 1);
+        });
+    }
+
+    #[test]
+    fn dive_append_joins_ongoing_refill_without_starting_another() {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let dive = controller();
+                dive.inner.lock().unwrap().state = DiveState::Active;
+                let guard = dive.refill_gate.lock().await;
+                let cloned = dive.clone();
+                let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+                let waiter = tokio::spawn(async move {
+                    started_tx.send(()).unwrap();
+                    cloned.refill_after_unsuccessful_append(100).await;
+                });
+                started_rx.await.unwrap();
+                assert!(!waiter.is_finished());
+                drop(guard);
+                waiter.await.unwrap();
+                assert_eq!(dive.inner.lock().unwrap().lifecycle.current_generation(), 0);
+            });
     }
 
     #[test]

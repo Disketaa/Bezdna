@@ -112,7 +112,7 @@ impl UnifiedQueue {
             .count()
     }
 
-    fn contains_track(&self, track: &TrackIdentity) -> bool {
+    pub(crate) fn contains_track(&self, track: &TrackIdentity) -> bool {
         self.items.iter().any(|entry| {
             entry.track.canonical_key == track.canonical_key
                 || entry.track.external_refs.iter().any(|existing| {
@@ -146,7 +146,14 @@ impl UnifiedQueue {
     /// Appends Dive buffer items up to `target_buffer` without touching Manual/Playlist/Album
     /// items or the currently playing track.
     pub fn fill_dive_buffer(&mut self, decisions: Vec<DiscoveryDecision>, target_buffer: usize) {
-        let cap = target_buffer.clamp(3, 5);
+        self.fill_dive_buffer_with_limit(decisions, target_buffer.clamp(3, 5));
+    }
+
+    pub(crate) fn fill_dive_buffer_with_limit(
+        &mut self,
+        decisions: Vec<DiscoveryDecision>,
+        cap: usize,
+    ) {
         if self.current_index.is_none() && !self.items.is_empty() {
             self.current_index = Some(0);
         }

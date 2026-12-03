@@ -1013,6 +1013,87 @@ pub async fn dive_take_track(
 }
 
 #[tauri::command]
+pub async fn dive_append_to_playback_queue(
+    state: State<'_, AppState>,
+    current_entry_id: Option<String>,
+    select_new: bool,
+) -> Result<Option<crate::queue::PlaybackState>, crate::queue::PlaybackQueueError> {
+    let dive = state.recommendations.dive();
+    append_dive_with_refill(
+        &state.playback_queue,
+        dive,
+        current_entry_id.as_deref(),
+        select_new,
+        || dive.refill_after_unsuccessful_append(crate::db::now_epoch()),
+    )
+    .await
+}
+
+pub(crate) async fn append_dive_with_refill<F, Fut>(
+    queue: &crate::queue::PlaybackQueue,
+    dive: &crate::recommendations::dive::DiveController,
+    current_entry_id: Option<&str>,
+    select_new: bool,
+    refill: F,
+) -> Result<Option<crate::queue::PlaybackState>, crate::queue::PlaybackQueueError>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = ()>,
+{
+    let _append = dive.append_gate().lock().await;
+    let attempt = || {
+        queue.append_dive_with(current_entry_id, select_new, |tracks, commit| {
+            let excluded = tracks
+                .iter()
+                .flat_map(|track| {
+                    let provider = crate::recommendations::models::provider_for_track_id(&track.id);
+                    let id = crate::recommendations::models::external_track_id(&track.id);
+                    [
+                        crate::recommendations::models::TrackIdentity::from_source_track(
+                            track, provider,
+                        )
+                        .canonical_key,
+                        format!("provider:{provider}:{id}"),
+                    ]
+                })
+                .collect();
+            Ok(dive
+                .commit_buffered_track_excluding(crate::db::now_epoch(), &excluded, commit)?
+                .is_some())
+        })
+    };
+    let mut result = attempt()?;
+    if result.is_none() {
+        refill_for_current(queue, current_entry_id, refill).await?;
+        result = attempt()?;
+    }
+    if let Some(after) = &result {
+        if let Some(entry) = after.entries.last() {
+            if let Err(err) =
+                dive.record_buffered_track(&entry.track, &entry.id, crate::db::now_epoch())
+            {
+                tracing::warn!(%err, "failed to record Dive queue exposure");
+            }
+        }
+    }
+    Ok(result)
+}
+
+async fn refill_for_current<F, Fut>(
+    queue: &crate::queue::PlaybackQueue,
+    current_entry_id: Option<&str>,
+    refill: F,
+) -> Result<(), crate::queue::PlaybackQueueError>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = ()>,
+{
+    queue.validate_dive_current(current_entry_id)?;
+    refill().await;
+    Ok(())
+}
+
+#[tauri::command]
 pub fn dive_record_buffered(
     state: State<'_, AppState>,
     track: crate::sources::Track,
@@ -1081,6 +1162,63 @@ pub fn dive_update_config(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dive_append_preflight_rejects_stale_before_refill_and_rechecks_afterwards() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            use crate::queue::{
+                PlaybackEntry, PlaybackQueue, PlaybackQueueError, PlaybackReplacement, QueueOrigin,
+            };
+            let queue = PlaybackQueue::new();
+            let track = serde_json::from_value(
+                serde_json::json!({"id":"a", "title":"A", "artist":"A", "duration_ms":1000}),
+            )
+            .unwrap();
+            let entry = PlaybackEntry {
+                id: "current".into(),
+                origin: QueueOrigin::Manual,
+                track,
+            };
+            queue
+                .replace(
+                    0,
+                    PlaybackReplacement {
+                        entries: vec![entry.clone()],
+                        current_index: Some(0),
+                        exclusions: vec![],
+                    },
+                )
+                .unwrap();
+            let called = std::cell::Cell::new(false);
+            let result =
+                refill_for_current(&queue, Some("stale"), || async { called.set(true) }).await;
+            assert_eq!(result, Err(PlaybackQueueError::StaleCurrent));
+            assert!(!called.get());
+            refill_for_current(&queue, Some("current"), || async {
+                called.set(true);
+                let mut next = entry.clone();
+                next.id = "new".into();
+                queue
+                    .replace(
+                        1,
+                        PlaybackReplacement {
+                            entries: vec![entry, next],
+                            current_index: Some(1),
+                            exclusions: vec![],
+                        },
+                    )
+                    .unwrap();
+            })
+            .await
+            .unwrap();
+            assert!(called.get());
+            assert_eq!(
+                queue.append_dive_with(Some("current"), false, |_, _| panic!("stale commit")),
+                Err(PlaybackQueueError::StaleCurrent)
+            );
+            assert_eq!(queue.state().entries.len(), 2);
+        });
+    }
 
     #[test]
     fn genre_enrichment_response_includes_dive_apply_status() {

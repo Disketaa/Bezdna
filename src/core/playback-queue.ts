@@ -23,15 +23,56 @@ export interface PlaybackQueueTransport {
 
 export type QueueIntent = (state: PlaybackState) => PlaybackReplacement | null;
 
-export function tracksToExcludeFromDive(
-  queue: readonly Track[],
-  currentTrack?: Track | null,
-): Track[] {
-  const tracks = [...queue];
-  if (currentTrack && !tracks.some((track) => track.id === currentTrack.id)) {
-    tracks.push(currentTrack);
+export function canPrepareDive(state: PlaybackState, confirmedEntryId: string | null): boolean {
+  if (state.entries.length === 0) return true;
+  return state.current_index === state.entries.length - 1 &&
+    state.entries[state.current_index]?.id === confirmedEntryId;
+}
+
+export class DiveEmptyResult {
+  private entryId: string | null = null;
+  private playSeq = -1;
+
+  has(entryId: string | null, playSeq: number): boolean {
+    return entryId !== null && this.entryId === entryId && this.playSeq === playSeq;
   }
-  return tracks;
+
+  record(entryId: string | null, playSeq: number): void {
+    if (entryId !== null) {
+      this.entryId = entryId;
+      this.playSeq = playSeq;
+    }
+  }
+
+  clear(): void {
+    this.entryId = null;
+    this.playSeq = -1;
+  }
+}
+
+export class DivePendingRetry {
+  private requested = false;
+
+  request(): void { this.requested = true; }
+  take(): boolean {
+    const requested = this.requested;
+    this.requested = false;
+    return requested;
+  }
+}
+
+export class DiveCompensationError extends Error {
+  readonly state: PlaybackState | null;
+  readonly originalError: unknown;
+  readonly readError: unknown;
+
+  constructor(state: PlaybackState | null, originalError: unknown, readError?: unknown) {
+    super("Failed to restore the playback cursor after stale Dive selection");
+    this.name = "DiveCompensationError";
+    this.state = state;
+    this.originalError = originalError;
+    this.readError = readError;
+  }
 }
 
 export class QueueIntentUnavailable extends Error {
@@ -82,22 +123,6 @@ export function restoreInitialQueue(saved: PlaybackReplacement): QueueIntent {
       return null;
     }
     return { ...structuredClone(captured), exclusions: state.exclusions };
-  };
-}
-
-/** Select an occurrence and discard only future automatically generated entries. */
-export function selectAndDiscardFutureDive(id: string): QueueIntent {
-  return (state) => {
-    const index = findEntry(state, id);
-    const selected = currentId(state);
-    if (state.current_index !== null && index < state.current_index) {
-      return replacement(state, state.entries, id);
-    }
-    const entries = state.entries.filter(
-      (entry, i) => i <= index || entry.id === selected || entry.origin !== "dive",
-    );
-    if (entries.length === state.entries.length && selected === id) return null;
-    return replacement(state, entries, id);
   };
 }
 
@@ -206,43 +231,6 @@ export function shuffleUpcomingEntries(): QueueIntent {
   };
 }
 
-export function appendDiveEntry(
-  entry: PlaybackEntry,
-  options: { selectNew: boolean },
-): QueueIntent {
-  const captured = structuredClone(entry);
-  return (state) => {
-    const start = state.current_index !== null ? state.current_index + 1 : 0;
-    const hasUpcomingPlayable = state.entries
-      .slice(start)
-      .some((item) => item.track.playable !== false);
-    if (hasUpcomingPlayable) return null;
-    validateNewEntries(state.entries, [captured]);
-    const next = [...state.entries, structuredClone(captured)];
-    const selected = options.selectNew ? captured.id : currentId(state);
-    return replacement(state, next, selected);
-  };
-}
-
-/** Swap an already visible future Dive preload without leaving a loading gap. */
-export function replaceDiveEntry(
-  previousId: string,
-  entry: PlaybackEntry,
-  options: { selectNew: boolean },
-): QueueIntent {
-  const captured = structuredClone(entry);
-  return (state) => {
-    const index = state.entries.findIndex((item) => item.id === previousId);
-    if (index < 0 || state.current_index === null || index <= state.current_index ||
-        state.entries[index]?.origin !== "dive") return null;
-    validateNewEntries(state.entries.filter((item) => item.id !== previousId), [captured]);
-    const next = state.entries.slice();
-    next.splice(index, 1, structuredClone(captured));
-    const selected = options.selectNew ? captured.id : currentId(state);
-    return replacement(state, next, selected);
-  };
-}
-
 function isConflict(error: unknown): boolean {
   return (
     typeof error === "object" &&
@@ -276,6 +264,75 @@ export class PlaybackQueueExecutor {
 
   read(): Promise<PlaybackState> {
     return this.serialize(async () => structuredClone(await this.transport.get()));
+  }
+
+  appendDive(
+    currentEntryId: string | null,
+    canStart: () => boolean,
+    append: (currentEntryId: string | null, selectNew: boolean) => Promise<PlaybackState | null>,
+  ): Promise<{ before: PlaybackState; after: PlaybackState | null; invoked: boolean; error?: unknown }> {
+    return this.serialize(async () => {
+      const before = structuredClone(await this.transport.get());
+      if (!canStart() || !canPrepareDive(before, currentEntryId)) {
+        return { before, after: null, invoked: false };
+      }
+      try {
+        const after = await append(currentEntryId, false);
+        return { before, after: after && structuredClone(after), invoked: true };
+      } catch (error) {
+        const after = structuredClone(await this.transport.get());
+        return { before, after, invoked: true, error };
+      }
+    });
+  }
+
+  selectDive(
+    id: string,
+    previousId: string | null,
+    isCurrent: () => boolean,
+    onSelected: (state: PlaybackState) => void,
+  ): Promise<PlaybackState> {
+    return this.serialize(async () => {
+      let state = await this.transport.get();
+      if (!isCurrent() || currentId(state) !== previousId || !state.entries.some((entry) => entry.id === id)) {
+        return structuredClone(state);
+      }
+      const proposal = selectEntry(id)(state);
+      if (!proposal) return structuredClone(state);
+      try {
+        state = await this.transport.replace(state.revision, proposal);
+      } catch (error) {
+        try {
+          state = await this.transport.get();
+        } catch (readError) {
+          throw new DiveCompensationError(null, error, readError);
+        }
+        if (currentId(state) !== id) throw error;
+      }
+      if (isCurrent()) {
+        onSelected(structuredClone(state));
+        return structuredClone(state);
+      }
+      for (let conflicts = 0; currentId(state) === id; conflicts += 1) {
+        if (previousId !== null && !state.entries.some((entry) => entry.id === previousId)) {
+          throw new DiveCompensationError(structuredClone(state), new QueueIntentUnavailable());
+        }
+        try {
+          state = await this.transport.replace(state.revision, replacement(state, state.entries, previousId));
+          break;
+        } catch (error) {
+          try {
+            state = await this.transport.get();
+          } catch (readError) {
+            throw new DiveCompensationError(null, error, readError);
+          }
+          if (!isConflict(error) || conflicts >= this.maxConflicts) {
+            throw new DiveCompensationError(structuredClone(state), error);
+          }
+        }
+      }
+      return structuredClone(state);
+    });
   }
 
   execute(intent: QueueIntent): Promise<PlaybackState> {

@@ -55,6 +55,22 @@ pub struct PlaybackState {
     pub exclusions: Vec<String>,
 }
 
+impl PlaybackState {
+    fn validate_dive_current(&self, current_id: Option<&str>) -> Result<(), PlaybackQueueError> {
+        let valid = if self.entries.is_empty() {
+            self.current_index.is_none() && current_id.is_none()
+        } else {
+            self.current_index == Some(self.entries.len() - 1)
+                && self.entries.last().map(|entry| entry.id.as_str()) == current_id
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(PlaybackQueueError::StaleCurrent)
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PlaybackQueueError {
@@ -64,6 +80,7 @@ pub enum PlaybackQueueError {
     DuplicateEntryId { id: String },
     RevisionExhausted,
     PersistenceFailed,
+    StaleCurrent,
 }
 
 /// An independent store. It is not automatically synchronized with RadioQueue.
@@ -140,6 +157,63 @@ impl PlaybackQueue {
         self.inner.lock().expect("playback queue lock").clone()
     }
 
+    pub fn validate_dive_current(
+        &self,
+        current_id: Option<&str>,
+    ) -> Result<(), PlaybackQueueError> {
+        self.inner
+            .lock()
+            .expect("playback queue lock")
+            .validate_dive_current(current_id)
+    }
+
+    /// Runs selection and durable insertion while excluding concurrent queue mutations.
+    pub fn append_dive_with<F>(
+        &self,
+        current_id: Option<&str>,
+        select_new: bool,
+        select: F,
+    ) -> Result<Option<PlaybackState>, PlaybackQueueError>
+    where
+        F: FnOnce(
+            &[Track],
+            &mut dyn FnMut(Track) -> Result<(), PlaybackQueueError>,
+        ) -> Result<bool, PlaybackQueueError>,
+    {
+        let mut state = self.inner.lock().expect("playback queue lock");
+        state.validate_dive_current(current_id)?;
+        let tracks: Vec<_> = state
+            .entries
+            .iter()
+            .map(|entry| entry.track.clone())
+            .collect();
+        let mut committed = None;
+        let selected = select(&tracks, &mut |track| {
+            let revision = state
+                .revision
+                .checked_add(1)
+                .ok_or(PlaybackQueueError::RevisionExhausted)?;
+            let mut next = state.clone();
+            next.revision = revision;
+            next.entries
+                .push(PlaybackEntry::new(track, QueueOrigin::Dive));
+            if select_new {
+                next.current_index = Some(next.entries.len() - 1);
+            }
+            if let Some(db) = &self.db {
+                let json = serde_json::to_string(&next)
+                    .map_err(|_| PlaybackQueueError::PersistenceFailed)?;
+                db.set_setting(PLAYBACK_QUEUE_SETTING_KEY, &json)
+                    .map_err(|_| PlaybackQueueError::PersistenceFailed)?;
+            }
+            *state = next.clone();
+            committed = Some(next);
+            Ok(())
+        })?;
+        debug_assert_eq!(selected, committed.is_some());
+        Ok(committed)
+    }
+
     /// Commits the entire supplied state if its revision is current. IDs are
     /// supplied by the caller and are never inferred from Track IDs.
     pub fn replace(
@@ -211,6 +285,84 @@ mod tests {
             origin,
             track: track(track_id),
         }
+    }
+
+    #[test]
+    fn dive_append_guards_occurrence_and_concurrent_retries() {
+        let queue = PlaybackQueue::new();
+        queue
+            .replace(
+                0,
+                PlaybackReplacement {
+                    entries: vec![
+                        playback_entry("old", "same", QueueOrigin::Manual),
+                        playback_entry("current", "same", QueueOrigin::Manual),
+                    ],
+                    current_index: Some(1),
+                    exclusions: vec!["keep".into()],
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            queue.append_dive_with(Some("old"), false, |_, _| panic!("stale selection")),
+            Err(PlaybackQueueError::StaleCurrent)
+        );
+        let barrier = Arc::new(std::sync::Barrier::new(3));
+        let handles: Vec<_> = (0..2)
+            .map(|_| {
+                let queue = queue.clone();
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    queue.append_dive_with(Some("current"), false, |tracks, commit| {
+                        assert_eq!(tracks.len(), 2);
+                        commit(track("candidate"))?;
+                        Ok(true)
+                    })
+                })
+            })
+            .collect();
+        barrier.wait();
+        let results: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        assert_eq!(
+            results.iter().filter(|r| matches!(r, Ok(Some(_)))).count(),
+            1
+        );
+        assert_eq!(
+            results
+                .iter()
+                .filter(|r| matches!(r, Err(PlaybackQueueError::StaleCurrent)))
+                .count(),
+            1
+        );
+        let state = queue.state();
+        assert_eq!(state.entries.len(), 3);
+        assert_eq!(state.current_index, Some(1));
+        assert_eq!(state.exclusions, vec!["keep"]);
+    }
+
+    #[test]
+    fn dive_append_persists_and_failed_commit_does_not_change_queue() {
+        let db = Database::open_in_memory().unwrap();
+        let queue = PlaybackQueue::with_db(db.clone());
+        let result = queue.append_dive_with(None, true, |_, _| {
+            Err(PlaybackQueueError::PersistenceFailed)
+        });
+        assert_eq!(result, Err(PlaybackQueueError::PersistenceFailed));
+        assert_eq!(queue.state().revision, 0);
+        let state = queue
+            .append_dive_with(None, true, |_, commit| {
+                commit(track("candidate"))?;
+                Ok(true)
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!(state.current_index, Some(0));
+        assert_eq!(PlaybackQueue::with_db(db).state(), state);
+        assert_eq!(
+            queue.append_dive_with(None, true, |_, _| panic!("replay")),
+            Err(PlaybackQueueError::StaleCurrent)
+        );
     }
 
     #[test]

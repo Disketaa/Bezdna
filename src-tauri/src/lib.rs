@@ -295,6 +295,7 @@ pub fn run() {
             commands::dive_disable,
             commands::dive_get_state,
             commands::dive_take_track,
+            commands::dive_append_to_playback_queue,
             commands::dive_record_buffered,
             commands::playback_queue_get,
             commands::playback_queue_replace,

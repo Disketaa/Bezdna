@@ -15,19 +15,19 @@ import { t } from "./core/i18n";
 import { isHistoryNavigation, stepQueuedSkip } from "./core/queue-navigation";
 import {
   PlaybackQueueExecutor,
+  DiveEmptyResult,
+  DivePendingRetry,
+  DiveCompensationError,
   type PlaybackEntry,
   type PlaybackState,
-  appendDiveEntry,
   insertEntriesAfterCurrent,
   moveEntryBefore,
   removeEntry,
   replaceQueue,
-  replaceDiveEntry,
   restoreInitialQueue,
-  selectAndDiscardFutureDive,
+  canPrepareDive,
   selectEntry,
   shuffleUpcomingEntries,
-  tracksToExcludeFromDive,
 } from "./core/playback-queue";
 import { stepScroll } from "./core/scroll-fade";
 import { animatePageTransition } from "./core/page-transition";
@@ -197,6 +197,7 @@ if (app) {
     current_index: null,
     exclusions: [],
   };
+  let playbackQueueUncertain = false;
   let currentTrack: Track | null = saved?.track ?? null;
   let queue: Track[] = [];
   let queueIndex = -1;
@@ -218,6 +219,13 @@ if (app) {
     historyIds = indices.map((idx) => entryIdAt(idx)).filter((id): id is string => id !== null);
   };
   const applyConfirmedState = (state: PlaybackState): void => {
+    if (state.revision < playbackState.revision) return;
+    for (const entry of state.entries) {
+      if (entry.origin === "dive") {
+        entry.track.dive_generated = true;
+        entry.track.dive_entry_id = entry.id;
+      }
+    }
     const previous = {
       currentIndex: queueIndex,
       queueLength: queue.length,
@@ -262,7 +270,8 @@ if (app) {
   let diveTrackPending = false;
   let diveTrackAutoplay = false;
   let managedDivePreload: string | null = null;
-  let pendingDiveReplaceId: string | null = null;
+  const diveEmptyResult = new DiveEmptyResult();
+  const divePendingRetry = new DivePendingRetry();
   let diveSeedReady: Promise<boolean> = Promise.resolve(true);
   let currentPlaybackId: string | null = null;
   const playbackStarts = new Map<string, Promise<void>>();
@@ -897,7 +906,6 @@ if (app) {
     recordHistory = true,
     crossfadeMs?: number,
     initialPositionMs = 0,
-    discardFutureDive = false,
   ): Promise<void> => {
     const targetId = entryIdAt(index);
     diveDebug("playAtIndex:call", {
@@ -906,20 +914,19 @@ if (app) {
       recordHistory,
       crossfadeMs,
       initialPositionMs,
-      discardFutureDive,
       queueIndex,
       managedDivePreload,
       diveTrackPending,
     });
     if (!targetId) return;
     const navigationId = ++navigationSequence;
+    if (diveTrackPending) diveRequest += 1;
     isHistoryNavigation(playbackState.entries, pendingNavigationId ?? entryIdAt(queueIndex), targetId, forwardHistory);
     pendingNavigationId = targetId;
     const prevId = entryIdAt(queueIndex);
     try {
-      const confirmed = await queueExecutor.execute(
-        discardFutureDive ? selectAndDiscardFutureDive(targetId) : selectEntry(targetId),
-      );
+      const confirmed = await queueExecutor.execute(selectEntry(targetId));
+      if (navigationId !== navigationSequence) return;
       const confirmedIdx = indexForEntryIdInState(confirmed, targetId);
       if (confirmedIdx < 0) return;
       const track = confirmed.entries[confirmedIdx]?.track;
@@ -931,7 +938,6 @@ if (app) {
         title: track.title,
         managedDivePreload,
         wasManagedPreload: targetId === managedDivePreload,
-        pendingDiveReplaceId,
         entries: confirmed.entries.map((entry) => ({
           id: entry.id,
           origin: entry.origin,
@@ -942,14 +948,11 @@ if (app) {
         diveDebug("playAtIndex:consume-managed-preload", { targetId });
         managedDivePreload = null;
       }
-      if (targetId === pendingDiveReplaceId) {
-        diveDebug("playAtIndex:consume-pending-replacement", { targetId });
-        pendingDiveReplaceId = null;
-      }
       if (recordHistory && prevId && prevId !== targetId) {
         historyIds.push(prevId);
         if (historyIds.length > 100) historyIds.shift();
       }
+      playbackQueueUncertain = false;
       applyConfirmedState(confirmed);
       if (nextIndex(false) >= 0) {
         diveDebug("playAtIndex:future-exists-clear-loading", {
@@ -970,14 +973,13 @@ if (app) {
         }
       }
       playTrackItem(track, crossfadeMs, initialPositionMs);
-      queueMicrotask(() => {
-        diveDebug("playAtIndex:microtask-prepare-preload", { targetId, managedDivePreload });
-        prepareDiveTrack(false, true);
-      });
     } catch (error) {
       console.error("playAtIndex failed", error);
     } finally {
-      if (navigationId === navigationSequence) pendingNavigationId = null;
+      if (navigationId === navigationSequence) {
+        pendingNavigationId = null;
+        if (loggedPlaySeq === activePlaySeq && activePlaySeq !== 0) prepareDiveTrack(false, true);
+      }
     }
   };
 
@@ -995,18 +997,6 @@ if (app) {
     }
     if (wrap) {
       return playableIndices[0] ?? -1;
-    }
-    return -1;
-  };
-
-  // The entry waiting to be replaced is still visible as a future preload, so
-  // it must not block the Dive refill that is about to swap it in place.
-  const nextDiveBlockingIndex = (): number => {
-    const index = nextIndex(false);
-    if (index < 0) return -1;
-    if (!pendingDiveReplaceId || entryIdAt(index) !== pendingDiveReplaceId) return index;
-    for (let i = index + 1; i < queue.length; i += 1) {
-      if (queue[i]?.playable !== false) return i;
     }
     return -1;
   };
@@ -1037,10 +1027,10 @@ if (app) {
       managedDivePreload,
     });
     diveRequest += 1;
+    diveEmptyResult.clear();
     diveTrackAutoplay = false;
-    diveSeedReady = diveSeedReady.then(() => player.diveSetSeed(track, manual, genre, artist, null, null, reason)).then(async () => {
+    diveSeedReady = diveSeedReady.then(() => player.diveSetSeed(track, manual, genre, artist, null, null, reason)).then(() => {
       diveDebug("setManualDiveSeed:seed-applied", { trackId: track?.id ?? null, managedDivePreload });
-      await discardManagedDivePreload(false, "manual-dive-seed");
       return true;
     }).catch((error) => {
       console.error("dive seed update failed", error);
@@ -1110,7 +1100,13 @@ if (app) {
     return changed;
   };
 
-  const prepareDiveTrack = (autoplay = false, preloadOnly = false): void => {
+  const prepareDiveTrack = (autoplay = false, preloadOnly = false, retryEmpty = false): void => {
+    if (retryEmpty && !diveTrackPending) diveEmptyResult.clear();
+    const expectedPlaySeq = activePlaySeq;
+    const confirmedEntryId = loggedPlaySeq === activePlaySeq && activePlaySeq !== 0
+      ? entryIdAt(queueIndex) : null;
+    const eligible = (): boolean => activePlaySeq === expectedPlaySeq && !pendingNavigationId && !pendingSkip &&
+      canPrepareDive(playbackState, confirmedEntryId);
     const callInfo = {
       autoplay,
       preloadOnly,
@@ -1123,16 +1119,16 @@ if (app) {
       queueIndex,
       isPlaying,
       nextIndex: nextIndex(false),
-      nextBlockingIndex: nextDiveBlockingIndex(),
       managedDivePreload,
-      pendingDiveReplaceId,
     };
     diveDebug("prepareDiveTrack:call", callInfo);
     const blockedReason =
       !diveEnabled ? "dive-disabled"
+        : !eligible() ? "awaiting-last-occurrence-playing"
+        : diveEmptyResult.has(confirmedEntryId, expectedPlaySeq) ? "already-returned-no-track"
         : (!currentTrack && queue.length === 0 && !autoplay) ? "empty-queue"
           : (!autoplay && !preloadOnly && isPlaying) ? "already-playing"
-            : nextDiveBlockingIndex() >= 0 ? "future-track-exists"
+            : nextIndex(false) >= 0 ? "future-track-exists"
               : null;
     if (blockedReason) {
       diveDebug("prepareDiveTrack:skip", { ...callInfo, blockedReason });
@@ -1141,119 +1137,70 @@ if (app) {
     if (diveTrackPending) {
       diveDebug("prepareDiveTrack:already-pending", callInfo);
       diveTrackAutoplay ||= autoplay;
+      if (retryEmpty) divePendingRetry.request();
       return;
     }
-    const replaceInPlace = Boolean(pendingDiveReplaceId);
+    divePendingRetry.take();
     diveTrackPending = true;
-    // A visible preload being swapped in place already occupies the queue slot;
-    // showing the skeleton again would make the same position flash twice.
-    if (!replaceInPlace) dive.setDiveLoading(true);
+    dive.setDiveLoading(true);
     diveTrackAutoplay = autoplay;
     const request = ++diveRequest;
     const expectedTrack = currentTrack;
-    const expectedRevision = playbackState.revision;
-    let preparedCurrent = false;
-    let usingPreloadTrack = false;
+    let retryAfterNull = false;
     diveDebug("prepareDiveTrack:start", {
       ...callInfo,
       request,
-      replaceInPlace,
       expectedTrackId: expectedTrack?.id ?? null,
-      expectedRevision,
     });
-    void diveSeedReady.then((ready) => {
+    void diveSeedReady.then(async (ready) => {
       diveDebug("prepareDiveTrack:seed-ready", { request, ready, diveEnabled, managedDivePreload, diveTrackAutoplay });
-      if (ready && request === diveRequest && diveEnabled) {
-        if (diveTrackAutoplay && managedDivePreload) {
-          const preloadEntry = playbackState.entries.find((entry) => entry.id === managedDivePreload);
-          if (preloadEntry) {
-            diveDebug("prepareDiveTrack:use-preload", { request, diveEntryId: managedDivePreload, trackId: preloadEntry.track.id });
-            usingPreloadTrack = true;
-            return preloadEntry.track;
-          }
-        }
-        return player.diveTakeTrack(tracksToExcludeFromDive(queue, currentTrack));
-      }
-      return null;
-    }).then(async (track) => {
-      const validation = {
-        request,
-        hasTrack: Boolean(track),
-        track: track ? { id: track.id, title: track.title, artist: track.artist } : null,
-        diveEnabled,
-        diveTrackAutoplay,
-        preloadOnly,
-        isPlaying,
-        currentTrackMatches: currentTrack === expectedTrack,
-        revisionMatches: playbackState.revision === expectedRevision,
-        expectedRevision,
-        actualRevision: playbackState.revision,
-        nextIndex: nextIndex(false),
-        nextBlockingIndex: nextDiveBlockingIndex(),
-        pendingDiveReplaceId,
-        diveRequest,
-      };
-      if (!track || !diveEnabled || request !== diveRequest || (!diveTrackAutoplay && !preloadOnly && isPlaying) ||
-          currentTrack !== expectedTrack || playbackState.revision !== expectedRevision || nextDiveBlockingIndex() >= 0) {
-        diveDebug("prepareDiveTrack:discard-result", {
-          ...validation,
-          reason: !track ? "no-track"
-            : !diveEnabled ? "dive-disabled"
-              : request !== diveRequest ? "stale-request"
-                : (!diveTrackAutoplay && !preloadOnly && isPlaying) ? "started-playing"
-                  : currentTrack !== expectedTrack ? "current-track-changed"
-                    : playbackState.revision !== expectedRevision ? "revision-changed"
-                      : "future-track-appeared",
-        });
-        if (!track && pendingDiveReplaceId) {
-          diveDebug("prepareDiveTrack:restore-preload-after-no-track", {
-            pendingDiveReplaceId,
-            diveRequest,
-          });
-          managedDivePreload = pendingDiveReplaceId;
-          pendingDiveReplaceId = null;
+      if (!ready) return;
+      const result = await queueExecutor.appendDive(
+        confirmedEntryId,
+        () => request === diveRequest && diveEnabled && eligible() && currentTrack === expectedTrack,
+        player.diveAppendToPlaybackQueue,
+      );
+      if (!result.invoked) return;
+      if (result.error) console.error("dive atomic append failed; queue reread", result.error);
+      if (!result.after) {
+        if (request === diveRequest) {
+          diveEmptyResult.record(confirmedEntryId, expectedPlaySeq);
+          retryAfterNull = divePendingRetry.take();
         }
         return;
       }
-      diveDebug("prepareDiveTrack:track-accepted", validation);
-      isRadioQueue = false;
-      const diveEntryId = crypto.randomUUID();
-      track.dive_generated = true;
-      track.dive_entry_id = diveEntryId;
-      const prevId = entryIdAt(queueIndex);
-      const selectNew = diveTrackAutoplay || !(preloadOnly && currentTrack);
-      const replacementId = pendingDiveReplaceId;
-      pendingDiveReplaceId = null;
-      const diveEntry = makeEntry(track, "dive", diveEntryId);
-      diveDebug("prepareDiveTrack:queue-append", {
-        request,
-        diveEntryId,
-        replacementId,
-        prevId,
-        selectNew,
-        autoplay: diveTrackAutoplay,
-        preloadOnly,
-      });
-      let confirmed = await queueExecutor.execute(
-        replacementId
-          ? replaceDiveEntry(replacementId, diveEntry, { selectNew })
-          : appendDiveEntry(diveEntry, { selectNew }),
-      );
-      let appendedIndex = indexForEntryIdInState(confirmed, diveEntryId);
-      if (appendedIndex < 0 && replacementId) {
-        diveDebug("prepareDiveTrack:replace-fallback-append", {
-          request,
-          diveEntryId,
-          replacementId,
-        });
-        confirmed = await queueExecutor.execute(appendDiveEntry(diveEntry, { selectNew }));
-        appendedIndex = indexForEntryIdInState(confirmed, diveEntryId);
+      const confirmed = result.after;
+      const knownIds = new Set(result.before.entries.map((entry) => entry.id));
+      const appended = confirmed.entries.at(-1);
+      const newEntry = appended && appended.origin === "dive" && !knownIds.has(appended.id) ? appended : null;
+      if (request !== diveRequest || !diveEnabled || !eligible() || currentTrack !== expectedTrack ||
+          confirmed.revision < playbackState.revision) {
+        const reconcileSeq = activePlaySeq;
+        void queueExecutor.read().then((latest) => {
+          if (activePlaySeq !== reconcileSeq || pendingNavigationId || pendingSkip ||
+              latest.revision <= playbackState.revision ||
+              (latest.entries[latest.current_index ?? -1]?.id ?? null) !== entryIdAt(queueIndex)) return;
+          applyConfirmedState(latest);
+          syncDiveQueue();
+          saveSession();
+        }).catch((error) => console.error("dive queue reconciliation failed", error));
+        return;
       }
+      if (!newEntry) {
+        if (confirmed.entries[confirmed.current_index ?? -1]?.id === confirmedEntryId ||
+            (confirmedEntryId === null && confirmed.entries.length === 0)) {
+          applyConfirmedState(confirmed);
+          syncDiveQueue();
+        }
+        return;
+      }
+      const { id: diveEntryId, track } = newEntry;
+      const appendedIndex = indexForEntryIdInState(confirmed, diveEntryId);
+      isRadioQueue = false;
       diveDebug("prepareDiveTrack:queue-appended", {
         request,
         diveEntryId,
         appendedIndex,
-        replacementId,
         entries: confirmed.entries.map((entry) => ({
           id: entry.id,
           origin: entry.origin,
@@ -1262,15 +1209,81 @@ if (app) {
         currentIndex: confirmed.current_index,
         revision: confirmed.revision,
       });
-      if (appendedIndex < 0) return;
-      if (preloadOnly && currentTrack) {
-        if (confirmed.revision < playbackState.revision) return;
+      {
         managedDivePreload = diveEntryId;
         dive.markDiveTrack(track, diveEntryId);
         applyConfirmedState(confirmed);
         dive.setDiveLoading(false, false);
         syncDiveQueue();
         prefetchNext();
+        const selectPrepared = async (): Promise<boolean> => {
+          let selected = false;
+          let state: PlaybackState;
+          try {
+            state = await queueExecutor.selectDive(
+            diveEntryId,
+            confirmedEntryId,
+            () => request === diveRequest && diveEnabled && diveTrackAutoplay &&
+              activePlaySeq === expectedPlaySeq && !pendingNavigationId && !pendingSkip && currentTrack === expectedTrack,
+            (selectedState) => {
+              selected = true;
+              if (confirmedEntryId) {
+                historyIds.push(confirmedEntryId);
+                if (historyIds.length > 100) historyIds.shift();
+              }
+              managedDivePreload = null;
+              applyConfirmedState(selectedState);
+              syncDiveQueue();
+              playTrackItem(selectedState.entries[selectedState.current_index!]!.track, 0);
+            },
+            );
+          } catch (error) {
+            if (!(error instanceof DiveCompensationError)) throw error;
+            console.error("dive cursor compensation failed", error);
+            const latest = error.state;
+            const cursor = latest?.entries[latest.current_index ?? -1]?.id ?? null;
+            if (activePlaySeq === expectedPlaySeq && (!latest || cursor !== entryIdAt(queueIndex))) {
+              if (!latest) playbackQueueUncertain = true;
+              flushListeningTime();
+              activePlaySeq += 1;
+              isPlaying = false;
+              transport.toggleAttribute("playing", false);
+              transport.toggleAttribute("error", true);
+              transport.setAttribute("error-message", "Playback queue synchronization failed");
+              progress.toggleAttribute("loading", false);
+              void player.stop().catch((stopError) => console.error("player stop after cursor failure failed", stopError));
+              if (latest && !pendingNavigationId && !pendingSkip && latest.revision >= playbackState.revision) {
+                playbackQueueUncertain = false;
+                applyConfirmedState(latest);
+                currentTrack = queue[queueIndex] ?? null;
+                pendingRestorePlay = Boolean(currentTrack);
+                lastPositionMs = 0;
+                if (currentTrack) {
+                  setNowPlaying(currentTrack);
+                  searchView.setActiveTrackId(currentTrack.id);
+                  searchView.setPlaybackState(currentTrack, false);
+                  progress.setAttribute("position", "0");
+                  progress.setAttribute("duration", String(Math.round(currentTrack.duration_ms / 1000)));
+                } else {
+                  clearNowPlaying();
+                }
+                syncDiveQueue();
+                saveSession();
+              }
+            } else if (latest && !pendingNavigationId && !pendingSkip && cursor === entryIdAt(queueIndex)) {
+              applyConfirmedState(latest);
+              syncDiveQueue();
+            }
+            return false;
+          }
+          if (!selected && !pendingNavigationId && !pendingSkip &&
+              (state.entries[state.current_index ?? -1]?.id ?? null) === entryIdAt(queueIndex)) {
+            applyConfirmedState(state);
+            syncDiveQueue();
+          }
+          return selected;
+        };
+        if (diveTrackAutoplay && await selectPrepared()) return;
         diveDebug("prepareDiveTrack:preload-enrich-start", {
           request,
           diveEntryId,
@@ -1346,54 +1359,10 @@ if (app) {
         }
         if (managedDivePreload !== diveEntryId || !playbackState.entries.some((entry) => entry.id === diveEntryId)) return;
         syncDiveQueue();
-        void player.diveRecordBuffered(track, diveEntryId).catch((error) => {
-          console.error("dive exposure failed", error);
-        });
         saveSession();
+        if (diveTrackAutoplay) await selectPrepared();
         return;
       }
-      if (usingPreloadTrack) {
-        diveDebug("prepareDiveTrack:autoplay-use-preload", {
-          request,
-          diveEntryId: managedDivePreload,
-          trackId: track.id,
-          title: track.title,
-        });
-        managedDivePreload = null;
-        dive.setDiveLoading(false, false);
-        playTrackItem(track, 0);
-        preparedCurrent = true;
-        queueMicrotask(() => prepareDiveTrack(false, true));
-        return;
-      }
-      diveDebug("prepareDiveTrack:autoplay-apply", {
-        request,
-        diveEntryId,
-        trackId: track.id,
-        title: track.title,
-        autoplay: diveTrackAutoplay,
-        prevId,
-      });
-      dive.markDiveTrack(track, diveEntryId);
-      if (diveTrackAutoplay && prevId && prevId !== diveEntryId) {
-        historyIds.push(prevId);
-        if (historyIds.length > 100) historyIds.shift();
-      }
-      applyConfirmedState(confirmed);
-      dive.setDiveLoading(false, false);
-      pendingRestorePlay = true;
-      lastPositionMs = 0;
-      prefetchedForIndex = -1;
-      transport.toggleAttribute("playing", false);
-      setNowPlaying(track);
-      progress.setAttribute("position", "0");
-      progress.setAttribute("duration", String(Math.round(track.duration_ms / 1000)));
-      dive.setPosition(0);
-      searchView.setActiveTrackId(track.id);
-      searchView.setPlaybackState(track, false);
-      syncDiveQueue();
-      saveSession();
-      preparedCurrent = true;
     }).catch((error) => {
       diveDebug("prepareDiveTrack:request-failed", {
         request,
@@ -1411,89 +1380,17 @@ if (app) {
         stale: request !== diveRequest,
         retryAutoplay,
         wasPreload,
-        preparedCurrent,
         diveEnabled,
         currentTrackId: currentTrack?.id ?? null,
       });
       diveTrackPending = false;
       dive.setDiveLoading(false);
-      if (request !== diveRequest && diveEnabled) {
+      if (retryAfterNull && request === diveRequest && diveEnabled && eligible()) {
+        prepareDiveTrack(true, false, true);
+      } else if (request !== diveRequest && diveEnabled) {
         prepareDiveTrack(retryAutoplay, !retryAutoplay && Boolean(currentTrack));
       }
-      else if (!wasPreload && preparedCurrent) prepareDiveTrack(false, true);
     });
-  };
-
-  const discardManagedDivePreload = async (
-    prepare = true,
-    reason = "unknown",
-    options: { replaceInPlace?: boolean } = {},
-  ): Promise<void> => {
-    const id = managedDivePreload;
-    diveDebug("discardManagedDivePreload:call", {
-      reason,
-      prepare,
-      replaceInPlace: options.replaceInPlace === true,
-      id,
-      diveTrackPending,
-      diveRequest,
-      pendingDiveReplaceId,
-      currentIndex: playbackState.current_index,
-      entries: playbackState.entries.map((entry) => ({
-        id: entry.id,
-        origin: entry.origin,
-        title: entry.track.title,
-      })),
-    });
-    if (!id) return;
-    if (options.replaceInPlace !== true) pendingDiveReplaceId = null;
-    managedDivePreload = null;
-    diveRequest += 1;
-    const currentIndex = playbackState.current_index ?? -1;
-    const existingIndex = playbackState.entries.findIndex((entry) => entry.id === id);
-    const canReplaceInPlace = options.replaceInPlace === true && existingIndex > currentIndex &&
-      playbackState.entries[existingIndex]?.origin === "dive";
-    if (canReplaceInPlace) {
-      // Keep the old preload visible while the replacement is prepared. The
-      // next Dive refill swaps it by id instead of adding a second skeleton.
-      pendingDiveReplaceId = id;
-      diveDebug("discardManagedDivePreload:replace-in-place", {
-        reason,
-        id,
-        existingIndex,
-        currentIndex,
-        pendingDiveReplaceId,
-      });
-      if (prepare && diveEnabled) prepareDiveTrack(false, true);
-      return;
-    }
-    pendingDiveReplaceId = null;
-    try {
-      const confirmed = await queueExecutor.execute((state) => {
-        const index = state.entries.findIndex((entry) => entry.id === id);
-        if (index < 0 || state.current_index === null || index <= state.current_index ||
-            state.entries[index]?.origin !== "dive") return null;
-        return removeEntry(id)(state);
-      });
-      diveDebug("discardManagedDivePreload:removed", {
-        reason,
-        id,
-        currentIndex: confirmed.current_index,
-        entries: confirmed.entries.map((entry) => ({
-          id: entry.id,
-          origin: entry.origin,
-          title: entry.track.title,
-        })),
-      });
-      applyConfirmedState(confirmed);
-      prefetchedForIndex = -1;
-      syncDiveQueue();
-      saveSession();
-      if (prepare && diveEnabled) prepareDiveTrack(false, true);
-    } catch (error) {
-      diveDebug("discardManagedDivePreload:failed", { reason, id, error: String(error) });
-      console.error("dive preload replacement failed", error);
-    }
   };
 
   const startRadioSession = (mode: RadioMode, depth?: number): void => {
@@ -1624,6 +1521,7 @@ if (app) {
       .execute(replaceQueue(entries, selectedEntry.id))
       .then((confirmed) => {
         historyIds = [];
+        playbackQueueUncertain = false;
         applyConfirmedState(confirmed);
         syncDiveQueue();
         if (detail.queue) dive.showQueueNotification(t("playlistStarted"), "profile");
@@ -1640,18 +1538,20 @@ if (app) {
     const targetId = entryIdAt(detail.index);
     if (!targetId) return;
     if (targetId === currentId) {
+      if (playbackQueueUncertain) {
+        void playAtIndex(detail.index);
+        return;
+      }
       if (!isPlaying && currentTrack) {
         if (pendingRestorePlay) playTrackItem(currentTrack, 0, lastPositionMs);
         else void player.resume();
       }
       return;
     }
-    const returningToHistory = isHistoryNavigation(playbackState.entries, currentId, targetId, forwardHistory);
-    if (!returningToHistory) setManualDiveSeed(detail.track, true, null, null, "manual_queue_select");
     if (currentTrack) {
       submitCurrentListen(true, currentTrackFailed);
     }
-    void playAtIndex(detail.index, true, undefined, 0, !returningToHistory);
+    void playAtIndex(detail.index);
   });
 
   dive.addEventListener("queue-reorder", (event) => {
@@ -1709,10 +1609,6 @@ if (app) {
 
   dive.addEventListener("queue-clear", () => {
     if (diveTrackPending) diveRequest += 1;
-    if (pendingDiveReplaceId) {
-      diveDebug("queue-clear:drop-pending-replacement", { pendingDiveReplaceId });
-      pendingDiveReplaceId = null;
-    }
     managedDivePreload = null;
     if (currentTrack) submitCurrentListen(true, currentTrackFailed);
     if (isRadioQueue) void player.radioCancel().catch(() => {});
@@ -1742,10 +1638,6 @@ if (app) {
     const { index } = (event as CustomEvent<{ index: number; track?: Track }>).detail;
     const targetEntry = playbackState.entries[index];
     if (!targetEntry) return;
-    if (targetEntry.id === pendingDiveReplaceId) {
-      diveDebug("queue-remove:drop-pending-replacement", { id: targetEntry.id, index });
-      pendingDiveReplaceId = null;
-    }
     if (targetEntry.id === managedDivePreload) {
       diveDebug("queue-remove:drop-managed-preload", { id: targetEntry.id, index });
       managedDivePreload = null;
@@ -1902,9 +1794,15 @@ if (app) {
   transport.addEventListener("transport-toggle", (event) => {
     cancelQueuedSkip();
     const detail = (event as CustomEvent<{ playing: boolean }>).detail;
+    if (detail.playing && playbackQueueUncertain) {
+      transport.toggleAttribute("playing", false);
+      return;
+    }
     if (!currentTrack) {
       if (detail.playing && diveEnabled && queue.length === 0) {
         prepareDiveTrack(true);
+      } else if (detail.playing && queueIndex < 0 && nextIndex(false) >= 0) {
+        void playAtIndex(nextIndex(false));
       } else if (detail.playing) {
         transport.toggleAttribute("playing", false);
       }
@@ -1944,8 +1842,10 @@ if (app) {
 
   const togglePlayback = (): void => {
     cancelQueuedSkip();
+    if (playbackQueueUncertain) return;
     if (!currentTrack) {
       if (diveEnabled && queue.length === 0) prepareDiveTrack(true);
+      else if (queueIndex < 0 && nextIndex(false) >= 0) void playAtIndex(nextIndex(false));
       return;
     }
     dive.showQueueNotification(t(isPlaying ? "pause" : "playback"), isPlaying ? "pause" : "play");
@@ -1970,7 +1870,7 @@ if (app) {
   const queueSkip = (dir: 1 | -1): void => {
     if (dir === 1 && diveEnabled && !pendingSkip && nextIndex(false) < 0) {
       dive.showQueueNotification(t("nextTrack"), "skip_next");
-      prepareDiveTrack(true);
+      prepareDiveTrack(true, false, true);
       return;
     }
     if (queue.length === 0) return;
@@ -2496,7 +2396,8 @@ if (app) {
     diveButton?.toggleAttribute("toggled", nextEnabled);
     tabButtons.get("dive")?.toggleAttribute("toggled", nextEnabled);
     transport.setDiveEnabled(nextEnabled);
-    if (wasEnabled) diveRequest += 1;
+    diveRequest += 1;
+    diveEmptyResult.clear();
     const request = diveEnabled
       ? player.diveDisable()
       : player.diveEnable(currentTrack);
@@ -2641,6 +2542,7 @@ if (app) {
 
     const loading = state.status === "loading";
     const playing = state.status === "playing";
+    const firstPlayingForSequence = playing && state.play_seq !== loggedPlaySeq;
     if (playing && currentTrack && state.play_seq !== loggedPlaySeq) {
       loggedPlaySeq = state.play_seq;
       currentPlaybackId ??= crypto.randomUUID();
@@ -2683,7 +2585,7 @@ if (app) {
 
     visualState = state;
     if (isVisualVisible()) renderPlayerState(state);
-    if (playing && lastStatus !== "playing") {
+    if (playing && (lastStatus !== "playing" || firstPlayingForSequence)) {
       prefetchNext();
       prepareDiveTrack(false, true);
     }
@@ -2717,7 +2619,7 @@ if (app) {
       if (repeat) {
         void playAtIndex(queueIndex, false);
       } else {
-        if (nextIndex(false) < 0 && diveEnabled) prepareDiveTrack(true);
+        if (nextIndex(false) < 0 && diveEnabled) prepareDiveTrack(true, false, true);
         else playNext(false, false);
       }
     }

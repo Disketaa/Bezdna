@@ -316,8 +316,8 @@ export const player = {
   diveGetState: () => invoke<DiveState>("dive_get_state"),
   diveAnchorRevision: () => invoke<number>("dive_anchor_revision"),
   diveExportTrace: () => invoke<string>("dive_export_trace"),
-  diveTakeTrack: (queuedTracks: Track[]) => invoke<Track | null>("dive_take_track", { queuedTracks }),
-  diveRecordBuffered: (track: Track, entryId: string) => invoke<void>("dive_record_buffered", { track, entryId }),
+  diveAppendToPlaybackQueue: (currentEntryId: string | null, selectNew: boolean) =>
+    invoke<PlaybackState | null>("dive_append_to_playback_queue", { currentEntryId, selectNew }),
   playbackQueueGet: () => invoke<PlaybackState>("playback_queue_get"),
   playbackQueueReplace: (expected: number, replacement: PlaybackReplacement) =>
     invoke<PlaybackState>("playback_queue_replace", { expected, replacement }),
