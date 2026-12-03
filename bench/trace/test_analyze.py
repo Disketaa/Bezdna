@@ -82,6 +82,41 @@ class TraceTests(unittest.TestCase):
         self.assertEqual((result['start'], result['end']), (100, 200))
         self.assertEqual(sum(result['totals'].values()), 100)
 
+    def test_inclusive_rank_frame_rates_and_gpu_unavailable(self):
+        data = [
+            {'ph': 'M', 'pid': 1, 'tid': 2, 'name': 'thread_name', 'args': {'name': 'CrRendererMain'}},
+            {'ph': 'X', 'pid': 1, 'tid': 2, 'ts': 0, 'dur': 1000000, 'name': 'RunTask'},
+            {'ph': 'X', 'pid': 1, 'tid': 2, 'ts': 100, 'dur': 100000, 'name': 'FunctionCall', 'args': {'data': {'functionName': 'outer', 'url': 'a.js'}}},
+            {'ph': 'X', 'pid': 1, 'tid': 2, 'ts': 200, 'dur': 90000, 'name': 'FunctionCall', 'args': {'data': {'functionName': 'inner'}}},
+            {'ph': 'X', 'pid': 1, 'tid': 2, 'ts': 300, 'dur': 1000, 'name': 'FunctionCall', 'args': {'data': {'functionName': 'outer', 'url': 'b.js'}}},
+            {'ph': 'X', 'pid': 1, 'tid': 2, 'ts': 1000, 'dur': 100, 'name': 'BeginFrame'},
+            {'ph': 'B', 'pid': 1, 'tid': 2, 'ts': 2000, 'name': 'DrawFrame'},
+            {'ph': 'E', 'pid': 1, 'tid': 2, 'ts': 2100},
+            {'ph': 'X', 'pid': 1, 'tid': 2, 'ts': 3000, 'dur': 100, 'name': 'DrawFrame'},
+            {'ph': 'M', 'pid': 1, 'tid': 3, 'name': 'thread_name', 'args': {'name': 'CrGpuMain'}},
+            {'ph': 'X', 'pid': 1, 'tid': 3, 'ts': 0, 'dur': 1000000, 'name': 'GPU work'},
+            {'ph': 'X', 'pid': 1, 'tid': 3, 'ts': 1, 'dur': 999999, 'name': 'nested GPU work'},
+        ]
+        with patch.object(analyze, 'events', side_effect=lambda _: iter(data)):
+            result = analyze.analyze('unused')
+            output = io.StringIO()
+            with patch('sys.argv', ['analyze.py', 'unused']), contextlib.redirect_stdout(output):
+                self.assertEqual(analyze.main(), 0)
+        self.assertEqual(result['frame_events'], [(1000, 'BeginFrame'), (2000, 'DrawFrame'), (3000, 'DrawFrame')])
+        self.assertEqual(result['function_details']['outer'][:2], [2, 101000])
+        report = output.getvalue()
+        self.assertIn('top-10 by inclusive wall time (grouped by functionName', report)
+        self.assertLess(report.index('1. outer'), report.index('2. inner'))
+        self.assertIn('BeginFrame: 1 events, 1.00 events/s', report)
+        self.assertIn('DrawFrame: 2 events, 2.00 events/s', report)
+        self.assertIn('Commit: 0 events, 0.00 events/s', report)
+        self.assertIn('FPS: N/A', report)
+        self.assertIn('GPU utilization: N/A (no hardware utilization data)', report)
+        self.assertIn('overlapping durations are non-additive', report)
+        self.assertNotIn('self-time', report)
+        self.assertNotIn('per frame', report)
+        self.assertNotIn('GPU thread busy', report)
+
 
 if __name__ == '__main__':
     unittest.main()
