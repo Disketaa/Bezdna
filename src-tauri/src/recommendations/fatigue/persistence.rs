@@ -12,7 +12,7 @@ use crate::recommendations::fatigue::track::TrackFatigueStore;
 use crate::recommendations::intelligence::persistence::ProfilePersistence;
 use crate::recommendations::listening::{ListeningEventKind, RichListeningEvent};
 
-pub const FATIGUE_MODEL_VERSION: u32 = 2;
+pub const FATIGUE_MODEL_VERSION: u32 = 3;
 pub(crate) const FATIGUE_SETTING_KEY: &str = "fatigue_state_v1";
 const FATIGUE_V1_BACKUP_SETTING_KEY: &str = "fatigue_state_v1_backup";
 
@@ -127,10 +127,40 @@ impl FatiguePersistence {
             }
         }
 
-        snapshot.model_version = FATIGUE_MODEL_VERSION;
         snapshot.tracks = repaired_tracks;
-        Self::save_snapshot(db, &snapshot)?;
+        Self::restore_recording_groups(db, &mut snapshot, cfg)?;
         Ok((snapshot, repaired_count, unverified_count))
+    }
+
+    pub(crate) fn restore_recording_groups(
+        db: &Database,
+        snapshot: &mut FatigueSnapshot,
+        cfg: &FatigueConfig,
+    ) -> Result<(), RecommendationError> {
+        let events = ProfilePersistence::load_all_history_events(db)?;
+        let verified: Vec<_> = events
+            .into_iter()
+            .filter(|event| {
+                snapshot
+                    .tracks
+                    .tracks
+                    .contains_key(&event.track.canonical_key)
+            })
+            .collect();
+        let (_, reconstructed) = rebuild_track_stores(&verified, cfg);
+        for (group, versions) in reconstructed.recording_group_versions {
+            let existing = snapshot
+                .tracks
+                .recording_group_versions
+                .entry(group)
+                .or_default();
+            for (key, timestamp) in versions {
+                let last = existing.entry(key).or_insert(timestamp);
+                *last = (*last).max(timestamp);
+            }
+        }
+        snapshot.model_version = FATIGUE_MODEL_VERSION;
+        Self::save_snapshot(db, snapshot)
     }
 
     pub fn rebuild_from_history(
@@ -236,6 +266,42 @@ mod tests {
     use crate::db::Database;
     use crate::recommendations::evaluation::fixtures::offline_catalog_tracks;
     use crate::recommendations::fatigue::track::TrackPlayRecord;
+
+    #[test]
+    fn recording_group_migration_preserves_existing_data_and_is_idempotent() {
+        let db = Database::open_in_memory().unwrap();
+        let track = offline_catalog_tracks().remove(0);
+        let played_at = 1_700_000_000;
+        db.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO listening_history (canonical_key, provider_track_id, artist, title, actual_listened_ms, duration_ms, completion_ratio, played_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                rusqlite::params![&track.canonical_key, "mock:1", track.primary_artist_name(), &track.title, 10_000i64, 150_000i64, 0.5f64, played_at],
+            )?;
+            Ok(())
+        }).unwrap();
+        let cfg = FatigueConfig::default();
+        let events = ProfilePersistence::load_all_history_events(&db).unwrap();
+        let (_, reconstructed) = rebuild_track_stores(&events, &cfg);
+        let mut snapshot = FatigueSnapshot {
+            model_version: 2,
+            tracks: reconstructed.clone(),
+            ..Default::default()
+        };
+        snapshot.tracks.recording_groups.clear();
+        snapshot.tracks.recording_group_versions.clear();
+        let exact_before = snapshot.tracks.tracks.clone();
+        FatiguePersistence::restore_recording_groups(&db, &mut snapshot, &cfg).unwrap();
+        assert_eq!(snapshot.model_version, FATIGUE_MODEL_VERSION);
+        assert_eq!(snapshot.tracks.tracks, exact_before);
+        assert!(snapshot.tracks.recording_groups.is_empty());
+        assert_eq!(
+            snapshot.tracks.recording_group_versions,
+            reconstructed.recording_group_versions
+        );
+        let first = serde_json::to_value(&snapshot).unwrap();
+        FatiguePersistence::restore_recording_groups(&db, &mut snapshot, &cfg).unwrap();
+        assert_eq!(serde_json::to_value(&snapshot).unwrap(), first);
+    }
 
     #[test]
     fn v1_migration_repairs_only_proven_double_counts_and_keeps_backup() {

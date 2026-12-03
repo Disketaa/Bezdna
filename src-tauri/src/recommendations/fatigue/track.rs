@@ -93,14 +93,22 @@ impl TrackFatigueStore {
             None
         };
         let separator = bracketed.or_else(|| title.rfind(" - "));
-        let base = separator.and_then(|index| {
-            let prefix = title[..index].trim();
-            let suffix = &title[index..];
-            let flags = VersionFlags::from_text(suffix);
-            (!prefix.is_empty() && (flags.remix || flags.live || flags.sped_up || flags.slowed
-                || flags.nightcore || flags.cover || flags.instrumental))
-                .then_some(prefix)
-        }).unwrap_or(title);
+        let base = separator
+            .and_then(|index| {
+                let prefix = title[..index].trim();
+                let suffix = &title[index..];
+                let flags = VersionFlags::from_text(suffix);
+                (!prefix.is_empty()
+                    && (flags.remix
+                        || flags.live
+                        || flags.sped_up
+                        || flags.slowed
+                        || flags.nightcore
+                        || flags.cover
+                        || flags.instrumental))
+                    .then_some(prefix)
+            })
+            .unwrap_or(title);
         canonical_track_key(track.primary_artist_name(), base)
     }
 
@@ -135,7 +143,8 @@ impl TrackFatigueStore {
             .entry(Self::recording_group_key(track))
             .or_default()
             .record_play(listened_ms, is_skip, is_replay, now, half_life_secs);
-        let latest = self.recording_group_versions
+        let latest = self
+            .recording_group_versions
             .entry(Self::recording_group_key(track))
             .or_default()
             .entry(track.canonical_key.clone())
@@ -150,22 +159,48 @@ impl TrackFatigueStore {
         cfg: &FatigueConfig,
         now: i64,
     ) -> CooldownStatus {
-        let exact = self.tracks.get(&track.canonical_key).map(|rec| {
-            let (seconds, reason) = compute_track_cooldown_secs(
-                cfg, is_favorite, rec.recent_skip_count, rec.replay_count,
-            );
-            evaluate_cooldown(rec.last_played_at, seconds, reason, now)
-        }).unwrap_or(CooldownStatus::Clear);
-        let last_other = self.recording_group_versions
+        let exact = self
+            .tracks
+            .get(&track.canonical_key)
+            .map(|rec| {
+                let (seconds, reason) = compute_track_cooldown_secs(
+                    cfg,
+                    is_favorite,
+                    rec.recent_skip_count,
+                    rec.replay_count,
+                );
+                evaluate_cooldown(rec.last_played_at, seconds, reason, now)
+            })
+            .unwrap_or(CooldownStatus::Clear);
+        let last_other = self
+            .recording_group_versions
             .get(&Self::recording_group_key(track))
-            .and_then(|versions| versions.iter()
-                .filter(|(key, _)| *key != &track.canonical_key)
-                .map(|(_, time)| *time)
-                .max());
-        let group = evaluate_cooldown(last_other, cfg.recording_cooldown_secs, "recording_cooldown", now);
+            .and_then(|versions| {
+                versions
+                    .iter()
+                    .filter(|(key, _)| *key != &track.canonical_key)
+                    .map(|(_, time)| *time)
+                    .max()
+            });
+        let group = evaluate_cooldown(
+            last_other,
+            cfg.recording_cooldown_secs,
+            "recording_cooldown",
+            now,
+        );
         match (exact, group) {
-            (CooldownStatus::Active { remaining_secs: a, .. }, CooldownStatus::Active { remaining_secs: b, reason }) =>
-                CooldownStatus::Active { remaining_secs: a.max(b), reason },
+            (
+                CooldownStatus::Active {
+                    remaining_secs: a, ..
+                },
+                CooldownStatus::Active {
+                    remaining_secs: b,
+                    reason,
+                },
+            ) => CooldownStatus::Active {
+                remaining_secs: a.max(b),
+                reason,
+            },
             (_, group @ CooldownStatus::Active { .. }) => group,
             (exact, _) => exact,
         }
@@ -199,7 +234,10 @@ impl TrackFatigueStore {
             self.base_recordings.get(&base_key),
             self.base_recordings.get(&group_key),
             self.recording_groups.get(&group_key),
-        ].into_iter().flatten().map(|base_rec| {
+        ]
+        .into_iter()
+        .flatten()
+        .map(|base_rec| {
             let load = recover_load(
                 base_rec.fatigue_load,
                 base_rec.last_updated_at,
@@ -214,13 +252,18 @@ impl TrackFatigueStore {
                 // Remix / live / cover / sped-up / slowed receives partial similarity penalty
                 sat * cfg.variant_similarity_penalty
             }
-        }).fold(0.0_f64, f64::max);
+        })
+        .fold(0.0_f64, f64::max);
 
         (track_fatigue, rec_fatigue, cooldown)
     }
 
     pub fn prune_stale(&mut self, now: i64, max_age_secs: i64) {
-        for map in [&mut self.tracks, &mut self.base_recordings, &mut self.recording_groups] {
+        for map in [
+            &mut self.tracks,
+            &mut self.base_recordings,
+            &mut self.recording_groups,
+        ] {
             map.retain(|_, r| now.saturating_sub(r.last_updated_at) <= max_age_secs);
         }
         self.recording_group_versions.retain(|_, versions| {
@@ -285,11 +328,26 @@ mod tests {
         let cfg = FatigueConfig::default();
         for (played, candidate) in [(&original, &remix), (&remix, &original)] {
             let mut store = TrackFatigueStore::default();
-            store.record_play(played, 1_000, false, false, 100, cfg.track_recovery_half_life_secs);
-            assert!(store.track_and_recording_fatigue(candidate, false, &cfg, 100).1 > 0.0);
+            store.record_play(
+                played,
+                1_000,
+                false,
+                false,
+                100,
+                cfg.track_recovery_half_life_secs,
+            );
+            assert!(
+                store
+                    .track_and_recording_fatigue(candidate, false, &cfg, 100)
+                    .1
+                    > 0.0
+            );
         }
         remix.title = "Roygbiv (Part Two)".into();
-        assert_ne!(TrackFatigueStore::recording_group_key(&original), TrackFatigueStore::recording_group_key(&remix));
+        assert_ne!(
+            TrackFatigueStore::recording_group_key(&original),
+            TrackFatigueStore::recording_group_key(&remix)
+        );
     }
 
     #[test]
@@ -297,12 +355,26 @@ mod tests {
         let track = offline_catalog_tracks().remove(0);
         let cfg = FatigueConfig::default();
         let mut store = TrackFatigueStore::default();
-        store.record_play(&track, 1_000, false, false, 100, cfg.track_recovery_half_life_secs);
-        let expected = store.track_and_recording_fatigue(&track, false, &cfg, 100).1;
+        store.record_play(
+            &track,
+            1_000,
+            false,
+            false,
+            100,
+            cfg.track_recovery_half_life_secs,
+        );
+        let expected = store
+            .track_and_recording_fatigue(&track, false, &cfg, 100)
+            .1;
         let mut value = serde_json::to_value(&store).unwrap();
         value.as_object_mut().unwrap().remove("recording_groups");
         let restored: TrackFatigueStore = serde_json::from_value(value).unwrap();
-        assert_eq!(restored.track_and_recording_fatigue(&track, false, &cfg, 100).1, expected);
+        assert_eq!(
+            restored
+                .track_and_recording_fatigue(&track, false, &cfg, 100)
+                .1,
+            expected
+        );
     }
 
     #[test]
@@ -316,14 +388,30 @@ mod tests {
         remix.version_kind = TrackVersionKind::Remix;
         let cfg = FatigueConfig::default();
         let mut store = TrackFatigueStore::default();
-        store.record_play(&original, 1_000, false, false, 100, cfg.track_recovery_half_life_secs);
+        store.record_play(
+            &original,
+            1_000,
+            false,
+            false,
+            100,
+            cfg.track_recovery_half_life_secs,
+        );
         assert!(matches!(store.cooldown_status(&remix, true, &cfg, 101),
             CooldownStatus::Active { ref reason, .. } if reason == "recording_cooldown"));
-        assert_eq!(store.cooldown_status(&remix, true, &cfg, 100 + cfg.recording_cooldown_secs), CooldownStatus::Clear);
-        assert_eq!(store.cooldown_status(&original, true, &cfg, 100 + cfg.favorite_cooldown_secs), CooldownStatus::Clear);
+        assert_eq!(
+            store.cooldown_status(&remix, true, &cfg, 100 + cfg.recording_cooldown_secs),
+            CooldownStatus::Clear
+        );
+        assert_eq!(
+            store.cooldown_status(&original, true, &cfg, 100 + cfg.favorite_cooldown_secs),
+            CooldownStatus::Clear
+        );
         remix.title = "Song (Part Two)".into();
         remix.canonical_key = TrackFatigueStore::base_recording_key(&remix);
-        assert_eq!(store.cooldown_status(&remix, false, &cfg, 101), CooldownStatus::Clear);
+        assert_eq!(
+            store.cooldown_status(&remix, false, &cfg, 101),
+            CooldownStatus::Clear
+        );
     }
 
     #[test]

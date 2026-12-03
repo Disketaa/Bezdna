@@ -76,10 +76,24 @@ pub fn filter_and_deduplicate(
                 let source = cand.profile_link.as_ref().unwrap();
                 let target = existing.profile_link.as_mut().unwrap();
                 let primary_id = target.matched_via.strip_prefix("similar_artists:").unwrap();
-                for id in source.matched_via.strip_prefix("similar_artists:").into_iter()
-                    .chain(source.additional_similar_artist_ids.iter().map(String::as_str))
+                for id in source
+                    .matched_via
+                    .strip_prefix("similar_artists:")
+                    .into_iter()
+                    .chain(
+                        source
+                            .additional_similar_artist_ids
+                            .iter()
+                            .map(String::as_str),
+                    )
                 {
-                    if !id.is_empty() && id != primary_id && !target.additional_similar_artist_ids.iter().any(|existing| existing == id) {
+                    if !id.is_empty()
+                        && id != primary_id
+                        && !target
+                            .additional_similar_artist_ids
+                            .iter()
+                            .any(|existing| existing == id)
+                    {
                         target.additional_similar_artist_ids.push(id.to_string());
                     }
                 }
@@ -207,7 +221,8 @@ mod tests {
                     additional_similar_artist_ids: Vec::new(),
                 }),
                 1,
-            ).remove(0)
+            )
+            .remove(0)
         };
         for ids in [["a1", "a2", "a2"], ["a2", "a1", "a1"]] {
             let (merged, _) = filter_and_deduplicate(

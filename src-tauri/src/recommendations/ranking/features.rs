@@ -105,13 +105,22 @@ impl CandidateFeatures {
             .iter()
             .any(|origin| origin.source_kind == CandidateSourceKind::SimilarArtists);
         let similar_artist_source_ids = if has_similar_artist_origin {
-            cand.profile_link.as_ref().map(|link| {
-                link.matched_via.strip_prefix("similar_artists:").into_iter()
-                    .chain(link.additional_similar_artist_ids.iter().map(String::as_str))
-                    .filter(|id| !id.is_empty())
-                    .map(str::to_string)
-                    .collect()
-            }).unwrap_or_default()
+            cand.profile_link
+                .as_ref()
+                .map(|link| {
+                    link.matched_via
+                        .strip_prefix("similar_artists:")
+                        .into_iter()
+                        .chain(
+                            link.additional_similar_artist_ids
+                                .iter()
+                                .map(String::as_str),
+                        )
+                        .filter(|id| !id.is_empty())
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default()
         } else {
             Vec::new()
         };

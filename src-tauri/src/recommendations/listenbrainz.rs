@@ -1722,12 +1722,25 @@ mod tests {
         ]);
         let db = Database::open_in_memory().unwrap();
         let pool = HttpPool::new().unwrap();
-        let client = ListenBrainzClient::new(&pool, ListenBrainzConfig {
-            musicbrainz_url: url, ..Default::default()
-        }, None, ResponseCache::new(db, 3600));
-        let result = pool.runtime().block_on(client.genre_metadata(
-            "Artist", "Track", Some(192_000), &Arc::new(AtomicBool::new(false)),
-        )).unwrap().unwrap();
+        let client = ListenBrainzClient::new(
+            &pool,
+            ListenBrainzConfig {
+                musicbrainz_url: url,
+                ..Default::default()
+            },
+            None,
+            ResponseCache::new(db, 3600),
+        );
+        let result = pool
+            .runtime()
+            .block_on(client.genre_metadata(
+                "Artist",
+                "Track",
+                Some(192_000),
+                &Arc::new(AtomicBool::new(false)),
+            ))
+            .unwrap()
+            .unwrap();
         assert_eq!(result.recording_mbid.as_deref(), Some("correct"));
         assert_eq!(result.tags, vec!["breakcore"]);
     }
@@ -1738,12 +1751,24 @@ mod tests {
             r#"{"recordings":[{"id":"missing-length","title":"Track","artist-credit":[{"name":"Artist"}]}]}"#.into())]);
         let db = Database::open_in_memory().unwrap();
         let pool = HttpPool::new().unwrap();
-        let client = ListenBrainzClient::new(&pool, ListenBrainzConfig {
-            musicbrainz_url: url, ..Default::default()
-        }, None, ResponseCache::new(db, 3600));
-        let result = pool.runtime().block_on(client.genre_metadata(
-            "Artist", "Track", Some(192_000), &Arc::new(AtomicBool::new(false)),
-        )).unwrap();
+        let client = ListenBrainzClient::new(
+            &pool,
+            ListenBrainzConfig {
+                musicbrainz_url: url,
+                ..Default::default()
+            },
+            None,
+            ResponseCache::new(db, 3600),
+        );
+        let result = pool
+            .runtime()
+            .block_on(client.genre_metadata(
+                "Artist",
+                "Track",
+                Some(192_000),
+                &Arc::new(AtomicBool::new(false)),
+            ))
+            .unwrap();
         assert!(result.is_none());
     }
 

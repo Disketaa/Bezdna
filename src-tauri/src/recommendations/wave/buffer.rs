@@ -125,9 +125,15 @@ impl UnifiedQueue {
     }
 
     pub(crate) fn contains_scheduled_recording(&self, track: &TrackIdentity) -> bool {
-        self.items.iter().skip(self.current_index.unwrap_or(0)).any(|entry| {
-            crate::recommendations::fatigue::track::TrackFatigueStore::same_recording(&entry.track, track)
-        })
+        self.items
+            .iter()
+            .skip(self.current_index.unwrap_or(0))
+            .any(|entry| {
+                crate::recommendations::fatigue::track::TrackFatigueStore::same_recording(
+                    &entry.track,
+                    track,
+                )
+            })
     }
 
     pub fn manual_count(&self) -> usize {

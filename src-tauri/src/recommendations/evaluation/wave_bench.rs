@@ -369,7 +369,9 @@ mod tests {
         use crate::recommendations::candidates::pool::{CandidatePool, PooledCandidate};
         use crate::recommendations::discovery::{DiscoveryConfig, DiscoveryEngine};
         use crate::recommendations::fatigue::{FatigueConfig, FatigueEngine};
-        use crate::recommendations::models::{CandidateOrigin, CandidateSourceKind, TrackVersionKind};
+        use crate::recommendations::models::{
+            CandidateOrigin, CandidateSourceKind, TrackVersionKind,
+        };
         use crate::recommendations::ranking::config::RankingV2Config;
         use crate::recommendations::ranking::engine::BezdnaRankingEngine;
         use crate::recommendations::ranking::scoring::RankingContext;
@@ -378,11 +380,16 @@ mod tests {
 
         let original = mock_catalog(1).0.remove(0);
         let origin = CandidateOrigin {
-            provider: MOCK_PROVIDER_ID.into(), source_kind: CandidateSourceKind::PersonalWave,
-            station_id: None, seed_ref: None, raw_score: None,
+            provider: MOCK_PROVIDER_ID.into(),
+            source_kind: CandidateSourceKind::PersonalWave,
+            station_id: None,
+            seed_ref: None,
+            raw_score: None,
         };
         let items = ["Song", "Song (Club Remix)", "Song (Radio Remix)"]
-            .into_iter().enumerate().map(|(index, title)| {
+            .into_iter()
+            .enumerate()
+            .map(|(index, title)| {
                 let mut track = original.clone();
                 track.title = title.into();
                 track.canonical_key = canonical_track_key(track.primary_artist_name(), title);
@@ -391,20 +398,47 @@ mod tests {
                     track.canonical_key.push_str("::remix");
                 }
                 PooledCandidate {
-                    track, primary_origin: origin.clone(), all_origins: vec![origin.clone()],
-                    seed_label: None, fetched_at: 100, source_rank: index, profile_link: None,
-                    playable: true, cache_hit: false,
+                    track,
+                    primary_origin: origin.clone(),
+                    all_origins: vec![origin.clone()],
+                    seed_label: None,
+                    fetched_at: 100,
+                    source_rank: index,
+                    profile_link: None,
+                    playable: true,
+                    cache_hit: false,
                 }
-            }).collect();
-        let pool = CandidatePool { items, target_size: 3, created_at: 100 };
-        let snap = ListeningIntelligenceEngine::new(RecommendationEngineConfig::default()).snapshot();
-        let ranked = BezdnaRankingEngine::new(RankingV2Config::default())
-            .rank(&pool, &snap, &RankingContext::default());
-        let adjusted = FatigueEngine::new(FatigueConfig::default())
-            .apply(ranked, &HashSet::new(), &HashSet::new(), 3, 100);
+            })
+            .collect();
+        let pool = CandidatePool {
+            items,
+            target_size: 3,
+            created_at: 100,
+        };
+        let snap =
+            ListeningIntelligenceEngine::new(RecommendationEngineConfig::default()).snapshot();
+        let ranked = BezdnaRankingEngine::new(RankingV2Config::default()).rank(
+            &pool,
+            &snap,
+            &RankingContext::default(),
+        );
+        let adjusted = FatigueEngine::new(FatigueConfig::default()).apply(
+            ranked,
+            &HashSet::new(),
+            &HashSet::new(),
+            3,
+            100,
+        );
         let result = DiscoveryEngine::new(DiscoveryConfig::default()).select(adjusted, &snap, 3);
         assert_eq!(result.decisions.len(), 1);
-        assert_eq!(result.rejections.iter().filter(|r| r.fallback_state.as_deref() == Some("recording_already_scheduled")).count(), 2);
+        assert_eq!(
+            result
+                .rejections
+                .iter()
+                .filter(|r| r.fallback_state.as_deref() == Some("recording_already_scheduled"))
+                .count(),
+            2
+        );
     }
 
     #[test]

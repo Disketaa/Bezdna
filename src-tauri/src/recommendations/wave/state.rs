@@ -112,7 +112,11 @@ impl WaveSeedContext {
     }
 
     pub(crate) fn artist_provider(&self) -> Option<&str> {
-        if let Some(provider) = self.artist_provider.as_deref().filter(|s| !s.trim().is_empty()) {
+        if let Some(provider) = self
+            .artist_provider
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+        {
             return Some(provider);
         }
         let id = self.track.as_ref()?.provider_track_id.as_str();

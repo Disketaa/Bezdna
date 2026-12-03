@@ -1276,7 +1276,10 @@ impl RecommendationEngine {
         track_id: Option<String>,
         playback_id: Option<String>,
         revision: Option<u64>,
-    ) -> (ResolvedGenre, Option<crate::recommendations::wave::EnrichmentApplyResult>) {
+    ) -> (
+        ResolvedGenre,
+        Option<crate::recommendations::wave::EnrichmentApplyResult>,
+    ) {
         let provider = Arc::clone(&self.provider.read().expect("provider lock"));
         let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let resolved = self

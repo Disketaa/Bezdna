@@ -420,6 +420,11 @@ impl FatigueEngine {
             if snapshot.model_version == FATIGUE_MODEL_VERSION {
                 return Ok(Self::from_snapshot(config, snapshot));
             }
+            if snapshot.model_version == 2 {
+                let mut snapshot = snapshot;
+                FatiguePersistence::restore_recording_groups(db, &mut snapshot, &config)?;
+                return Ok(Self::from_snapshot(config, snapshot));
+            }
             if snapshot.model_version == 1 {
                 let (snapshot, repaired, unverified) =
                     FatiguePersistence::migrate_v1_snapshot(db, snapshot, &config)?;

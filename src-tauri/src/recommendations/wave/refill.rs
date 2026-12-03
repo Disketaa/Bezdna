@@ -20,7 +20,10 @@ pub struct RefillOutcome {
     pub latency_ms: u64,
 }
 
-fn anchor_track<'a>(seed: &'a WaveSeedContext, provider: &str) -> Option<&'a crate::recommendations::wave::state::WaveSeedTrack> {
+fn anchor_track<'a>(
+    seed: &'a WaveSeedContext,
+    provider: &str,
+) -> Option<&'a crate::recommendations::wave::state::WaveSeedTrack> {
     seed.track.as_ref().filter(|track| {
         let id = track.provider_track_id.as_str();
         id.split_once(':')

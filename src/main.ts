@@ -1001,6 +1001,7 @@ if (app) {
     manual = true,
     genre: string | null = null,
     artist: string | null = null,
+    reason: "manual_search" | "manual_queue_select" | "other" = "other",
   ): void => {
     waveDebug("setManualWaveSeed:call", {
       trackId: track?.id ?? null,
@@ -1013,7 +1014,7 @@ if (app) {
     });
     waveRequest += 1;
     waveTrackAutoplay = false;
-    waveSeedReady = waveSeedReady.then(() => player.waveSetSeed(track, manual, genre, artist)).then(async () => {
+    waveSeedReady = waveSeedReady.then(() => player.waveSetSeed(track, manual, genre, artist, null, null, reason)).then(async () => {
       waveDebug("setManualWaveSeed:seed-applied", { trackId: track?.id ?? null, managedWavePreload });
       await discardManagedWavePreload(false, "manual-wave-seed");
       return true;
@@ -1583,7 +1584,7 @@ if (app) {
   searchView.addEventListener("track-select", (event) => {
     const detail = (event as CustomEvent<{ track: Track; queue?: Track[] }>).detail;
     if (detail.track.playable === false) return;
-    setManualWaveSeed(detail.track);
+    setManualWaveSeed(detail.track, true, null, null, "manual_search");
     if (currentTrack) {
       submitCurrentListen(true, currentTrackFailed);
     }
@@ -1617,7 +1618,7 @@ if (app) {
       return;
     }
     const returningToPrevious = detail.index < queueIndex;
-    if (!returningToPrevious) setManualWaveSeed(detail.track);
+    if (!returningToPrevious) setManualWaveSeed(detail.track, true, null, null, "manual_queue_select");
     if (currentTrack) {
       submitCurrentListen(true, currentTrackFailed);
     }

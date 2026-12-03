@@ -304,7 +304,8 @@ export const player = {
     artist: string | null = null,
     artistIds: string[] | null = null,
     artistProvider: string | null = null,
-  ) => invoke<void>("wave_set_seed", { track, manual, genre, artist, artistIds, artistProvider }),
+    reason: "manual_search" | "manual_queue_select" | "other" = "other",
+  ) => invoke<void>("wave_set_seed", { track, manual, genre, artist, artistIds, artistProvider, reason }),
   wavePlaybackStart: (track: Track, playbackId: string) =>
     invoke<void>("wave_playback_start", { track, playbackId, recommended: Boolean(track.wave_generated) }),
   waveDisable: () => invoke<WaveState>("wave_disable"),

@@ -678,7 +678,10 @@ pub async fn enrich_track_genre(
             revision,
         )
         .await;
-    Ok(GenreEnrichmentResponse { resolved, wave_apply })
+    Ok(GenreEnrichmentResponse {
+        resolved,
+        wave_apply,
+    })
 }
 
 /// Anchor revision captured by the frontend before an asynchronous genre
@@ -798,6 +801,7 @@ pub fn wave_set_seed(
     artist: Option<String>,
     artist_ids: Option<Vec<String>>,
     artist_provider: Option<String>,
+    reason: Option<String>,
 ) {
     if manual {
         if let Some(track) = track.as_ref() {
@@ -841,11 +845,21 @@ pub fn wave_set_seed(
     if let Some(artist) = artist.filter(|artist| !artist.trim().is_empty()) {
         seed.artist_name = Some(artist);
     }
-    if let (Some(ids), Some(provider)) = (artist_ids, artist_provider.filter(|p| !p.trim().is_empty())) {
+    if let (Some(ids), Some(provider)) =
+        (artist_ids, artist_provider.filter(|p| !p.trim().is_empty()))
+    {
         seed.artist_ids = ids.into_iter().filter(|id| !id.trim().is_empty()).collect();
         seed.artist_provider = Some(provider);
     }
-    state.recommendations.wave().set_seed_context(seed);
+    let reason = match reason.as_deref() {
+        Some("manual_search") => "manual_search",
+        Some("manual_queue_select") => "manual_queue_select",
+        _ => "other",
+    };
+    state
+        .recommendations
+        .wave()
+        .set_seed_context_with_reason(seed, reason);
 }
 
 #[tauri::command]
@@ -1012,7 +1026,10 @@ mod tests {
         let value = serde_json::to_value(&response).unwrap();
         assert_eq!(value["genres"][0], "Rock");
         assert_eq!(value["wave_apply"]["stale"], true);
-        let skipped = GenreEnrichmentResponse { wave_apply: None, ..response };
+        let skipped = GenreEnrichmentResponse {
+            wave_apply: None,
+            ..response
+        };
         assert!(serde_json::to_value(skipped).unwrap()["wave_apply"].is_null());
     }
 

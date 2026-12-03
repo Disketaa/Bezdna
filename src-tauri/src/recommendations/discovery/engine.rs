@@ -111,10 +111,7 @@ fn context_selection_tier(
             category,
             FamiliarityCategory::AdjacentGenre | FamiliarityCategory::UnexploredTerritory
         );
-    if !explicit_familiar_preference
-        && confidence >= min_confidence
-        && context.genre_match == Some(GenreMatch::Mismatch)
-    {
+    if confidence >= min_confidence && context.genre_match == Some(GenreMatch::Mismatch) {
         return None;
     }
     if anchor_is_informative
@@ -758,7 +755,7 @@ mod tests {
     }
 
     #[test]
-    fn explicit_likes_can_broaden_familiar_selection_but_not_experimental_selection() {
+    fn explicit_likes_do_not_override_confirmed_genre_mismatch() {
         let config = DiscoveryConfig::default();
         let low_context = ContextCompatibility::calculate(
             0.15,
@@ -778,7 +775,7 @@ mod tests {
                 true,
                 &config,
             ),
-            Some(ContextTier::Acceptable)
+            None
         );
         assert_eq!(
             context_selection_tier(
@@ -789,6 +786,16 @@ mod tests {
                 &config,
             ),
             None
+        );
+        assert_eq!(
+            context_selection_tier(
+                &ContextCompatibility::default(),
+                FamiliarityCategory::FamiliarTrack,
+                true,
+                true,
+                &config,
+            ),
+            Some(ContextTier::Acceptable)
         );
     }
 
