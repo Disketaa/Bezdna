@@ -212,16 +212,6 @@ impl CatalogProvider for YandexRecommendationProvider {
             .await
             .map_err(|e| self.map_err(e))
     }
-
-    async fn track_lyrics_language(
-        &self,
-        external_track_id: &str,
-    ) -> Result<Option<String>, RecommendationError> {
-        self.source
-            .track_lyrics_language(external_track_id)
-            .await
-            .map_err(|e| self.map_err(e))
-    }
 }
 
 #[async_trait]

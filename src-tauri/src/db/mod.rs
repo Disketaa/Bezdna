@@ -8,7 +8,7 @@ use rusqlite::Connection;
 
 use crate::error::AppError;
 
-pub const SCHEMA_VERSION: i64 = 7;
+pub const SCHEMA_VERSION: i64 = 8;
 
 #[derive(Clone)]
 pub struct Database {
@@ -83,6 +83,10 @@ impl Database {
         }
         if version < 7 {
             apply_v7_migration(&conn)?;
+            conn.pragma_update(None, "user_version", 7i64)?;
+        }
+        if version < 8 {
+            apply_v8_migration(&conn)?;
             conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
         Ok(())
@@ -477,6 +481,38 @@ fn apply_v7_migration(conn: &Connection) -> Result<(), AppError> {
     Ok(())
 }
 
+fn apply_v8_migration(conn: &Connection) -> Result<(), AppError> {
+    conn.execute_batch(
+        r#"
+        -- Detected track language from LRCLIB lyrics metadata. Lyrics text is
+        -- never stored; only the confirmed language, confidence and cache status.
+        CREATE TABLE IF NOT EXISTS track_language_cache (
+            provider TEXT NOT NULL,
+            track_id TEXT NOT NULL,
+            status TEXT NOT NULL,
+            language TEXT,
+            confidence REAL,
+            updated_at INTEGER NOT NULL,
+            expires_at INTEGER NOT NULL,
+            PRIMARY KEY (provider, track_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_track_language_expires ON track_language_cache(expires_at);
+        "#,
+    )?;
+    Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrackLanguageEntry {
+    pub provider: String,
+    pub track_id: String,
+    pub status: String,
+    pub language: Option<String>,
+    pub confidence: Option<f64>,
+    pub updated_at: i64,
+    pub expires_at: i64,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct LoudnessCacheEntry {
     pub provider: String,
@@ -578,7 +614,95 @@ impl Database {
             Ok(())
         })
     }
+
+    pub fn get_track_language(
+        &self,
+        provider: &str,
+        track_id: &str,
+        now: i64,
+    ) -> Result<Option<TrackLanguageEntry>, AppError> {
+        self.with_conn(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT status, language, confidence, updated_at, expires_at
+                 FROM track_language_cache
+                 WHERE provider = ?1 AND track_id = ?2 AND expires_at > ?3",
+            )?;
+            let mut rows = stmt.query(rusqlite::params![provider, track_id, now])?;
+            if let Some(row) = rows.next()? {
+                Ok(Some(TrackLanguageEntry {
+                    provider: provider.to_string(),
+                    track_id: track_id.to_string(),
+                    status: row.get(0)?,
+                    language: row.get(1)?,
+                    confidence: row.get(2)?,
+                    updated_at: row.get(3)?,
+                    expires_at: row.get(4)?,
+                }))
+            } else {
+                Ok(None)
+            }
+        })
+    }
+
+    pub fn upsert_track_language(&self, entry: &TrackLanguageEntry) -> Result<(), AppError> {
+        self.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO track_language_cache
+                    (provider, track_id, status, language, confidence, updated_at, expires_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT(provider, track_id) DO UPDATE SET
+                    status = excluded.status,
+                    language = excluded.language,
+                    confidence = excluded.confidence,
+                    updated_at = excluded.updated_at,
+                    expires_at = excluded.expires_at",
+                rusqlite::params![
+                    entry.provider,
+                    entry.track_id,
+                    entry.status,
+                    entry.language,
+                    entry.confidence,
+                    entry.updated_at,
+                    entry.expires_at,
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn load_track_languages(
+        &self,
+        now: i64,
+        limit: usize,
+    ) -> Result<Vec<TrackLanguageEntry>, AppError> {
+        self.with_conn(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT provider, track_id, status, language, confidence, updated_at, expires_at
+                 FROM track_language_cache
+                 WHERE expires_at > ?1
+                 ORDER BY updated_at DESC
+                 LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(rusqlite::params![now, limit as i64], |row| {
+                Ok(TrackLanguageEntry {
+                    provider: row.get(0)?,
+                    track_id: row.get(1)?,
+                    status: row.get(2)?,
+                    language: row.get(3)?,
+                    confidence: row.get(4)?,
+                    updated_at: row.get(5)?,
+                    expires_at: row.get(6)?,
+                })
+            })?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row?);
+            }
+            Ok(out)
+        })
+    }
 }
+
 
 #[cfg(test)]
 mod tests {
@@ -642,6 +766,36 @@ mod tests {
             .expect("some3");
         assert!(got3.is_complete);
         assert!((got3.integrated_lufs - (-16.0)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn track_language_cache_roundtrip_expires_and_keeps_status() {
+        let db = Database::open_in_memory().expect("in memory db");
+        let now = now_epoch();
+        let entry = TrackLanguageEntry {
+            provider: "yandex".to_string(),
+            track_id: "ym:123".to_string(),
+            status: "instrumental".to_string(),
+            language: None,
+            confidence: None,
+            updated_at: now,
+            expires_at: now + 60,
+        };
+        db.upsert_track_language(&entry).expect("upsert");
+        let loaded = db
+            .get_track_language("yandex", "ym:123", now)
+            .expect("get")
+            .expect("some");
+        assert_eq!(loaded.status, "instrumental");
+        assert_eq!(loaded.language, None);
+        assert!(db
+            .get_track_language("yandex", "ym:123", now + 61)
+            .expect("get expired")
+            .is_none());
+        assert_eq!(
+            db.load_track_languages(now, 10).expect("load").len(),
+            1
+        );
     }
 
     #[test]

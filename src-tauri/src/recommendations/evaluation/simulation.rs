@@ -1826,6 +1826,7 @@ pub fn write_simulation_reports(report: &SimulationReport, out_dir: &Path) -> Pa
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::recommendations::language::LanguageHint;
 
     #[test]
     #[ignore = "long-running Day30 performance measurement"]
@@ -2304,9 +2305,13 @@ mod tests {
                 g.pool = CandidatePool { items: pool.clone(), target_size: pool.len(), created_at: now };
                 g.seed = seed.clone();
                 g.session_anchor = SessionAnchor::from_seed(&seed, now, 1);
-                g.language_cache.insert("ym:999999".into(), (Some("rus".into()), now));
+                g.language_cache.insert("ym:999999".into(), (LanguageHint::known("rus", 0.95), now));
                 for (id, language) in truth.values() {
-                    g.language_cache.insert(id.clone(), (language.map(str::to_string), now));
+                    let hint = match language {
+                        Some(language) => LanguageHint::known(*language, 0.95),
+                        None => LanguageHint::unknown(),
+                    };
+                    g.language_cache.insert(id.clone(), (hint, now));
                 }
             }
             let mut same = 0usize;

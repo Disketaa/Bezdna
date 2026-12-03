@@ -14,6 +14,7 @@ pub mod fatigue;
 pub mod feedback;
 pub mod history;
 pub mod intelligence;
+pub mod language;
 pub mod listenbrainz;
 pub mod listening;
 pub mod matching;

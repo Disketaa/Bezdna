@@ -98,14 +98,6 @@ pub trait CatalogProvider: Send + Sync {
         let _ = external_artist_id;
         Ok(None)
     }
-
-    /// Language inferred from the provider's lyrics, if sufficiently reliable.
-    async fn track_lyrics_language(
-        &self,
-        _external_track_id: &str,
-    ) -> Result<Option<String>, RecommendationError> {
-        Ok(None)
-    }
 }
 
 /// Candidate generation from recommendation feeds, stations, and waves.

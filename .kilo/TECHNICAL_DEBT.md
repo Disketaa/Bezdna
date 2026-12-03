@@ -19,13 +19,17 @@
   on automatic transitions). Do not use unverified playCount/likesCount or change
   base ranking weights; UI and Full Evaluation remain out of scope.
 - Long-duration stability testing: RAM and CPU over extended playback sessions.
-- Dive language affinity requires real-playback validation with reliable lyrics
-  for both the explicit Session Anchor and candidates. Low-confidence, short,
-  repetitive, missing and mixed-language lyrics must remain unknown; evaluate
-  false positives and coverage before calibrating the current score adjustments.
-  The language cache is in-memory and expires after 24 hours. Initial buffer
-  selection does not wait for enrichment; existing future recommendations are
-  not automatically rebuilt after enrichment or preset changes.
+- Dive language affinity uses LRCLIB metadata (artist, title, version and
+  duration matched) with `whatlang`; only language, confidence and an
+  instrumental/unknown status are cached in SQLite, never lyrics text. Network
+  errors are not cached as missing lyrics. The Session Anchor is resolved first
+  and its confirmed language rebuilds only unpinned future automatic buffer
+  entries. Strict affinity excludes confirmed language mismatches; unknown and
+  instrumental candidates stay eligible and neutral. Real-playback validation
+  is still required for both the explicit Session Anchor and candidates. Low
+  confidence, short, repetitive, missing and mixed-language lyrics must remain
+  unknown; evaluate false positives and coverage before calibrating the current
+  score adjustments.
 - Preset changes should rebuild only future automatic Dive buffer entries without
   touching the current track or manual queue. Add regression tests and compare
   genre-affinity and discovery presets using representative simulated profiles.
