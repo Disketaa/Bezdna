@@ -3,6 +3,7 @@ pub mod candidates;
 pub mod catalog;
 pub mod config;
 pub mod discovery;
+pub mod dive;
 pub mod diversity;
 pub mod engine;
 pub mod enrich;
@@ -23,7 +24,6 @@ pub mod ranking;
 pub mod storage;
 pub mod trace;
 pub mod types;
-pub mod wave;
 
 pub use engine::{FoundationEngine, RecommendationEngine, RecommendationSettingsSnapshot};
 pub use enrich::{GenreEnricher, ResolvedGenre};

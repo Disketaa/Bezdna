@@ -1,15 +1,15 @@
-//! Generation ID & cancellation lifecycle guard for Wave tasks.
+//! Generation ID & cancellation lifecycle guard for Dive tasks.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-pub struct WaveLifecycle {
+pub struct DiveLifecycle {
     generation_id: u64,
     cancel_token: Arc<AtomicBool>,
     pub stale_tasks_cancelled: usize,
 }
 
-impl WaveLifecycle {
+impl DiveLifecycle {
     pub fn new() -> Self {
         Self {
             generation_id: 0,
@@ -44,7 +44,7 @@ impl WaveLifecycle {
     }
 }
 
-impl Default for WaveLifecycle {
+impl Default for DiveLifecycle {
     fn default() -> Self {
         Self::new()
     }
@@ -56,7 +56,7 @@ mod tests {
 
     #[test]
     fn invalidation_cancels_and_rejects_old_generation() {
-        let mut lifecycle = WaveLifecycle::new();
+        let mut lifecycle = DiveLifecycle::new();
         let (old_id, old_cancel) = lifecycle.begin_generation();
         lifecycle.cancel_active();
         assert!(old_cancel.load(Ordering::Acquire));

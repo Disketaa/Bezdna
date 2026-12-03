@@ -79,7 +79,7 @@ pub fn genres_need_enrichment(
     genre_source_confidence(source_level, source, confidence) < 0.5
 }
 
-/// Candidate-level helper used by the Wave controller before selecting tracks
+/// Candidate-level helper used by the Dive controller before selecting tracks
 /// for asynchronous metadata refinement.
 pub fn needs_enrichment(track: &TrackIdentity) -> bool {
     genres_need_enrichment(

@@ -1,16 +1,16 @@
-//! Configuration for Infinite Wave Controller.
+//! Configuration for Infinite Dive Controller.
 
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
-pub struct WaveConfig {
-    /// Feature flag: when true, WaveController manages adaptive Wave playback;
+pub struct DiveConfig {
+    /// Feature flag: when true, DiveController manages adaptive Dive playback;
     /// when false, legacy RecommendationEngine remains active.
-    pub use_infinite_wave: bool,
+    pub use_infinite_dive: bool,
     /// Target candidate pool size (100-300).
     pub target_pool_size: usize,
-    /// Number of upcoming Wave tracks maintained in the queue buffer (3-5).
+    /// Number of upcoming Dive tracks maintained in the queue buffer (3-5).
     pub buffer_size: usize,
     /// Async pool refill threshold when viable candidates drop below this count.
     pub refill_threshold: usize,
@@ -24,10 +24,10 @@ pub struct WaveConfig {
     pub request_timeout_ms: u64,
 }
 
-impl Default for WaveConfig {
+impl Default for DiveConfig {
     fn default() -> Self {
         Self {
-            use_infinite_wave: false,
+            use_infinite_dive: false,
             target_pool_size: 150,
             buffer_size: 4,
             refill_threshold: 8,

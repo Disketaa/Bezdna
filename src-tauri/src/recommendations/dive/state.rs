@@ -1,10 +1,10 @@
-//! Wave state machine & playback compatibility modes.
+//! Dive state machine & playback compatibility modes.
 
 use serde::{Deserialize, Serialize};
 
 /// Provider-specific track ID and its display label, not a canonical track ID.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WaveSeedTrack {
+pub struct DiveSeedTrack {
     pub provider_track_id: String,
     pub label: String,
     #[serde(default)]
@@ -20,8 +20,8 @@ pub struct WaveSeedTrack {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct WaveSeedContext {
-    pub track: Option<WaveSeedTrack>,
+pub struct DiveSeedContext {
+    pub track: Option<DiveSeedTrack>,
     pub genre: Option<String>,
     #[serde(default)]
     pub artist_ids: Vec<String>,
@@ -55,10 +55,10 @@ pub struct SessionAnchor {
     pub revision: u64,
 }
 
-impl WaveSeedContext {
+impl DiveSeedContext {
     pub(crate) fn from_legacy(track: Option<(String, String)>, genre: Option<String>) -> Self {
         Self {
-            track: track.map(|(provider_track_id, label)| WaveSeedTrack {
+            track: track.map(|(provider_track_id, label)| DiveSeedTrack {
                 provider_track_id,
                 label,
                 artist: String::new(),
@@ -81,7 +81,7 @@ impl WaveSeedContext {
     pub fn from_track(track: Option<&crate::sources::Track>) -> Self {
         match track {
             Some(track) => Self {
-                track: Some(WaveSeedTrack {
+                track: Some(DiveSeedTrack {
                     provider_track_id: track.id.clone(),
                     label: format!("{} - {}", track.artist, track.title),
                     artist: track.artist.clone(),
@@ -130,7 +130,7 @@ impl WaveSeedContext {
 
 impl SessionAnchor {
     pub(crate) fn from_seed(
-        seed: &WaveSeedContext,
+        seed: &DiveSeedContext,
         updated_at: i64,
         revision: u64,
     ) -> Option<Self> {
@@ -164,7 +164,7 @@ impl SessionAnchor {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", content = "detail", rename_all = "snake_case")]
-pub enum WaveState {
+pub enum DiveState {
     Disabled,
     Initializing,
     Active,
@@ -200,12 +200,12 @@ mod tests {
 
     #[test]
     fn seed_context_round_trips_and_preserves_provider_id() {
-        let seed = WaveSeedContext::from_legacy(
+        let seed = DiveSeedContext::from_legacy(
             Some(("provider:123".into(), "Artist - Track".into())),
             Some("jazz".into()),
         );
         let json = serde_json::to_string(&seed).unwrap();
-        let decoded: WaveSeedContext = serde_json::from_str(&json).unwrap();
+        let decoded: DiveSeedContext = serde_json::from_str(&json).unwrap();
         assert_eq!(decoded, seed);
         assert_eq!(decoded.track.unwrap().provider_track_id, "provider:123");
     }
@@ -233,7 +233,7 @@ mod tests {
             genre_confidence: Some(0.8),
             recording_mbid: None,
         };
-        let seed = WaveSeedContext::from_track(Some(&track));
+        let seed = DiveSeedContext::from_track(Some(&track));
         assert_eq!(seed.track.unwrap().provider_track_id, "ym:122782071");
         assert_eq!(seed.artist_ids, vec!["8553938"]);
         assert_eq!(seed.genres, vec!["local-indie"]);

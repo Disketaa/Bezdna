@@ -74,6 +74,7 @@ pub enum EngineCommand {
         duration_ms: u64,
         is_hls: bool,
         prefetched: Option<Arc<HlsSession>>,
+        prefetched_bytes: Option<Vec<u8>>,
         crossfade_ms: u64,
         play_seq: u64,
     },
@@ -95,43 +96,73 @@ pub struct PrefetchEntry {
     pub url: String,
     pub is_hls: bool,
     pub hls: Option<Arc<HlsSession>>,
+    pub progressive: Option<Vec<u8>>,
+    pub valid_until: Option<Instant>,
 }
 
 #[derive(Default)]
 pub struct PrefetchSlot {
-    inner: Mutex<Option<PrefetchEntry>>,
+    inner: Mutex<PrefetchState>,
+}
+
+#[derive(Default)]
+struct PrefetchState {
+    generation: u64,
+    entry: Option<PrefetchEntry>,
 }
 
 impl PrefetchSlot {
-    #[allow(clippy::too_many_arguments)]
     pub fn new() -> Arc<Self> {
         Arc::new(Self::default())
     }
 
     pub fn current_track_id(&self) -> Option<String> {
-        self.inner
-            .lock()
-            .expect("prefetch slot")
+        let guard = self.inner.lock().expect("prefetch slot");
+        guard
+            .entry
             .as_ref()
-            .map(|e| e.track_id.clone())
+            .filter(|entry| {
+                entry
+                    .valid_until
+                    .map_or(true, |deadline| Instant::now() < deadline)
+            })
+            .map(|entry| entry.track_id.clone())
     }
 
-    pub fn set(&self, entry: PrefetchEntry) {
+    pub fn begin(&self) -> u64 {
         let mut guard = self.inner.lock().expect("prefetch slot");
-        if let Some(old) = guard.take() {
+        guard.generation = guard.generation.wrapping_add(1);
+        if let Some(old) = guard.entry.take() {
             if let Some(hls) = old.hls {
                 hls.cancel();
             }
         }
-        *guard = Some(entry);
+        guard.generation
+    }
+
+    pub fn set_if_current(&self, generation: u64, entry: PrefetchEntry) -> bool {
+        let mut guard = self.inner.lock().expect("prefetch slot");
+        if guard.generation != generation {
+            if let Some(hls) = entry.hls {
+                hls.cancel();
+            }
+            return false;
+        }
+        guard.entry = Some(entry);
+        true
     }
 
     pub fn take_if_matches(&self, track_id: &str) -> Option<PrefetchEntry> {
         let mut guard = self.inner.lock().expect("prefetch slot");
-        if guard.as_ref().is_some_and(|e| e.track_id == track_id) {
-            return guard.take();
+        guard.generation = guard.generation.wrapping_add(1);
+        if guard.entry.as_ref().is_some_and(|e| {
+            e.track_id == track_id
+                && e.valid_until
+                    .map_or(true, |deadline| Instant::now() < deadline)
+        }) {
+            return guard.entry.take();
         }
-        if let Some(old) = guard.take() {
+        if let Some(old) = guard.entry.take() {
             if let Some(hls) = old.hls {
                 hls.cancel();
             }
@@ -140,17 +171,13 @@ impl PrefetchSlot {
     }
 
     pub fn clear(&self) {
-        let mut guard = self.inner.lock().expect("prefetch slot");
-        if let Some(old) = guard.take() {
-            if let Some(hls) = old.hls {
-                hls.cancel();
-            }
-        }
+        self.begin();
     }
 }
 
 pub struct AudioEngine {
-    tx: Sender<EngineCommand>,
+    tx: Sender<(EngineCommand, Option<u64>)>,
+    play_generation: Arc<Mutex<u64>>,
     pub startup_active: Arc<AtomicBool>,
     pub loudness_settings: Arc<AtomicLoudnessSettings>,
 }
@@ -168,6 +195,8 @@ impl AudioEngine {
         current_track_id: Arc<std::sync::Mutex<String>>,
     ) -> Self {
         let (tx, rx) = std::sync::mpsc::channel();
+        let play_generation = Arc::new(Mutex::new(0));
+        let engine_generation = play_generation.clone();
         let startup_active = Arc::new(AtomicBool::new(false));
         let startup_flag = startup_active.clone();
         let loudness_settings = AtomicLoudnessSettings::new(initial_settings);
@@ -186,6 +215,7 @@ impl AudioEngine {
                     audio_config,
                     refresher,
                     current_track_id,
+                    engine_generation,
                 )
             })
         {
@@ -193,6 +223,7 @@ impl AudioEngine {
         }
         Self {
             tx,
+            play_generation,
             startup_active,
             loudness_settings,
         }
@@ -203,13 +234,34 @@ impl AudioEngine {
             self.loudness_settings.update(settings);
             return;
         }
-        let _ = self.tx.send(command);
+        let mut generation = self.play_generation.lock().expect("play generation");
+        if matches!(command, EngineCommand::Stop) {
+            *generation = generation.wrapping_add(1);
+        }
+        let _ = self.tx.send((command, None));
+    }
+
+    pub fn begin_play(&self) -> u64 {
+        let mut generation = self.play_generation.lock().expect("play generation");
+        *generation = generation.wrapping_add(1);
+        *generation
+    }
+
+    pub fn is_current_play(&self, generation: u64) -> bool {
+        *self.play_generation.lock().expect("play generation") == generation
+    }
+
+    pub fn send_play(&self, command: EngineCommand, generation: u64) {
+        let current = self.play_generation.lock().expect("play generation");
+        if *current == generation {
+            let _ = self.tx.send((command, Some(generation)));
+        }
     }
 }
 
 #[allow(clippy::too_many_arguments)]
 fn run_engine(
-    rx: Receiver<EngineCommand>,
+    rx: Receiver<(EngineCommand, Option<u64>)>,
     state_fn: StateFn,
     peaks_fn: PeaksFn,
     pool: HttpPool,
@@ -219,6 +271,7 @@ fn run_engine(
     audio_config: AudioConfig,
     refresher: Option<http_reader::UrlRefresher>,
     current_track_id: Arc<std::sync::Mutex<String>>,
+    play_generation: Arc<Mutex<u64>>,
 ) {
     let mut engine = EngineState::new(
         pool,
@@ -236,8 +289,13 @@ fn run_engine(
             TICK
         };
         match rx.recv_timeout(wait) {
-            Ok(command) => {
-                engine.handle(command, &state_fn);
+            Ok((command, generation)) => {
+                if generation
+                    .is_some_and(|g| *play_generation.lock().expect("play generation") != g)
+                {
+                    continue;
+                }
+                engine.handle(command, generation, &play_generation, &state_fn);
                 engine.emit_peaks(&peaks_fn);
             }
             Err(RecvTimeoutError::Timeout) => {
@@ -434,7 +492,10 @@ impl EngineState {
     fn start_playback(
         &mut self,
         prefetched: Option<Arc<HlsSession>>,
+        prefetched_bytes: Option<Vec<u8>>,
         crossfade_ms: u64,
+        generation: u64,
+        play_generation: &Mutex<u64>,
         state_fn: &StateFn,
     ) {
         let should_crossfade = crossfade_ms > 0
@@ -449,6 +510,11 @@ impl EngineState {
         }
 
         if let Err(err) = self.ensure_stream() {
+            let current = play_generation.lock().expect("play generation");
+            if *current != generation {
+                self.startup_active.store(false, Ordering::Release);
+                return;
+            }
             if should_crossfade {
                 self.stop_internal();
             }
@@ -461,6 +527,11 @@ impl EngineState {
         let player = match self.stream.as_ref() {
             Some(stream) => Player::connect_new(stream.mixer()),
             None => {
+                let current = play_generation.lock().expect("play generation");
+                if *current != generation {
+                    self.startup_active.store(false, Ordering::Release);
+                    return;
+                }
                 if should_crossfade {
                     self.stop_internal();
                 }
@@ -479,6 +550,7 @@ impl EngineState {
             self.url.clone(),
             use_hls,
             prefetched,
+            prefetched_bytes,
             self.duration_ms,
             if self.track_id.is_empty() {
                 None
@@ -491,6 +563,13 @@ impl EngineState {
             self.refresher.clone(),
         );
 
+        let current = play_generation.lock().expect("play generation");
+        if *current != generation {
+            drop(current);
+            drop(setup_res);
+            self.startup_active.store(false, Ordering::Release);
+            return;
+        }
         match setup_res {
             Ok((session, resolved_dur_ms)) => {
                 diagnostics::diagnostic!({"event": "playback_ready", "play_seq": self.play_seq,
@@ -546,7 +625,13 @@ impl EngineState {
         self.emit(state_fn);
     }
 
-    fn handle(&mut self, command: EngineCommand, state_fn: &StateFn) {
+    fn handle(
+        &mut self,
+        command: EngineCommand,
+        generation: Option<u64>,
+        play_generation: &Mutex<u64>,
+        state_fn: &StateFn,
+    ) {
         match command {
             EngineCommand::Play {
                 track_id,
@@ -554,6 +639,7 @@ impl EngineState {
                 duration_ms,
                 is_hls,
                 prefetched,
+                prefetched_bytes,
                 crossfade_ms,
                 play_seq,
             } => {
@@ -572,7 +658,14 @@ impl EngineState {
                 self.duration_ms = duration_ms;
                 self.is_hls = is_hls;
                 self.play_seq = play_seq;
-                self.start_playback(prefetched, crossfade_ms, state_fn);
+                self.start_playback(
+                    prefetched,
+                    prefetched_bytes,
+                    crossfade_ms,
+                    generation.expect("play generation"),
+                    play_generation,
+                    state_fn,
+                );
             }
             EngineCommand::Pause => {
                 if self.player.is_some() && self.status == PlaybackStatus::Playing {
@@ -814,6 +907,7 @@ pub fn start_decoder_session(
         url,
         use_hls,
         prefetched,
+        None,
         hint_duration_ms,
         None,
         None,
@@ -829,6 +923,7 @@ pub fn start_decoder_session_with_loudness(
     url: String,
     use_hls: bool,
     prefetched: Option<Arc<HlsSession>>,
+    prefetched_bytes: Option<Vec<u8>>,
     hint_duration_ms: u64,
     track_id: Option<String>,
     db: Option<Database>,
@@ -852,14 +947,17 @@ pub fn start_decoder_session_with_loudness(
         let reader = Box::new(hls.reader_from_segment(0));
         (Some(hls), reader)
     } else {
-        let reader = Box::new(HttpRangeReader::new_with_options(
+        let mut reader = HttpRangeReader::new_with_options(
             url.clone(),
             pool.clone(),
             audio_config.seek_range_margin_bytes,
             refresher,
             audio_config.prefetch_blocks,
-        )?);
-        (None, reader)
+        )?;
+        if let Some(bytes) = prefetched_bytes {
+            reader.set_initial_chunk(bytes);
+        }
+        (None, Box::new(reader))
     };
     let reader_ms = t_reader.elapsed().as_millis();
 
@@ -1211,6 +1309,84 @@ pub fn is_hls_url(url: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn play_generations_supersede_queued_and_resolving_requests() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let engine = AudioEngine {
+            tx,
+            play_generation: Arc::new(Mutex::new(0)),
+            startup_active: Arc::new(AtomicBool::new(false)),
+            loudness_settings: AtomicLoudnessSettings::new(AudioSettings::default()),
+        };
+        let play = |seq: u64| EngineCommand::Play {
+            track_id: seq.to_string(),
+            url: String::new(),
+            duration_ms: 0,
+            is_hls: false,
+            prefetched: None,
+            prefetched_bytes: None,
+            crossfade_ms: 1000,
+            play_seq: seq,
+        };
+        let first = engine.begin_play();
+        engine.send_play(play(1), first);
+        let second = engine.begin_play();
+        engine.send_play(play(1), first);
+        engine.send(EngineCommand::Pause);
+        engine.send_play(play(2), second);
+        let (_, queued_generation) = rx.try_recv().unwrap();
+        assert_ne!(
+            queued_generation,
+            Some(*engine.play_generation.lock().unwrap())
+        );
+        assert!(matches!(rx.try_recv().unwrap().0, EngineCommand::Pause));
+        assert!(matches!(
+            rx.try_recv().unwrap().0,
+            EngineCommand::Play { play_seq: 2, .. }
+        ));
+        assert!(rx.try_recv().is_err());
+
+        engine.send(EngineCommand::Stop);
+        assert!(!engine.is_current_play(second));
+        engine.send_play(play(2), second);
+        assert!(matches!(rx.try_recv().unwrap().0, EngineCommand::Stop));
+        assert!(rx.try_recv().is_err());
+        let third = engine.begin_play();
+        engine.send_play(play(3), third);
+        assert!(matches!(
+            rx.try_recv().unwrap().0,
+            EngineCommand::Play { play_seq: 3, .. }
+        ));
+    }
+
+    #[test]
+    fn prefetch_slot_rejects_stale_requests_and_expired_links() {
+        let slot = PrefetchSlot::new();
+        let entry = |id: &str, valid_until| PrefetchEntry {
+            track_id: id.into(),
+            url: "https://example.test/audio".into(),
+            is_hls: false,
+            hls: None,
+            progressive: Some(vec![1, 2, 3]),
+            valid_until,
+        };
+        let old = slot.begin();
+        let current = slot.begin();
+        assert!(slot.set_if_current(current, entry("b", None)));
+        assert!(!slot.set_if_current(old, entry("a", None)));
+        assert_eq!(
+            slot.take_if_matches("b").unwrap().progressive,
+            Some(vec![1, 2, 3])
+        );
+        let generation = slot.begin();
+        assert!(slot.set_if_current(generation, entry("expired", Some(Instant::now()))));
+        assert!(slot.current_track_id().is_none());
+        assert!(slot.take_if_matches("expired").is_none());
+        let generation = slot.begin();
+        assert!(slot.take_if_matches("playing").is_none());
+        assert!(!slot.set_if_current(generation, entry("late", None)));
+    }
 
     #[test]
     fn hls_url_detection_handles_query_strings_and_hosts() {

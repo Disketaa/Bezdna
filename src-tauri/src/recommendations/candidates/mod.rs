@@ -1,4 +1,4 @@
-//! Candidate generation modules (+ legacy Wave compatibility).
+//! Candidate generation modules, including the legacy radio pipeline.
 
 pub mod cache;
 pub mod deduplication;

@@ -161,10 +161,10 @@ export class MusicCard extends Component {
     const unavailable = this.track?.playable === false;
 
     renderTrackTitle(this.titleEl, rawTitle, author);
-    if (this.titleEl) this.titleEl.dataset.waveGlintText = rawTitle;
+    if (this.titleEl) this.titleEl.dataset.diveGlintText = rawTitle;
     if (this.authorEl) {
       this.authorEl.textContent = author;
-      this.authorEl.dataset.waveGlintText = author;
+      this.authorEl.dataset.diveGlintText = author;
     }
 
     if (this.buttonEl) {

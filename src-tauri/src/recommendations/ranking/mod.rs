@@ -1,4 +1,4 @@
-//! Ranking modules (+ legacy Wave compatibility).
+//! Ranking modules, including the legacy radio pipeline.
 
 pub mod config;
 pub mod engine;

@@ -1,20 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { isHistoryNavigation } from "./queue-navigation.ts";
 import {
   PlaybackQueueExecutor,
   QueueIntentUnavailable,
-  appendWaveEntry,
+  appendDiveEntry,
   insertEntriesAfterCurrent,
   insertEntriesBefore,
   moveEntryBefore,
   removeEntry,
   replaceQueue,
-  replaceWaveEntry,
+  replaceDiveEntry,
   restoreInitialQueue,
-  selectAndDiscardFutureWave,
+  selectAndDiscardFutureDive,
   selectEntry,
   shuffleUpcomingEntries,
-  tracksToExcludeFromWave,
+  tracksToExcludeFromDive,
 } from "./playback-queue.ts";
 
 const entry = (id, trackId = id) => ({
@@ -42,17 +43,17 @@ function backend(entries = [entry("a"), entry("b"), entry("c")]) {
   };
 }
 
-test("wave exclusions cover the full queue and a current track outside it", () => {
+test("dive exclusions cover the full queue and a current track outside it", () => {
   const previous = entry("previous").track;
   const upcoming = entry("upcoming").track;
   const current = entry("current").track;
 
   assert.deepEqual(
-    tracksToExcludeFromWave([previous, upcoming], current).map((track) => track.id),
+    tracksToExcludeFromDive([previous, upcoming], current).map((track) => track.id),
     ["previous", "upcoming", "current"],
   );
   assert.deepEqual(
-    tracksToExcludeFromWave([current], current).map((track) => track.id),
+    tracksToExcludeFromDive([current], current).map((track) => track.id),
     ["current"],
   );
 });
@@ -206,19 +207,44 @@ test("restore never revives a previously cleared queue", async () => {
   assert.equal(result.revision, 1);
 });
 
-test("returning to a previous occurrence preserves future wave tracks", async () => {
-  const wave = (id) => ({ ...entry(id, "same"), origin: "wave" });
-  const store = backend([entry("selected", "same"), wave("current"), wave("future"), entry("manual", "same")]);
-  const result = await new PlaybackQueueExecutor(store).execute(selectAndDiscardFutureWave("selected"));
+test("returning to a previous occurrence preserves future dive tracks", async () => {
+  const dive = (id) => ({ ...entry(id, "same"), origin: "dive" });
+  const store = backend([entry("selected", "same"), dive("current"), dive("future"), entry("manual", "same")]);
+  const result = await new PlaybackQueueExecutor(store).execute(selectAndDiscardFutureDive("selected"));
   assert.deepEqual(result.entries.map((item) => item.id), ["selected", "current", "future", "manual"]);
   assert.equal(result.entries[result.current_index].id, "selected");
 });
 
-test("appendWaveEntry skips when manual tracks were added ahead", async () => {
+test("history navigation preserves occurrences through concurrent refill and rapid selections", async () => {
+  const dive = (id) => ({ ...entry(id, "same"), origin: "dive" });
+  const store = backend([entry("a", "same"), dive("b"), dive("c")]);
+  store.change((state) => ({ ...state, current_index: 2 }));
+  const executor = new PlaybackQueueExecutor(store);
+  const entries = (await executor.read()).entries;
+  const history = new Set();
+  let pending = "c";
+  const select = (id) => {
+    const historical = isHistoryNavigation(entries, pending, id, history);
+    pending = id;
+    assert.equal(historical, true);
+    return executor.execute(historical ? selectEntry(id) : selectAndDiscardFutureDive(id));
+  };
+  const results = await Promise.all([
+    select("b"),
+    executor.execute(appendDiveEntry(dive("refill"), { selectNew: false })),
+    select("a"), select("b"), select("c"),
+  ]);
+  const result = results.at(-1);
+  assert.deepEqual(result.entries.map((item) => item.id), ["a", "b", "c"]);
+  assert.equal(result.entries[result.current_index].id, "c");
+  assert.deepEqual(result.exclusions, ["excluded"]);
+});
+
+test("appendDiveEntry skips when manual tracks were added ahead", async () => {
   const store = backend([entry("a"), entry("b")]);
   store.change((state) => ({ ...state, current_index: 0 }));
   const result = await new PlaybackQueueExecutor(store).execute(
-    appendWaveEntry({ ...entry("w1"), origin: "wave" }, { selectNew: false }),
+    appendDiveEntry({ ...entry("w1"), origin: "dive" }, { selectNew: false }),
   );
   assert.deepEqual(result.entries.map((item) => item.id), ["a", "b"]);
   assert.equal(result.revision, 1);
@@ -226,41 +252,41 @@ test("appendWaveEntry skips when manual tracks were added ahead", async () => {
   const store2 = backend([entry("a"), entry("b")]);
   store2.change((state) => ({ ...state, current_index: 1 }));
   const result2 = await new PlaybackQueueExecutor(store2).execute(
-    appendWaveEntry({ ...entry("w1"), origin: "wave" }, { selectNew: true }),
+    appendDiveEntry({ ...entry("w1"), origin: "dive" }, { selectNew: true }),
   );
   assert.deepEqual(result2.entries.map((item) => item.id), ["a", "b", "w1"]);
   assert.equal(result2.current_index, 2);
 });
 
-test("replaceWaveEntry swaps a visible future preload in place", async () => {
-  const wave = (id) => ({ ...entry(id), origin: "wave" });
-  const store = backend([entry("a"), entry("current"), wave("old")]);
+test("replaceDiveEntry swaps a visible future preload in place", async () => {
+  const dive = (id) => ({ ...entry(id), origin: "dive" });
+  const store = backend([entry("a"), entry("current"), dive("old")]);
   store.change((state) => ({ ...state, current_index: 1 }));
   const result = await new PlaybackQueueExecutor(store).execute(
-    replaceWaveEntry("old", wave("new"), { selectNew: false }),
+    replaceDiveEntry("old", dive("new"), { selectNew: false }),
   );
   assert.deepEqual(result.entries.map((item) => item.id), ["a", "current", "new"]);
   assert.equal(result.current_index, 1);
 
   const selected = await new PlaybackQueueExecutor(store).execute(
-    replaceWaveEntry("new", wave("selected"), { selectNew: true }),
+    replaceDiveEntry("new", dive("selected"), { selectNew: true }),
   );
   assert.deepEqual(selected.entries.map((item) => item.id), ["a", "current", "selected"]);
   assert.equal(selected.current_index, 2);
 });
 
-test("replaceWaveEntry refuses current, missing, and non-wave entries", async () => {
-  const wave = (id) => ({ ...entry(id), origin: "wave" });
-  const store = backend([entry("a"), wave("current"), wave("future")]);
+test("replaceDiveEntry refuses current, missing, and non-dive entries", async () => {
+  const dive = (id) => ({ ...entry(id), origin: "dive" });
+  const store = backend([entry("a"), dive("current"), dive("future")]);
   store.change((state) => ({ ...state, current_index: 1 }));
   const executor = new PlaybackQueueExecutor(store);
   const current = await executor.execute(
-    replaceWaveEntry("current", wave("replacement"), { selectNew: false }),
+    replaceDiveEntry("current", dive("replacement"), { selectNew: false }),
   );
   assert.deepEqual(current.entries.map((item) => item.id), ["a", "current", "future"]);
 
   const missing = await executor.execute(
-    replaceWaveEntry("missing", wave("replacement"), { selectNew: false }),
+    replaceDiveEntry("missing", dive("replacement"), { selectNew: false }),
   );
   assert.deepEqual(missing.entries.map((item) => item.id), ["a", "current", "future"]);
 });

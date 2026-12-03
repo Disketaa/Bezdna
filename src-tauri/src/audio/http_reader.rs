@@ -80,6 +80,11 @@ impl HttpRangeReader {
         self.total
     }
 
+    pub fn set_initial_chunk(&mut self, bytes: Vec<u8>) {
+        self.buf_start = 0;
+        self.buf = bytes;
+    }
+
     fn fetch_block(&self, start: u64, end: u64) -> io::Result<(StatusCode, Vec<u8>)> {
         let mut url = self.url.clone();
         for _ in 0..MAX_RETRIES {
@@ -317,6 +322,29 @@ mod tests {
 
     fn pattern() -> Vec<u8> {
         (0..TOTAL).map(|i| (i % 251) as u8).collect()
+    }
+
+    #[test]
+    fn initial_chunk_serves_reads_and_seeks_without_network() {
+        let mut reader = HttpRangeReader {
+            pool: HttpPool::new().unwrap(),
+            url: "http://127.0.0.1:1/unreachable".into(),
+            total: 4,
+            pos: 0,
+            buf: Vec::new(),
+            buf_start: 0,
+            seek_margin: 0,
+            refresher: None,
+            prefetch: VecDeque::new(),
+            prefetch_blocks: 0,
+        };
+        reader.set_initial_chunk(vec![1, 2, 3, 4]);
+        let mut bytes = [0; 2];
+        reader.read_exact(&mut bytes).unwrap();
+        assert_eq!(bytes, [1, 2]);
+        reader.seek(SeekFrom::Start(1)).unwrap();
+        reader.read_exact(&mut bytes).unwrap();
+        assert_eq!(bytes, [2, 3]);
     }
 
     /// Minimal HTTP/1.1 range server. `/expired` answers 401 on the first request

@@ -1,4 +1,4 @@
-//! Unified playback queue buffer respecting Manual / Playlist / Album / Wave origins.
+//! Unified playback queue buffer respecting Manual / Playlist / Album / Dive origins.
 //!
 //! Supports 1000+ items, never deletes or reorders manual entries, never interrupts
 //! the currently playing track, and preserves played history for `Previous`.
@@ -6,8 +6,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::recommendations::discovery::DiscoveryDecision;
+use crate::recommendations::dive::state::{RepeatMode, TrackLifecycleStage};
 use crate::recommendations::models::TrackIdentity;
-use crate::recommendations::wave::state::{RepeatMode, TrackLifecycleStage};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -15,7 +15,7 @@ pub enum QueueItemOrigin {
     Manual,
     Playlist,
     Album,
-    Wave,
+    Dive,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -56,8 +56,8 @@ impl UnifiedQueue {
             stage: TrackLifecycleStage::Buffered,
             discovery: None,
         };
-        // Insert user-added manual/playlist/album items ahead of unpinned future Wave buffer
-        let insert_pos = self.future_wave_start_index();
+        // Insert user-added manual/playlist/album items ahead of unpinned future Dive buffer
+        let insert_pos = self.future_dive_start_index();
         self.items.insert(insert_pos, entry);
         if self.current_index.is_none() && !self.items.is_empty() {
             self.current_index = Some(0);
@@ -66,7 +66,7 @@ impl UnifiedQueue {
     }
 
     pub fn push_user_batch(&mut self, tracks: Vec<TrackIdentity>, origin: QueueItemOrigin) {
-        for (insert_pos, track) in (self.future_wave_start_index()..).zip(tracks) {
+        for (insert_pos, track) in (self.future_dive_start_index()..).zip(tracks) {
             let id = self.next_entry_id("user");
             self.items.insert(
                 insert_pos,
@@ -85,13 +85,13 @@ impl UnifiedQueue {
         }
     }
 
-    /// Index where unpinned future `Wave` items begin (strictly after current & manual items).
-    fn future_wave_start_index(&self) -> usize {
+    /// Index where unpinned future `Dive` items begin (strictly after current & manual items).
+    fn future_dive_start_index(&self) -> usize {
         let after_current = self.current_index.map(|i| i + 1).unwrap_or(0);
         let mut idx = after_current.min(self.items.len());
         while idx < self.items.len() {
             let item = &self.items[idx];
-            if item.origin == QueueItemOrigin::Wave && !item.pinned {
+            if item.origin == QueueItemOrigin::Dive && !item.pinned {
                 break;
             }
             idx += 1;
@@ -103,12 +103,12 @@ impl UnifiedQueue {
         self.current_index.and_then(|i| self.items.get(i))
     }
 
-    pub fn future_wave_count(&self) -> usize {
+    pub fn future_dive_count(&self) -> usize {
         let after_current = self.current_index.map(|i| i + 1).unwrap_or(0);
         self.items
             .iter()
             .skip(after_current)
-            .filter(|e| e.origin == QueueItemOrigin::Wave && !e.pinned)
+            .filter(|e| e.origin == QueueItemOrigin::Dive && !e.pinned)
             .count()
     }
 
@@ -139,31 +139,31 @@ impl UnifiedQueue {
     pub fn manual_count(&self) -> usize {
         self.items
             .iter()
-            .filter(|e| e.origin != QueueItemOrigin::Wave || e.pinned)
+            .filter(|e| e.origin != QueueItemOrigin::Dive || e.pinned)
             .count()
     }
 
-    /// Appends Wave buffer items up to `target_buffer` without touching Manual/Playlist/Album
+    /// Appends Dive buffer items up to `target_buffer` without touching Manual/Playlist/Album
     /// items or the currently playing track.
-    pub fn fill_wave_buffer(&mut self, decisions: Vec<DiscoveryDecision>, target_buffer: usize) {
+    pub fn fill_dive_buffer(&mut self, decisions: Vec<DiscoveryDecision>, target_buffer: usize) {
         let cap = target_buffer.clamp(3, 5);
         if self.current_index.is_none() && !self.items.is_empty() {
             self.current_index = Some(0);
         }
         for dec in decisions {
-            if self.future_wave_count() >= cap {
+            if self.future_dive_count() >= cap {
                 break;
             }
             let track = &dec.item.item.candidate.track;
             if self.contains_track(track) || self.contains_scheduled_recording(track) {
                 continue;
             }
-            let id = self.next_entry_id("wave");
+            let id = self.next_entry_id("dive");
             let track = track.clone();
             self.items.push(QueueEntry {
                 entry_id: id,
                 track,
-                origin: QueueItemOrigin::Wave,
+                origin: QueueItemOrigin::Dive,
                 pinned: false,
                 stage: TrackLifecycleStage::Buffered,
                 discovery: Some(dec),
@@ -174,32 +174,32 @@ impl UnifiedQueue {
         }
     }
 
-    /// Replaces only unpinned future Wave items when profile shifts significantly.
-    pub fn replace_future_wave_buffer(
+    /// Replaces only unpinned future Dive items when profile shifts significantly.
+    pub fn replace_future_dive_buffer(
         &mut self,
         decisions: Vec<DiscoveryDecision>,
         target_buffer: usize,
     ) {
-        self.remove_future_wave_items();
-        self.fill_wave_buffer(decisions, target_buffer);
+        self.remove_future_dive_items();
+        self.fill_dive_buffer(decisions, target_buffer);
     }
 
-    /// Removes ONLY unpinned future Wave items (called on `wave_disable`).
-    pub fn remove_future_wave_items(&mut self) {
+    /// Removes ONLY unpinned future Dive items (called on `dive_disable`).
+    pub fn remove_future_dive_items(&mut self) {
         let after_current = self.current_index.map(|i| i + 1).unwrap_or(0);
         if after_current >= self.items.len() {
             return;
         }
         let mut kept = self.items[..after_current].to_vec();
         for item in self.items.drain(after_current..) {
-            if item.origin != QueueItemOrigin::Wave || item.pinned {
+            if item.origin != QueueItemOrigin::Dive || item.pinned {
                 kept.push(item);
             }
         }
         self.items = kept;
     }
 
-    /// Pin/move a Wave item when the user manually moves or pins it.
+    /// Pin/move a Dive item when the user manually moves or pins it.
     pub fn pin_entry(&mut self, entry_id: &str) -> bool {
         if let Some(entry) = self.items.iter_mut().find(|e| e.entry_id == entry_id) {
             entry.pinned = true;
@@ -266,16 +266,16 @@ mod tests {
     fn invalidation_keeps_current_manual_and_pinned_entries_in_order() {
         let mut queue = UnifiedQueue {
             items: vec![
-                entry("current", QueueItemOrigin::Wave, false),
+                entry("current", QueueItemOrigin::Dive, false),
                 entry("manual", QueueItemOrigin::Manual, true),
-                entry("wave", QueueItemOrigin::Wave, false),
-                entry("pinned", QueueItemOrigin::Wave, true),
+                entry("wave", QueueItemOrigin::Dive, false),
+                entry("pinned", QueueItemOrigin::Dive, true),
                 entry("album", QueueItemOrigin::Album, true),
             ],
             current_index: Some(0),
             ..UnifiedQueue::default()
         };
-        queue.remove_future_wave_items();
+        queue.remove_future_dive_items();
         let ids: Vec<_> = queue
             .items
             .iter()
@@ -287,22 +287,22 @@ mod tests {
 
     #[test]
     fn queue_recognizes_same_track_by_canonical_key_or_provider_reference() {
-        let existing = entry("canonical-track", QueueItemOrigin::Wave, false);
+        let existing = entry("canonical-track", QueueItemOrigin::Dive, false);
         let mut queue = UnifiedQueue {
             items: vec![existing],
             current_index: Some(0),
             ..UnifiedQueue::default()
         };
 
-        let same_canonical = entry("canonical-track", QueueItemOrigin::Wave, false);
+        let same_canonical = entry("canonical-track", QueueItemOrigin::Dive, false);
         assert!(queue.contains_track(&same_canonical.track));
 
         queue.items[0].track.external_refs = vec![ExternalRef::new("yandex", "ym:42")];
-        let mut same_provider_track = entry("different-canonical", QueueItemOrigin::Wave, false);
+        let mut same_provider_track = entry("different-canonical", QueueItemOrigin::Dive, false);
         same_provider_track.track.external_refs = vec![ExternalRef::new("yandex", "ym:42")];
         assert!(queue.contains_track(&same_provider_track.track));
 
-        let different_track = entry("another-track", QueueItemOrigin::Wave, false);
+        let different_track = entry("another-track", QueueItemOrigin::Dive, false);
         assert!(!queue.contains_track(&different_track.track));
     }
 

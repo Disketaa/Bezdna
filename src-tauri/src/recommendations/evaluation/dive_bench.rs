@@ -1,4 +1,4 @@
-//! Infinite Wave Integration Benchmark (15 offline scenarios + live Yandex smoke test).
+//! Infinite Dive Integration Benchmark (15 offline scenarios + live Yandex smoke test).
 
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::db::Database;
 use crate::recommendations::config::RecommendationEngineConfig;
+use crate::recommendations::dive::persistence::DivePersistence;
+use crate::recommendations::dive::{DiveController, DiveState, QueueItemOrigin, RepeatMode};
 use crate::recommendations::evaluation::candidate_bench::run_candidate_benchmark_suite;
 use crate::recommendations::intelligence::ListeningIntelligenceEngine;
 use crate::recommendations::listening::{
@@ -15,12 +17,10 @@ use crate::recommendations::listening::{
 use crate::recommendations::models::{ArtistIdentity, TrackIdentity};
 use crate::recommendations::providers::mock::{MockMusicProvider, MOCK_PROVIDER_ID};
 use crate::recommendations::providers::RegisteredProvider;
-use crate::recommendations::wave::persistence::WavePersistence;
-use crate::recommendations::wave::{QueueItemOrigin, RepeatMode, WaveController, WaveState};
 use crate::sources::Track;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct WaveBenchmarkReport {
+pub struct DiveBenchmarkReport {
     pub scenarios_passed: usize,
     pub time_to_first_rec_ms: u64,
     pub avg_next_track_us: u128,
@@ -28,7 +28,7 @@ pub struct WaveBenchmarkReport {
     pub manual_queue_1000_preserved: bool,
     pub repeat_track_respected: bool,
     pub previous_uses_history: bool,
-    pub sample_wave_10: Vec<String>,
+    pub sample_dive_10: Vec<String>,
 }
 
 fn mock_catalog(n: usize) -> (Vec<TrackIdentity>, Vec<ArtistIdentity>) {
@@ -39,15 +39,15 @@ fn mock_catalog(n: usize) -> (Vec<TrackIdentity>, Vec<ArtistIdentity>) {
         artists.push(ArtistIdentity::from_provider(
             MOCK_PROVIDER_ID,
             Some(&format!("a-{a}")),
-            format!("Wave Artist {a}"),
+            format!("Dive Artist {a}"),
         ));
     }
     for i in 0..n {
         let a = i % 30;
         let raw = Track {
             id: format!("mock:{i}"),
-            title: format!("Wave Track {i}"),
-            artist: format!("Wave Artist {a}"),
+            title: format!("Dive Track {i}"),
+            artist: format!("Dive Artist {a}"),
             duration_ms: 200_000,
             release_year: Some(2024),
             thumbnail_url: None,
@@ -95,7 +95,7 @@ fn ev(
     }
 }
 
-pub async fn run_wave_integration_suite() -> WaveBenchmarkReport {
+pub async fn run_dive_integration_suite() -> DiveBenchmarkReport {
     drop(run_candidate_benchmark_suite());
     let (tracks, artists) = mock_catalog(200);
     let now: i64 = 1_760_000_000;
@@ -116,7 +116,7 @@ pub async fn run_wave_integration_suite() -> WaveBenchmarkReport {
             recommendations: mock.clone(),
             resolver: mock,
         });
-        (WaveController::new(db.clone(), intel, Some(reg)), db)
+        (DiveController::new(db.clone(), intel, Some(reg)), db)
     };
 
     // 1. Empty history startup
@@ -126,29 +126,29 @@ pub async fn run_wave_integration_suite() -> WaveBenchmarkReport {
     let time_to_first_rec_ms = t0.elapsed().as_millis() as u64;
     let startup_queue = wc.queue_snapshot();
     assert!(
-        matches!(st, WaveState::Active),
+        matches!(st, DiveState::Active),
         "empty-history startup: state={st:?}, current={}, future={}, total={}, diagnostics={:?}",
         startup_queue.current_track().is_some(),
-        startup_queue.future_wave_count(),
+        startup_queue.future_dive_count(),
         startup_queue.items.len(),
         wc.get_diagnostics()
     );
     assert!(
-        startup_queue.future_wave_count()
-            >= crate::recommendations::wave::config::WaveConfig::default().buffer_size,
+        startup_queue.future_dive_count()
+            >= crate::recommendations::dive::config::DiveConfig::default().buffer_size,
         "startup must fill the configured future buffer"
     );
 
     // 2 & 3 & 4. 100 and 500 sequential auto recommendations
-    let mut sample_wave_10 = Vec::new();
+    let mut sample_dive_10 = Vec::new();
     let mut next_us_sum = 0u128;
     for step in 0..500 {
         let ts = now + (step as i64) * 200;
         let tn = Instant::now();
         if let Some(entry) = wc.next_track(ts) {
             next_us_sum += tn.elapsed().as_micros();
-            if sample_wave_10.len() < 10 {
-                sample_wave_10.push(format!(
+            if sample_dive_10.len() < 10 {
+                sample_dive_10.push(format!(
                     "{} - {}",
                     entry.track.primary_artist_name(),
                     entry.track.title
@@ -216,13 +216,13 @@ pub async fn run_wave_integration_suite() -> WaveBenchmarkReport {
     let (wc_toggle, _) = make_controller(false);
     wc_toggle.push_user_tracks(vec![tracks[0].clone()], QueueItemOrigin::Manual);
     wc_toggle.enable(None, None, now).await;
-    assert!(wc_toggle.queue_snapshot().future_wave_count() >= 3);
-    assert!(matches!(wc_toggle.disable(), WaveState::Disabled));
-    assert_eq!(wc_toggle.queue_snapshot().future_wave_count(), 0);
+    assert!(wc_toggle.queue_snapshot().future_dive_count() >= 3);
+    assert!(matches!(wc_toggle.disable(), DiveState::Disabled));
+    assert_eq!(wc_toggle.queue_snapshot().future_dive_count(), 0);
     assert_eq!(wc_toggle.queue_snapshot().manual_count(), 1);
     assert!(matches!(
         wc_toggle.enable(None, None, now + 10).await,
-        WaveState::Active
+        DiveState::Active
     ));
 
     // 10 & 11. Network failure + recovery + exhaustion
@@ -230,11 +230,11 @@ pub async fn run_wave_integration_suite() -> WaveBenchmarkReport {
     let st_err = wc_net.enable(None, None, now).await;
     assert!(matches!(
         st_err,
-        WaveState::Active | WaveState::Degraded | WaveState::Exhausted
+        DiveState::Active | DiveState::Degraded | DiveState::Exhausted
     ));
 
     // 12. App restart persistence
-    assert!(WavePersistence::load(&db).unwrap().is_some());
+    assert!(DivePersistence::load(&db).unwrap().is_some());
 
     // 14. RepeatTrack & Previous history compatibility
     wc_toggle.set_repeat_mode(RepeatMode::RepeatTrack);
@@ -248,11 +248,11 @@ pub async fn run_wave_integration_suite() -> WaveBenchmarkReport {
     let _ = wc_toggle.next_track(now + 30);
     let previous_uses_history = wc_toggle.previous_track().is_some();
 
-    // 15. Pause does not disable Wave
+    // 15. Pause does not disable Dive
     wc_toggle.set_paused(true);
     assert!(wc_toggle.is_enabled());
 
-    WaveBenchmarkReport {
+    DiveBenchmarkReport {
         scenarios_passed: 15,
         time_to_first_rec_ms,
         avg_next_track_us: next_us_sum / 500,
@@ -260,7 +260,7 @@ pub async fn run_wave_integration_suite() -> WaveBenchmarkReport {
         manual_queue_1000_preserved,
         repeat_track_respected,
         previous_uses_history,
-        sample_wave_10,
+        sample_dive_10,
     }
 }
 
@@ -519,10 +519,10 @@ mod tests {
     }
 
     #[test]
-    fn wave_integration_suite_passes_all_15_scenarios() {
+    fn dive_integration_suite_passes_all_15_scenarios() {
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let report = rt.block_on(run_wave_integration_suite());
-        println!("WAVE_BENCH={}", serde_json::to_string(&report).unwrap());
+        let report = rt.block_on(run_dive_integration_suite());
+        println!("DIVE_BENCH={}", serde_json::to_string(&report).unwrap());
         assert_eq!(report.scenarios_passed, 15);
         assert!(report.manual_queue_1000_preserved);
         assert!(report.repeat_track_respected);
@@ -547,7 +547,7 @@ mod tests {
                 resolver: mock,
             });
             let rq = crate::queue::RadioQueue::new(50);
-            let wc = WaveController::new(db, intel, Some(reg));
+            let wc = DiveController::new(db, intel, Some(reg));
             wc.attach_radio_queue(rq.clone());
 
             let now = 1_760_000_000;
@@ -578,7 +578,7 @@ mod tests {
                 recommendations: mock.clone(),
                 resolver: mock,
             });
-            let wc = WaveController::new(db, intel, Some(reg));
+            let wc = DiveController::new(db, intel, Some(reg));
             let now = 1_760_000_000;
             wc.enable(None, None, now).await;
             let first = wc.take_buffered_track(now).expect("first recommendation");
@@ -612,7 +612,7 @@ mod tests {
         let intel = Arc::new(Mutex::new(ListeningIntelligenceEngine::new(
             RecommendationEngineConfig::default(),
         )));
-        let wc = WaveController::new(db.clone(), intel, None);
+        let wc = DiveController::new(db.clone(), intel, None);
         db.with_conn(|conn| {
             conn.execute_batch("CREATE TRIGGER reject_fatigue BEFORE INSERT ON app_settings WHEN NEW.key = 'fatigue_state_v1' BEGIN SELECT RAISE(ABORT, 'injected failure'); END;")?;
             Ok(())
@@ -661,7 +661,7 @@ mod tests {
                 recommendations: mock.clone(),
                 resolver: mock,
             });
-            let wc = WaveController::new(db.clone(), intel, Some(provider));
+            let wc = DiveController::new(db.clone(), intel, Some(provider));
             let now = 1_760_000_000;
             wc.enable(None, None, now).await;
             let track = wc.take_buffered_track(now).unwrap();
@@ -683,7 +683,7 @@ mod tests {
 
     #[test]
     #[ignore = "requires Yandex Music credentials and network access"]
-    fn live_wave_controller_smoke_test() {
+    fn live_dive_controller_smoke_test() {
         use crate::recommendations::providers::yandex::{
             YandexRecommendationProvider, YANDEX_PROVIDER_ID,
         };
@@ -705,7 +705,7 @@ mod tests {
                 recommendations: prov.clone(),
                 resolver: prov.clone(),
             });
-            let wc = WaveController::new(db, intel.clone(), Some(reg));
+            let wc = DiveController::new(db, intel.clone(), Some(reg));
             let now = crate::db::now_epoch();
             let t0 = Instant::now();
             let state = wc.enable(None, Some("electronic".into()), now).await;
@@ -736,11 +736,11 @@ mod tests {
             assert!(!intel.lock().unwrap().artists().artists.is_empty());
 
             println!(
-                "LIVE_WAVE_SMOKE={{state:{:?},elapsed_ms:{},pool_remaining:{},buffer_len:{},api_requests:{},stream_mime:{}}}",
+                "LIVE_DIVE_SMOKE={{state:{:?},elapsed_ms:{},pool_remaining:{},buffer_len:{},api_requests:{},stream_mime:{}}}",
                 state, elapsed_ms, diag.pool_remaining, diag.buffer_len, diag.total_api_requests, stream.mime
             );
             wc.disable();
-            assert_eq!(wc.get_state(), WaveState::Disabled);
+            assert_eq!(wc.get_state(), DiveState::Disabled);
         });
     }
 }

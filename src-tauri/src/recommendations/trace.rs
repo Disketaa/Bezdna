@@ -531,7 +531,7 @@ impl RecommendationTrace {
                     tracing::error!(
                         target: "recommendations::trace",
                         %error,
-                        "Wave JSONL trace writer stopped"
+                        "Dive JSONL trace writer stopped"
                     );
                 }
             })?;
@@ -568,7 +568,7 @@ impl RecommendationTrace {
                     if !JSONL_QUEUE_WARNED.swap(true, Ordering::Relaxed) {
                         tracing::warn!(
                             target: "recommendations::trace",
-                            "Wave JSONL trace writer is unavailable or behind; diagnostic events may be dropped"
+                            "Dive JSONL trace writer is unavailable or behind; diagnostic events may be dropped"
                         );
                     }
                 }
@@ -618,7 +618,7 @@ impl RecommendationTrace {
         let sink = self.jsonl.as_ref().ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::NotFound,
-                "detailed Wave tracing is not enabled",
+                "detailed Dive tracing is not enabled",
             )
         })?;
         Ok(JsonlTraceExport {

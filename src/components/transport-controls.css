@@ -9,7 +9,7 @@ transport-controls {
 }
 
 .transport-toggle-wrap,
-.transport-wave-wrap {
+.transport-dive-wrap {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -17,7 +17,7 @@ transport-controls {
 }
 
 .transport-toggle-wrap > .transport-toggle,
-.transport-wave-wrap > .transport-wave {
+.transport-dive-wrap > .transport-dive {
   position: relative;
   z-index: 1;
 }
@@ -31,7 +31,7 @@ transport-controls {
 }
 
 .transport-toggle__glow,
-.transport-wave__glow {
+.transport-dive__glow {
   --glow-inset: 0;
   --glow-radius: 50%;
   --glow-blur: var(--space-4);
@@ -40,7 +40,7 @@ transport-controls {
   transition: opacity var(--motion-base) var(--ease-standard);
 }
 
-.transport-wave__glow {
+.transport-dive__glow {
   --glow-blur: var(--space-2);
 
   filter: blur(calc(var(--glow-blur) * var(--blur-factor))) saturate(1.2) opacity(0.35);

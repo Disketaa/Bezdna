@@ -2,7 +2,7 @@ import type { Track } from "./ipc";
 
 export interface PlaybackEntry {
   id: string;
-  origin: "manual" | "wave";
+  origin: "manual" | "dive";
   track: Track;
 }
 
@@ -23,7 +23,7 @@ export interface PlaybackQueueTransport {
 
 export type QueueIntent = (state: PlaybackState) => PlaybackReplacement | null;
 
-export function tracksToExcludeFromWave(
+export function tracksToExcludeFromDive(
   queue: readonly Track[],
   currentTrack?: Track | null,
 ): Track[] {
@@ -86,7 +86,7 @@ export function restoreInitialQueue(saved: PlaybackReplacement): QueueIntent {
 }
 
 /** Select an occurrence and discard only future automatically generated entries. */
-export function selectAndDiscardFutureWave(id: string): QueueIntent {
+export function selectAndDiscardFutureDive(id: string): QueueIntent {
   return (state) => {
     const index = findEntry(state, id);
     const selected = currentId(state);
@@ -94,7 +94,7 @@ export function selectAndDiscardFutureWave(id: string): QueueIntent {
       return replacement(state, state.entries, id);
     }
     const entries = state.entries.filter(
-      (entry, i) => i <= index || entry.id === selected || entry.origin !== "wave",
+      (entry, i) => i <= index || entry.id === selected || entry.origin !== "dive",
     );
     if (entries.length === state.entries.length && selected === id) return null;
     return replacement(state, entries, id);
@@ -206,7 +206,7 @@ export function shuffleUpcomingEntries(): QueueIntent {
   };
 }
 
-export function appendWaveEntry(
+export function appendDiveEntry(
   entry: PlaybackEntry,
   options: { selectNew: boolean },
 ): QueueIntent {
@@ -224,8 +224,8 @@ export function appendWaveEntry(
   };
 }
 
-/** Swap an already visible future Wave preload without leaving a loading gap. */
-export function replaceWaveEntry(
+/** Swap an already visible future Dive preload without leaving a loading gap. */
+export function replaceDiveEntry(
   previousId: string,
   entry: PlaybackEntry,
   options: { selectNew: boolean },
@@ -234,7 +234,7 @@ export function replaceWaveEntry(
   return (state) => {
     const index = state.entries.findIndex((item) => item.id === previousId);
     if (index < 0 || state.current_index === null || index <= state.current_index ||
-        state.entries[index]?.origin !== "wave") return null;
+        state.entries[index]?.origin !== "dive") return null;
     validateNewEntries(state.entries.filter((item) => item.id !== previousId), [captured]);
     const next = state.entries.slice();
     next.splice(index, 1, structuredClone(captured));

@@ -63,16 +63,15 @@ now-playing:is([disliked], [dislike-mode]) .now-playing::after {
   opacity: 1;
 }
 
-now-playing[has-track]:not([stream-active]) .now-playing {
+now-playing[has-track]:not([dive-active]) .now-playing {
   cursor: pointer;
 }
 
-now-playing[has-track]:not([stream-active]) .now-playing:hover:not(:has(.now-playing__like:hover)) {
+now-playing[has-track]:not([dive-active]) .now-playing:hover:not(:has(.now-playing__like:hover)) {
   background: var(--color-interaction-translucent);
 }
 
-now-playing[has-track]:not([stream-active])
-  .now-playing:active:not(:has(.now-playing__like:active)) {
+now-playing[has-track]:not([dive-active]) .now-playing:active:not(:has(.now-playing__like:active)) {
   background: color-mix(in srgb, var(--color-interaction) 20%, transparent);
 }
 

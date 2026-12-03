@@ -25,7 +25,7 @@ pub struct FeedbackResponse {
 pub struct GenreEnrichmentResponse {
     #[serde(flatten)]
     pub resolved: ResolvedGenre,
-    pub wave_apply: Option<crate::recommendations::wave::EnrichmentApplyResult>,
+    pub dive_apply: Option<crate::recommendations::dive::EnrichmentApplyResult>,
 }
 
 #[tauri::command]
@@ -162,110 +162,126 @@ pub async fn play_track(
 ) -> Result<(), AppError> {
     let crossfade_ms = crossfade_ms.unwrap_or(0);
     let play_seq = play_seq.unwrap_or(0);
-    if play_seq > 0 {
-        state.latest_play_seq.store(play_seq, Ordering::Release);
-    }
+    let generation = state.engine.begin_play();
     state.recommendations.begin_playback(&track_id);
-    let is_superseded =
-        || play_seq > 0 && state.latest_play_seq.load(Ordering::Acquire) != play_seq;
+    let is_superseded = || !state.engine.is_current_play(generation);
 
     if let Some(hit) = state.prefetch.take_if_matches(&track_id) {
         if is_superseded() {
             return Ok(());
         }
         tracing::info!(track_id = %track_id, is_hls = hit.is_hls, "prefetch hit on play_track");
-        state.engine.send(EngineCommand::Play {
-            track_id,
-            url: hit.url,
-            duration_ms,
-            is_hls: hit.is_hls,
-            prefetched: hit.hls,
-            crossfade_ms,
-            play_seq,
-        });
+        state.engine.send_play(
+            EngineCommand::Play {
+                track_id,
+                url: hit.url,
+                duration_ms,
+                is_hls: hit.is_hls,
+                prefetched: hit.hls,
+                prefetched_bytes: hit.progressive,
+                crossfade_ms,
+                play_seq,
+            },
+            generation,
+        );
         return Ok(());
     }
 
-    let info = state.source.resolve(&track_id).await?;
+    let info = state.source.resolve(&track_id).await;
     if is_superseded() {
         return Ok(());
     }
+    let info = info?;
     let is_hls = info.mime == "audio/mpegurl" || is_hls_url(&info.url);
 
     if is_hls {
         let pool = state.pool.clone();
         let url = info.url.clone();
         let opened =
-            tauri::async_runtime::spawn_blocking(move || HlsSession::open(pool, url, false))
-                .await
-                .map_err(|err| AppError::Audio(format!("hls task: {err}")))?;
+            tauri::async_runtime::spawn_blocking(move || HlsSession::open(pool, url, false)).await;
         if is_superseded() {
             return Ok(());
         }
+        let opened = opened.map_err(|err| AppError::Audio(format!("hls task: {err}")))?;
         match opened {
             Ok(session) => {
-                state.engine.send(EngineCommand::Play {
-                    track_id,
-                    url: info.url,
-                    duration_ms,
-                    is_hls: true,
-                    prefetched: Some(session),
-                    crossfade_ms,
-                    play_seq,
-                });
+                state.engine.send_play(
+                    EngineCommand::Play {
+                        track_id,
+                        url: info.url,
+                        duration_ms,
+                        is_hls: true,
+                        prefetched: Some(session),
+                        prefetched_bytes: None,
+                        crossfade_ms,
+                        play_seq,
+                    },
+                    generation,
+                );
                 return Ok(());
             }
             Err(err) => {
                 tracing::warn!(track_id = %track_id, error = %err, "hls open failed; refreshing stream url");
                 state.source.invalidate_stream(&track_id);
-                let fresh = state.source.resolve(&track_id).await?;
+                let fresh = state.source.resolve(&track_id).await;
                 if is_superseded() {
                     return Ok(());
                 }
+                let fresh = fresh?;
                 let fresh_hls = fresh.mime == "audio/mpegurl" || is_hls_url(&fresh.url);
-                state.engine.send(EngineCommand::Play {
-                    track_id,
-                    url: fresh.url,
-                    duration_ms,
-                    is_hls: fresh_hls,
-                    prefetched: None,
-                    crossfade_ms,
-                    play_seq,
-                });
+                state.engine.send_play(
+                    EngineCommand::Play {
+                        track_id,
+                        url: fresh.url,
+                        duration_ms,
+                        is_hls: fresh_hls,
+                        prefetched: None,
+                        prefetched_bytes: None,
+                        crossfade_ms,
+                        play_seq,
+                    },
+                    generation,
+                );
                 return Ok(());
             }
         }
     }
 
-    state.engine.send(EngineCommand::Play {
-        track_id,
-        url: info.url,
-        duration_ms,
-        is_hls: false,
-        prefetched: None,
-        crossfade_ms,
-        play_seq,
-    });
+    state.engine.send_play(
+        EngineCommand::Play {
+            track_id,
+            url: info.url,
+            duration_ms,
+            is_hls: false,
+            prefetched: None,
+            prefetched_bytes: None,
+            crossfade_ms,
+            play_seq,
+        },
+        generation,
+    );
     Ok(())
 }
 
 #[tauri::command]
-pub async fn prefetch_track(state: State<'_, AppState>, track_id: String) -> Result<(), AppError> {
-    // Yandex's signed progressive links expire; resolve them at playback time.
-    if track_id.starts_with("ym:") {
-        return Ok(());
-    }
+pub async fn prefetch_track(
+    state: State<'_, AppState>,
+    track_id: String,
+) -> Result<&'static str, AppError> {
+    let valid_until = track_id
+        .starts_with("ym:")
+        .then(|| std::time::Instant::now() + std::time::Duration::from_secs(60));
     if state.engine.startup_active.load(Ordering::Acquire) {
-        return Ok(());
+        return Ok("deferred");
     }
     if state.prefetch.current_track_id().as_deref() == Some(track_id.as_str()) {
-        return Ok(());
+        return Ok("ready");
     }
-    state.prefetch.clear();
+    let generation = state.prefetch.begin();
 
     let info = state.source.resolve(&track_id).await?;
     if state.engine.startup_active.load(Ordering::Acquire) {
-        return Ok(());
+        return Ok("deferred");
     }
     let is_hls = info.mime == "audio/mpegurl" || is_hls_url(&info.url);
     let hls = if is_hls {
@@ -282,6 +298,43 @@ pub async fn prefetch_track(state: State<'_, AppState>, track_id: String) -> Res
     } else {
         None
     };
+    let progressive = if is_hls {
+        None
+    } else {
+        const PREFETCH_BYTES: usize = 512 * 1024;
+        let mut response = state
+            .pool
+            .client_for_url(&info.url)
+            .get(&info.url)
+            .header(
+                reqwest::header::RANGE,
+                format!("bytes=0-{}", PREFETCH_BYTES - 1),
+            )
+            .send()
+            .await
+            .map_err(|err| {
+                AppError::Source(format!("prefetch request failed: {}", err.without_url()))
+            })?
+            .error_for_status()
+            .map_err(|err| {
+                AppError::Source(format!("prefetch response failed: {}", err.without_url()))
+            })?;
+        let mut bytes = Vec::with_capacity(PREFETCH_BYTES);
+        while bytes.len() < PREFETCH_BYTES {
+            let Some(chunk) = response.chunk().await.map_err(|err| {
+                AppError::Source(format!("prefetch read failed: {}", err.without_url()))
+            })?
+            else {
+                break;
+            };
+            let remaining = PREFETCH_BYTES - bytes.len();
+            bytes.extend_from_slice(&chunk[..chunk.len().min(remaining)]);
+        }
+        if bytes.is_empty() {
+            return Err(AppError::Source("prefetch returned no audio data".into()));
+        }
+        Some(bytes)
+    };
 
     if !state.engine.startup_active.load(Ordering::Acquire) {
         if let Some(ref session) = hls {
@@ -293,14 +346,23 @@ pub async fn prefetch_track(state: State<'_, AppState>, track_id: String) -> Res
                 analyze_prefetched_hls(&db, &tid, &url, &hls_ref);
             });
         }
-        state.prefetch.set(PrefetchEntry {
-            track_id,
-            url: info.url,
-            is_hls,
-            hls,
-        });
+        let stored = state.prefetch.set_if_current(
+            generation,
+            PrefetchEntry {
+                track_id,
+                url: info.url,
+                is_hls,
+                hls,
+                progressive,
+                valid_until,
+            },
+        );
+        return Ok(if stored { "ready" } else { "superseded" });
     }
-    Ok(())
+    if let Some(session) = hls {
+        session.cancel();
+    }
+    Ok("deferred")
 }
 
 #[tauri::command]
@@ -663,7 +725,7 @@ pub async fn enrich_track_genre(
     playback_id: Option<String>,
     revision: Option<u64>,
 ) -> Result<GenreEnrichmentResponse, AppError> {
-    let (resolved, wave_apply) = state
+    let (resolved, dive_apply) = state
         .recommendations
         .enrich_track(
             &artist,
@@ -680,15 +742,15 @@ pub async fn enrich_track_genre(
         .await;
     Ok(GenreEnrichmentResponse {
         resolved,
-        wave_apply,
+        dive_apply,
     })
 }
 
 /// Anchor revision captured by the frontend before an asynchronous genre
 /// lookup. Passing it back lets the backend reject results for an old context.
 #[tauri::command]
-pub fn wave_anchor_revision(state: State<'_, AppState>) -> u64 {
-    state.recommendations.wave().anchor_revision()
+pub fn dive_anchor_revision(state: State<'_, AppState>) -> u64 {
+    state.recommendations.dive().anchor_revision()
 }
 
 #[tauri::command]
@@ -770,42 +832,42 @@ pub fn audio_settings_set(
 }
 
 #[tauri::command]
-pub async fn wave_enable(
+pub async fn dive_enable(
     state: State<'_, AppState>,
     track: Option<crate::sources::Track>,
-) -> Result<crate::recommendations::wave::WaveState, AppError> {
+) -> Result<crate::recommendations::dive::DiveState, AppError> {
     state.recommendations.queue().cancel_current();
     Ok(state
         .recommendations
-        .wave()
+        .dive()
         .enable_with_seed(
-            crate::recommendations::wave::WaveSeedContext::from_track(track.as_ref()),
+            crate::recommendations::dive::DiveSeedContext::from_track(track.as_ref()),
             crate::db::now_epoch(),
         )
         .await)
 }
 
 #[tauri::command]
-pub fn wave_restore_anchor(state: State<'_, AppState>, track: crate::sources::Track) {
-    state.recommendations.wave().restore_missing_anchor(
-        crate::recommendations::wave::WaveSeedContext::from_track(Some(&track)),
+pub fn dive_restore_anchor(state: State<'_, AppState>, track: crate::sources::Track) {
+    state.recommendations.dive().restore_missing_anchor(
+        crate::recommendations::dive::DiveSeedContext::from_track(Some(&track)),
     );
 }
 
 #[derive(serde::Deserialize)]
-pub struct WaveArtistSeed {
+pub struct DiveArtistSeed {
     ids: Vec<String>,
     provider: String,
 }
 
 #[tauri::command]
-pub fn wave_set_seed(
+pub fn dive_set_seed(
     state: State<'_, AppState>,
     track: Option<crate::sources::Track>,
     manual: bool,
     genre: Option<String>,
     artist: Option<String>,
-    artist_seed: Option<WaveArtistSeed>,
+    artist_seed: Option<DiveArtistSeed>,
     reason: Option<String>,
 ) {
     if manual {
@@ -821,7 +883,7 @@ pub fn wave_set_seed(
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_nanos();
-            state.recommendations.wave().on_playback_event(
+            state.recommendations.dive().on_playback_event(
                 RichListeningEvent {
                     playback_id: None,
                     event_id: format!("manual-{nonce}"),
@@ -842,7 +904,7 @@ pub fn wave_set_seed(
             );
         }
     }
-    let mut seed = crate::recommendations::wave::WaveSeedContext::from_track(track.as_ref());
+    let mut seed = crate::recommendations::dive::DiveSeedContext::from_track(track.as_ref());
     if let Some(genre) = genre.filter(|genre| !genre.trim().is_empty()) {
         seed.genre = Some(genre.clone());
         seed.genres = vec![genre];
@@ -865,12 +927,12 @@ pub fn wave_set_seed(
     };
     state
         .recommendations
-        .wave()
+        .dive()
         .set_seed_context_with_reason(seed, reason);
 }
 
 #[tauri::command]
-pub fn wave_playback_start(
+pub fn dive_playback_start(
     state: State<'_, AppState>,
     track: crate::sources::Track,
     playback_id: String,
@@ -883,7 +945,7 @@ pub fn wave_playback_start(
     let provider = crate::recommendations::models::provider_for_track_id(&track.id);
     let identity =
         crate::recommendations::models::TrackIdentity::from_source_track(&track, provider);
-    state.recommendations.wave().try_on_playback_event(
+    state.recommendations.dive().try_on_playback_event(
         RichListeningEvent {
             event_id: format!("start-{playback_id}"),
             playback_id: Some(playback_id),
@@ -910,21 +972,21 @@ pub fn wave_playback_start(
 }
 
 #[tauri::command]
-pub fn wave_disable(state: State<'_, AppState>) -> crate::recommendations::wave::WaveState {
-    state.recommendations.wave().disable()
+pub fn dive_disable(state: State<'_, AppState>) -> crate::recommendations::dive::DiveState {
+    state.recommendations.dive().disable()
 }
 
 #[tauri::command]
-pub fn wave_get_state(state: State<'_, AppState>) -> crate::recommendations::wave::WaveState {
-    state.recommendations.wave().get_state()
+pub fn dive_get_state(state: State<'_, AppState>) -> crate::recommendations::dive::DiveState {
+    state.recommendations.dive().get_state()
 }
 
 #[tauri::command]
-pub async fn wave_take_track(
+pub async fn dive_take_track(
     state: State<'_, AppState>,
     queued_tracks: Vec<crate::sources::Track>,
 ) -> Result<Option<crate::sources::Track>, AppError> {
-    let wave = state.recommendations.wave();
+    let dive = state.recommendations.dive();
     let excluded: std::collections::HashSet<String> = queued_tracks
         .iter()
         .flat_map(|track| {
@@ -938,22 +1000,22 @@ pub async fn wave_take_track(
         })
         .collect();
     let now = crate::db::now_epoch();
-    if let Some(track) = wave.take_buffered_track_excluding(now, &excluded) {
+    if let Some(track) = dive.take_buffered_track_excluding(now, &excluded) {
         return Ok(Some(track));
     }
-    wave.refill_if_needed(None, None, now).await;
-    Ok(wave.take_buffered_track_excluding(crate::db::now_epoch(), &excluded))
+    dive.refill_if_needed(None, None, now).await;
+    Ok(dive.take_buffered_track_excluding(crate::db::now_epoch(), &excluded))
 }
 
 #[tauri::command]
-pub fn wave_record_buffered(
+pub fn dive_record_buffered(
     state: State<'_, AppState>,
     track: crate::sources::Track,
     entry_id: String,
 ) -> Result<(), AppError> {
     state
         .recommendations
-        .wave()
+        .dive()
         .record_buffered_track(&track, &entry_id, crate::db::now_epoch())
         .map_err(AppError::from)
 }
@@ -973,42 +1035,42 @@ pub fn playback_queue_replace(
     let after = state.playback_queue.replace(expected, replacement)?;
     state
         .recommendations
-        .wave()
+        .dive()
         .trace_playback_queue_change(&before, &after);
     Ok(after)
 }
 
 #[tauri::command]
-pub fn wave_get_diagnostics(
+pub fn dive_get_diagnostics(
     state: State<'_, AppState>,
-) -> crate::recommendations::wave::WaveDiagnostics {
-    state.recommendations.wave().get_diagnostics()
+) -> crate::recommendations::dive::DiveDiagnostics {
+    state.recommendations.dive().get_diagnostics()
 }
 
 #[tauri::command]
-pub fn wave_export_trace(state: State<'_, AppState>) -> Result<String, AppError> {
+pub fn dive_export_trace(state: State<'_, AppState>) -> Result<String, AppError> {
     state
         .recommendations
-        .wave()
+        .dive()
         .export_trace_json()
         .map_err(AppError::from)
 }
 
 #[tauri::command]
-pub fn wave_export_dive_trace(state: State<'_, AppState>) -> Result<String, AppError> {
+pub fn dive_export_dive_trace(state: State<'_, AppState>) -> Result<String, AppError> {
     state
         .recommendations
-        .wave()
+        .dive()
         .export_detailed_trace_jsonl()
         .map_err(AppError::from)
 }
 
 #[tauri::command]
-pub fn wave_update_config(
+pub fn dive_update_config(
     state: State<'_, AppState>,
-    config: crate::recommendations::wave::WaveConfig,
-) -> crate::recommendations::wave::WaveConfig {
-    state.recommendations.wave().update_config(config)
+    config: crate::recommendations::dive::DiveConfig,
+) -> crate::recommendations::dive::DiveConfig {
+    state.recommendations.dive().update_config(config)
 }
 
 #[cfg(test)]
@@ -1016,7 +1078,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn genre_enrichment_response_includes_wave_apply_status() {
+    fn genre_enrichment_response_includes_dive_apply_status() {
         let response = GenreEnrichmentResponse {
             resolved: ResolvedGenre {
                 genres: vec!["Rock".into()],
@@ -1025,19 +1087,19 @@ mod tests {
                 confidence: None,
                 recording_mbid: None,
             },
-            wave_apply: Some(crate::recommendations::wave::EnrichmentApplyResult {
+            dive_apply: Some(crate::recommendations::dive::EnrichmentApplyResult {
                 stale: true,
                 ..Default::default()
             }),
         };
         let value = serde_json::to_value(&response).unwrap();
         assert_eq!(value["genres"][0], "Rock");
-        assert_eq!(value["wave_apply"]["stale"], true);
+        assert_eq!(value["dive_apply"]["stale"], true);
         let skipped = GenreEnrichmentResponse {
-            wave_apply: None,
+            dive_apply: None,
             ..response
         };
-        assert!(serde_json::to_value(skipped).unwrap()["wave_apply"].is_null());
+        assert!(serde_json::to_value(skipped).unwrap()["dive_apply"].is_null());
     }
 
     #[test]

@@ -18,7 +18,7 @@ const PLAYBACK_QUEUE_SETTING_KEY: &str = "playback_queue_state_v1";
 #[serde(rename_all = "snake_case")]
 pub enum QueueOrigin {
     Manual,
-    Wave,
+    Dive,
 }
 
 /// A playback occurrence, not a track identity. Duplicate tracks need distinct IDs.
@@ -220,14 +220,14 @@ mod tests {
             .replace(
                 0,
                 PlaybackReplacement {
-                    entries: vec![playback_entry("entry", "track", QueueOrigin::Wave)],
+                    entries: vec![playback_entry("entry", "track", QueueOrigin::Dive)],
                     current_index: Some(0),
                     exclusions: vec!["key".into()],
                 },
             )
             .unwrap();
         let json = serde_json::to_value(&state).unwrap();
-        assert_eq!(json["entries"][0]["origin"], "wave");
+        assert_eq!(json["entries"][0]["origin"], "dive");
         assert_eq!(json["entries"][0]["track"]["id"], "track");
         assert_eq!(
             serde_json::from_value::<PlaybackState>(json).unwrap(),
@@ -262,7 +262,7 @@ mod tests {
                 PlaybackReplacement {
                     entries: vec![
                         playback_entry("e1", "t1", QueueOrigin::Manual),
-                        playback_entry("e2", "t2", QueueOrigin::Wave),
+                        playback_entry("e2", "t2", QueueOrigin::Dive),
                     ],
                     current_index: Some(1),
                     exclusions: vec!["k1".into()],
@@ -346,7 +346,7 @@ mod tests {
         let queue = PlaybackQueue::new();
         let entries = vec![
             playback_entry("one", "same", QueueOrigin::Manual),
-            playback_entry("two", "same", QueueOrigin::Wave),
+            playback_entry("two", "same", QueueOrigin::Dive),
         ];
         let state = queue
             .replace(
@@ -395,7 +395,7 @@ mod tests {
             other_queue.replace(
                 revision,
                 PlaybackReplacement {
-                    entries: vec![playback_entry("new", "new", QueueOrigin::Wave)],
+                    entries: vec![playback_entry("new", "new", QueueOrigin::Dive)],
                     current_index: Some(0),
                     exclusions: vec!["excluded".into()],
                 },
@@ -473,20 +473,20 @@ mod tests {
     }
 
     #[test]
-    fn wave_sync_preserves_manual_entries_and_wave_ids() {
+    fn dive_sync_preserves_manual_entries_and_dive_ids() {
         let queue = RadioQueue::new(50);
-        queue.sync_wave_items(vec![item("playing"), item("wave")]);
+        queue.sync_dive_items(vec![item("playing"), item("wave")]);
         let state = queue.state();
-        let wave_id = state.entries[1].id.clone();
+        let dive_id = state.entries[1].id.clone();
         let state = queue
             .insert(state.revision, 1, item("manual"), QueueOrigin::Manual)
             .unwrap();
         let manual_id = state.entries[1].id.clone();
-        queue.sync_wave_items(vec![item("wave"), item("new")]);
+        queue.sync_dive_items(vec![item("wave"), item("new")]);
         let state = queue.state();
         assert_eq!(state.entries[1].id, manual_id);
-        assert_eq!(state.entries[2].id, wave_id);
-        queue.clear_future_wave_items();
+        assert_eq!(state.entries[2].id, dive_id);
+        queue.clear_future_dive_items();
         assert_eq!(queue.state().entries[1].id, manual_id);
         let (session, _) = queue.begin_session(RadioMode::ForYou, 50);
         assert!(queue.finish_initial_load(session, vec![item("fresh")], vec![], None));
@@ -501,7 +501,7 @@ mod tests {
     fn exclusions_block_automatic_items_but_not_manual_ones() {
         let queue = RadioQueue::new(50);
         let state = queue.set_excluded(0, "excluded".into(), true).unwrap();
-        queue.sync_wave_items(vec![item("excluded")]);
+        queue.sync_dive_items(vec![item("excluded")]);
         let state2 = queue.state();
         assert!(state2.entries.is_empty());
         let state3 = queue
@@ -824,7 +824,7 @@ impl RadioQueue {
                     .iter()
                     .any(|entry| entry.item.canonical_key == item.canonical_key)
             {
-                guard.items.push(QueueEntry::new(item, QueueOrigin::Wave));
+                guard.items.push(QueueEntry::new(item, QueueOrigin::Dive));
             }
         }
         if guard.current_index.is_none() && !guard.items.is_empty() {
@@ -855,7 +855,7 @@ impl RadioQueue {
                     .iter()
                     .any(|existing| existing.item.canonical_key == item.canonical_key)
             {
-                guard.items.push(QueueEntry::new(item, QueueOrigin::Wave));
+                guard.items.push(QueueEntry::new(item, QueueOrigin::Dive));
                 guard.changed();
             }
         }
@@ -982,37 +982,37 @@ impl RadioQueue {
         }
     }
 
-    /// Synchronizes future unplayed items from `WaveController` into the existing
+    /// Synchronizes future unplayed items from `DiveController` into the existing
     /// playback queue without interrupting the currently playing track.
-    pub fn sync_wave_items(&self, wave_items: Vec<RadioTrackItem>) {
+    pub fn sync_dive_items(&self, dive_items: Vec<RadioTrackItem>) {
         let mut guard = self.inner.lock().expect("radio queue lock");
         let current_id = guard.current_index.map(|i| guard.items[i].id.clone());
         let keep_len = guard.current_index.map(|i| i + 1).unwrap_or(0);
         let old = std::mem::take(&mut guard.items);
-        let mut future_wave = Vec::new();
+        let mut future_dive = Vec::new();
         for (index, entry) in old.into_iter().enumerate() {
             if index < keep_len || entry.origin == QueueOrigin::Manual {
                 guard.items.push(entry);
             } else {
-                future_wave.push(entry);
+                future_dive.push(entry);
             }
         }
-        for item in wave_items {
+        for item in dive_items {
             if !guard.exclusions.contains(&item.canonical_key)
                 && !guard
                     .items
                     .iter()
                     .any(|e| e.item.canonical_key == item.canonical_key)
             {
-                let entry = if let Some(index) = future_wave
+                let entry = if let Some(index) = future_dive
                     .iter()
                     .position(|e| e.item.canonical_key == item.canonical_key)
                 {
-                    let mut entry = future_wave.remove(index);
+                    let mut entry = future_dive.remove(index);
                     entry.item = item;
                     entry
                 } else {
-                    QueueEntry::new(item, QueueOrigin::Wave)
+                    QueueEntry::new(item, QueueOrigin::Dive)
                 };
                 guard.items.push(entry);
             }
@@ -1025,8 +1025,8 @@ impl RadioQueue {
         guard.changed();
     }
 
-    /// Removes future unplayed Wave items when Wave is disabled.
-    pub fn clear_future_wave_items(&self) {
+    /// Removes future unplayed Dive items when Dive is disabled.
+    pub fn clear_future_dive_items(&self) {
         let mut guard = self.inner.lock().expect("radio queue lock");
         let old_len = guard.items.len();
         guard.retain_manual_and_played(true);

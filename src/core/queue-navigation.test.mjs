@@ -1,6 +1,28 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { discardSkippedBetween, stepQueuedSkip } from "./queue-navigation.ts";
+import { discardSkippedBetween, isHistoryNavigation, stepQueuedSkip } from "./queue-navigation.ts";
+
+test("rewinding and advancing recognizes occurrence history rather than track identity", () => {
+  const entries = ["a", "b", "c", "d"].map((id) => ({ id }));
+  const history = new Set();
+  for (const [from, to, expected] of [
+    ["c", "b", true], ["b", "c", true],
+    ["c", "b", true], ["b", "a", true], ["a", "b", true], ["b", "c", true],
+    ["c", "d", false],
+  ]) {
+    assert.equal(isHistoryNavigation(entries, from, to, history), expected, `${from} -> ${to}`);
+  }
+});
+
+test("rapid navigation uses the pending occurrence and does not confuse duplicate tracks", () => {
+  const entries = ["a", "b", "c"].map((id) => ({ id, track: { id: "same" } }));
+  const history = new Set();
+  let current = "b";
+  for (const [target, expected] of [["a", true], ["b", true], ["a", true], ["c", false]]) {
+    assert.equal(isHistoryNavigation(entries, current, target, history), expected);
+    current = target;
+  }
+});
 
 test("returning to a previous track keeps the current track and future tail", () => {
   const result = discardSkippedBetween(["a", "b", "c", "d", "e"], [0, 2, 4], 0, 3);

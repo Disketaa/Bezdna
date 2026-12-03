@@ -1,7 +1,5 @@
 # Technical Debt
-
 ## Dive / Wave Validation
-
 - Stage 10 is not complete until the full automated suite and real playback for
   Video Game Soundtrack, Indie Rock / Alternative, and Breakcore / Jungle are
   verified. Capture 20 consecutive recommendations per direction, including

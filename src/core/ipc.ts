@@ -29,8 +29,8 @@ export interface Track {
   genre_source_level?: "track" | "album" | "artist";
   genre_confidence?: number;
   recording_mbid?: string;
-  wave_generated?: boolean;
-  wave_entry_id?: string;
+  dive_generated?: boolean;
+  dive_entry_id?: string;
 }
 
 export interface ResolvedGenre {
@@ -39,7 +39,7 @@ export interface ResolvedGenre {
   source: string;
   confidence?: number | null;
   recording_mbid?: string | null;
-  wave_apply: {
+  dive_apply: {
     stale: boolean;
     seed_updated: boolean;
     pool_updated: number;
@@ -168,7 +168,7 @@ export interface IpcEventMap {
   "updater:progress": UpdateProgress;
 }
 
-export type WaveState =
+export type DiveState =
   | { state: "disabled" | "initializing" | "active" | "refilling" | "degraded" | "exhausted" }
   | { state: "error"; detail: string };
 
@@ -277,7 +277,7 @@ export const player = {
   fetchImage: (url: string) => invoke<ArrayBuffer>("fetch_image", { url }),
   playTrack: (trackId: string, durationMs: number, crossfadeMs?: number, playSeq?: number) =>
     invoke<void>("play_track", { trackId, durationMs, crossfadeMs, playSeq }),
-  prefetchTrack: (trackId: string) => invoke<void>("prefetch_track", { trackId }),
+  prefetchTrack: (trackId: string) => invoke<"ready" | "deferred" | "unsupported" | "superseded">("prefetch_track", { trackId }),
   pause: () => invoke<void>("player_pause"),
   resume: () => invoke<void>("player_resume"),
   seek: (positionMs: number) => invoke<void>("player_seek", { positionMs }),
@@ -295,9 +295,9 @@ export const player = {
     invoke<RadioQueueSnapshot>("radio_skip_unavailable", { trackId }),
   radioCancel: () => invoke<void>("radio_cancel"),
 
-  waveEnable: (track: Track | null) => invoke<WaveState>("wave_enable", { track }),
-  waveRestoreAnchor: (track: Track) => invoke<void>("wave_restore_anchor", { track }),
-  waveSetSeed: (
+  diveEnable: (track: Track | null) => invoke<DiveState>("dive_enable", { track }),
+  diveRestoreAnchor: (track: Track) => invoke<void>("dive_restore_anchor", { track }),
+  diveSetSeed: (
     track: Track | null,
     manual: boolean,
     genre: string | null = null,
@@ -305,19 +305,19 @@ export const player = {
     artistIds: string[] | null = null,
     artistProvider: string | null = null,
     reason: "manual_search" | "manual_queue_select" | "other" = "other",
-  ) => invoke<void>("wave_set_seed", {
+  ) => invoke<void>("dive_set_seed", {
     track, manual, genre, artist,
     artistSeed: artistIds && artistProvider ? { ids: artistIds, provider: artistProvider } : null,
     reason,
   }),
-  wavePlaybackStart: (track: Track, playbackId: string) =>
-    invoke<void>("wave_playback_start", { track, playbackId, recommended: Boolean(track.wave_generated) }),
-  waveDisable: () => invoke<WaveState>("wave_disable"),
-  waveGetState: () => invoke<WaveState>("wave_get_state"),
-  waveAnchorRevision: () => invoke<number>("wave_anchor_revision"),
-  waveExportTrace: () => invoke<string>("wave_export_trace"),
-  waveTakeTrack: (queuedTracks: Track[]) => invoke<Track | null>("wave_take_track", { queuedTracks }),
-  waveRecordBuffered: (track: Track, entryId: string) => invoke<void>("wave_record_buffered", { track, entryId }),
+  divePlaybackStart: (track: Track, playbackId: string) =>
+    invoke<void>("dive_playback_start", { track, playbackId, recommended: Boolean(track.dive_generated) }),
+  diveDisable: () => invoke<DiveState>("dive_disable"),
+  diveGetState: () => invoke<DiveState>("dive_get_state"),
+  diveAnchorRevision: () => invoke<number>("dive_anchor_revision"),
+  diveExportTrace: () => invoke<string>("dive_export_trace"),
+  diveTakeTrack: (queuedTracks: Track[]) => invoke<Track | null>("dive_take_track", { queuedTracks }),
+  diveRecordBuffered: (track: Track, entryId: string) => invoke<void>("dive_record_buffered", { track, entryId }),
   playbackQueueGet: () => invoke<PlaybackState>("playback_queue_get"),
   playbackQueueReplace: (expected: number, replacement: PlaybackReplacement) =>
     invoke<PlaybackState>("playback_queue_replace", { expected, replacement }),

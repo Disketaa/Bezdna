@@ -1,4 +1,4 @@
-//! Infinite Wave Controller: coordinates Listening Intelligence, Candidate Engine,
+//! Infinite Dive Controller: coordinates Listening Intelligence, Candidate Engine,
 //! Ranking Engine, Fatigue Engine, Discovery Engine, and UnifiedQueue.
 
 use std::collections::{HashMap, HashSet};
@@ -11,6 +11,14 @@ use crate::recommendations::candidates::pool::CandidatePool;
 use crate::recommendations::candidates::{CandidateEngine, SchedulerConfig};
 use crate::recommendations::discovery::diagnostics::DiscoveryRejectionReason;
 use crate::recommendations::discovery::{DiscoveryConfig, DiscoveryEngine, FamiliarityCategory};
+use crate::recommendations::dive::buffer::{QueueEntry, QueueItemOrigin, UnifiedQueue};
+use crate::recommendations::dive::config::DiveConfig;
+use crate::recommendations::dive::diagnostics::DiveDiagnostics;
+use crate::recommendations::dive::feedback::process_dive_feedback;
+use crate::recommendations::dive::lifecycle::DiveLifecycle;
+use crate::recommendations::dive::persistence::{DivePersistedState, DivePersistence};
+use crate::recommendations::dive::refill::execute_pool_refill;
+use crate::recommendations::dive::state::{DiveSeedContext, DiveState, RepeatMode, SessionAnchor};
 use crate::recommendations::enrich::{
     has_microgenre, needs_enrichment, GenreEnricher, ResolvedGenre,
 };
@@ -27,14 +35,6 @@ use crate::recommendations::trace::{
     TraceEvent, TraceOutcome, TraceStage,
 };
 use crate::recommendations::types::{canonical_track_key, RecommendationProvider};
-use crate::recommendations::wave::buffer::{QueueEntry, QueueItemOrigin, UnifiedQueue};
-use crate::recommendations::wave::config::WaveConfig;
-use crate::recommendations::wave::diagnostics::WaveDiagnostics;
-use crate::recommendations::wave::feedback::process_wave_feedback;
-use crate::recommendations::wave::lifecycle::WaveLifecycle;
-use crate::recommendations::wave::persistence::{WavePersistedState, WavePersistence};
-use crate::recommendations::wave::refill::execute_pool_refill;
-use crate::recommendations::wave::state::{RepeatMode, SessionAnchor, WaveSeedContext, WaveState};
 
 /// Small amount of genre affinity granted when metadata enrichment discovers
 /// genres for the current anchor. Deliberately weaker than a real listen so a
@@ -43,8 +43,8 @@ const ENRICHMENT_GENRE_WEIGHT: f64 = 0.25;
 const MAX_CANDIDATE_GENRE_LOOKUPS: usize = 5;
 const CANDIDATE_GENRE_LOOKUP_CONCURRENCY: usize = 2;
 
-fn needs_pool_refill(state: &WaveState, pool_size: usize, threshold: usize) -> bool {
-    matches!(state, WaveState::Degraded) || pool_size < threshold
+fn needs_pool_refill(state: &DiveState, pool_size: usize, threshold: usize) -> bool {
+    matches!(state, DiveState::Degraded) || pool_size < threshold
 }
 
 fn safe_log_text(value: &str) -> String {
@@ -135,7 +135,7 @@ fn log_candidate_rejection(
     );
 }
 
-fn anchor_label(seed: &WaveSeedContext) -> String {
+fn anchor_label(seed: &DiveSeedContext) -> String {
     seed.track
         .as_ref()
         .map(|track| safe_log_text(&track.label))
@@ -145,12 +145,12 @@ fn anchor_label(seed: &WaveSeedContext) -> String {
         .unwrap_or_else(|| "none".to_string())
 }
 
-fn log_anchor(seed: &WaveSeedContext, revision: u64) {
+fn log_anchor(seed: &DiveSeedContext, revision: u64) {
     let anchor = anchor_label(seed);
     tracing::info!(target: "dive", "[DIVE] Anchor: {anchor} | Revision: {revision}");
 }
 
-fn log_anchor_changed(old: &WaveSeedContext, new: &WaveSeedContext, reason: &str, revision: u64) {
+fn log_anchor_changed(old: &DiveSeedContext, new: &DiveSeedContext, reason: &str, revision: u64) {
     tracing::info!(target: "dive", "[ANCHOR_CHANGED] old={} | new={} | old_genres={} | new_genres={} | reason={} | revision={}",
         anchor_label(old), anchor_label(new), track_genres_label(&old.genres), track_genres_label(&new.genres), reason, revision);
 }
@@ -198,7 +198,7 @@ fn apply_resolved_metadata(
     }
 }
 
-fn ranking_context_for_seed(seed: &WaveSeedContext) -> RankingContext {
+fn ranking_context_for_seed(seed: &DiveSeedContext) -> RankingContext {
     let seed_genres = if seed.genres.is_empty() {
         seed.genre.iter().cloned().collect::<Vec<_>>()
     } else {
@@ -255,13 +255,13 @@ fn ranking_context_for_seed(seed: &WaveSeedContext) -> RankingContext {
     }
 }
 
-struct WaveInner {
-    config: WaveConfig,
-    state: WaveState,
-    lifecycle: WaveLifecycle,
+struct DiveInner {
+    config: DiveConfig,
+    state: DiveState,
+    lifecycle: DiveLifecycle,
     queue: UnifiedQueue,
     pool: CandidatePool,
-    seed: WaveSeedContext,
+    seed: DiveSeedContext,
     fatigue: FatigueEngine,
     discovery: DiscoveryEngine,
     favorites: HashSet<String>,
@@ -287,8 +287,8 @@ struct WaveInner {
 }
 
 #[derive(Clone)]
-pub struct WaveController {
-    inner: Arc<Mutex<WaveInner>>,
+pub struct DiveController {
+    inner: Arc<Mutex<DiveInner>>,
     db: Database,
     intelligence: Arc<Mutex<ListeningIntelligenceEngine>>,
     candidate_engine: Arc<CandidateEngine>,
@@ -300,35 +300,35 @@ pub struct WaveController {
     trace: Arc<Mutex<crate::recommendations::trace::RecommendationTrace>>,
 }
 
-impl WaveController {
+impl DiveController {
     pub fn new(
         db: Database,
         intelligence: Arc<Mutex<ListeningIntelligenceEngine>>,
         provider: Option<Arc<RegisteredProvider>>,
     ) -> Self {
         let genre_enricher = GenreEnricher::new(db.clone());
-        let persisted = WavePersistence::load(&db).ok().flatten();
+        let persisted = DivePersistence::load(&db).ok().flatten();
         let (config, initial_state, seed) = match persisted {
             Some(p) => {
-                let state = if p.config.use_infinite_wave && !matches!(p.state, WaveState::Disabled)
+                let state = if p.config.use_infinite_dive && !matches!(p.state, DiveState::Disabled)
                 {
-                    WaveState::Initializing
+                    DiveState::Initializing
                 } else {
-                    WaveState::Disabled
+                    DiveState::Disabled
                 };
                 (p.config, state, p.seed)
             }
             None => (
-                WaveConfig::default(),
-                WaveState::Disabled,
-                WaveSeedContext::default(),
+                DiveConfig::default(),
+                DiveState::Disabled,
+                DiveSeedContext::default(),
             ),
         };
         let session_anchor = SessionAnchor::from_seed(&seed, crate::db::now_epoch(), 1);
         let anchor_revision = u64::from(session_anchor.is_some());
         if session_anchor.is_some() {
             log_anchor_changed(
-                &WaveSeedContext::default(),
+                &DiveSeedContext::default(),
                 &seed,
                 "restore",
                 anchor_revision,
@@ -355,10 +355,10 @@ impl WaveController {
         let ranking_engine = Arc::new(BezdnaRankingEngine::new(RankingV2Config::default()));
 
         Self {
-            inner: Arc::new(Mutex::new(WaveInner {
+            inner: Arc::new(Mutex::new(DiveInner {
                 config,
                 state: initial_state,
-                lifecycle: WaveLifecycle::new(),
+                lifecycle: DiveLifecycle::new(),
                 queue: UnifiedQueue::default(),
                 pool: CandidatePool::default(),
                 seed,
@@ -420,7 +420,7 @@ impl WaveController {
         Some((enricher, provider))
     }
 
-    fn apply_cached_seed_genres(&self, seed: &mut WaveSeedContext) {
+    fn apply_cached_seed_genres(&self, seed: &mut DiveSeedContext) {
         let Some(track) = seed.track.as_ref() else {
             return;
         };
@@ -458,33 +458,33 @@ impl WaveController {
         }
     }
 
-    pub fn get_state(&self) -> WaveState {
+    pub fn get_state(&self) -> DiveState {
         self.inner
             .lock()
             .map(|g| g.state.clone())
-            .unwrap_or_else(|_| WaveState::Error("lock poisoned".into()))
+            .unwrap_or_else(|_| DiveState::Error("lock poisoned".into()))
     }
 
     pub fn is_enabled(&self) -> bool {
         self.inner
             .lock()
-            .map(|g| g.config.use_infinite_wave && !matches!(g.state, WaveState::Disabled))
+            .map(|g| g.config.use_infinite_dive && !matches!(g.state, DiveState::Disabled))
             .unwrap_or(false)
     }
 
-    pub fn get_config(&self) -> WaveConfig {
+    pub fn get_config(&self) -> DiveConfig {
         self.inner
             .lock()
             .map(|g| g.config.clone())
             .unwrap_or_default()
     }
 
-    pub fn update_config(&self, next: WaveConfig) -> WaveConfig {
+    pub fn update_config(&self, next: DiveConfig) -> DiveConfig {
         let mut g = self.inner.lock().expect("wave lock");
         g.config = next.clone();
-        let _ = WavePersistence::save(
+        let _ = DivePersistence::save(
             &self.db,
-            &WavePersistedState {
+            &DivePersistedState {
                 config: g.config.clone(),
                 state: g.state.clone(),
                 seed: g.seed.clone(),
@@ -493,13 +493,13 @@ impl WaveController {
         next
     }
 
-    pub fn get_diagnostics(&self) -> WaveDiagnostics {
+    pub fn get_diagnostics(&self) -> DiveDiagnostics {
         let g = self.inner.lock().expect("wave lock");
-        WaveDiagnostics {
+        DiveDiagnostics {
             state: Some(g.state.clone()),
             generation_id: g.lifecycle.current_generation(),
             pool_remaining: g.pool.items.len(),
-            buffer_len: g.queue.future_wave_count(),
+            buffer_len: g.queue.future_dive_count(),
             manual_queue_len: g.queue.manual_count(),
             played_history_len: g.queue.played_history.len(),
             refill_count: g.refill_count,
@@ -550,10 +550,10 @@ impl WaveController {
     pub fn set_paused(&self, paused: bool) {
         let mut g = self.inner.lock().expect("wave lock");
         g.queue.paused = paused;
-        // Pause must never disable Wave
+        // Pause must never disable Dive
     }
 
-    pub fn seed_context(&self) -> WaveSeedContext {
+    pub fn seed_context(&self) -> DiveSeedContext {
         self.inner.lock().expect("wave lock").seed.clone()
     }
 
@@ -593,20 +593,20 @@ impl WaveController {
         exporter.export()
     }
 
-    fn invalidate_locked(&self, g: &mut WaveInner) {
+    fn invalidate_locked(&self, g: &mut DiveInner) {
         g.lifecycle.cancel_active();
         g.pool.items.clear();
         g.last_refill_at = None;
         g.last_refill_yield = 0;
         let before = g.queue.items.clone();
-        // Drop every Wave-sourced entry so candidates from a previous anchor
+        // Drop every Dive-sourced entry so candidates from a previous anchor
         // revision cannot leak into the new context. Manual/Playlist/Album entries
         // and the played history are preserved. The current track is dropped too
-        // when it is a Wave item from the old context; otherwise a subsequent
+        // when it is a Dive item from the old context; otherwise a subsequent
         // `next`/`take_buffered_track` would resurrect a stale candidate.
         g.queue
             .items
-            .retain(|item| item.origin != QueueItemOrigin::Wave);
+            .retain(|item| item.origin != QueueItemOrigin::Dive);
         if let Some(idx) = g.queue.current_index {
             if idx >= g.queue.items.len() {
                 g.queue.current_index = None;
@@ -629,17 +629,17 @@ impl WaveController {
         }
         g.trace_generation = None;
         g.trace_ordinals.clear();
-        if !matches!(g.state, WaveState::Disabled) {
-            g.state = WaveState::Initializing;
+        if !matches!(g.state, DiveState::Disabled) {
+            g.state = DiveState::Initializing;
         }
     }
 
-    fn update_anchor_locked(g: &mut WaveInner, now: i64) {
+    fn update_anchor_locked(g: &mut DiveInner, now: i64) {
         g.anchor_revision = g.anchor_revision.wrapping_add(1);
         g.session_anchor = SessionAnchor::from_seed(&g.seed, now, g.anchor_revision);
     }
 
-    /// Cancel pending work and remove only unpinned future Wave items.
+    /// Cancel pending work and remove only unpinned future Dive items.
     pub fn invalidate(&self) {
         let mut g = self.inner.lock().expect("wave lock");
         self.invalidate_locked(&mut g);
@@ -650,11 +650,11 @@ impl WaveController {
     /// Re-selecting the same track keeps genres discovered by asynchronous
     /// enrichment: the frontend often sends a seed built from a track object
     /// that predates the lookup, and that must not erase richer metadata.
-    pub fn set_seed_context(&self, seed: WaveSeedContext) {
+    pub fn set_seed_context(&self, seed: DiveSeedContext) {
         self.set_seed_context_with_reason(seed, "other");
     }
 
-    pub fn set_seed_context_with_reason(&self, seed: WaveSeedContext, reason: &str) {
+    pub fn set_seed_context_with_reason(&self, seed: DiveSeedContext, reason: &str) {
         let mut seed = seed;
         self.apply_cached_seed_genres(&mut seed);
         let mut g = self.inner.lock().expect("wave lock");
@@ -700,9 +700,9 @@ impl WaveController {
             Self::update_anchor_locked(&mut g, crate::db::now_epoch());
             log_anchor_changed(&old, &g.seed, reason, g.anchor_revision);
             log_anchor(&g.seed, g.anchor_revision);
-            let _ = WavePersistence::save(
+            let _ = DivePersistence::save(
                 &self.db,
-                &WavePersistedState {
+                &DivePersistedState {
                     config: g.config.clone(),
                     state: g.state.clone(),
                     seed: g.seed.clone(),
@@ -711,7 +711,7 @@ impl WaveController {
         }
     }
 
-    pub fn restore_missing_anchor(&self, mut seed: WaveSeedContext) {
+    pub fn restore_missing_anchor(&self, mut seed: DiveSeedContext) {
         self.apply_cached_seed_genres(&mut seed);
         let mut g = self.inner.lock().expect("wave lock");
         if g.session_anchor.is_some() || SessionAnchor::from_seed(&seed, 0, 0).is_none() {
@@ -722,9 +722,9 @@ impl WaveController {
         g.seed = seed;
         Self::update_anchor_locked(&mut g, crate::db::now_epoch());
         log_anchor_changed(&old, &g.seed, "restore", g.anchor_revision);
-        let _ = WavePersistence::save(
+        let _ = DivePersistence::save(
             &self.db,
-            &WavePersistedState {
+            &DivePersistedState {
                 config: g.config.clone(),
                 state: g.state.clone(),
                 seed: g.seed.clone(),
@@ -732,14 +732,14 @@ impl WaveController {
         );
     }
 
-    pub fn disable(&self) -> WaveState {
+    pub fn disable(&self) -> DiveState {
         let mut g = self.inner.lock().expect("wave lock");
         self.invalidate_locked(&mut g);
-        g.config.use_infinite_wave = false;
-        g.state = WaveState::Disabled;
-        let _ = WavePersistence::save(
+        g.config.use_infinite_dive = false;
+        g.state = DiveState::Disabled;
+        let _ = DivePersistence::save(
             &self.db,
-            &WavePersistedState {
+            &DivePersistedState {
                 config: g.config.clone(),
                 state: g.state.clone(),
                 seed: g.seed.clone(),
@@ -753,13 +753,13 @@ impl WaveController {
         seed_track: Option<(String, String)>,
         seed_genre: Option<String>,
         now: i64,
-    ) -> WaveState {
-        self.enable_with_seed(WaveSeedContext::from_legacy(seed_track, seed_genre), now)
+    ) -> DiveState {
+        self.enable_with_seed(DiveSeedContext::from_legacy(seed_track, seed_genre), now)
             .await
     }
 
-    /// Select a context and start a fresh Wave generation, even if it is unchanged.
-    pub async fn enable_with_seed(&self, mut seed: WaveSeedContext, now: i64) -> WaveState {
+    /// Select a context and start a fresh Dive generation, even if it is unchanged.
+    pub async fn enable_with_seed(&self, mut seed: DiveSeedContext, now: i64) -> DiveState {
         self.apply_cached_seed_genres(&mut seed);
         let (gen_id, cancel, cfg, seed) = {
             let mut g = self.inner.lock().expect("wave lock");
@@ -768,17 +768,17 @@ impl WaveController {
                 let old = g.seed.clone();
                 g.seed = seed;
                 Self::update_anchor_locked(&mut g, now);
-                log_anchor_changed(&old, &g.seed, "wave_enable", g.anchor_revision);
+                log_anchor_changed(&old, &g.seed, "dive_enable", g.anchor_revision);
             }
             let (gen_id, cancel) = g.lifecycle.begin_generation();
             g.trace_session_id = SessionId::new();
             g.trace_generation = Some(GenerationId::new());
             g.trace_ordinals.clear();
-            g.config.use_infinite_wave = true;
-            g.state = WaveState::Initializing;
-            let _ = WavePersistence::save(
+            g.config.use_infinite_dive = true;
+            g.state = DiveState::Initializing;
+            let _ = DivePersistence::save(
                 &self.db,
-                &WavePersistedState {
+                &DivePersistedState {
                     config: g.config.clone(),
                     state: g.state.clone(),
                     seed: g.seed.clone(),
@@ -801,7 +801,7 @@ impl WaveController {
     ) {
         let should_refill = {
             let mut g = self.inner.lock().expect("wave lock");
-            if matches!(g.state, WaveState::Disabled) {
+            if matches!(g.state, DiveState::Disabled) {
                 return;
             }
             let effective_threshold = if g.last_refill_yield > 0 {
@@ -822,7 +822,7 @@ impl WaveController {
             let (gen_id, cancel) = g.lifecycle.begin_generation();
             g.trace_generation = Some(GenerationId::new());
             g.trace_ordinals.clear();
-            g.state = WaveState::Refilling;
+            g.state = DiveState::Refilling;
             (gen_id, cancel, g.config.clone(), g.seed.clone())
         };
         self.refill_pool_internal(
@@ -837,10 +837,10 @@ impl WaveController {
 
     async fn refill_pool_internal(
         &self,
-        seed: WaveSeedContext,
+        seed: DiveSeedContext,
         gen_id: u64,
         cancel: Arc<AtomicBool>,
-        cfg: WaveConfig,
+        cfg: DiveConfig,
         now: i64,
     ) {
         tracing::info!(
@@ -855,7 +855,7 @@ impl WaveController {
                 TraceDetail::Refill {
                     state: trace::RefillState::Started,
                     pool_size: g.pool.items.len().min(u32::MAX as usize) as u32,
-                    buffer_size: g.queue.future_wave_count().min(u32::MAX as usize) as u32,
+                    buffer_size: g.queue.future_dive_count().min(u32::MAX as usize) as u32,
                     candidate_count: 0,
                     failed_sources: Vec::new(),
                     source_contributions: Vec::new(),
@@ -867,7 +867,7 @@ impl WaveController {
             tracing::error!(target: "dive", "[DIVE] No active recommendation provider");
             let mut g = self.inner.lock().expect("wave lock");
             if g.lifecycle.is_current(gen_id) {
-                g.state = WaveState::Error("no active music provider".into());
+                g.state = DiveState::Error("no active music provider".into());
             }
             self.trace_event(
                 &g,
@@ -875,7 +875,7 @@ impl WaveController {
                 TraceDetail::Refill {
                     state: trace::RefillState::Failed,
                     pool_size: g.pool.items.len().min(u32::MAX as usize) as u32,
-                    buffer_size: g.queue.future_wave_count().min(u32::MAX as usize) as u32,
+                    buffer_size: g.queue.future_dive_count().min(u32::MAX as usize) as u32,
                     candidate_count: 0,
                     failed_sources: vec!["provider_unavailable".into()],
                     source_contributions: Vec::new(),
@@ -1000,7 +1000,7 @@ impl WaveController {
         let candidate_count = out.pool.items.len().min(u32::MAX as usize) as u32;
 
         let mut g = self.inner.lock().expect("wave lock");
-        if !g.lifecycle.is_current(out.generation_id) || matches!(g.state, WaveState::Disabled) {
+        if !g.lifecycle.is_current(out.generation_id) || matches!(g.state, DiveState::Disabled) {
             g.lifecycle.record_stale_discarded();
             return;
         }
@@ -1075,11 +1075,11 @@ impl WaveController {
         }
 
         if g.pool.items.is_empty() {
-            g.state = WaveState::Exhausted;
+            g.state = DiveState::Exhausted;
         } else if out.diagnostics.degraded {
-            g.state = WaveState::Degraded;
+            g.state = DiveState::Degraded;
         } else {
-            g.state = WaveState::Active;
+            g.state = DiveState::Active;
         }
 
         self.refresh_buffer_locked(&mut g, &snap, now);
@@ -1089,15 +1089,15 @@ impl WaveController {
             TraceDetail::Refill {
                 state: trace::RefillState::Completed,
                 pool_size: g.pool.items.len().min(u32::MAX as usize) as u32,
-                buffer_size: g.queue.future_wave_count().min(u32::MAX as usize) as u32,
+                buffer_size: g.queue.future_dive_count().min(u32::MAX as usize) as u32,
                 candidate_count,
                 failed_sources,
                 source_contributions,
             },
         );
-        let _ = WavePersistence::save(
+        let _ = DivePersistence::save(
             &self.db,
-            &WavePersistedState {
+            &DivePersistedState {
                 config: g.config.clone(),
                 state: g.state.clone(),
                 seed: g.seed.clone(),
@@ -1109,7 +1109,7 @@ impl WaveController {
         &self,
         pool: &mut CandidatePool,
         snap: &crate::recommendations::intelligence::persistence::UserTasteSnapshot,
-        seed: &WaveSeedContext,
+        seed: &DiveSeedContext,
         cancel: &Arc<AtomicBool>,
         timeout_ms: u64,
         requests_used: usize,
@@ -1220,11 +1220,11 @@ impl WaveController {
 
     fn refresh_buffer_locked(
         &self,
-        g: &mut WaveInner,
+        g: &mut DiveInner,
         snap: &crate::recommendations::intelligence::persistence::UserTasteSnapshot,
         now: i64,
     ) {
-        if matches!(g.state, WaveState::Disabled) || g.pool.items.is_empty() {
+        if matches!(g.state, DiveState::Disabled) || g.pool.items.is_empty() {
             return;
         }
         if g.queue.current_index.is_none() && !g.queue.items.is_empty() {
@@ -1234,7 +1234,7 @@ impl WaveController {
             .config
             .buffer_size
             .clamp(3, 5)
-            .saturating_sub(g.queue.future_wave_count())
+            .saturating_sub(g.queue.future_dive_count())
             + usize::from(g.queue.items.is_empty());
         if needed == 0 {
             return;
@@ -1404,13 +1404,13 @@ impl WaveController {
                 "[REFILL] No fatigue-eligible candidates | Pool: {} | Cooldown: {} | Buffer: {}/{}",
                 pool_size,
                 cooldown_count,
-                g.queue.future_wave_count(),
+                g.queue.future_dive_count(),
                 g.config.buffer_size
             );
-            if !matches!(g.state, WaveState::Degraded) {
+            if !matches!(g.state, DiveState::Degraded) {
                 g.buffer_starvation_count += 1;
             }
-            g.state = WaveState::Degraded;
+            g.state = DiveState::Degraded;
             return;
         }
         let dres = g.discovery.select(fat_res, snap, needed);
@@ -1483,7 +1483,7 @@ impl WaveController {
             .collect();
         let before_len = g.queue.items.len();
         g.queue
-            .fill_wave_buffer(dres.decisions, g.config.buffer_size);
+            .fill_dive_buffer(dres.decisions, g.config.buffer_size);
         for (index, entry) in g.queue.items.iter().enumerate().skip(before_len) {
             tracing::info!(target: "dive", "[BUFFER_INSERTED] {} — {} | index: {} | anchor_revision: {}",
                 safe_log_text(entry.track.primary_artist_name()), safe_log_text(&entry.track.title), index, g.anchor_revision);
@@ -1503,31 +1503,31 @@ impl WaveController {
             pool_size,
             cooldown_count,
             eligible_count,
-            g.queue.future_wave_count(),
+            g.queue.future_dive_count(),
             g.config.buffer_size
         );
         g.pool
             .items
             .retain(|c| !chosen_keys.contains(&c.track.canonical_key));
-        if needs_replenishment || g.queue.future_wave_count() < g.config.buffer_size.clamp(3, 5) {
+        if needs_replenishment || g.queue.future_dive_count() < g.config.buffer_size.clamp(3, 5) {
             tracing::warn!(
                 target: "dive",
                 "[REFILL] Eligible candidates exhausted"
             );
-            if !matches!(g.state, WaveState::Degraded) {
+            if !matches!(g.state, DiveState::Degraded) {
                 g.buffer_starvation_count += 1;
             }
-            g.state = WaveState::Degraded;
+            g.state = DiveState::Degraded;
         }
     }
 
-    /// Applies an asynchronous genre lookup to the current Wave context.
+    /// Applies an asynchronous genre lookup to the current Dive context.
     ///
     /// The SQLite cache is already written by [`GenreEnricher`]; this method
     /// only decides whether the result is still relevant. A stale result
     /// (different anchor revision or playback) changes nothing. A fresh result
     /// may update the seed context, pool/queue metadata, and the genre part of
-    /// the profile, then re-rank and replace only unpinned future Wave items.
+    /// the profile, then re-rank and replace only unpinned future Dive items.
     pub fn apply_enrichment(
         &self,
         ctx: &EnrichmentContext,
@@ -1551,7 +1551,7 @@ impl WaveController {
                 None => track.canonical_key == canonical_key,
             };
 
-        // Keep the same lock order as playback handling: intelligence, then wave.
+        // Keep the same lock order as playback handling: intelligence, then dive.
         let mut intel = self.intelligence.lock().expect("intel lock");
         let mut g = self.inner.lock().expect("wave lock");
 
@@ -1619,16 +1619,16 @@ impl WaveController {
             }
             if changed {
                 // A refill captured the old seed; it must not publish after this update.
-                if matches!(g.state, WaveState::Initializing | WaveState::Refilling) {
+                if matches!(g.state, DiveState::Initializing | DiveState::Refilling) {
                     g.lifecycle.cancel_active();
-                    g.state = WaveState::Active;
+                    g.state = DiveState::Active;
                 }
                 g.session_anchor = SessionAnchor::from_seed(&g.seed, now, g.anchor_revision);
                 log_anchor_changed(&old_seed, &g.seed, "metadata_enrichment", g.anchor_revision);
                 log_anchor(&g.seed, g.anchor_revision);
-                let _ = WavePersistence::save(
+                let _ = DivePersistence::save(
                     &self.db,
-                    &WavePersistedState {
+                    &DivePersistedState {
                         config: g.config.clone(),
                         state: g.state.clone(),
                         seed: g.seed.clone(),
@@ -1657,24 +1657,24 @@ impl WaveController {
             result.queue_updated += 1;
         }
 
-        if !matches!(g.state, WaveState::Disabled) {
+        if !matches!(g.state, DiveState::Disabled) {
             if result.seed_updated {
                 let snap = intel.snapshot();
-                // Replace only unpinned future Wave items; the current track,
-                // manual entries and pinned Wave items are never touched.
+                // Replace only unpinned future Dive items; the current track,
+                // manual entries and pinned Dive items are never touched.
                 let old_ids: HashSet<_> = g
                     .queue
                     .items
                     .iter()
                     .map(|entry| entry.entry_id.clone())
                     .collect();
-                g.queue.remove_future_wave_items();
+                g.queue.remove_future_dive_items();
                 self.refresh_buffer_locked(&mut g, &snap, now);
-                if g.queue.future_wave_count() < g.config.buffer_size.clamp(3, 5) {
-                    g.state = WaveState::Degraded;
+                if g.queue.future_dive_count() < g.config.buffer_size.clamp(3, 5) {
+                    g.state = DiveState::Degraded;
                 }
                 result.buffer_replaced = g.queue.items.iter().any(|entry| {
-                    entry.origin == QueueItemOrigin::Wave
+                    entry.origin == QueueItemOrigin::Dive
                         && !entry.pinned
                         && !old_ids.contains(&entry.entry_id)
                 });
@@ -1687,7 +1687,7 @@ impl WaveController {
         result
     }
 
-    fn trace_event(&self, g: &WaveInner, stage: TraceStage, detail: TraceDetail) {
+    fn trace_event(&self, g: &DiveInner, stage: TraceStage, detail: TraceDetail) {
         if let (Some(generation_id), Ok(mut trace)) = (g.trace_generation, self.trace.lock()) {
             let outcome = if matches!(
                 &detail,
@@ -1718,7 +1718,7 @@ impl WaveController {
     #[allow(clippy::too_many_arguments)]
     fn trace_candidate(
         &self,
-        g: &WaveInner,
+        g: &DiveInner,
         item: &crate::recommendations::ranking::RankedPoolItem,
         rank: u32,
         fatigue: Option<&crate::recommendations::fatigue::FatigueBreakdown>,
@@ -1886,7 +1886,7 @@ impl WaveController {
         );
     }
 
-    fn trace_exclusion(&self, g: &WaveInner, key: &str, reason: trace::ExclusionReason) {
+    fn trace_exclusion(&self, g: &DiveInner, key: &str, reason: trace::ExclusionReason) {
         if let Some(&candidate_ordinal) = g.trace_ordinals.get(key) {
             self.trace_event(
                 g,
@@ -1902,7 +1902,7 @@ impl WaveController {
     #[allow(clippy::too_many_arguments)]
     fn trace_queue(
         &self,
-        g: &WaveInner,
+        g: &DiveInner,
         operation: trace::QueueOperation,
         candidate_ordinal: Option<u32>,
         from: Option<usize>,
@@ -2033,7 +2033,7 @@ impl WaveController {
             }
         }
         let inner = &mut *g;
-        let res = process_wave_feedback(
+        let res = process_dive_feedback(
             &mut intel_guard,
             &mut inner.fatigue,
             &mut inner.discovery,
@@ -2065,7 +2065,7 @@ impl WaveController {
             return (res, persist);
         }
         if matches!(res, EventAcceptResult::Accepted { .. }) {
-            if !manual_selection && !matches!(g.state, WaveState::Disabled) {
+            if !manual_selection && !matches!(g.state, DiveState::Disabled) {
                 let snap = intel_guard.snapshot();
                 self.refresh_buffer_locked(&mut g, &snap, now);
             }
@@ -2132,7 +2132,7 @@ impl WaveController {
         let snap = self.intelligence.lock().expect("intel lock").snapshot();
         let mut g = self.inner.lock().expect("wave lock");
         let next = g.queue.advance_next().cloned();
-        if !matches!(g.state, WaveState::Disabled) {
+        if !matches!(g.state, DiveState::Disabled) {
             self.refresh_buffer_locked(&mut g, &snap, now);
         }
         next
@@ -2149,7 +2149,7 @@ impl WaveController {
     ) -> Option<crate::sources::Track> {
         let snap = self.intelligence.lock().expect("intel lock").snapshot();
         let mut g = self.inner.lock().expect("wave lock");
-        if matches!(g.state, WaveState::Disabled) {
+        if matches!(g.state, DiveState::Disabled) {
             return None;
         }
         let is_excluded = |track: &crate::recommendations::models::TrackIdentity| {
@@ -2166,7 +2166,7 @@ impl WaveController {
             .items
             .iter()
             .enumerate()
-            .filter(|(_, item)| item.origin == QueueItemOrigin::Wave && is_excluded(&item.track))
+            .filter(|(_, item)| item.origin == QueueItemOrigin::Dive && is_excluded(&item.track))
             .map(|(i, item)| (i, item.track.canonical_key.clone()))
             .collect();
         let mut queue_len = g.queue.items.len();
@@ -2194,7 +2194,7 @@ impl WaveController {
         }
         g.queue
             .items
-            .retain(|item| item.origin != QueueItemOrigin::Wave || !is_excluded(&item.track));
+            .retain(|item| item.origin != QueueItemOrigin::Dive || !is_excluded(&item.track));
         g.queue.current_index = current_entry
             .as_ref()
             .and_then(|id| g.queue.items.iter().position(|entry| &entry.entry_id == id));
@@ -2203,7 +2203,7 @@ impl WaveController {
             .queue
             .items
             .iter()
-            .position(|item| item.origin == QueueItemOrigin::Wave)?;
+            .position(|item| item.origin == QueueItemOrigin::Dive)?;
         let entry = g.queue.items.remove(index);
         self.trace_queue(
             &g,
@@ -2272,12 +2272,12 @@ impl WaveController {
 mod tests {
     use super::*;
     use crate::recommendations::candidates::pool::PooledCandidate;
+    use crate::recommendations::dive::state::TrackLifecycleStage;
     use crate::recommendations::intelligence::ListeningIntelligenceEngine;
     use crate::recommendations::listening::{
         InterruptionReason, ListeningEventKind, PlaybackOrigin, RichListeningEvent,
     };
     use crate::recommendations::models::{CandidateOrigin, CandidateSourceKind, TrackIdentity};
-    use crate::recommendations::wave::state::TrackLifecycleStage;
     use crate::sources::Track;
 
     fn track(id: &str, artist: &str, title: &str, genres: &[&str]) -> Track {
@@ -2330,9 +2330,9 @@ mod tests {
 
     #[test]
     fn artist_only_ranking_requires_explicit_provider() {
-        let mut seed = WaveSeedContext {
+        let mut seed = DiveSeedContext {
             artist_ids: vec!["123".into()],
-            ..WaveSeedContext::default()
+            ..DiveSeedContext::default()
         };
         assert!(ranking_context_for_seed(&seed).anchor_artist_ids.is_empty());
         seed.artist_provider = Some("yandex".into());
@@ -2343,11 +2343,11 @@ mod tests {
 
     #[test]
     fn ranking_context_preserves_seed_genre_source_confidence() {
-        let album_seed = WaveSeedContext {
+        let album_seed = DiveSeedContext {
             genres: vec!["Breakcore".into()],
             genre_source_level: Some(crate::sources::GenreSourceLevel::Album),
             genre_confidence: Some(0.9),
-            ..WaveSeedContext::default()
+            ..DiveSeedContext::default()
         };
         let context = ranking_context_for_seed(&album_seed);
         assert_eq!(
@@ -2355,9 +2355,9 @@ mod tests {
             vec![("Breakcore".into(), 0.65)]
         );
 
-        let explicit_seed = WaveSeedContext {
+        let explicit_seed = DiveSeedContext {
             genres: vec!["Breakcore".into()],
-            ..WaveSeedContext::default()
+            ..DiveSeedContext::default()
         };
         let context = ranking_context_for_seed(&explicit_seed);
         assert_eq!(
@@ -2394,59 +2394,59 @@ mod tests {
         }
     }
 
-    fn controller() -> WaveController {
+    fn controller() -> DiveController {
         let db = Database::open_in_memory().unwrap();
         let intelligence = Arc::new(Mutex::new(ListeningIntelligenceEngine::new(
             crate::recommendations::config::RecommendationEngineConfig::default(),
         )));
-        WaveController::new(db, intelligence, None)
+        DiveController::new(db, intelligence, None)
     }
 
     #[test]
     fn restart_restores_anchor_and_fallback_never_replaces_it() {
-        let wave = controller();
-        let seed = WaveSeedContext {
+        let dive = controller();
+        let seed = DiveSeedContext {
             artist_ids: vec!["123".into()],
             artist_provider: Some("yandex".into()),
             genres: vec!["Video Game Soundtrack".into()],
             genre: Some("Video Game Soundtrack".into()),
-            ..WaveSeedContext::default()
+            ..DiveSeedContext::default()
         };
-        wave.set_seed_context(seed.clone());
-        let restored = WaveController::new(wave.db.clone(), wave.intelligence.clone(), None);
+        dive.set_seed_context(seed.clone());
+        let restored = DiveController::new(dive.db.clone(), dive.intelligence.clone(), None);
         assert_eq!(restored.seed_context(), seed);
         assert_eq!(
             restored.session_anchor().unwrap().genres,
             vec!["Video Game Soundtrack"]
         );
-        restored.restore_missing_anchor(WaveSeedContext {
+        restored.restore_missing_anchor(DiveSeedContext {
             genres: vec!["Rock".into()],
-            ..WaveSeedContext::default()
+            ..DiveSeedContext::default()
         });
         assert_eq!(restored.seed_context(), seed);
     }
 
     #[test]
     fn old_saved_state_accepts_track_fallback_once() {
-        let wave = controller();
-        let mut saved = serde_json::to_value(WavePersistedState {
-            config: WaveConfig::default(),
-            state: WaveState::Active,
-            seed: WaveSeedContext::default(),
+        let dive = controller();
+        let mut saved = serde_json::to_value(DivePersistedState {
+            config: DiveConfig::default(),
+            state: DiveState::Active,
+            seed: DiveSeedContext::default(),
         })
         .unwrap();
         saved.as_object_mut().unwrap().remove("seed");
-        let legacy: WavePersistedState = serde_json::from_value(saved).unwrap();
-        WavePersistence::save(&wave.db, &legacy).unwrap();
-        let restored = WaveController::new(wave.db.clone(), wave.intelligence.clone(), None);
+        let legacy: DivePersistedState = serde_json::from_value(saved).unwrap();
+        DivePersistence::save(&dive.db, &legacy).unwrap();
+        let restored = DiveController::new(dive.db.clone(), dive.intelligence.clone(), None);
         assert!(restored.session_anchor().is_none());
-        let fallback = WaveSeedContext {
+        let fallback = DiveSeedContext {
             genres: vec!["Rock".into()],
-            ..WaveSeedContext::default()
+            ..DiveSeedContext::default()
         };
         restored.restore_missing_anchor(fallback.clone());
         assert_eq!(restored.seed_context(), fallback);
-        let restarted = WaveController::new(wave.db.clone(), wave.intelligence.clone(), None);
+        let restarted = DiveController::new(dive.db.clone(), dive.intelligence.clone(), None);
         assert_eq!(restarted.seed_context(), fallback);
     }
 
@@ -2464,12 +2464,12 @@ mod tests {
             let intelligence = Arc::new(Mutex::new(ListeningIntelligenceEngine::new(
                 crate::recommendations::config::RecommendationEngineConfig::default(),
             )));
-            let wave = WaveController::new(db.clone(), intelligence, None);
+            let dive = DiveController::new(db.clone(), intelligence, None);
             let item = track("test:protected", "Artist", "Track", &[]);
-            assert!(wave.record_buffered_track(&item, "entry", 1).is_err());
-            let intel = wave.intelligence.lock().unwrap();
-            let inner = wave.inner.lock().unwrap();
-            assert!(wave.persist_playback_state(&intel, &inner.fatigue).is_err());
+            assert!(dive.record_buffered_track(&item, "entry", 1).is_err());
+            let intel = dive.intelligence.lock().unwrap();
+            let inner = dive.inner.lock().unwrap();
+            assert!(dive.persist_playback_state(&intel, &inner.fatigue).is_err());
             assert_eq!(
                 db.get_setting(FATIGUE_SETTING_KEY).unwrap().as_deref(),
                 Some(raw)
@@ -2499,9 +2499,9 @@ mod tests {
         let intelligence = Arc::new(Mutex::new(ListeningIntelligenceEngine::new(
             crate::recommendations::config::RecommendationEngineConfig::default(),
         )));
-        let wave = WaveController::new(db.clone(), intelligence.clone(), None);
+        let dive = DiveController::new(db.clone(), intelligence.clone(), None);
         let item = track("test:protected", "Artist", "Track", &[]);
-        assert!(wave.record_buffered_track(&item, "entry", 1).is_err());
+        assert!(dive.record_buffered_track(&item, "entry", 1).is_err());
         assert_eq!(
             db.get_setting(FATIGUE_SETTING_KEY).unwrap().as_deref(),
             Some(raw.as_str())
@@ -2512,8 +2512,8 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        assert!(wave.record_buffered_track(&item, "entry-2", 2).is_err());
-        let recovered = WaveController::new(db.clone(), intelligence, None);
+        assert!(dive.record_buffered_track(&item, "entry-2", 2).is_err());
+        let recovered = DiveController::new(db.clone(), intelligence, None);
         assert!(recovered.record_buffered_track(&item, "entry", 3).is_ok());
         assert_eq!(
             crate::recommendations::fatigue::persistence::FatiguePersistence::load_snapshot(&db)
@@ -2528,10 +2528,10 @@ mod tests {
     fn refresh_fills_future_buffer_with_or_without_existing_current() {
         for size in [3, 4, 5] {
             for existing_manual in [false, true] {
-                let wave = controller();
-                let snapshot = wave.intelligence.lock().unwrap().snapshot();
-                let mut g = wave.inner.lock().unwrap();
-                g.state = WaveState::Active;
+                let dive = controller();
+                let snapshot = dive.intelligence.lock().unwrap().snapshot();
+                let mut g = dive.inner.lock().unwrap();
+                g.state = DiveState::Active;
                 g.config.buffer_size = size;
                 g.pool.items = (0..30)
                     .map(|index| {
@@ -2555,28 +2555,28 @@ mod tests {
                     });
                 }
 
-                wave.refresh_buffer_locked(&mut g, &snapshot, 1_760_000_000);
+                dive.refresh_buffer_locked(&mut g, &snapshot, 1_760_000_000);
 
                 assert_eq!(g.queue.current_index, Some(0));
-                assert_eq!(g.queue.future_wave_count(), size);
+                assert_eq!(g.queue.future_dive_count(), size);
                 assert_eq!(g.queue.items.len(), size + 1);
                 assert_eq!(
                     g.pool.items.len(),
                     30 - size - usize::from(!existing_manual)
                 );
-                assert!(matches!(g.state, WaveState::Active));
+                assert!(matches!(g.state, DiveState::Active));
                 if existing_manual {
                     assert_eq!(g.queue.items[0].entry_id, "manual");
                     assert_eq!(g.queue.items[0].origin, QueueItemOrigin::Manual);
                 } else {
-                    assert_eq!(g.queue.items[0].origin, QueueItemOrigin::Wave);
+                    assert_eq!(g.queue.items[0].origin, QueueItemOrigin::Dive);
                 }
                 assert!(g
                     .queue
                     .items
                     .iter()
                     .skip(1)
-                    .all(|entry| { entry.origin == QueueItemOrigin::Wave && !entry.pinned }));
+                    .all(|entry| { entry.origin == QueueItemOrigin::Dive && !entry.pinned }));
                 if size == 5 && !existing_manual {
                     let decisions = g
                         .queue
@@ -2584,11 +2584,11 @@ mod tests {
                         .iter()
                         .map(|entry| entry.discovery.clone().unwrap())
                         .collect();
-                    let mut queue = crate::recommendations::wave::buffer::UnifiedQueue::default();
-                    queue.fill_wave_buffer(decisions, 3);
+                    let mut queue = crate::recommendations::dive::buffer::UnifiedQueue::default();
+                    queue.fill_dive_buffer(decisions, 3);
                     assert_eq!(queue.current_index, Some(0));
                     assert_eq!(queue.items.len(), 4);
-                    assert_eq!(queue.future_wave_count(), 3);
+                    assert_eq!(queue.future_dive_count(), 3);
                 }
             }
         }
@@ -2596,12 +2596,12 @@ mod tests {
 
     #[test]
     fn test_i_twenty_relevant_tracks_exhaust_without_selecting_other_genres() {
-        let wave = controller();
+        let dive = controller();
         let mut anchor = track("test:anchor", "Anchor", "Anchor Track", &["breakcore"]);
         anchor.genre_source_level = Some(crate::sources::GenreSourceLevel::Track);
         anchor.genre_confidence = Some(1.0);
-        wave.set_seed_context(WaveSeedContext::from_track(Some(&anchor)));
-        let snapshot = wave.intelligence.lock().unwrap().snapshot();
+        dive.set_seed_context(DiveSeedContext::from_track(Some(&anchor)));
+        let snapshot = dive.intelligence.lock().unwrap().snapshot();
         let mut items: Vec<_> = (0..20)
             .map(|index| {
                 let mut candidate = pool_candidate(
@@ -2630,8 +2630,8 @@ mod tests {
         }));
 
         {
-            let mut g = wave.inner.lock().unwrap();
-            g.state = WaveState::Active;
+            let mut g = dive.inner.lock().unwrap();
+            g.state = DiveState::Active;
             g.trace_generation = Some(GenerationId::new());
             g.pool = CandidatePool {
                 items,
@@ -2651,11 +2651,11 @@ mod tests {
 
         let mut selected_keys = HashSet::new();
         for batch in 0..5 {
-            let mut g = wave.inner.lock().unwrap();
+            let mut g = dive.inner.lock().unwrap();
             g.queue.items.truncate(1);
-            wave.refresh_buffer_locked(&mut g, &snapshot, 1_760_000_000 + batch);
+            dive.refresh_buffer_locked(&mut g, &snapshot, 1_760_000_000 + batch);
 
-            assert_eq!(g.queue.future_wave_count(), 4);
+            assert_eq!(g.queue.future_dive_count(), 4);
             assert_eq!(g.queue.items.len(), 5);
             assert!(g.queue.items.iter().skip(1).all(|entry| {
                 entry
@@ -2670,20 +2670,20 @@ mod tests {
         }
         assert_eq!(selected_keys.len(), 20);
 
-        let mut g = wave.inner.lock().unwrap();
+        let mut g = dive.inner.lock().unwrap();
         g.queue.items.truncate(1);
-        wave.refresh_buffer_locked(&mut g, &snapshot, 1_760_000_010);
+        dive.refresh_buffer_locked(&mut g, &snapshot, 1_760_000_010);
 
         assert_eq!(g.queue.items.len(), 1);
         assert_eq!(g.queue.items[0].entry_id, "current");
-        assert_eq!(g.queue.future_wave_count(), 0);
+        assert_eq!(g.queue.future_dive_count(), 0);
         assert_eq!(g.pool.items.len(), 20);
         assert!(g.pool.items.iter().all(|candidate| candidate
             .track
             .genres
             .iter()
             .any(|genre| genre.eq_ignore_ascii_case("house"))));
-        assert!(matches!(g.state, WaveState::Degraded));
+        assert!(matches!(g.state, DiveState::Degraded));
         assert!(needs_pool_refill(
             &g.state,
             g.pool.items.len(),
@@ -2712,10 +2712,10 @@ mod tests {
 
     #[test]
     fn cooldown_starvation_preserves_pool_until_tracks_recover() {
-        let wave = controller();
-        let snapshot = wave.intelligence.lock().unwrap().snapshot();
-        let mut g = wave.inner.lock().unwrap();
-        g.state = WaveState::Active;
+        let dive = controller();
+        let snapshot = dive.intelligence.lock().unwrap().snapshot();
+        let mut g = dive.inner.lock().unwrap();
+        g.state = DiveState::Active;
         g.trace_generation = Some(GenerationId::new());
         let candidate = candidate("test:cooldown", "Cooldown Track", &[]);
         let candidate_key = candidate.track.canonical_key.clone();
@@ -2731,24 +2731,24 @@ mod tests {
         g.pool.items.push(candidate);
 
         for now in [101, 102] {
-            wave.refresh_buffer_locked(&mut g, &snapshot, now);
+            dive.refresh_buffer_locked(&mut g, &snapshot, now);
             assert_eq!(
-                wave.ranking_engine
+                dive.ranking_engine
                     .ranked_candidates
                     .load(std::sync::atomic::Ordering::Relaxed),
                 0
             );
             assert!(g.queue.items.is_empty());
             assert_eq!(g.pool.items.len(), 1);
-            assert!(matches!(g.state, WaveState::Degraded));
+            assert!(matches!(g.state, DiveState::Degraded));
             assert!(needs_pool_refill(&g.state, g.pool.items.len(), 0));
         }
         assert_eq!(g.buffer_starvation_count, 1);
 
         let recovered_at = 100 + g.fatigue.config().normal_cooldown_secs;
-        wave.refresh_buffer_locked(&mut g, &snapshot, recovered_at);
+        dive.refresh_buffer_locked(&mut g, &snapshot, recovered_at);
         assert_eq!(
-            wave.ranking_engine
+            dive.ranking_engine
                 .ranked_candidates
                 .load(std::sync::atomic::Ordering::Relaxed),
             1
@@ -2758,16 +2758,16 @@ mod tests {
             g.queue.current_track().unwrap().track.canonical_key,
             candidate_key
         );
-        assert_eq!(g.queue.future_wave_count(), 0);
+        assert_eq!(g.queue.future_dive_count(), 0);
         assert!(g.pool.items.is_empty());
     }
 
     #[test]
     fn cooldown_prefilter_honors_favorite_and_keeps_blocked_candidate() {
-        let wave = controller();
-        let snapshot = wave.intelligence.lock().unwrap().snapshot();
-        let mut g = wave.inner.lock().unwrap();
-        g.state = WaveState::Active;
+        let dive = controller();
+        let snapshot = dive.intelligence.lock().unwrap().snapshot();
+        let mut g = dive.inner.lock().unwrap();
+        g.state = DiveState::Active;
         let favorite = candidate("test:favorite", "Favorite", &[]);
         let blocked = candidate("test:blocked", "Blocked", &[]);
         let favorite_key = favorite.track.canonical_key.clone();
@@ -2784,9 +2784,9 @@ mod tests {
         g.pool.items.extend([favorite, blocked]);
 
         let now = 100 + g.fatigue.config().favorite_cooldown_secs;
-        wave.refresh_buffer_locked(&mut g, &snapshot, now);
+        dive.refresh_buffer_locked(&mut g, &snapshot, now);
         assert_eq!(
-            wave.ranking_engine
+            dive.ranking_engine
                 .ranked_candidates
                 .load(std::sync::atomic::Ordering::Relaxed),
             1
@@ -2796,7 +2796,7 @@ mod tests {
             g.queue.current_track().unwrap().track.canonical_key,
             favorite_key
         );
-        assert_eq!(g.queue.future_wave_count(), 0);
+        assert_eq!(g.queue.future_dive_count(), 0);
         assert_eq!(g.pool.items.len(), 1);
         assert_eq!(g.pool.items[0].track.canonical_key, blocked_key);
     }
@@ -2812,19 +2812,19 @@ mod tests {
     }
 
     /// Test B: the buffer is formed before enrichment; a late seed genre
-    /// updates the anchor and replaces only unpinned future Wave items.
+    /// updates the anchor and replaces only unpinned future Dive items.
     #[test]
     fn enrichment_updates_seed_and_replaces_future_buffer() {
-        let wave = controller();
+        let dive = controller();
         let anchor = track("test:anchor", "Anchor Artist", "Anchor Track", &[]);
-        wave.set_seed_context(WaveSeedContext::from_track(Some(&anchor)));
-        wave.try_on_playback_event(playback_event("pb-1", &anchor), None, 0)
+        dive.set_seed_context(DiveSeedContext::from_track(Some(&anchor)));
+        dive.try_on_playback_event(playback_event("pb-1", &anchor), None, 0)
             .unwrap();
 
-        let snap = wave.intelligence.lock().unwrap().snapshot();
+        let snap = dive.intelligence.lock().unwrap().snapshot();
         {
-            let mut g = wave.inner.lock().unwrap();
-            g.state = WaveState::Active;
+            let mut g = dive.inner.lock().unwrap();
+            g.state = DiveState::Active;
             g.queue.items.push(QueueEntry {
                 entry_id: "current".into(),
                 track: identity("test:current", "Manual", "Current", &[]),
@@ -2837,7 +2837,7 @@ mod tests {
             g.queue.items.push(QueueEntry {
                 entry_id: "stale-wave".into(),
                 track: identity("test:stale", "Old", "Stale", &[]),
-                origin: QueueItemOrigin::Wave,
+                origin: QueueItemOrigin::Dive,
                 pinned: false,
                 stage: TrackLifecycleStage::Buffered,
                 discovery: None,
@@ -2845,11 +2845,11 @@ mod tests {
             g.pool.items = (0..8)
                 .map(|i| candidate(&format!("test:c{i}"), &format!("Track {i}"), &["Ambient"]))
                 .collect();
-            wave.refresh_buffer_locked(&mut g, &snap, 10);
+            dive.refresh_buffer_locked(&mut g, &snap, 10);
         }
 
-        let revision = wave.anchor_revision();
-        let result = wave.apply_enrichment(
+        let revision = dive.anchor_revision();
+        let result = dive.apply_enrichment(
             &EnrichmentContext {
                 track_id: Some(anchor.id.clone()),
                 playback_id: Some("pb-1".into()),
@@ -2865,39 +2865,39 @@ mod tests {
         assert!(result.seed_updated);
         assert!(result.buffer_replaced);
 
-        let seed = wave.seed_context();
+        let seed = dive.seed_context();
         assert_eq!(seed.genres, vec!["Ambient".to_string()]);
         assert_eq!(seed.genre.as_deref(), Some("Ambient"));
-        assert_eq!(wave.anchor_revision(), revision);
+        assert_eq!(dive.anchor_revision(), revision);
         assert_eq!(
-            wave.session_anchor().expect("enriched anchor").genres,
+            dive.session_anchor().expect("enriched anchor").genres,
             vec!["Ambient".to_string()]
         );
 
-        let queue = wave.queue_snapshot();
+        let queue = dive.queue_snapshot();
         assert!(!queue
             .items
             .iter()
             .any(|entry| entry.entry_id == "stale-wave"));
-        assert!(queue.future_wave_count() > 0);
+        assert!(queue.future_dive_count() > 0);
     }
 
     /// Test: metadata that arrives after the initial buffer was ranked must
     /// update the candidate and cause the future buffer to be re-ranked.
     #[test]
     fn late_candidate_genre_updates_future_buffer() {
-        let wave = controller();
+        let dive = controller();
         let anchor = track(
             "test:anchor",
             "Anchor Artist",
             "Anchor Track",
             &["Breakcore"],
         );
-        wave.set_seed_context(WaveSeedContext::from_track(Some(&anchor)));
+        dive.set_seed_context(DiveSeedContext::from_track(Some(&anchor)));
 
         {
-            let mut g = wave.inner.lock().unwrap();
-            g.state = WaveState::Active;
+            let mut g = dive.inner.lock().unwrap();
+            g.state = DiveState::Active;
             g.queue.items.push(QueueEntry {
                 entry_id: "current".into(),
                 track: identity("test:current", "Manual", "Current", &[]),
@@ -2912,14 +2912,14 @@ mod tests {
                 .push(candidate("test:late", "Late Track", &["house"]));
             // The candidate exists before its genre is resolved, so the future
             // buffer cannot choose it yet.
-            assert_eq!(g.queue.future_wave_count(), 0);
+            assert_eq!(g.queue.future_dive_count(), 0);
         }
 
-        let result = wave.apply_enrichment(
+        let result = dive.apply_enrichment(
             &EnrichmentContext {
                 track_id: Some("test:late".into()),
                 playback_id: None,
-                revision: Some(wave.anchor_revision()),
+                revision: Some(dive.anchor_revision()),
             },
             "Candidate Artist",
             "Late Track",
@@ -2930,8 +2930,8 @@ mod tests {
         assert!(!result.stale);
         assert!(!result.seed_updated);
         assert_eq!(result.pool_updated, 1);
-        let g = wave.inner.lock().unwrap();
-        assert!(g.queue.future_wave_count() > 0);
+        let g = dive.inner.lock().unwrap();
+        assert!(g.queue.future_dive_count() > 0);
         assert!(g.queue.items.iter().any(|entry| {
             entry.entry_id != "current"
                 && entry.track.genres.iter().any(|genre| genre == "Breakcore")
@@ -2942,9 +2942,9 @@ mod tests {
     /// it must be a no-op and must not interrupt playback.
     #[test]
     fn listenbrainz_enrichment_failure_does_not_stop_playback() {
-        let wave = controller();
+        let dive = controller();
         let anchor = track("test:anchor", "Anchor Artist", "Anchor Track", &[]);
-        wave.set_seed_context(WaveSeedContext::from_track(Some(&anchor)));
+        dive.set_seed_context(DiveSeedContext::from_track(Some(&anchor)));
 
         let failed = ResolvedGenre {
             genres: Vec::new(),
@@ -2953,11 +2953,11 @@ mod tests {
             confidence: None,
             recording_mbid: None,
         };
-        let result = wave.apply_enrichment(
+        let result = dive.apply_enrichment(
             &EnrichmentContext {
                 track_id: Some(anchor.id.clone()),
                 playback_id: None,
-                revision: Some(wave.anchor_revision()),
+                revision: Some(dive.anchor_revision()),
             },
             &anchor.artist,
             &anchor.title,
@@ -2967,7 +2967,7 @@ mod tests {
         assert!(!result.stale);
         assert!(!result.seed_updated);
 
-        let accepted = wave
+        let accepted = dive
             .try_on_playback_event(playback_event("pb-after-error", &anchor), None, 2)
             .unwrap();
         assert!(matches!(
@@ -2978,10 +2978,10 @@ mod tests {
 
     #[test]
     fn enrichment_without_revision_does_not_change_context() {
-        let wave = controller();
+        let dive = controller();
         let anchor = track("test:anchor", "Artist", "Track", &[]);
-        wave.set_seed_context(WaveSeedContext::from_track(Some(&anchor)));
-        let result = wave.apply_enrichment(
+        dive.set_seed_context(DiveSeedContext::from_track(Some(&anchor)));
+        let result = dive.apply_enrichment(
             &EnrichmentContext {
                 track_id: Some(anchor.id.clone()),
                 playback_id: None,
@@ -3000,21 +3000,21 @@ mod tests {
     /// must not let the late Breakcore/Jungle result rewrite the new anchor.
     #[test]
     fn stale_enrichment_does_not_rewrite_new_anchor() {
-        let wave = controller();
+        let dive = controller();
         let breakcore = track("test:break", "Break Artist", "Break Track", &["Breakcore"]);
-        wave.set_seed_context(WaveSeedContext::from_track(Some(&breakcore)));
-        wave.try_on_playback_event(playback_event("pb-break", &breakcore), None, 0)
+        dive.set_seed_context(DiveSeedContext::from_track(Some(&breakcore)));
+        dive.try_on_playback_event(playback_event("pb-break", &breakcore), None, 0)
             .unwrap();
-        let old_revision = wave.anchor_revision();
+        let old_revision = dive.anchor_revision();
 
         let ambient = track("test:amb", "Ambient Artist", "Ambient Track", &["Ambient"]);
-        wave.set_seed_context(WaveSeedContext::from_track(Some(&ambient)));
-        wave.try_on_playback_event(playback_event("pb-amb", &ambient), None, 10)
+        dive.set_seed_context(DiveSeedContext::from_track(Some(&ambient)));
+        dive.try_on_playback_event(playback_event("pb-amb", &ambient), None, 10)
             .unwrap();
-        let new_revision = wave.anchor_revision();
+        let new_revision = dive.anchor_revision();
         assert!(new_revision > old_revision);
 
-        let result = wave.apply_enrichment(
+        let result = dive.apply_enrichment(
             &EnrichmentContext {
                 track_id: Some(breakcore.id.clone()),
                 playback_id: Some("pb-break".into()),
@@ -3029,31 +3029,31 @@ mod tests {
         assert!(result.stale);
         assert!(!result.seed_updated);
 
-        let seed = wave.seed_context();
+        let seed = dive.seed_context();
         assert_eq!(
             seed.track.expect("anchor").provider_track_id,
             "test:amb".to_string()
         );
         assert_eq!(seed.genres, vec!["Ambient".to_string()]);
-        assert_eq!(wave.anchor_revision(), new_revision);
+        assert_eq!(dive.anchor_revision(), new_revision);
     }
 
     #[test]
     fn enrichment_cancels_old_refill_and_removes_unreplaceable_buffer() {
         use std::sync::atomic::Ordering;
 
-        let wave = controller();
+        let dive = controller();
         let anchor = track("test:anchor", "Anchor Artist", "Anchor Track", &[]);
-        wave.set_seed_context(WaveSeedContext::from_track(Some(&anchor)));
+        dive.set_seed_context(DiveSeedContext::from_track(Some(&anchor)));
         let (generation, cancel) = {
-            let mut g = wave.inner.lock().unwrap();
-            g.state = WaveState::Refilling;
+            let mut g = dive.inner.lock().unwrap();
+            g.state = DiveState::Refilling;
             let generation = g.lifecycle.begin_generation();
             for (id, origin, pinned) in [
                 ("current", QueueItemOrigin::Manual, true),
                 ("manual", QueueItemOrigin::Manual, true),
-                ("pinned", QueueItemOrigin::Wave, true),
-                ("fallback", QueueItemOrigin::Wave, false),
+                ("pinned", QueueItemOrigin::Dive, true),
+                ("fallback", QueueItemOrigin::Dive, false),
             ] {
                 g.queue.items.push(QueueEntry {
                     entry_id: id.into(),
@@ -3067,11 +3067,11 @@ mod tests {
             g.queue.current_index = Some(0);
             generation
         };
-        let result = wave.apply_enrichment(
+        let result = dive.apply_enrichment(
             &EnrichmentContext {
                 track_id: Some(anchor.id.clone()),
                 playback_id: None,
-                revision: Some(wave.anchor_revision()),
+                revision: Some(dive.anchor_revision()),
             },
             &anchor.artist,
             &anchor.title,
@@ -3081,7 +3081,7 @@ mod tests {
         assert!(result.seed_updated);
         assert!(!result.buffer_replaced);
         assert!(cancel.load(Ordering::Acquire));
-        let g = wave.inner.lock().unwrap();
+        let g = dive.inner.lock().unwrap();
         assert!(!g.lifecycle.is_current(generation));
         assert_eq!(
             g.queue
@@ -3091,18 +3091,18 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["current", "manual", "pinned"]
         );
-        assert!(matches!(g.state, WaveState::Degraded));
+        assert!(matches!(g.state, DiveState::Degraded));
         assert!(needs_pool_refill(&g.state, g.pool.items.len(), 0));
     }
 
     #[test]
     fn enrichment_does_not_restore_mismatched_future_tracks() {
-        let wave = controller();
+        let dive = controller();
         let anchor = track("test:anchor", "Anchor Artist", "Anchor Track", &[]);
-        wave.set_seed_context(WaveSeedContext::from_track(Some(&anchor)));
+        dive.set_seed_context(DiveSeedContext::from_track(Some(&anchor)));
         {
-            let mut g = wave.inner.lock().unwrap();
-            g.state = WaveState::Active;
+            let mut g = dive.inner.lock().unwrap();
+            g.state = DiveState::Active;
             g.queue.items.push(QueueEntry {
                 entry_id: "current".into(),
                 track: identity("test:current", "Manual", "Current", &[]),
@@ -3115,7 +3115,7 @@ mod tests {
             g.queue.items.push(QueueEntry {
                 entry_id: "old-house".into(),
                 track: identity("test:old-house", "Old", "House", &["house"]),
-                origin: QueueItemOrigin::Wave,
+                origin: QueueItemOrigin::Dive,
                 pinned: false,
                 stage: TrackLifecycleStage::Buffered,
                 discovery: None,
@@ -3133,11 +3133,11 @@ mod tests {
                 .collect();
         }
 
-        let result = wave.apply_enrichment(
+        let result = dive.apply_enrichment(
             &EnrichmentContext {
                 track_id: Some(anchor.id.clone()),
                 playback_id: None,
-                revision: Some(wave.anchor_revision()),
+                revision: Some(dive.anchor_revision()),
             },
             &anchor.artist,
             &anchor.title,
@@ -3147,28 +3147,28 @@ mod tests {
 
         assert!(result.seed_updated);
         assert!(!result.buffer_replaced);
-        let g = wave.inner.lock().unwrap();
+        let g = dive.inner.lock().unwrap();
         assert_eq!(g.queue.items.len(), 1);
         assert_eq!(g.queue.items[0].entry_id, "current");
-        assert!(matches!(g.state, WaveState::Degraded));
+        assert!(matches!(g.state, DiveState::Degraded));
         assert!(needs_pool_refill(&g.state, g.pool.items.len(), 0));
     }
 
     #[test]
     fn late_playback_end_does_not_make_old_enrichment_fresh() {
-        let wave = controller();
+        let dive = controller();
         let anchor = track("test:anchor", "Anchor Artist", "Anchor Track", &[]);
-        wave.set_seed_context(WaveSeedContext::from_track(Some(&anchor)));
-        wave.on_playback_event(playback_event("old", &anchor), None, 1);
-        wave.on_playback_event(playback_event("new", &anchor), None, 2);
+        dive.set_seed_context(DiveSeedContext::from_track(Some(&anchor)));
+        dive.on_playback_event(playback_event("old", &anchor), None, 1);
+        dive.on_playback_event(playback_event("new", &anchor), None, 2);
         let mut end = playback_event("old", &anchor);
         end.kind = ListeningEventKind::PlaybackEnd;
-        wave.on_playback_event(end, None, 3);
-        let result = wave.apply_enrichment(
+        dive.on_playback_event(end, None, 3);
+        let result = dive.apply_enrichment(
             &EnrichmentContext {
                 track_id: Some(anchor.id.clone()),
                 playback_id: Some("old".into()),
-                revision: Some(wave.anchor_revision()),
+                revision: Some(dive.anchor_revision()),
             },
             &anchor.artist,
             &anchor.title,
@@ -3176,7 +3176,7 @@ mod tests {
             4,
         );
         assert!(result.stale);
-        assert!(wave.seed_context().genres.is_empty());
+        assert!(dive.seed_context().genres.is_empty());
     }
 
     /// Test G: an automatic recommendation preserves the Breakcore anchor;
@@ -3184,25 +3184,25 @@ mod tests {
     /// its buffered tracks with candidates from the new direction.
     #[test]
     fn manual_genre_switch_updates_anchor_and_replaces_stale_buffer() {
-        let wave = controller();
-        wave.set_seed_context(WaveSeedContext {
+        let dive = controller();
+        dive.set_seed_context(DiveSeedContext {
             genre: Some("Breakcore".into()),
             genres: vec!["Breakcore".into()],
-            ..WaveSeedContext::default()
+            ..DiveSeedContext::default()
         });
-        let breakcore_revision = wave.anchor_revision();
-        let breakcore_anchor = wave.session_anchor().expect("breakcore anchor");
+        let breakcore_revision = dive.anchor_revision();
+        let breakcore_anchor = dive.session_anchor().expect("breakcore anchor");
 
         let automatic_track = track("test:auto", "Auto Artist", "Auto Track", &["Ambient"]);
         let mut automatic_event = playback_event("pb-auto", &automatic_track);
         automatic_event.origin = PlaybackOrigin::Recommendation;
-        wave.try_on_playback_event(automatic_event, None, 1)
+        dive.try_on_playback_event(automatic_event, None, 1)
             .unwrap();
-        assert_eq!(wave.session_anchor().as_ref(), Some(&breakcore_anchor));
+        assert_eq!(dive.session_anchor().as_ref(), Some(&breakcore_anchor));
 
         let old_generation_cancel = {
-            let mut g = wave.inner.lock().unwrap();
-            g.state = WaveState::Active;
+            let mut g = dive.inner.lock().unwrap();
+            g.state = DiveState::Active;
             let (_, cancel) = g.lifecycle.begin_generation();
             g.queue.items.push(QueueEntry {
                 entry_id: "current".into(),
@@ -3216,7 +3216,7 @@ mod tests {
             g.queue.items.push(QueueEntry {
                 entry_id: "stale-breakcore".into(),
                 track: identity("test:stale", "Break Artist", "Stale", &["Breakcore"]),
-                origin: QueueItemOrigin::Wave,
+                origin: QueueItemOrigin::Dive,
                 pinned: false,
                 stage: TrackLifecycleStage::Buffered,
                 discovery: None,
@@ -3233,29 +3233,29 @@ mod tests {
             cancel
         };
 
-        wave.set_seed_context(WaveSeedContext {
+        dive.set_seed_context(DiveSeedContext {
             genre: Some("Ambient".into()),
             genres: vec!["Ambient".into()],
-            ..WaveSeedContext::default()
+            ..DiveSeedContext::default()
         });
         assert!(old_generation_cancel.load(std::sync::atomic::Ordering::Acquire));
-        assert!(wave.anchor_revision() > breakcore_revision);
-        let anchor = wave.session_anchor().expect("ambient anchor");
+        assert!(dive.anchor_revision() > breakcore_revision);
+        let anchor = dive.session_anchor().expect("ambient anchor");
         assert_eq!(anchor.track_id, None);
         assert_eq!(anchor.genres, vec!["Ambient"]);
         assert!(anchor.updated_at >= breakcore_anchor.updated_at);
 
-        let snap = wave.intelligence.lock().unwrap().snapshot();
+        let snap = dive.intelligence.lock().unwrap().snapshot();
         {
-            let mut g = wave.inner.lock().unwrap();
+            let mut g = dive.inner.lock().unwrap();
             assert_eq!(g.queue.items.len(), 1);
             assert_eq!(g.queue.items[0].entry_id, "current");
             assert!(g.pool.items.is_empty());
             g.pool.items = (0..8)
                 .map(|i| candidate(&format!("test:new-{i}"), &format!("New {i}"), &["Ambient"]))
                 .collect();
-            wave.refresh_buffer_locked(&mut g, &snap, 2);
-            assert!(g.queue.future_wave_count() > 0);
+            dive.refresh_buffer_locked(&mut g, &snap, 2);
+            assert!(g.queue.future_dive_count() > 0);
             assert!(g.queue.items.iter().all(|entry| {
                 entry.entry_id == "current"
                     || entry.track.genres.iter().any(|genre| genre == "Ambient")
@@ -3269,26 +3269,26 @@ mod tests {
     }
 
     /// Regression test: clearing the queue and starting a new track via search
-    /// must remove ALL Wave items from the buffer (including the current track
-    /// when it is a Wave item from the previous anchor), so that pressing Next
+    /// must remove ALL Dive items from the buffer (including the current track
+    /// when it is a Dive item from the previous anchor), so that pressing Next
     /// cannot resurrect a candidate from the old anchor revision.
     #[test]
-    fn context_switch_removes_all_wave_items_including_current() {
-        let wave = controller();
+    fn context_switch_removes_all_dive_items_including_current() {
+        let dive = controller();
         let anchor = track(
             "test:anchor",
             "Anchor Artist",
             "Anchor Track",
             &["Breakcore"],
         );
-        wave.set_seed_context(WaveSeedContext::from_track(Some(&anchor)));
-        let first_revision = wave.anchor_revision();
+        dive.set_seed_context(DiveSeedContext::from_track(Some(&anchor)));
+        let first_revision = dive.anchor_revision();
 
-        // Simulate the old context: the current track is a Wave item from the
-        // previous anchor, with another Wave item queued after it.
+        // Simulate the old context: the current track is a Dive item from the
+        // previous anchor, with another Dive item queued after it.
         {
-            let mut g = wave.inner.lock().unwrap();
-            g.state = WaveState::Active;
+            let mut g = dive.inner.lock().unwrap();
+            g.state = DiveState::Active;
             g.queue.items.push(QueueEntry {
                 entry_id: "old-current".into(),
                 track: identity(
@@ -3297,7 +3297,7 @@ mod tests {
                     "Old Track",
                     &["Breakcore"],
                 ),
-                origin: QueueItemOrigin::Wave,
+                origin: QueueItemOrigin::Dive,
                 pinned: false,
                 stage: TrackLifecycleStage::Buffered,
                 discovery: None,
@@ -3310,7 +3310,7 @@ mod tests {
                     "Old Track 2",
                     &["Breakcore"],
                 ),
-                origin: QueueItemOrigin::Wave,
+                origin: QueueItemOrigin::Dive,
                 pinned: false,
                 stage: TrackLifecycleStage::Buffered,
                 discovery: None,
@@ -3320,21 +3320,22 @@ mod tests {
             assert_eq!(g.queue.current_index, Some(0));
         }
 
-        // Switch context to a new anchor (as `wave_set_seed` does from search).
-        wave.set_seed_context(WaveSeedContext {
+        // Switch context to a new anchor (as `dive_set_seed` does from search).
+        dive.set_seed_context(DiveSeedContext {
             genre: Some("Ambient".into()),
             genres: vec!["Ambient".into()],
-            ..WaveSeedContext::default()
+            ..DiveSeedContext::default()
         });
 
-        let g = wave.inner.lock().unwrap();
-        // All Wave items must be gone, including the current one.
+        let g = dive.inner.lock().unwrap();
+        // All Dive items must be gone, including the current one.
         assert_eq!(g.queue.items.len(), 0);
         assert_eq!(g.queue.current_index, None);
         assert!(g.pool.items.is_empty());
+        drop(g);
         // Anchor revision must have advanced.
-        assert!(wave.anchor_revision() > first_revision);
-        let anchor = wave.session_anchor().expect("ambient anchor");
+        assert!(dive.anchor_revision() > first_revision);
+        let anchor = dive.session_anchor().expect("ambient anchor");
         assert_eq!(anchor.genres, vec!["Ambient".to_string()]);
     }
 }

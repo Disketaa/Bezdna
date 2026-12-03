@@ -41,7 +41,7 @@ export class VolumeControl extends Component {
       if (range) {
         attachRangeTooltip(range, (ratio) => `${Math.round(ratio * 100)}%`, (ratio) => {
           const backwards = ratio < (this.muted ? 0 : this.readVolume());
-          const expanded = !!document.querySelector("stream-block:not([hidden]) .stream__queue--expanded:not([hidden])");
+          const expanded = !!document.querySelector("dive-block:not([hidden]) .dive__queue--expanded:not([hidden])");
           return backwards ? (expanded ? "↓" : "S | ↓") : (expanded ? "↑" : "W | ↑");
         });
         attachRange(range, (ratio) => {

@@ -60,7 +60,7 @@ pub struct RecommendationEngine {
     intelligence:
         Arc<std::sync::Mutex<crate::recommendations::intelligence::ListeningIntelligenceEngine>>,
     playback_seq: Arc<std::sync::atomic::AtomicU64>,
-    wave: crate::recommendations::wave::WaveController,
+    dive: crate::recommendations::dive::DiveController,
 }
 
 impl RecommendationEngine {
@@ -102,14 +102,14 @@ impl RecommendationEngine {
             }),
         ));
 
-        let wave = crate::recommendations::wave::WaveController::new(
+        let dive = crate::recommendations::dive::DiveController::new(
             db.clone(),
             Arc::clone(&intelligence),
             None,
         );
-        wave.set_genre_provider(Arc::clone(&lb));
-        wave.set_genre_enricher(enricher.clone());
-        wave.attach_radio_queue(queue.clone());
+        dive.set_genre_provider(Arc::clone(&lb));
+        dive.set_genre_enricher(enricher.clone());
+        dive.attach_radio_queue(queue.clone());
         Self {
             db,
             pool,
@@ -125,7 +125,7 @@ impl RecommendationEngine {
             enricher,
             intelligence,
             playback_seq: Arc::new(std::sync::atomic::AtomicU64::new(0)),
-            wave,
+            dive,
         }
     }
 
@@ -155,14 +155,14 @@ impl RecommendationEngine {
                 crate::recommendations::intelligence::ListeningIntelligenceEngine::new_without_persistence(intel_cfg)
             }),
         ));
-        let wave = crate::recommendations::wave::WaveController::new(
+        let dive = crate::recommendations::dive::DiveController::new(
             db.clone(),
             Arc::clone(&intelligence),
             None,
         );
-        wave.set_genre_provider(Arc::clone(&provider));
-        wave.set_genre_enricher(enricher.clone());
-        wave.attach_radio_queue(queue.clone());
+        dive.set_genre_provider(Arc::clone(&provider));
+        dive.set_genre_enricher(enricher.clone());
+        dive.attach_radio_queue(queue.clone());
         Self {
             db,
             pool,
@@ -178,7 +178,7 @@ impl RecommendationEngine {
             enricher,
             intelligence,
             playback_seq: Arc::new(std::sync::atomic::AtomicU64::new(0)),
-            wave,
+            dive,
         }
     }
 
@@ -198,8 +198,8 @@ impl RecommendationEngine {
         &self.intelligence
     }
 
-    pub fn wave(&self) -> &crate::recommendations::wave::WaveController {
-        &self.wave
+    pub fn dive(&self) -> &crate::recommendations::dive::DiveController {
+        &self.dive
     }
 
     pub fn queue(&self) -> &RadioQueue {
@@ -274,7 +274,7 @@ impl RecommendationEngine {
                 tx.execute(&format!("DELETE FROM {table}"), [])?;
             }
             tx.execute(
-                "DELETE FROM app_settings WHERE key = 'wave_controller_state_v1'",
+                "DELETE FROM app_settings WHERE key IN ('dive_controller_state_v1', 'wave_controller_state_v1')",
                 [],
             )?;
             tx.execute(
@@ -290,7 +290,7 @@ impl RecommendationEngine {
                 crate::recommendations::config::RecommendationEngineConfig::default(),
             );
         }
-        self.queue.clear_future_wave_items();
+        self.queue.clear_future_dive_items();
         Ok(self.settings_snapshot())
     }
 
@@ -320,7 +320,7 @@ impl RecommendationEngine {
             effective,
             self.cache.clone(),
         ));
-        self.wave.set_genre_provider(Arc::clone(&new_client));
+        self.dive.set_genre_provider(Arc::clone(&new_client));
         if let Ok(mut guard) = self.provider.write() {
             *guard = new_client;
         }
@@ -1149,7 +1149,7 @@ impl RecommendationEngine {
             completion_ratio: ratio,
             interruption,
         };
-        self.wave.try_on_playback_event(ev, None, now)
+        self.dive.try_on_playback_event(ev, None, now)
     }
 
     fn intelligence_provider(track_id: &str) -> &str {
@@ -1242,7 +1242,7 @@ impl RecommendationEngine {
             completion_ratio: 0.0,
             interruption: InterruptionReason::None,
         };
-        self.wave.try_on_playback_event(ev, None, now)?;
+        self.dive.try_on_playback_event(ev, None, now)?;
         Ok(())
     }
 
@@ -1261,7 +1261,7 @@ impl RecommendationEngine {
     /// applies the result when it arrives. Results are cached in SQLite.
     ///
     /// `track_id`, `playback_id` and `revision` identify the context that
-    /// requested the lookup. They are forwarded to the Wave controller so a
+    /// requested the lookup. They are forwarded to the Dive controller so a
     /// late result is applied only to the context it actually belongs to.
     #[allow(clippy::too_many_arguments)]
     pub async fn enrich_track(
@@ -1278,7 +1278,7 @@ impl RecommendationEngine {
         revision: Option<u64>,
     ) -> (
         ResolvedGenre,
-        Option<crate::recommendations::wave::EnrichmentApplyResult>,
+        Option<crate::recommendations::dive::EnrichmentApplyResult>,
     ) {
         let provider = Arc::clone(&self.provider.read().expect("provider lock"));
         let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -1296,11 +1296,11 @@ impl RecommendationEngine {
                 &cancel,
             )
             .await;
-        let wave_apply = if !resolved.genres.is_empty()
+        let dive_apply = if !resolved.genres.is_empty()
             && genre_source.as_deref() != Some(resolved.source.as_str())
         {
-            Some(self.wave.apply_enrichment(
-                &crate::recommendations::wave::EnrichmentContext {
+            Some(self.dive.apply_enrichment(
+                &crate::recommendations::dive::EnrichmentContext {
                     track_id,
                     playback_id,
                     revision,
@@ -1313,7 +1313,7 @@ impl RecommendationEngine {
         } else {
             None
         };
-        (resolved, wave_apply)
+        (resolved, dive_apply)
     }
 }
 
@@ -1630,7 +1630,7 @@ mod foundation_tests {
         let pb1 = engine.begin_playback("ym:101");
         let pb2 = engine.begin_playback("ym:101");
         assert_ne!(pb1, pb2);
-        assert!(!engine.wave().is_enabled());
+        assert!(!engine.dive().is_enabled());
         let track = crate::sources::Track {
             id: "ym:101".into(),
             title: "Song Y".into(),

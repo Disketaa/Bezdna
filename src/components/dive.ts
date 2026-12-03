@@ -10,7 +10,7 @@ import { createConfirmation } from "../core/confirmation";
 import "../styles/confirmation.css";
 import { chevronUp } from "./chevron";
 import "../styles/scroll-fade.css";
-import "./stream.css";
+import "./dive.css";
 
 const DEFAULT_VISIBLE_QUEUE_CARDS = 6;
 const QUEUE_HIDDEN_KEY = "bezdna:queueHidden";
@@ -21,7 +21,7 @@ const EXIT_DURATION_MS = 240;
 const ENTER_STAGGER_MS = 35;
 const SLIDE_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 
-type QueueNotificationIcon = "shuffle" | "play" | "pause" | "trash" | "repeat" | "send" | "volume" | "volume_mute" | "heart" | "heart_filled" | "broken_heart" | "broken_heart_filled" | "skip_next" | "skip_previous" | "profile" | "wave_on" | "wave_off";
+type QueueNotificationIcon = "shuffle" | "play" | "pause" | "trash" | "repeat" | "send" | "volume" | "volume_mute" | "heart" | "heart_filled" | "broken_heart" | "broken_heart_filled" | "skip_next" | "skip_previous" | "profile" | "dive_on" | "dive_off";
 
 interface DragSession {
   pointerId: number;
@@ -44,12 +44,12 @@ interface DragSession {
   scrollFrame: number | null;
 }
 
-export class Stream extends Component {
+export class Dive extends Component {
   private queueEl: HTMLDivElement | null = null;
   private flashEnabled = true;
   private queueHeader: HTMLDivElement | null = null;
   private expanded = false;
-  private userQueueHidden = Stream.loadQueueHidden();
+  private userQueueHidden = Dive.loadQueueHidden();
   private queueOnly = false;
   private tempQueueHidden: boolean | null = null;
 
@@ -75,7 +75,7 @@ export class Stream extends Component {
   private queueNotificationTotal: { kind: "added" | "removed" | "seek"; value: number } | null = null;
   private layoutAnimations: Animation[] = [];
   private tracks: Track[] = [];
-  private waveLoading = false;
+  private diveLoading = false;
   private queueEntries: Array<{ track: Track; key: string }> = [];
   private nextQueueKey = 0;
   private activeIndex = -1;
@@ -93,8 +93,8 @@ export class Stream extends Component {
   private virtualRange = { start: 0, end: 0, top: 0, bottom: 0 };
 
   private mountedCards = new Map<string, MusicCard>();
-  private waveGlintEntryIds = new Set<string>();
-  private waveEntryIds: Array<string | null> = [];
+  private diveGlintEntryIds = new Set<string>();
+  private diveEntryIds: Array<string | null> = [];
   private lastSlots: Array<{ key: string; index: number }> = [];
   private lastActiveKey: string | null = null;
   private drag: DragSession | null = null;
@@ -105,19 +105,19 @@ export class Stream extends Component {
 
   protected override render(): void {
     if (!this.queueEl) {
-      this.queueEl = this.querySelector<HTMLDivElement>(".stream__queue");
+      this.queueEl = this.querySelector<HTMLDivElement>(".dive__queue");
       if (!this.queueEl) {
         this.queueEl = document.createElement("div");
-        this.queueEl.className = "stream__queue";
+        this.queueEl.className = "dive__queue";
         this.queueEl.hidden = true;
         this.appendChild(this.queueEl);
       }
       this.queueHeader = document.createElement("div");
-      this.queueHeader.className = "stream__queue-header";
+      this.queueHeader.className = "dive__queue-header";
       const summary = document.createElement("button");
       summary.type = "button";
-      summary.className = "stream__queue-summary";
-      summary.innerHTML = `<span class="stream__queue-summary-icon">${chevronUp("stream__queue-chevron")}<span class="stream__queue-notification-icon" aria-hidden="true"></span></span><span class="stream__queue-summary-content"><span class="stream__queue-summary-text"></span><span class="stream__queue-notification" role="status" aria-live="polite"></span></span>`;
+      summary.className = "dive__queue-summary";
+      summary.innerHTML = `<span class="dive__queue-summary-icon">${chevronUp("dive__queue-chevron")}<span class="dive__queue-notification-icon" aria-hidden="true"></span></span><span class="dive__queue-summary-content"><span class="dive__queue-summary-text"></span><span class="dive__queue-notification" role="status" aria-live="polite"></span></span>`;
       summary.setAttribute("aria-expanded", "false");
       summary.setAttribute("aria-label", t("showQueue"));
       summary.addEventListener("click", () => {
@@ -129,11 +129,11 @@ export class Stream extends Component {
       });
       const clear = document.createElement("button");
       clear.type = "button";
-      clear.className = "stream__queue-clear";
-      clear.innerHTML = `<span class="stream__queue-clear-label confirmation-label">${t("clear")}</span><span class="stream__queue-clear-confirm confirmation-prompt" aria-hidden="true">${t("confirmClear")}</span><span class="stream__queue-clear-icon" aria-hidden="true"></span>`;
+      clear.className = "dive__queue-clear";
+      clear.innerHTML = `<span class="dive__queue-clear-label confirmation-label">${t("clear")}</span><span class="dive__queue-clear-confirm confirmation-prompt" aria-hidden="true">${t("confirmClear")}</span><span class="dive__queue-clear-icon" aria-hidden="true"></span>`;
       clear.setAttribute("aria-label", t("clearQueue"));
       const confirmation = createConfirmation((confirming) => {
-        clear.classList.toggle("stream__queue-clear--confirming", confirming);
+        clear.classList.toggle("dive__queue-clear--confirming", confirming);
         clear.classList.toggle("is-confirming", confirming);
         clear.setAttribute("aria-label", t(confirming ? "confirmClearQueue" : "clearQueue"));
         if (this.tracks.length === 1) clear.dataset.tooltip = t(confirming ? "confirmClearQueue" : "clearQueue");
@@ -147,8 +147,8 @@ export class Stream extends Component {
       });
       const hide = document.createElement("button");
       hide.type = "button";
-      hide.className = "stream__queue-hide";
-      hide.innerHTML = '<svg class="stream__queue-hide-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>';
+      hide.className = "dive__queue-hide";
+      hide.innerHTML = '<svg class="dive__queue-hide-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>';
       hide.setAttribute("aria-label", t("hideQueue"));
       hide.setAttribute("aria-pressed", "false");
       hide.dataset.tooltip = t("hideQueue");
@@ -160,11 +160,11 @@ export class Stream extends Component {
         if (this.queueEl) {
           syncScrollFade(this.queueEl, this.expanded);
           if (this.expanded) {
-            this.queueEl.classList.add("stream__queue--scrolling");
+            this.queueEl.classList.add("dive__queue--scrolling");
             if (this.scrollIdleTimer !== null) window.clearTimeout(this.scrollIdleTimer);
             this.scrollIdleTimer = window.setTimeout(() => {
               this.scrollIdleTimer = null;
-              this.queueEl?.classList.remove("stream__queue--scrolling");
+              this.queueEl?.classList.remove("dive__queue--scrolling");
             }, 120);
           }
         }
@@ -231,18 +231,18 @@ export class Stream extends Component {
     this.queueNotificationTotal = null;
     this.layoutAnimations.forEach((animation) => animation.cancel());
     this.layoutAnimations = [];
-    this.queueHeader?.querySelector(".stream__queue-summary")?.classList.remove("stream__queue-summary--notifying", "stream__queue-summary--switching");
-    const notification = this.queueHeader?.querySelector(".stream__queue-notification");
+    this.queueHeader?.querySelector(".dive__queue-summary")?.classList.remove("dive__queue-summary--notifying", "dive__queue-summary--switching");
+    const notification = this.queueHeader?.querySelector(".dive__queue-notification");
     if (notification) notification.textContent = "";
-    this.queueHeader?.querySelector(".stream__queue-clear")?.classList.remove("stream__queue-clear--confirming");
-    this.queueHeader?.querySelector(".stream__queue-clear")?.setAttribute("aria-label", t("clearQueue"));
+    this.queueHeader?.querySelector(".dive__queue-clear")?.classList.remove("dive__queue-clear--confirming");
+    this.queueHeader?.querySelector(".dive__queue-clear")?.setAttribute("aria-label", t("clearQueue"));
     this.queueResizeObserver?.disconnect();
     this.queueResizeObserver = null;
     if (this.virtualFrame !== null) cancelAnimationFrame(this.virtualFrame);
     this.virtualFrame = null;
     if (this.scrollIdleTimer !== null) window.clearTimeout(this.scrollIdleTimer);
     this.scrollIdleTimer = null;
-    this.queueEl?.classList.remove("stream__queue--scrolling");
+    this.queueEl?.classList.remove("dive__queue--scrolling");
     if (this.expandedBatchFrame !== null) cancelAnimationFrame(this.expandedBatchFrame);
     this.expandedBatchFrame = null;
     this.expandedBatchGen += 1;
@@ -252,12 +252,12 @@ export class Stream extends Component {
     tracks: Track[],
     activeIndex: number,
     previousIndex = -1,
-    waveEntryIds: Array<string | null> = [],
+    diveEntryIds: Array<string | null> = [],
   ): void {
     if (this.drag?.expanded && this.drag.active) this.onPointerEnd({ pointerId: this.drag.pointerId } as PointerEvent, true);
     if (activeIndex !== this.activeIndex || tracks[activeIndex]?.id !== this.tracks[this.activeIndex]?.id) this.queuePositionMs = 0;
     this.tracks = tracks;
-    this.waveEntryIds = waveEntryIds;
+    this.diveEntryIds = diveEntryIds;
     this.syncQueueEntries();
     this.activeIndex = activeIndex;
     this.previousIndex = previousIndex;
@@ -271,40 +271,40 @@ export class Stream extends Component {
     this.syncQueue();
   }
 
-  markWaveTrack(track: Track, entryId = track.wave_entry_id): void {
+  markDiveTrack(track: Track, entryId = track.dive_entry_id): void {
     if (entryId) {
-      this.waveGlintEntryIds.add(entryId);
+      this.diveGlintEntryIds.add(entryId);
     }
   }
 
-  private scheduleWaveGlint(card: MusicCard, entryId: string): void {
+  private scheduleDiveGlint(card: MusicCard, entryId: string): void {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        const skeletonVisible = Boolean(this.queueEl?.querySelector(":scope > .stream__wave-loading"));
+        const skeletonVisible = Boolean(this.queueEl?.querySelector(":scope > .dive__dive-loading"));
         if (skeletonVisible) {
-          this.waveGlintEntryIds.add(entryId);
+          this.diveGlintEntryIds.add(entryId);
           return;
         }
         if (!card.isConnected) {
-          if (this.waveEntryIds.includes(entryId)) {
-            this.waveGlintEntryIds.add(entryId);
+          if (this.diveEntryIds.includes(entryId)) {
+            this.diveGlintEntryIds.add(entryId);
           }
           return;
         }
         const track = card.track;
         const queueIndex = Number(card.dataset.queueIndex);
-        const cardEntryId = Number.isInteger(queueIndex) ? this.waveEntryIds[queueIndex] : null;
+        const cardEntryId = Number.isInteger(queueIndex) ? this.diveEntryIds[queueIndex] : null;
         if (!track || cardEntryId !== entryId) {
           return;
         }
         const onTextGlintStart = (event: AnimationEvent): void => {
-          if (event.animationName !== "wave-text-glint") return;
+          if (event.animationName !== "dive-text-glint") return;
         };
         card.addEventListener("animationstart", onTextGlintStart);
-        card.classList.add("music-card--wave-glint");
+        card.classList.add("music-card--dive-glint");
         const onGlintEnd = (event: AnimationEvent): void => {
-          if (event.animationName !== "wave-card-glint") return;
-          card.classList.remove("music-card--wave-glint");
+          if (event.animationName !== "dive-card-glint") return;
+          card.classList.remove("music-card--dive-glint");
           card.removeEventListener("animationend", onGlintEnd);
           card.removeEventListener("animationstart", onTextGlintStart);
         };
@@ -313,9 +313,9 @@ export class Stream extends Component {
     });
   }
 
-  setWaveLoading(loading: boolean, sync = true): void {
-    if (this.waveLoading === loading) return;
-    this.waveLoading = loading;
+  setDiveLoading(loading: boolean, sync = true): void {
+    if (this.diveLoading === loading) return;
+    this.diveLoading = loading;
     if (!sync) return;
     if (this.drag?.active) {
       this.pendingSync = true;
@@ -324,21 +324,21 @@ export class Stream extends Component {
     this.syncQueue();
   }
 
-  private syncWaveLoading(): void {
+  private syncDiveLoading(): void {
     const queue = this.queueEl;
     if (!queue) return;
-    queue.setAttribute("aria-busy", String(this.waveLoading));
-    const visible = this.isWaveSkeletonVisible();
-    const existing = queue.querySelector<HTMLElement>(":scope > .stream__wave-loading");
+    queue.setAttribute("aria-busy", String(this.diveLoading));
+    const visible = this.isDiveSkeletonVisible();
+    const existing = queue.querySelector<HTMLElement>(":scope > .dive__dive-loading");
     if (!visible) {
       existing?.remove();
       return;
     }
     if (existing) return;
     const row = document.createElement("div");
-    row.className = "stream__wave-loading";
+    row.className = "dive__dive-loading";
     row.setAttribute("aria-hidden", "true");
-    row.innerHTML = '<div class="music-card stream__wave-loading-card"><span class="music-card__bg cover-loading"></span><span class="music-card__title"></span><span class="music-card__author-row"><span class="music-card__author"></span></span></div>';
+    row.innerHTML = '<div class="music-card dive__dive-loading-card"><span class="music-card__bg cover-loading"></span><span class="music-card__title"></span><span class="music-card__author-row"><span class="music-card__author"></span></span></div>';
     const title = row.querySelector<HTMLElement>(".music-card__title");
     const author = row.querySelector<HTMLElement>(".music-card__author");
     if (title) title.textContent = "\u00a0";
@@ -354,17 +354,17 @@ export class Stream extends Component {
   showQueueNotification(message: string, icon: QueueNotificationIcon): void {
     if (!this.queueHeader) return;
     this.queueNotificationTotal = null;
-    const summary = this.queueHeader.querySelector<HTMLElement>(".stream__queue-summary");
-    const notification = this.queueHeader.querySelector<HTMLElement>(".stream__queue-notification");
+    const summary = this.queueHeader.querySelector<HTMLElement>(".dive__queue-summary");
+    const notification = this.queueHeader.querySelector<HTMLElement>(".dive__queue-notification");
     if (!summary || !notification) return;
     if (this.queueNotificationTimer !== null) window.clearTimeout(this.queueNotificationTimer);
     const changed = notification.textContent !== message || summary.dataset.notificationIcon !== icon;
     const updatingVolume = icon === "volume" && summary.dataset.notificationIcon === icon;
     if (this.queueNotificationSwapTimer !== null) {
       this.pendingQueueNotification = { message, icon };
-    } else if (changed && summary.classList.contains("stream__queue-summary--notifying") && !updatingVolume) {
+    } else if (changed && summary.classList.contains("dive__queue-summary--notifying") && !updatingVolume) {
       this.pendingQueueNotification = { message, icon };
-      summary.classList.add("stream__queue-summary--switching");
+      summary.classList.add("dive__queue-summary--switching");
       this.queueNotificationSwapTimer = window.setTimeout(() => {
         const pending = this.pendingQueueNotification;
         this.pendingQueueNotification = null;
@@ -373,7 +373,7 @@ export class Stream extends Component {
           notification.textContent = pending.message;
           summary.dataset.notificationIcon = pending.icon;
         }
-        summary.classList.remove("stream__queue-summary--switching");
+        summary.classList.remove("dive__queue-summary--switching");
       }, this.prefersReducedMotion() ? 0 : 200);
     } else {
       if (notification.textContent !== message) notification.textContent = message;
@@ -381,7 +381,7 @@ export class Stream extends Component {
     }
     const wasHidden = this.queueEl?.hidden;
     this.queueNotificationTimer = window.setTimeout(() => {
-      summary.classList.remove("stream__queue-summary--notifying");
+      summary.classList.remove("dive__queue-summary--notifying");
       this.queueNotificationTimer = window.setTimeout(() => {
         this.queueNotificationTimer = null;
         this.queueNotificationTotal = null;
@@ -393,10 +393,10 @@ export class Stream extends Component {
     if (wasHidden) {
       void summary.offsetWidth;
       requestAnimationFrame(() => {
-        if (this.queueNotificationTimer !== null) summary.classList.add("stream__queue-summary--notifying");
+        if (this.queueNotificationTimer !== null) summary.classList.add("dive__queue-summary--notifying");
       });
     } else {
-      summary.classList.add("stream__queue-summary--notifying");
+      summary.classList.add("dive__queue-summary--notifying");
     }
   }
 
@@ -429,7 +429,7 @@ export class Stream extends Component {
   }
 
   private syncQueueSummary(): void {
-    const summary = this.queueHeader?.querySelector<HTMLElement>(".stream__queue-summary-text");
+    const summary = this.queueHeader?.querySelector<HTMLElement>(".dive__queue-summary-text");
     if (summary) {
       const count = this.tracks.length;
       const currentDuration = Math.max(0, this.tracks[this.activeIndex]?.duration_ms || 0);
@@ -511,7 +511,7 @@ export class Stream extends Component {
       this.syncQueue();
       return true;
     }
-    if (!this.expanded && this.tracks.length + Number(this.waveLoading) <= this.visibleCardCount) {
+    if (!this.expanded && this.tracks.length + Number(this.diveLoading) <= this.visibleCardCount) {
       return this.toggleQueueHidden();
     }
     this.setExpanded(!this.expanded);
@@ -528,7 +528,7 @@ export class Stream extends Component {
   }
 
   private setExpanded(expanded: boolean): void {
-    if (expanded && this.tracks.length + Number(this.waveLoading) <= this.visibleCardCount) return;
+    if (expanded && this.tracks.length + Number(this.diveLoading) <= this.visibleCardCount) return;
     if (!expanded && this.drag?.expanded) this.onPointerEnd({ pointerId: this.drag.pointerId } as PointerEvent, true);
     let preGap = 0;
     let preRowHeight = 64;
@@ -540,8 +540,8 @@ export class Stream extends Component {
       this.style.setProperty("--queue-collapsed-height", `${this.queueEl.getBoundingClientRect().height + margin}px`);
     }
     this.expanded = expanded && this.tracks.length > 0;
-    this.queueEl?.classList.toggle("stream__queue--expanded", this.expanded);
-    const summary = this.queueHeader?.querySelector<HTMLButtonElement>(".stream__queue-summary");
+    this.queueEl?.classList.toggle("dive__queue--expanded", this.expanded);
+    const summary = this.queueHeader?.querySelector<HTMLButtonElement>(".dive__queue-summary");
     if (summary) {
       summary.setAttribute("aria-expanded", String(this.expanded));
       const label = t(this.expanded ? "collapseQueue" : "showQueue");
@@ -610,7 +610,7 @@ export class Stream extends Component {
 
   private onPointerDown(event: PointerEvent): void {
     if (event.button !== 0 || !this.queueEl || this.drag) return;
-    if ((event.target as Element).closest(".stream__card-remove")) return;
+    if ((event.target as Element).closest(".dive__card-remove")) return;
     if (this.expanded && event.pointerType === "touch") return;
     const card = (event.target as HTMLElement).closest<MusicCard>("music-card");
     if (!card || !this.queueEl.contains(card)) return;
@@ -657,11 +657,11 @@ export class Stream extends Component {
         drag.active = true;
         const rect = drag.card.getBoundingClientRect();
         drag.ghost = this.createGhost(drag.card, rect);
-        drag.ghost.classList.add("stream__queue-drag-preview");
+        drag.ghost.classList.add("dive__queue-drag-preview");
         drag.ghost.style.left = `${rect.left}px`;
         drag.ghost.style.top = `${rect.top}px`;
         document.body.append(drag.ghost);
-        this.queueEl.classList.add("stream__queue--dragging");
+        this.queueEl.classList.add("dive__queue--dragging");
         this.queueEl.setPointerCapture(event.pointerId);
       }
       this.updateExpandedDrag();
@@ -675,7 +675,7 @@ export class Stream extends Component {
         drag.rects.length >= 2
           ? drag.rects[1]!.left - drag.rects[0]!.left
           : drag.rects[0]?.width ?? 0;
-      this.queueEl.classList.add("stream__queue--dragging");
+      this.queueEl.classList.add("dive__queue--dragging");
       drag.card.classList.add("music-card--dragging");
       for (const anim of drag.card.getAnimations()) {
         anim.cancel();
@@ -689,7 +689,7 @@ export class Stream extends Component {
     drag.card.style.transform = `translate3d(${dx}px, ${liftY}px, 0) scale(${scale})`;
     drag.card.style.opacity = nextRemoving ? "0.68" : "";
     drag.card.classList.toggle("music-card--removing", nextRemoving);
-    this.queueEl.classList.toggle("stream__queue--removing", nextRemoving);
+    this.queueEl.classList.toggle("dive__queue--removing", nextRemoving);
 
     const originRect = drag.rects[drag.fromSlot];
     if (!originRect) return;
@@ -750,8 +750,8 @@ export class Stream extends Component {
 
     if (drag.expanded) {
       drag.ghost?.remove();
-      this.queueEl?.classList.remove("stream__queue--dragging", "stream__queue--removing");
-      this.queueEl?.querySelectorAll(".stream__drag-source, .stream__drag-target").forEach((card) => card.classList.remove("stream__drag-source", "stream__drag-target"));
+      this.queueEl?.classList.remove("dive__queue--dragging", "dive__queue--removing");
+      this.queueEl?.querySelectorAll(".dive__drag-source, .dive__drag-target").forEach((card) => card.classList.remove("dive__drag-source", "dive__drag-target"));
       this.queueEl?.querySelectorAll<HTMLElement>(":scope > music-card").forEach((card) => { card.style.transform = ""; });
       this.suppressClick = true;
       window.setTimeout(() => { this.suppressClick = false; }, 0);
@@ -791,7 +791,7 @@ export class Stream extends Component {
       Number.isInteger(fromIndex) &&
       Number.isInteger(toIndex);
 
-    this.queueEl?.classList.remove("stream__queue--dragging", "stream__queue--removing");
+    this.queueEl?.classList.remove("dive__queue--dragging", "dive__queue--removing");
     drag.card.classList.remove("music-card--dragging", "music-card--removing");
     drag.card.style.opacity = "";
     for (const card of drag.cards) {
@@ -920,7 +920,7 @@ export class Stream extends Component {
 
   private createGhost(card: MusicCard, rect: DOMRect, parentRect?: DOMRect): HTMLDivElement {
     const ghost = document.createElement("div");
-    ghost.className = "stream__queue-ghost";
+    ghost.className = "dive__queue-ghost";
     ghost.setAttribute("aria-hidden", "true");
     const accent = card.style.getPropertyValue("--card-accent");
     if (accent) {
@@ -972,7 +972,7 @@ export class Stream extends Component {
     const bounds = queue.getBoundingClientRect();
     const wasRemoving = drag.removing;
     drag.removing = drag.pointerY < bounds.top - 24;
-    queue.classList.toggle("stream__queue--removing", drag.removing);
+    queue.classList.toggle("dive__queue--removing", drag.removing);
     drag.ghost?.classList.toggle("music-card--removing", drag.removing);
     if (drag.ghost) {
       drag.ghost.style.transform = `translate3d(${drag.pointerX - drag.startX}px, ${drag.pointerY - drag.startY}px, 0)`;
@@ -994,8 +994,8 @@ export class Stream extends Component {
       const left = bounds.left + card.offsetLeft;
       const top = bounds.top + card.offsetTop - queue.scrollTop;
       const index = Number(card.dataset.queueIndex);
-      card.classList.toggle("stream__drag-source", index === drag.sourceIndex);
-      card.classList.remove("stream__drag-target");
+      card.classList.toggle("dive__drag-source", index === drag.sourceIndex);
+      card.classList.remove("dive__drag-target");
       if (top + card.offsetHeight <= bounds.top || top >= bounds.bottom) continue;
       const dx = drag.pointerX - (left + card.offsetWidth / 2);
       const dy = drag.pointerY - (top + card.offsetHeight / 2);
@@ -1046,9 +1046,9 @@ export class Stream extends Component {
     return this.tracks.length - this.activeIndex - 1 > this.visibleCardCount - 2;
   }
 
-  private isWaveSkeletonVisible(): boolean {
+  private isDiveSkeletonVisible(): boolean {
     return (
-      this.waveLoading &&
+      this.diveLoading &&
       (this.tracks.length === 0 ||
         (!this.isQueueBodyHidden() && (this.expanded || !this.hasOverflowWithoutLoading())))
     );
@@ -1056,7 +1056,7 @@ export class Stream extends Component {
 
   private hasOverflowCard(): boolean {
     if (this.hasOverflowWithoutLoading()) return true;
-    const available = Math.max(0, this.visibleCardCount - Number(this.isWaveSkeletonVisible()));
+    const available = Math.max(0, this.visibleCardCount - Number(this.isDiveSkeletonVisible()));
     if (available < 2 || this.tracks.length <= available) return false;
     if (this.activeIndex < 0 || this.activeIndex >= this.tracks.length) return true;
     return this.tracks.length - this.activeIndex - 1 > available - 2;
@@ -1107,7 +1107,7 @@ export class Stream extends Component {
       const { start, end } = this.virtualRange;
       return this.queueEntries.slice(start, end).map((entry, offset) => ({ index: start + offset, key: `expanded:${entry.key}` }));
     }
-    const showLoading = !this.expanded && this.isWaveSkeletonVisible();
+    const showLoading = !this.expanded && this.isDiveSkeletonVisible();
     const available = Math.max(0, this.visibleCardCount - Number(showLoading));
     const targetCount = this.hasOverflowCard()
       ? available - 1
@@ -1161,10 +1161,10 @@ export class Stream extends Component {
       cancelAnimationFrame(this.expandedBatchFrame);
       this.expandedBatchFrame = null;
     }
-    const canExpand = this.tracks.length + Number(this.waveLoading) > this.visibleCardCount;
+    const canExpand = this.tracks.length + Number(this.diveLoading) > this.visibleCardCount;
     const showOverflow = !this.expanded && this.hasOverflowCard();
-    const oldOverflow = this.queueEl.querySelector<HTMLElement>(":scope > .stream__queue-overflow");
-    const oldOverflowCount = oldOverflow?.querySelector(".stream__queue-overflow-button span")?.textContent;
+    const oldOverflow = this.queueEl.querySelector<HTMLElement>(":scope > .dive__queue-overflow");
+    const oldOverflowCount = oldOverflow?.querySelector(".dive__queue-overflow-button span")?.textContent;
     if (oldOverflow && !showOverflow && !this.prefersReducedMotion()) {
       const rect = oldOverflow.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
@@ -1188,10 +1188,10 @@ export class Stream extends Component {
     if (!canExpand && this.expanded) {
       this.expanded = false;
       this.virtualScrollTarget = null;
-      this.queueEl.classList.remove("stream__queue--expanded");
+      this.queueEl.classList.remove("dive__queue--expanded");
     }
     const bodyHidden = this.isQueueBodyHidden();
-    const summary = this.queueHeader?.querySelector<HTMLButtonElement>(".stream__queue-summary");
+    const summary = this.queueHeader?.querySelector<HTMLButtonElement>(".dive__queue-summary");
     if (summary) {
       summary.disabled = !bodyHidden && !canExpand;
       if (bodyHidden) {
@@ -1213,7 +1213,7 @@ export class Stream extends Component {
         delete summary.dataset.shortcut;
       }
     }
-    const hideBtn = this.queueHeader?.querySelector<HTMLButtonElement>(".stream__queue-hide");
+    const hideBtn = this.queueHeader?.querySelector<HTMLButtonElement>(".dive__queue-hide");
     if (hideBtn) {
       const label = t(bodyHidden ? "revealQueue" : "hideQueue");
       hideBtn.setAttribute("aria-pressed", String(bodyHidden));
@@ -1222,18 +1222,18 @@ export class Stream extends Component {
     }
     const isSingle = this.tracks.length === 1;
     this.queueEl.toggleAttribute("data-single-track", isSingle);
-    const clearBtn = this.queueHeader?.querySelector<HTMLButtonElement>(".stream__queue-clear");
+    const clearBtn = this.queueHeader?.querySelector<HTMLButtonElement>(".dive__queue-clear");
     if (clearBtn) {
       if (isSingle) {
-        clearBtn.dataset.tooltip = t(clearBtn.classList.contains("stream__queue-clear--confirming") ? "confirmClearQueue" : "clearQueue");
+        clearBtn.dataset.tooltip = t(clearBtn.classList.contains("dive__queue-clear--confirming") ? "confirmClearQueue" : "clearQueue");
       } else {
         delete clearBtn.dataset.tooltip;
       }
     }
-    if ((this.tracks.length === 0 && !this.waveLoading) || (this.tracks.length > 0 && bodyHidden)) {
-      this.queueEl.removeAttribute("data-wave-empty");
-      this.queueEl.setAttribute("aria-busy", String(this.waveLoading));
-      const layoutElements = Array.from(this.querySelectorAll<HTMLElement>(":scope > .stream__row, :scope > album-metadata"));
+    if ((this.tracks.length === 0 && !this.diveLoading) || (this.tracks.length > 0 && bodyHidden)) {
+      this.queueEl.removeAttribute("data-dive-empty");
+      this.queueEl.setAttribute("aria-busy", String(this.diveLoading));
+      const layoutElements = Array.from(this.querySelectorAll<HTMLElement>(":scope > .dive__row, :scope > album-metadata"));
       const oldPositions = layoutElements.map((element) => element.getBoundingClientRect().top);
       this.layoutAnimations.forEach((animation) => animation.cancel());
       this.layoutAnimations = [];
@@ -1242,10 +1242,10 @@ export class Stream extends Component {
       const notifying = isEmpty && this.queueNotificationTimer !== null;
       const showHeaderOnly = !isEmpty || notifying;
       if (!showHeaderOnly) this.queueHeader?.remove();
-      this.queueHeader?.classList.remove("stream__queue-header--expanded");
+      this.queueHeader?.classList.remove("dive__queue-header--expanded");
       this.expanded = false;
-      this.queueEl.classList.remove("stream__queue--expanded");
-      this.queueEl.classList.toggle("stream__queue--fill", !isEmpty && !canExpand);
+      this.queueEl.classList.remove("dive__queue--expanded");
+      this.queueEl.classList.toggle("dive__queue--fill", !isEmpty && !canExpand);
       if (!isEmpty && !canExpand) {
         this.queueEl.style.setProperty("--queue-fill-count", String(this.tracks.length));
       }
@@ -1294,7 +1294,7 @@ export class Stream extends Component {
     const prevVirtualBottom = this.virtualRange.bottom;
     const nextSlots = this.computeVisibleSlots();
     const nextKeySet = new Set(nextSlots.map((s) => s.key));
-    const waveGlintCards: Array<{ card: MusicCard; entryId: string }> = [];
+    const diveGlintCards: Array<{ card: MusicCard; entryId: string }> = [];
     const nextActiveSlot = nextSlots.find((s) => s.index === this.activeIndex);
     const nextActiveKey = nextActiveSlot?.key ?? null;
     const prevActiveKey = this.lastActiveKey;
@@ -1342,17 +1342,17 @@ export class Stream extends Component {
       card.dataset.cardKey = key;
       card.dataset.queueIndex = String(index);
       card.setTrack(track);
-      const waveEntryId = this.waveEntryIds[index];
-      if (waveEntryId && this.waveGlintEntryIds.has(waveEntryId)) {
-        waveGlintCards.push({ card, entryId: waveEntryId });
+      const diveEntryId = this.diveEntryIds[index];
+      if (diveEntryId && this.diveGlintEntryIds.has(diveEntryId)) {
+        diveGlintCards.push({ card, entryId: diveEntryId });
       }
       card.toggleAttribute("active", isActive);
       card.toggleAttribute("data-queue-past", this.activeIndex >= 0 && index < this.activeIndex);
       card.setPlaying(this.playing && isActive);
-      if (!card.querySelector(".stream__card-remove")) {
+      if (!card.querySelector(".dive__card-remove")) {
         const remove = document.createElement("button");
         remove.type = "button";
-        remove.className = "stream__card-remove";
+        remove.className = "dive__card-remove";
         remove.innerHTML = closeIcon;
         remove.addEventListener("click", (event) => {
           event.stopPropagation();
@@ -1365,13 +1365,13 @@ export class Stream extends Component {
             if (restoreFocus && this.queueEl && !this.queueEl.hidden) {
               const cards = Array.from(this.queueEl.querySelectorAll<MusicCard>(":scope > music-card"));
               const next = cards.find((item) => Number(item.dataset.queueIndex) >= currentIndex) ?? cards.at(-1);
-              next?.querySelector<HTMLButtonElement>(".stream__card-remove")?.focus();
+              next?.querySelector<HTMLButtonElement>(".dive__card-remove")?.focus();
             }
           }
         });
         card.append(remove);
       }
-      const remove = card.querySelector<HTMLButtonElement>(".stream__card-remove");
+      const remove = card.querySelector<HTMLButtonElement>(".dive__card-remove");
       if (remove) {
         const label = t("removeFromQueue", { name: track.title });
         remove.setAttribute("aria-label", label);
@@ -1387,10 +1387,10 @@ export class Stream extends Component {
       const active = this.activeIndex >= 0 && this.activeIndex < this.tracks.length ? this.activeIndex : -1;
       const hiddenUpcoming = this.tracks.filter((_, index) => index > active && !shown.has(index));
       overflow = document.createElement("div");
-      overflow.className = "stream__queue-overflow";
+      overflow.className = "dive__queue-overflow";
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "music-card reveal-outline stream__queue-overflow-button";
+      button.className = "music-card reveal-outline dive__queue-overflow-button";
       const count = document.createElement("span");
       count.textContent = String(hiddenUpcoming.length);
       button.append(count);
@@ -1402,9 +1402,9 @@ export class Stream extends Component {
     }
 
     const sameSlots = nextSlots.length === this.lastSlots.length && nextSlots.every((slot, index) => slot.key === this.lastSlots[index]?.key);
-    const nextOverflowCount = overflow?.querySelector(".stream__queue-overflow-button span")?.textContent;
-    const showLoading = this.isWaveSkeletonVisible();
-    const loadingMatches = Boolean(this.queueEl.querySelector(":scope > .stream__wave-loading")) === showLoading;
+    const nextOverflowCount = overflow?.querySelector(".dive__queue-overflow-button span")?.textContent;
+    const showLoading = this.isDiveSkeletonVisible();
+    const loadingMatches = Boolean(this.queueEl.querySelector(":scope > .dive__dive-loading")) === showLoading;
     if (this.expanded && loadingMatches && !wasHidden && !fromDrag && this.queueHeader?.parentElement === this && sameSlots && nextActiveKey === prevActiveKey
       && this.virtualRange.top === prevVirtualTop && this.virtualRange.bottom === prevVirtualBottom) {
       this.lastSlots = nextSlots;
@@ -1418,10 +1418,10 @@ export class Stream extends Component {
 
     this.queueEl.removeAttribute("data-notification-only");
     this.queueEl.removeAttribute("data-queue-hidden");
-    this.queueEl.toggleAttribute("data-wave-empty", this.tracks.length === 0);
+    this.queueEl.toggleAttribute("data-dive-empty", this.tracks.length === 0);
     if (this.tracks.length === 0) this.syncQueueSummary();
     const useFill = !this.expanded && (this.tracks.length > 0 || showLoading) && !canExpand;
-    this.queueEl.classList.toggle("stream__queue--fill", useFill);
+    this.queueEl.classList.toggle("dive__queue--fill", useFill);
     if (useFill) {
       this.queueEl.style.setProperty("--queue-fill-count", String(this.tracks.length + Number(showLoading)));
     }
@@ -1437,12 +1437,12 @@ export class Stream extends Component {
     this.lastActiveKey = nextActiveKey;
 
     this.queueEl.hidden = false;
-    this.queueHeader?.classList.toggle("stream__queue-header--expanded", this.expanded);
+    this.queueHeader?.classList.toggle("dive__queue-header--expanded", this.expanded);
     if (this.expanded && this.queueHeader && this.queueHeader.parentElement !== this) this.append(this.queueHeader);
     const scrollTop = this.virtualScrollTarget ?? this.queueEl.scrollTop;
     const spacer = (height: number): HTMLDivElement => {
       const el = document.createElement("div");
-      el.className = "stream__queue-spacer";
+      el.className = "dive__queue-spacer";
       el.style.height = `${height}px`;
       el.setAttribute("aria-hidden", "true");
       return el;
@@ -1482,9 +1482,9 @@ export class Stream extends Component {
         this.queueEl.insertBefore(node, cursor);
       }
     }
-    this.syncWaveLoading();
-    for (const { card, entryId } of waveGlintCards) {
-      if (this.waveGlintEntryIds.delete(entryId)) this.scheduleWaveGlint(card, entryId);
+    this.syncDiveLoading();
+    for (const { card, entryId } of diveGlintCards) {
+      if (this.diveGlintEntryIds.delete(entryId)) this.scheduleDiveGlint(card, entryId);
     }
     if (deferredCards.length > 0 && this.expanded) {
       const gen = this.expandedBatchGen;
@@ -1521,7 +1521,7 @@ export class Stream extends Component {
       this.expandedBatchFrame = requestAnimationFrame(appendBatch);
     }
     if (focused?.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
-    const overflowCount = overflow?.querySelector<HTMLElement>(".stream__queue-overflow-button span");
+    const overflowCount = overflow?.querySelector<HTMLElement>(".dive__queue-overflow-button span");
     if (overflowCount && oldOverflowCount != null && oldOverflowCount !== overflowCount.textContent && !reducedMotion) {
       overflowCount.animate(
         [{ opacity: 0.35, transform: "scale(1.08)" }, { opacity: 1, transform: "scale(1)" }],
@@ -1622,6 +1622,6 @@ export class Stream extends Component {
   }
 }
 
-if (!customElements.get("stream-block")) {
-  customElements.define("stream-block", Stream);
+if (!customElements.get("dive-block")) {
+  customElements.define("dive-block", Dive);
 }

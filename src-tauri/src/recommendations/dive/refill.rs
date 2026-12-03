@@ -7,11 +7,11 @@ use std::time::{Duration, Instant};
 use crate::recommendations::candidates::diagnostics::CandidateEngineDiagnostics;
 use crate::recommendations::candidates::pool::CandidatePool;
 use crate::recommendations::candidates::CandidateEngine;
+use crate::recommendations::dive::config::DiveConfig;
+use crate::recommendations::dive::state::DiveSeedContext;
 use crate::recommendations::intelligence::persistence::UserTasteSnapshot;
 use crate::recommendations::models::provider_for_track_id;
 use crate::recommendations::providers::RegisteredProvider;
-use crate::recommendations::wave::config::WaveConfig;
-use crate::recommendations::wave::state::WaveSeedContext;
 
 pub struct RefillOutcome {
     pub generation_id: u64,
@@ -21,9 +21,9 @@ pub struct RefillOutcome {
 }
 
 fn anchor_track<'a>(
-    seed: &'a WaveSeedContext,
+    seed: &'a DiveSeedContext,
     provider: &str,
-) -> Option<&'a crate::recommendations::wave::state::WaveSeedTrack> {
+) -> Option<&'a crate::recommendations::dive::state::DiveSeedTrack> {
     seed.track.as_ref().filter(|track| {
         let id = track.provider_track_id.as_str();
         id.split_once(':')
@@ -32,7 +32,7 @@ fn anchor_track<'a>(
     })
 }
 
-fn anchor_artist_ids<'a>(seed: &'a WaveSeedContext, provider: &str) -> &'a [String] {
+fn anchor_artist_ids<'a>(seed: &'a DiveSeedContext, provider: &str) -> &'a [String] {
     if seed.artist_provider() == Some(provider) {
         &seed.artist_ids
     } else {
@@ -45,10 +45,10 @@ pub async fn execute_pool_refill(
     candidate_engine: &CandidateEngine,
     provider: Arc<RegisteredProvider>,
     snapshot: &UserTasteSnapshot,
-    seed: WaveSeedContext,
+    seed: DiveSeedContext,
     session_id: String,
     generation_id: u64,
-    cfg: &WaveConfig,
+    cfg: &DiveConfig,
     now: i64,
     cancel: &Arc<AtomicBool>,
 ) -> Option<RefillOutcome> {
@@ -96,13 +96,13 @@ pub async fn execute_pool_refill(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::recommendations::wave::state::WaveSeedTrack;
+    use crate::recommendations::dive::state::DiveSeedTrack;
 
     #[test]
     fn artist_ids_require_a_matching_explicit_track_provider() {
-        let mut seed = WaveSeedContext {
+        let mut seed = DiveSeedContext {
             artist_ids: vec!["artist-1".into()],
-            ..WaveSeedContext::default()
+            ..DiveSeedContext::default()
         };
         assert!(anchor_artist_ids(&seed, "yandex").is_empty());
         seed.artist_provider = Some("yandex".into());
@@ -110,7 +110,7 @@ mod tests {
         assert!(anchor_artist_ids(&seed, "soundcloud").is_empty());
         seed.artist_provider = None;
         for id in ["sc:123", "123", "ym:", ":123", "bzd:track:yandex:123"] {
-            seed.track = Some(WaveSeedTrack {
+            seed.track = Some(DiveSeedTrack {
                 provider_track_id: id.into(),
                 label: String::new(),
                 artist: String::new(),

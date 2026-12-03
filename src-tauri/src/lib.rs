@@ -12,7 +12,7 @@ pub mod recommendations;
 pub mod sources;
 pub mod updater;
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use audio::loudness::AudioSettings;
@@ -37,7 +37,6 @@ pub struct AppState {
     pub prefetch: Arc<PrefetchSlot>,
     pub recommendations: RecommendationEngine,
     pub playback_queue: queue::PlaybackQueue,
-    pub latest_play_seq: AtomicU64,
     pub search_sources: [Arc<dyn MusicSource>; 2],
     pub search_tasks: std::sync::Mutex<Vec<tauri::async_runtime::JoinHandle<()>>>,
     pub search_config: config::SearchConfig,
@@ -167,16 +166,16 @@ pub fn run() {
             if detailed_trace_enabled {
                 match config::Config::dive_trace_path() {
                     Some(path) => {
-                        if let Err(error) = recommendations.wave().enable_detailed_trace(path) {
-                            tracing::warn!(%error, "failed to enable detailed Wave trace");
+                        if let Err(error) = recommendations.dive().enable_detailed_trace(path) {
+                            tracing::warn!(%error, "failed to enable detailed Dive trace");
                         } else {
                             tracing::info!(
                                 path = ?config::Config::dive_trace_path(),
-                                "detailed Wave trace enabled"
+                                "detailed Dive trace enabled"
                             );
                         }
                     }
-                    None => tracing::warn!("could not resolve detailed Wave trace directory"),
+                    None => tracing::warn!("could not resolve detailed Dive trace directory"),
                 }
             }
             if config.sources.yandex_enabled {
@@ -185,7 +184,7 @@ pub fn run() {
                         yandex_concrete,
                     ),
                 );
-                recommendations.wave().set_provider(Some(Arc::new(
+                recommendations.dive().set_provider(Some(Arc::new(
                     recommendations::providers::RegisteredProvider {
                         id: recommendations::providers::yandex::YANDEX_PROVIDER_ID,
                         enabled: true,
@@ -203,7 +202,6 @@ pub fn run() {
                 prefetch,
                 recommendations,
                 playback_queue: queue::PlaybackQueue::with_db(db),
-                latest_play_seq: AtomicU64::new(0),
                 search_sources: [yandex, soundcloud],
                 search_tasks: std::sync::Mutex::new(Vec::new()),
                 search_config: config.search.clone(),
@@ -264,24 +262,24 @@ pub fn run() {
             commands::feedback_record_listen,
             commands::track_explicit_state,
             commands::enrich_track_genre,
-            commands::wave_anchor_revision,
+            commands::dive_anchor_revision,
             commands::recommendation_settings_get,
             commands::recommendation_data_clear,
             commands::recommendation_set_token,
-            commands::wave_enable,
-            commands::wave_set_seed,
-            commands::wave_restore_anchor,
-            commands::wave_playback_start,
-            commands::wave_disable,
-            commands::wave_get_state,
-            commands::wave_take_track,
-            commands::wave_record_buffered,
+            commands::dive_enable,
+            commands::dive_set_seed,
+            commands::dive_restore_anchor,
+            commands::dive_playback_start,
+            commands::dive_disable,
+            commands::dive_get_state,
+            commands::dive_take_track,
+            commands::dive_record_buffered,
             commands::playback_queue_get,
             commands::playback_queue_replace,
-            commands::wave_get_diagnostics,
-            commands::wave_export_trace,
-            commands::wave_export_dive_trace,
-            commands::wave_update_config,
+            commands::dive_get_diagnostics,
+            commands::dive_export_trace,
+            commands::dive_export_dive_trace,
+            commands::dive_update_config,
             commands::audio_settings_get,
             commands::audio_settings_set,
             updater::updater_check,

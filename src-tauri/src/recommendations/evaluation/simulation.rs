@@ -18,6 +18,8 @@ use crate::db::Database;
 use crate::recommendations::candidates::pool::{CandidatePool, PooledCandidate};
 use crate::recommendations::config::RecommendationEngineConfig;
 use crate::recommendations::discovery::{DiscoveryConfig, DiscoveryEngine};
+use crate::recommendations::dive::persistence::DivePersistence;
+use crate::recommendations::dive::{DiveController, DiveState, QueueItemOrigin};
 use crate::recommendations::fatigue::{FatigueConfig, FatigueEngine};
 use crate::recommendations::intelligence::volume_feedback::{
     evaluate_experimental_volume_signal, ExperimentalVolumeConfig, VolumeChangeEvent,
@@ -32,8 +34,6 @@ use crate::recommendations::providers::RegisteredProvider;
 use crate::recommendations::ranking::config::{AblationFlags, RankingV2Config, RankingWeightsV2};
 use crate::recommendations::ranking::engine::BezdnaRankingEngine;
 use crate::recommendations::ranking::scoring::RankingContext;
-use crate::recommendations::wave::persistence::WavePersistence;
-use crate::recommendations::wave::{QueueItemOrigin, WaveController, WaveState};
 use crate::sources::Track;
 
 // ---------------------------------------------------------------------------
@@ -116,7 +116,7 @@ pub enum BaselineAlgorithm {
     RankingOnly,
     RankingFixedCooldown,
     RankingAdaptiveFatigue,
-    FullBezdnaWave,
+    FullBezdnaDive,
 }
 
 impl BaselineAlgorithm {
@@ -128,7 +128,7 @@ impl BaselineAlgorithm {
             Self::RankingOnly,
             Self::RankingFixedCooldown,
             Self::RankingAdaptiveFatigue,
-            Self::FullBezdnaWave,
+            Self::FullBezdnaDive,
         ]
     }
 }
@@ -793,7 +793,7 @@ fn simulate_single_run_with_snapshot_mode(
                     let top = fat.items.first().expect("fatigue non-empty");
                     (top.item.candidate.track.canonical_key.clone(), false, false)
                 }
-                BaselineAlgorithm::FullBezdnaWave => {
+                BaselineAlgorithm::FullBezdnaDive => {
                     let snap = if full_snapshot {
                         intel.snapshot()
                     } else {
@@ -995,7 +995,7 @@ fn simulate_single_run_with_snapshot_mode(
 fn run_genre_vs_artist_eval(catalog: &[TrackIdentity]) -> GenreVsArtistReport {
     let r_genre = simulate_single_run(
         SimulationHorizon::Day7,
-        BaselineAlgorithm::FullBezdnaWave,
+        BaselineAlgorithm::FullBezdnaDive,
         UserPersona::GenreOriented,
         777,
         catalog,
@@ -1004,7 +1004,7 @@ fn run_genre_vs_artist_eval(catalog: &[TrackIdentity]) -> GenreVsArtistReport {
     );
     let r_artist = simulate_single_run(
         SimulationHorizon::Day7,
-        BaselineAlgorithm::FullBezdnaWave,
+        BaselineAlgorithm::FullBezdnaDive,
         UserPersona::ArtistOriented,
         888,
         catalog,
@@ -1083,7 +1083,7 @@ fn run_weight_calibration(catalog: &[TrackIdentity]) -> Vec<CalibrationRow> {
         .map(|(name, w, ab)| {
             let row = simulate_single_run(
                 SimulationHorizon::Day7,
-                BaselineAlgorithm::FullBezdnaWave,
+                BaselineAlgorithm::FullBezdnaDive,
                 UserPersona::MixedTaste,
                 555,
                 catalog,
@@ -1172,14 +1172,14 @@ async fn run_robustness_suite(catalog: &[TrackIdentity]) -> RobustnessReport {
         recommendations: mock.clone(),
         resolver: mock.clone(),
     });
-    let ctrl = WaveController::new(db.clone(), Arc::clone(&intel), Some(reg));
+    let ctrl = DiveController::new(db.clone(), Arc::clone(&intel), Some(reg));
 
     // 1. API error (401/429/5xx simulation) must degrade gracefully without panic
     mock.set_fail_next(true);
     let _ = ctrl.enable(None, None, 1_750_000_000).await;
     let api_error_graceful = matches!(
         ctrl.get_state(),
-        WaveState::Active | WaveState::Degraded | WaveState::Exhausted | WaveState::Disabled
+        DiveState::Active | DiveState::Degraded | DiveState::Exhausted | DiveState::Disabled
     );
     ctrl.disable();
 
@@ -1240,12 +1240,12 @@ async fn run_robustness_suite(catalog: &[TrackIdentity]) -> RobustnessReport {
         let _ = ctrl.enable(None, None, 1_750_000_000 + cycle).await;
         ctrl.disable();
     }
-    let rapid_toggle_consistent = ctrl.get_state() == WaveState::Disabled;
+    let rapid_toggle_consistent = ctrl.get_state() == DiveState::Disabled;
     let manual_queue_1000_preserved = ctrl.queue_snapshot().manual_count() == 1000;
 
     // 4. SQLite persistence across restart
     let _ = ctrl.enable(None, None, 1_750_000_100).await;
-    let sqlite_restart_preserved = WavePersistence::load(&db).unwrap_or(None).is_some();
+    let sqlite_restart_preserved = DivePersistence::load(&db).unwrap_or(None).is_some();
 
     // 5. Experimental Volume Feedback defaults
     let def_cfg = ExperimentalVolumeConfig::default();
@@ -1331,7 +1331,7 @@ pub async fn run_full_simulation_suite() -> SimulationReport {
                 BaselineAlgorithm::RankingOnly,
                 BaselineAlgorithm::RankingFixedCooldown,
                 BaselineAlgorithm::RankingAdaptiveFatigue,
-                BaselineAlgorithm::FullBezdnaWave,
+                BaselineAlgorithm::FullBezdnaDive,
             ],
         };
 
@@ -1600,7 +1600,7 @@ mod tests {
         let started = Instant::now();
         let mut row = simulate_single_run_with_snapshot_mode(
             SimulationHorizon::Day30,
-            BaselineAlgorithm::FullBezdnaWave,
+            BaselineAlgorithm::FullBezdnaDive,
             UserPersona::MixedTaste,
             101,
             &catalog,
@@ -1627,8 +1627,8 @@ mod tests {
         let jobs = [
             (BaselineAlgorithm::RankingOnly, 101),
             (BaselineAlgorithm::RankingOnly, 202),
-            (BaselineAlgorithm::FullBezdnaWave, 101),
-            (BaselineAlgorithm::FullBezdnaWave, 202),
+            (BaselineAlgorithm::FullBezdnaDive, 101),
+            (BaselineAlgorithm::FullBezdnaDive, 202),
         ];
         let run = |(algorithm, seed)| {
             let mut trace = Vec::new();
@@ -1718,7 +1718,7 @@ mod tests {
             BaselineAlgorithm::RankingOnly,
             BaselineAlgorithm::RankingFixedCooldown,
             BaselineAlgorithm::RankingAdaptiveFatigue,
-            BaselineAlgorithm::FullBezdnaWave,
+            BaselineAlgorithm::FullBezdnaDive,
         ] {
             compare_snapshot_modes(SimulationHorizon::Day1, algorithm);
         }
@@ -1727,7 +1727,7 @@ mod tests {
     #[test]
     #[ignore = "long-running representative performance comparison"]
     fn simulation_snapshot_long_comparison() {
-        compare_snapshot_modes(SimulationHorizon::Day30, BaselineAlgorithm::FullBezdnaWave);
+        compare_snapshot_modes(SimulationHorizon::Day30, BaselineAlgorithm::FullBezdnaDive);
     }
 
     #[test]

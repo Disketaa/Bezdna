@@ -1,12 +1,12 @@
-//! Diagnostics for Infinite Wave Controller.
+//! Diagnostics for Infinite Dive Controller.
 
 use serde::{Deserialize, Serialize};
 
-use crate::recommendations::wave::state::WaveState;
+use crate::recommendations::dive::state::DiveState;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct WaveDiagnostics {
-    pub state: Option<WaveState>,
+pub struct DiveDiagnostics {
+    pub state: Option<DiveState>,
     pub generation_id: u64,
     pub pool_remaining: usize,
     pub buffer_len: usize,

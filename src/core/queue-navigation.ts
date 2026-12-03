@@ -1,3 +1,18 @@
+export function isHistoryNavigation(
+  entries: ReadonlyArray<{ id: string }>,
+  currentId: string | null,
+  targetId: string,
+  forwardHistory: Set<string>,
+): boolean {
+  const current = entries.findIndex((entry) => entry.id === currentId);
+  const target = entries.findIndex((entry) => entry.id === targetId);
+  if (current >= 0 && target >= 0 && target < current) {
+    forwardHistory.add(currentId!);
+    return true;
+  }
+  return forwardHistory.has(targetId);
+}
+
 export function discardSkippedBetween<T>(queue: T[], history: number[], previous: number, current: number): { queue: T[]; history: number[]; current: number } {
   if (previous < 0 || current >= queue.length || previous >= current - 1) {
     return { queue, history, current };

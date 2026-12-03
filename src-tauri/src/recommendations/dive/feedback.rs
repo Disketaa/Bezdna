@@ -1,4 +1,4 @@
-//! Real feedback bridge updating Listening Intelligence, Fatigue, and Discovery.
+//! Dive feedback bridge updating Listening Intelligence, Fatigue, and Discovery.
 
 use crate::recommendations::discovery::{DiscoveryEngine, FamiliarityCategory};
 use crate::recommendations::fatigue::FatigueEngine;
@@ -7,7 +7,7 @@ use crate::recommendations::listening::{
     EventAcceptResult, ListeningEventKind, RichListeningEvent,
 };
 
-pub fn process_wave_feedback(
+pub fn process_dive_feedback(
     intelligence: &mut ListeningIntelligenceEngine,
     fatigue: &mut FatigueEngine,
     discovery: &mut DiscoveryEngine,

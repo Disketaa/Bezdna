@@ -74,7 +74,7 @@ music-card:not([active]) .music-card__glow {
   transition: opacity var(--motion-base) var(--ease-standard);
 }
 
-:root:not([data-no-glint]) .music-card--wave-glint .music-card::after {
+:root:not([data-no-glint]) .music-card--dive-glint .music-card::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -94,12 +94,12 @@ music-card:not([active]) .music-card__glow {
   background-size: 300% 100%;
   opacity: 0;
   mix-blend-mode: screen;
-  animation: wave-card-glint 1.5s ease-in-out forwards;
+  animation: dive-card-glint 1.5s ease-in-out forwards;
 }
 
-:root:not([data-no-glint]) .music-card--wave-glint .music-card__title::after,
-:root:not([data-no-glint]) .music-card--wave-glint .music-card__author::after {
-  content: attr(data-wave-glint-text);
+:root:not([data-no-glint]) .music-card--dive-glint .music-card__title::after,
+:root:not([data-no-glint]) .music-card--dive-glint .music-card__author::after {
+  content: attr(data-dive-glint-text);
   position: absolute;
   inset: 0;
   z-index: 1;
@@ -120,15 +120,15 @@ music-card:not([active]) .music-card__glow {
   );
   background-size: 300% 100%;
   background-clip: text;
-  animation: wave-text-glint 1.5s ease-in-out forwards;
+  animation: dive-text-glint 1.5s ease-in-out forwards;
 }
 
-.music-card--wave-glint .music-card__title,
-.music-card--wave-glint .music-card__author-row {
+.music-card--dive-glint .music-card__title,
+.music-card--dive-glint .music-card__author-row {
   z-index: 4;
 }
 
-@keyframes wave-card-glint {
+@keyframes dive-card-glint {
   0% {
     background-position: 100% 0;
     opacity: 0;
@@ -148,7 +148,7 @@ music-card:not([active]) .music-card__glow {
   }
 }
 
-@keyframes wave-text-glint {
+@keyframes dive-text-glint {
   0% {
     background-position: 100% 0;
     opacity: 0;
@@ -166,9 +166,9 @@ music-card:not([active]) .music-card__glow {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .music-card--wave-glint .music-card::after,
-  .music-card--wave-glint .music-card__title::after,
-  .music-card--wave-glint .music-card__author::after {
+  .music-card--dive-glint .music-card::after,
+  .music-card--dive-glint .music-card__title::after,
+  .music-card--dive-glint .music-card__author::after {
     display: none;
   }
 }
