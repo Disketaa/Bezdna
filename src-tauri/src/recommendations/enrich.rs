@@ -216,7 +216,8 @@ impl GenreEnricher {
         let mut tags = existing_tags.to_vec();
         let mut lookup_succeeded = false;
 
-        let mut provider_meta: Option<(Option<String>, Vec<String>, String, Option<u64>)> = None;
+        type ProviderGenreMetadata = (Option<String>, Vec<String>, String);
+        let mut provider_meta: Option<ProviderGenreMetadata> = None;
         if let Some(mbid) = recording_mbid.filter(|id| !id.trim().is_empty()) {
             match provider
                 .recording_metadata_batch(&[mbid.to_string()], cancel)
@@ -236,14 +237,7 @@ impl GenreEnricher {
                                 )
                                 && duration_is_verified(duration_ms, row.duration_ms)
                         })
-                        .map(|meta| {
-                            (
-                                meta.recording_mbid,
-                                meta.tags,
-                                provider.name().to_string(),
-                                meta.duration_ms,
-                            )
-                        });
+                        .map(|meta| (meta.recording_mbid, meta.tags, provider.name().to_string()));
                 }
                 Err(err) => {
                     tracing::debug!(error = %err, artist, title, "recording metadata lookup failed");
@@ -267,14 +261,7 @@ impl GenreEnricher {
                                 .map_or(true, |id| meta.recording_mbid.as_deref() == Some(id));
                             identity_ok && duration_is_verified(duration_ms, meta.duration_ms)
                         })
-                        .map(|meta| {
-                            (
-                                meta.recording_mbid,
-                                meta.tags,
-                                meta.source.to_string(),
-                                meta.duration_ms,
-                            )
-                        });
+                        .map(|meta| (meta.recording_mbid, meta.tags, meta.source.to_string()));
                 }
                 Err(err) => {
                     tracing::debug!(error = %err, artist, title, "genre metadata lookup failed");
@@ -282,7 +269,7 @@ impl GenreEnricher {
             }
         }
 
-        if let Some((meta_mbid, meta_tags, meta_source, _)) = provider_meta {
+        if let Some((meta_mbid, meta_tags, meta_source)) = provider_meta {
             let normalized = normalize_genres(meta_tags.iter().cloned());
             if !normalized.is_empty() {
                 // Never trade an exact microgenre for a broad category. A

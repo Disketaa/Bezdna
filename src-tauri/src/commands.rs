@@ -792,6 +792,12 @@ pub fn wave_restore_anchor(state: State<'_, AppState>, track: crate::sources::Tr
     );
 }
 
+#[derive(serde::Deserialize)]
+pub struct WaveArtistSeed {
+    ids: Vec<String>,
+    provider: String,
+}
+
 #[tauri::command]
 pub fn wave_set_seed(
     state: State<'_, AppState>,
@@ -799,8 +805,7 @@ pub fn wave_set_seed(
     manual: bool,
     genre: Option<String>,
     artist: Option<String>,
-    artist_ids: Option<Vec<String>>,
-    artist_provider: Option<String>,
+    artist_seed: Option<WaveArtistSeed>,
     reason: Option<String>,
 ) {
     if manual {
@@ -845,11 +850,13 @@ pub fn wave_set_seed(
     if let Some(artist) = artist.filter(|artist| !artist.trim().is_empty()) {
         seed.artist_name = Some(artist);
     }
-    if let (Some(ids), Some(provider)) =
-        (artist_ids, artist_provider.filter(|p| !p.trim().is_empty()))
-    {
-        seed.artist_ids = ids.into_iter().filter(|id| !id.trim().is_empty()).collect();
-        seed.artist_provider = Some(provider);
+    if let Some(artist_seed) = artist_seed.filter(|seed| !seed.provider.trim().is_empty()) {
+        seed.artist_ids = artist_seed
+            .ids
+            .into_iter()
+            .filter(|id| !id.trim().is_empty())
+            .collect();
+        seed.artist_provider = Some(artist_seed.provider);
     }
     let reason = match reason.as_deref() {
         Some("manual_search") => "manual_search",
