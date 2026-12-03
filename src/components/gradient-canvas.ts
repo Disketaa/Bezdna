@@ -136,6 +136,7 @@ export class GradientCanvas extends Component {
   private transitionStart = 0;
   private transitioning = false;
   private renderedOnce = false;
+  private solidColor: string | null = null;
 
   private playing = false;
   private flashEnabled = true;
@@ -331,6 +332,7 @@ export class GradientCanvas extends Component {
     if (this.canvas.width !== width || this.canvas.height !== height) {
       this.canvas.width = width;
       this.canvas.height = height;
+      this.solidColor = null;
     }
   }
 
@@ -339,9 +341,12 @@ export class GradientCanvas extends Component {
     const { width, height } = this.canvas;
     if (width <= 0 || height <= 0) return;
 
+    const color = rgbToRgba(this.currentBase, 1);
+    if (!this.gradientEnabled && this.solidColor === color) return;
+    this.solidColor = this.gradientEnabled ? null : color;
     const ctx = this.ctx;
     ctx.globalCompositeOperation = "source-over";
-    ctx.fillStyle = rgbToRgba(this.currentBase, 1);
+    ctx.fillStyle = color;
     ctx.fillRect(0, 0, width, height);
     if (!this.gradientEnabled) return;
 
