@@ -35,6 +35,7 @@ track-progress {
   min-width: var(--space-9);
   font-size: var(--font-size-caption);
   color: var(--color-secondary);
+  filter: var(--readability-shadow);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   user-select: none;

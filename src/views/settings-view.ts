@@ -220,7 +220,14 @@ export class SettingsView extends Component {
 
     for (const section of settingsSections) {
       for (const field of section.fields) {
-        if (field.type === "toggle") {
+        if (field.type === "dive-toggle") {
+          const input = this.querySelector<HTMLInputElement>(`#${field.id}`);
+          input?.addEventListener("change", () => {
+            input.classList.add("settings-view__switch--animated");
+            input.disabled = true;
+            this.dispatchEvent(new CustomEvent("dive-changed", { detail: { enabled: input.checked }, bubbles: true }));
+          });
+        } else if (field.type === "toggle") {
           const input = this.querySelector<HTMLInputElement>(`[data-audio-key="${field.key}"]`);
           input?.addEventListener("change", () => {
             input.classList.add("settings-view__switch--animated");
@@ -440,8 +447,15 @@ export class SettingsView extends Component {
       );
       control
         .querySelector(".settings-view__label")
-        ?.classList.toggle("glint-text", checked && !expandable);
+        ?.classList.toggle("glint-text", checked && !expandable && input.id !== "general-dive");
     }
+  }
+
+  setDiveState(enabled: boolean, available = true): void {
+    const input = this.querySelector<HTMLInputElement>("#general-dive");
+    if (!input) return;
+    this.renderToggle(input, enabled);
+    input.disabled = !available;
   }
 
   private scrollExpandedIntoView(

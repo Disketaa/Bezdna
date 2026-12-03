@@ -115,6 +115,7 @@ export const translations = {
     stats:
       "{liked} liked · {disliked} disliked · {artists} artists · {plays} plays · {days}d cooldown",
     dive: "Dive",
+    diveSettingsHint: "Automatically continue playback with recommendations",
     openDive: "Go to Dive",
     explore: "Explore",
     settings: "Settings",
@@ -130,8 +131,6 @@ export const translations = {
     next: "Next",
     repeat: "Enable repeat",
     disableRepeat: "Disable repeat",
-    enableDive: "Enable Dive",
-    disableDive: "Disable Dive",
     diveError: "Could not change Dive state",
     diveOn: "Dive enabled",
     diveOff: "Dive disabled",
@@ -361,6 +360,7 @@ export const translations = {
     stats:
       "Понравилось: {liked} · Не понравилось: {disliked} · Исполнителей: {artists} · Прослушиваний: {plays} · Пауза: {days} дн.",
     dive: "Дайв",
+    diveSettingsHint: "Автоматически продолжать воспроизведение рекомендациями",
     openDive: "Перейти в Дайв",
     explore: "Обзор",
     settings: "Настройки",
@@ -376,8 +376,6 @@ export const translations = {
     next: "Следующий",
     repeat: "Включить повтор",
     disableRepeat: "Выключить повтор",
-    enableDive: "Включить Дайв",
-    disableDive: "Выключить Дайв",
     diveError: "Не удалось изменить состояние Дайва",
     diveOn: "Дайв включён",
     diveOff: "Дайв выключен",

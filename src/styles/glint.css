@@ -55,12 +55,8 @@
   );
 }
 
-:root:not([data-no-glint])
-  .glint-rainbow[toggled]:not([disabled])
-  .icon-button__icon:not(.icon-button__icon--active),
 :root:not([data-no-glint]) .glint-rainbow[toggled]:not([disabled]) .sidebar__icon,
-:root:not([data-no-glint]) .glint-rainbow[toggled]:not([disabled]) .sidebar__label::after,
-:root:not([data-no-glint]) .glint-rainbow-glow[toggled] {
+:root:not([data-no-glint]) .glint-rainbow[toggled]:not([disabled]) .sidebar__label::after {
   background-image: var(--glint-rainbow-gradient);
   background-size: 300% 100%;
   background-position: 100% 0;
@@ -109,7 +105,7 @@
 
 @keyframes dive-screen-glint {
   0% {
-    opacity: 0;
+    opacity: 0.04;
     background-position: 100% 0;
   }
 
@@ -125,8 +121,8 @@
 
 @keyframes dive-activation-glint {
   0% {
-    padding: 0;
-    opacity: 0;
+    padding: var(--border-width);
+    opacity: 0.3;
     background-position: 100% 0;
   }
 
@@ -155,12 +151,8 @@
     animation: none;
   }
 
-  :root:not([data-no-glint])
-    .glint-rainbow[toggled]:not([disabled])
-    .icon-button__icon:not(.icon-button__icon--active),
   :root:not([data-no-glint]) .glint-rainbow[toggled]:not([disabled]) .sidebar__icon,
-  :root:not([data-no-glint]) .glint-rainbow[toggled]:not([disabled]) .sidebar__label::after,
-  :root:not([data-no-glint]) .glint-rainbow-glow[toggled] {
+  :root:not([data-no-glint]) .glint-rainbow[toggled]:not([disabled]) .sidebar__label::after {
     background-image: none;
     animation: none;
   }

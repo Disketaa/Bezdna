@@ -10,6 +10,7 @@ import { attachMarquee } from "../core/marquee";
 import "./author-avatar";
 import type { AuthorAvatar } from "./author-avatar";
 import "./icon-button";
+import "../styles/glint.css";
 import "./now-playing.css";
 
 const template = document.createElement("template");
@@ -19,7 +20,7 @@ template.innerHTML = `
     <div class="now-playing__meta">
       <span class="now-playing__marquee"><span class="now-playing__title"></span></span>
       <div class="now-playing__artist-row">
-        <span class="now-playing__marquee"><span class="now-playing__artist"></span></span>
+        <span class="now-playing__marquee"><span class="now-playing__artist glint-text"></span></span>
         <author-avatar class="now-playing__avatar" hidden></author-avatar>
       </div>
     </div>
@@ -178,7 +179,10 @@ export class NowPlaying extends Component {
   private apply(): void {
     const artist = this.getAttribute("artist") ?? "";
     renderTrackTitle(this.titleEl, this.getAttribute("track-title") ?? "", artist);
-    if (this.artistEl) this.artistEl.textContent = artist;
+    if (this.artistEl) {
+      this.artistEl.textContent = artist;
+      this.artistEl.dataset.text = artist;
+    }
     this.marquees.forEach((marquee) => marquee.update());
     const src = this.getAttribute("cover");
     const hasTrack = Boolean(src || this.getAttribute("track-title") || artist);

@@ -183,6 +183,10 @@ now-playing:is([dislike-mode], [disliked]) .now-playing__like[toggled] .icon-but
   color: var(--color-secondary);
 }
 
+now-playing:not([liked]) .now-playing__artist::after {
+  display: none;
+}
+
 .now-playing__like {
   margin-left: auto;
   flex: none;

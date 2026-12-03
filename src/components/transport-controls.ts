@@ -4,15 +4,12 @@ import nextUrl from "../assets/icons/skip_next.svg?url";
 import prevUrl from "../assets/icons/skip_previous.svg?url";
 import shuffleUrl from "../assets/icons/shuffle.svg?url";
 import repeatUrl from "../assets/icons/repeat.svg?url";
-import signalUrl from "../assets/icons/signal.svg?url";
 import { Component } from "../core/component";
 import { t } from "../core/i18n";
 import type { AudioPeaks } from "../core/ipc";
-import { applyAmbientGlow, DEFAULT_GLOW_ENVELOPE, GlowEnvelopeLoop } from "../core/peaks-envelope";
+import { DEFAULT_GLOW_ENVELOPE, GlowEnvelopeLoop } from "../core/peaks-envelope";
 import type { PauseSpectrum } from "./pause-spectrum";
 import { animatePress } from "../core/press";
-import "../styles/ambient-glow.css";
-import "../styles/glint.css";
 import "./icon-button";
 import "./pause-spectrum";
 import "./transport-controls.css";
@@ -23,15 +20,10 @@ template.innerHTML = `
     <icon-button class="transport-shuffle" ghost shortcut="R" label="${t("shuffleQueue")}"></icon-button>
     <icon-button class="transport-prev" ghost shortcut="←" label="${t("previous")}"></icon-button>
     <div class="transport-toggle-wrap">
-      <span class="transport-toggle__glow ambient-glow" aria-hidden="true"></span>
       <icon-button class="transport-toggle" shortcut="Space | K"></icon-button>
     </div>
     <icon-button class="transport-next" ghost shortcut="→" label="${t("next")}"></icon-button>
     <icon-button class="transport-repeat" ghost label="${t("repeat")}" label-active="${t("disableRepeat")}"></icon-button>
-    <div class="transport-dive-wrap">
-      <span class="transport-dive__glow ambient-glow" aria-hidden="true"></span>
-      <icon-button class="transport-dive glint-rainbow" ghost shortcut="T" label="${t("enableDive")}" label-active="${t("disableDive")}"></icon-button>
-    </div>
   </div>
 `;
 
@@ -40,29 +32,20 @@ export class TransportControls extends Component {
 
   private toggle: HTMLElement | null = null;
   private spectrum: PauseSpectrum | null = null;
-  private glowEl: HTMLElement | null = null;
-  private diveGlowEl: HTMLElement | null = null;
-  private diveEnabled = false;
   private prev: HTMLElement | null = null;
   private next: HTMLElement | null = null;
   private shuffle: HTMLElement | null = null;
   private repeat: HTMLElement | null = null;
   private playing = false;
   private spectrumEnabled = true;
-  private glowLoop = new GlowEnvelopeLoop(
-    (glow, reduced) => {
-      applyAmbientGlow(this.glowEl, glow, this.playing, reduced);
-      applyAmbientGlow(this.diveGlowEl, glow, this.diveEnabled, reduced);
-    },
-    DEFAULT_GLOW_ENVELOPE,
-  );
+  private glowLoop = new GlowEnvelopeLoop((glow, reduced) => {
+    this.toggle?.style.setProperty("--pause-glow", (reduced ? 0.25 : 0.2 + glow * 0.8).toFixed(3));
+  }, DEFAULT_GLOW_ENVELOPE);
 
   protected override render(): void {
     const fragment = template.content.cloneNode(true) as DocumentFragment;
     this.appendChild(fragment);
     this.toggle = this.querySelector<HTMLElement>(".transport-toggle");
-    this.glowEl = this.querySelector<HTMLElement>(".transport-toggle__glow");
-    this.diveGlowEl = this.querySelector<HTMLElement>(".transport-dive__glow");
     this.prev = this.querySelector<HTMLElement>(".transport-prev");
     this.next = this.querySelector<HTMLElement>(".transport-next");
     this.shuffle = this.querySelector<HTMLElement>(".transport-shuffle");
@@ -71,8 +54,6 @@ export class TransportControls extends Component {
     this.next?.setAttribute("icon", nextUrl);
     this.shuffle?.setAttribute("icon", shuffleUrl);
     this.repeat?.setAttribute("icon", repeatUrl);
-    const dive = this.querySelector<HTMLElement>(".transport-dive");
-    dive?.setAttribute("icon", signalUrl);
     this.playing = this.isPlayingAttribute();
     this.toggle?.addEventListener("click", () => this.togglePlayback());
     this.prev?.addEventListener("click", () => { if (!this.prev?.hasAttribute("disabled")) this.dispatch("transport-prev"); });
@@ -82,19 +63,16 @@ export class TransportControls extends Component {
       this.dispatch("transport-shuffle");
     });
     this.repeat?.addEventListener("click", () => this.toggleFlag(this.repeat, "transport-repeat"));
-    dive?.addEventListener("click", () => {
-      if (!dive.hasAttribute("disabled")) this.dispatch("transport-dive");
-    });
     this.sync();
-  }
-
-  disconnectedCallback(): void {
-    this.glowLoop.stop();
   }
 
   protected attributeChangedCallback(): void {
     this.playing = this.isPlayingAttribute();
     this.sync();
+  }
+
+  disconnectedCallback(): void {
+    this.glowLoop.stop();
   }
 
   setPeaks(peaks: AudioPeaks): void {
@@ -160,12 +138,6 @@ export class TransportControls extends Component {
 
   setFlashEnabled(enabled: boolean): void {
     this.glowLoop.setEnabled(enabled);
-  }
-
-  setDiveEnabled(enabled: boolean): void {
-    this.diveEnabled = enabled;
-    this.diveGlowEl?.toggleAttribute("toggled", enabled);
-    this.glowLoop.emit();
   }
 
   setNavigationAvailable(previous: boolean, next: boolean): void {

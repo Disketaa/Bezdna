@@ -333,8 +333,11 @@ impl DiveController {
                 (p.config, state, p.seed)
             }
             None => (
-                DiveConfig::default(),
-                DiveState::Disabled,
+                DiveConfig {
+                    use_infinite_dive: true,
+                    ..DiveConfig::default()
+                },
+                DiveState::Initializing,
                 DiveSeedContext::default(),
             ),
         };

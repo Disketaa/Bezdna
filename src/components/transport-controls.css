@@ -8,42 +8,45 @@ transport-controls {
   gap: var(--space-4);
 }
 
-.transport-toggle-wrap,
-.transport-dive-wrap {
+.transport-toggle-wrap {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
-.transport-toggle-wrap > .transport-toggle,
-.transport-dive-wrap > .transport-dive {
+.transport-toggle-wrap > .transport-toggle {
   position: relative;
   z-index: 1;
+}
+
+.transport-toggle {
+  --icon-size: calc(var(--transport-size) * 0.65);
 }
 
 .transport-toggle[toggled]:not([data-static-pause]) .icon-button__icon {
   display: none;
 }
 
+.transport-toggle .icon-button,
+.transport-toggle .icon-button:hover,
+.transport-toggle.is-hover .icon-button,
+.transport-toggle[toggled] .icon-button,
+.transport-toggle[toggled] .icon-button:hover {
+  background: transparent;
+}
+
+.transport-toggle[toggled] .icon-button__icon {
+  background: var(--color-interaction);
+}
+
 .transport-toggle .pause-spectrum {
-  color: var(--color-canvas);
+  color: var(--color-interaction);
 }
 
-.transport-toggle__glow,
-.transport-dive__glow {
-  --glow-inset: 0;
-  --glow-radius: 50%;
-  --glow-blur: var(--space-4);
-  --glow-fallback: var(--color-interaction);
-
-  transition: opacity var(--motion-base) var(--ease-standard);
-}
-
-.transport-dive__glow {
-  --glow-blur: var(--space-2);
-
-  filter: blur(calc(var(--glow-blur) * var(--blur-factor))) saturate(1.2) opacity(0.35);
+.transport-toggle[toggled] .icon-button,
+.transport-toggle[toggled] .icon-button:hover {
+  filter: drop-shadow(0 0 calc(var(--space-2) * var(--blur-factor)) color-mix(in srgb, var(--color-interaction) calc(var(--pause-glow, 0.25) * 100%), transparent));
 }
 
 transport-controls icon-button[disabled] .icon-button,

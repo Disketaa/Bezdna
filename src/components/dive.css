@@ -170,6 +170,17 @@ dive-block:has(.dive__queue--expanded:not([hidden]))::after {
     transform var(--motion-base) var(--ease-standard);
 }
 
+.dive__queue-summary-text,
+.dive__queue-summary-icon,
+.dive__queue-hide,
+.dive__queue-clear {
+  filter: var(--readability-shadow);
+}
+
+.dive__queue-summary--notifying .dive__queue-summary-icon {
+  filter: drop-shadow(0 0 var(--space-1) var(--color-interaction));
+}
+
 .dive__queue-notification,
 .dive__queue-summary--notifying .dive__queue-summary-text {
   opacity: 0;

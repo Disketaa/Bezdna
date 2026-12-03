@@ -401,7 +401,14 @@ if (app) {
       iconEl.setAttribute("aria-hidden", "true");
       iconEl.style.maskImage = `url("${tab.icon}")`;
       iconEl.style.webkitMaskImage = `url("${tab.icon}")`;
-      button.appendChild(iconEl);
+      if (tab.id === "dive") {
+        const iconWrap = document.createElement("span");
+        iconWrap.className = "sidebar__icon-glow";
+        iconWrap.appendChild(iconEl);
+        button.appendChild(iconWrap);
+      } else {
+        button.appendChild(iconEl);
+      }
     }
     if (tab.id === "dive") {
       const labelEl = document.createElement("span");
@@ -457,8 +464,6 @@ if (app) {
   const titlebar = document.createElement("window-titlebar");
   layout.append(sidebar, main);
   app.replaceChildren(gradientCanvas, titlebar, layout, searchView, settingsSearch, dock);
-  const diveControl = transport.querySelector<HTMLElement>(".transport-dive-wrap");
-  if (diveControl) dockAudioControls.insertBefore(diveControl, volume);
   let currentPalette: CoverPalette | null = null;
   let adaptiveColorEnabled = true;
   const applyAppearance = (settings: AppearanceSettings): void => {
@@ -2186,9 +2191,6 @@ if (app) {
     ) {
       event.preventDefault();
       transport.querySelector<HTMLElement>(".transport-shuffle")?.click();
-    } else if (!event.repeat && !event.shiftKey && is("KeyT")) {
-      event.preventDefault();
-      dock.querySelector<HTMLElement>(".transport-dive")?.click();
     } else if (!event.repeat && is("Backquote")) {
       event.preventDefault();
       toggleTab("settings");
@@ -2254,6 +2256,17 @@ if (app) {
     })();
   }, 2500);
   window.addEventListener("keydown", (event) => {
+    if (
+      event.key === "Escape" &&
+      !event.defaultPrevented &&
+      !event.repeat &&
+      activeTab === "settings" &&
+      !document.querySelector("modal-dialog[open]")
+    ) {
+      event.preventDefault();
+      setTab("dive");
+      return;
+    }
     if (
       event.key === "Escape" &&
       !event.defaultPrevented &&
@@ -2350,7 +2363,6 @@ if (app) {
     saveSession();
   });
 
-  const diveButton = dock.querySelector<HTMLElement>(".transport-dive");
   const triggerDiveActivationGlint = (): void => {
     if (
       document.documentElement.hasAttribute("data-no-glint") ||
@@ -2368,13 +2380,11 @@ if (app) {
   const applyDiveState = (state: { state: string }): void => {
     diveEnabled = state.state !== "disabled";
     if (!diveEnabled) dive.setDiveLoading(false);
-    diveButton?.toggleAttribute("toggled", diveEnabled);
     tabButtons.get("dive")?.toggleAttribute("toggled", diveEnabled);
-    transport.setDiveEnabled(diveEnabled);
+    settingsView.setDiveState(diveEnabled);
     renderDiveQueue(queueIndex);
   };
   let diveTogglePending = false;
-  diveButton?.setAttribute("disabled", "");
   void queueReady
     .then(() => player.diveGetState())
     .then(async (state) => {
@@ -2384,23 +2394,17 @@ if (app) {
         prepareDiveTrack(false, true);
       } else if (diveEnabled) prepareDiveTrack();
     })
-    .catch(() => {})
-    .finally(() => {
-      diveButton?.removeAttribute("disabled");
-    });
-  transport.addEventListener("transport-dive", () => {
+    .catch(() => {});
+  settingsView.addEventListener("dive-changed", (event) => {
     if (diveTogglePending) return;
     diveTogglePending = true;
     const wasEnabled = diveEnabled;
-    const nextEnabled = !wasEnabled;
-    diveButton?.toggleAttribute("toggled", nextEnabled);
+    const nextEnabled = (event as CustomEvent<{ enabled: boolean }>).detail.enabled;
     tabButtons.get("dive")?.toggleAttribute("toggled", nextEnabled);
-    transport.setDiveEnabled(nextEnabled);
+    if (!wasEnabled && nextEnabled) triggerDiveActivationGlint();
     diveRequest += 1;
     diveEmptyResult.clear();
-    const request = diveEnabled
-      ? player.diveDisable()
-      : player.diveEnable(currentTrack);
+    const request = nextEnabled ? player.diveEnable(currentTrack) : player.diveDisable();
     void request
       .then((state) => {
         applyDiveState(state);
@@ -2409,7 +2413,6 @@ if (app) {
           dive.showQueueNotification(t(diveEnabled ? "diveOn" : "diveOff"), diveEnabled ? "dive_on" : "dive_off");
           if (diveEnabled && (!currentTrack || lastStatus === "ended")) prepareDiveTrack();
           else if (diveEnabled) prepareDiveTrack(false, true);
-          if (!wasEnabled && diveEnabled) triggerDiveActivationGlint();
         }
       })
       .catch(async () => {
@@ -2417,14 +2420,13 @@ if (app) {
         try {
           applyDiveState(await player.diveGetState());
         } catch {
-          diveButton?.toggleAttribute("toggled", wasEnabled);
           tabButtons.get("dive")?.toggleAttribute("toggled", wasEnabled);
-          transport.setDiveEnabled(wasEnabled);
+          settingsView.setDiveState(wasEnabled);
         }
       })
       .finally(() => {
         diveTogglePending = false;
-        diveButton?.removeAttribute("disabled");
+        settingsView.setDiveState(diveEnabled);
       });
   });
 
