@@ -77,6 +77,7 @@ import {
   onPlayerPeaks,
   onPlayerState,
   onRadioUpdated,
+  onPlaybackQueueUpdated,
   player,
   windowControls,
   type FeedbackType,
@@ -793,7 +794,9 @@ if (app) {
     const candidateIndex = repeat ? queueIndex : nextIndex(false);
     const candidate = queue[candidateIndex];
     if (!candidate) return;
-    const target = `${entryIdAt(candidateIndex) ?? candidateIndex}:${candidate.id}`;
+    const candidateEntryId = entryIdAt(candidateIndex);
+    if (!candidateEntryId) return;
+    const target = `${candidateEntryId}:${candidate.id}`;
     if (prefetchedForIndex === queueIndex && prefetchedTarget === target) return;
     if (candidate.playable === false) {
       if (isRadioQueue) {
@@ -808,7 +811,7 @@ if (app) {
     prefetchedTarget = target;
     void fetchCoverBytes(candidate).catch(() => {});
     const requestedIndex = queueIndex;
-    void player.prefetchTrack(candidate.id).then((status) => {
+    void player.prefetchTrack(candidate.id, candidateEntryId).then((status) => {
       if (prefetchedTarget !== target || prefetchedForIndex !== requestedIndex) return;
       if (status === "deferred" || status === "superseded") {
         prefetchedForIndex = -1;
@@ -818,7 +821,8 @@ if (app) {
         }
       }
     }).catch((error) => {
-      if (prefetchedTarget === target) prefetchedForIndex = -1;
+      if (prefetchedTarget !== target || prefetchedForIndex !== requestedIndex) return;
+      prefetchedForIndex = -1;
       if (isRadioQueue) {
         console.warn("prefetch failed, skipping unavailable radio track", candidate.id, error);
         void player
@@ -1215,6 +1219,7 @@ if (app) {
         revision: confirmed.revision,
       });
       {
+        if (confirmed.revision < playbackState.revision && !playbackState.entries.some((entry) => entry.id === diveEntryId)) return;
         managedDivePreload = diveEntryId;
         dive.markDiveTrack(track, diveEntryId);
         applyConfirmedState(confirmed);
@@ -2487,6 +2492,17 @@ if (app) {
     .catch(() => {});
 
   const unlistenReveal = initRevealOutline();
+  const unlistenPlaybackQueue = onPlaybackQueueUpdated((state) => {
+    if (state.revision <= playbackState.revision) return;
+    prefetchedForIndex = -1;
+    prefetchedTarget = "";
+    if (managedDivePreload && !state.entries.some((entry) => entry.id === managedDivePreload)) {
+      managedDivePreload = null;
+    }
+    applyConfirmedState(state);
+    syncDiveQueue();
+    prefetchNext();
+  });
   const unlistenRadio = onRadioUpdated((snap) => {
     applyRadioSnapshot(snap, false);
   });
@@ -2646,6 +2662,7 @@ if (app) {
     window.removeEventListener("beforeunload", onBeforeUnload);
     window.removeEventListener("keydown", onKeyDown, true);
     unlistenReveal();
+    unlistenPlaybackQueue();
     unlistenVisibility();
     unlistenRadio();
     unlistenPeaks();

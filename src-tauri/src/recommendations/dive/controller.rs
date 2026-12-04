@@ -364,6 +364,14 @@ pub struct DiveController {
     append_gate: Arc<tokio::sync::Mutex<()>>,
     language_gate: Arc<tokio::sync::Semaphore>,
     language_lookup: Arc<dyn LanguageLookup>,
+    playback_sync: Arc<std::sync::RwLock<Option<PlaybackSync>>>,
+}
+
+#[derive(Clone)]
+struct PlaybackSync {
+    queue: crate::queue::PlaybackQueue,
+    prefetch: Arc<crate::audio::PrefetchSlot>,
+    notify: Arc<dyn Fn(crate::queue::PlaybackState) + Send + Sync>,
 }
 
 fn language_track_key(track_id: &str) -> Option<String> {
@@ -538,6 +546,47 @@ impl DiveController {
             append_gate: Arc::new(tokio::sync::Mutex::new(())),
             language_gate: Arc::new(tokio::sync::Semaphore::new(1)),
             language_lookup: Arc::new(LrclibClient::new()),
+            playback_sync: Arc::new(std::sync::RwLock::new(None)),
+        }
+    }
+
+    pub fn set_playback_sync(&self, queue: crate::queue::PlaybackQueue, prefetch: Arc<crate::audio::PrefetchSlot>, notify: Arc<dyn Fn(crate::queue::PlaybackState) + Send + Sync>) {
+        if let Ok(mut sync) = self.playback_sync.write() {
+            *sync = Some(PlaybackSync { queue, prefetch, notify });
+        }
+    }
+
+    fn revalidate_playback_language(&self, revision: u64) {
+        use crate::recommendations::dive::LanguageAffinityPreset;
+        let Some(sync) = self.playback_sync.read().ok().and_then(|sync| sync.clone()) else { return };
+        let result = sync.queue.revalidate_future_dive(|state, commit| {
+            let Ok(g) = self.inner.lock() else { return Ok(()) };
+            if g.anchor_revision != revision || g.config.language_affinity_preset != LanguageAffinityPreset::SourceLanguage || matches!(g.state, DiveState::Disabled) {
+                return Ok(());
+            }
+            let now = crate::db::now_epoch();
+            let hint = |key: &str| g.language_cache.get(key)
+                .filter(|(_, at)| now.saturating_sub(*at) < LANGUAGE_CACHE_TTL_SECS)
+                .map(|(hint, _)| hint);
+            let anchor = g.seed.track.as_ref().and_then(|track| language_track_key(&track.provider_track_id)).and_then(|key| hint(&key));
+            let start = state.current_index.map_or(0, |index| index + 1);
+            let stale: Vec<String> = state.entries.iter().skip(start)
+                .filter(|entry| entry.origin == crate::queue::QueueOrigin::Dive)
+                .filter(|entry| {
+                    let candidate = language_track_key(&entry.track.id).and_then(|key| hint(&key));
+                    !language_eligible(anchor, candidate)
+                })
+                .map(|entry| entry.id.clone()).collect();
+            if !stale.is_empty() {
+                commit(&stale)?;
+                sync.prefetch.clear();
+            }
+            Ok(())
+        });
+        match result {
+            Ok(Some(state)) => (sync.notify)(state),
+            Ok(None) => {},
+            Err(error) => tracing::error!(?error, "failed to revalidate playback queue language"),
         }
     }
 
@@ -1909,6 +1958,11 @@ impl DiveController {
                     controller.rebuild_future_after_anchor_language(revision);
                 } else if candidate_resolved {
                     controller.revalidate_future_after_candidate_language(revision);
+                }
+                if anchor_resolved || candidate_resolved {
+                    controller.revalidate_playback_language(revision);
+                }
+                if candidate_resolved {
                     if controller.get_config().language_affinity_preset
                         == LanguageAffinityPreset::SourceLanguage
                     {
@@ -2009,7 +2063,6 @@ impl DiveController {
             })
             .collect();
         let mut removed = 0usize;
-        let mut prefetch_invalidated = false;
         let stale: Vec<String> = candidate_hints
             .iter()
             .filter_map(|(entry_id, hint)| {
@@ -2024,10 +2077,6 @@ impl DiveController {
             removed = stale.len();
             g.queue
                 .remove_future_dive_items_where(|entry| stale.contains(&entry.entry_id));
-            // Invalidate prefetch if a removed entry was the next playable dive track.
-            // The radio queue and audio prefetch slot observe the queue revision
-            // and will skip stale entries on the next play cycle.
-            prefetch_invalidated = true;
         }
         self.refresh_buffer_locked(&mut g, &snapshot, now);
         tracing::info!(
@@ -2036,10 +2085,8 @@ impl DiveController {
             before = g.queue.future_dive_count() + removed,
             removed,
             after = g.queue.future_dive_count(),
-            prefetch_invalidated,
-            "[LANGUAGE_QUEUE] removed={} prefetch_invalidated={}",
-            removed,
-            prefetch_invalidated
+            "[LANGUAGE_QUEUE] removed={}",
+            removed
         );
     }
 
@@ -3922,6 +3969,56 @@ mod tests {
             .items
             .iter()
             .any(|item| item.track.provider_track_id("yandex") == Some("ym:103")));
+    }
+
+    #[test]
+    fn language_revalidation_removes_authoritative_future_and_invalidates_prefetch() {
+        use crate::queue::{PlaybackEntry, PlaybackQueue, PlaybackQueueError, PlaybackReplacement, QueueOrigin};
+        use crate::recommendations::dive::LanguageAffinityPreset;
+        let dive = controller();
+        dive.set_seed_context(DiveSeedContext::from_track(Some(&track("ym:100", "Anchor", "Anchor", &[]))));
+        let now = crate::db::now_epoch();
+        {
+            let mut g = dive.inner.lock().unwrap();
+            g.state = DiveState::Active;
+            g.config.language_affinity_preset = LanguageAffinityPreset::SourceLanguage;
+            g.language_cache.insert("ym:100".into(), (LanguageHint::known("rus", 0.9), now));
+            g.language_cache.insert("ym:101".into(), (LanguageHint::known("eng", 0.9), now));
+        }
+        let queue = PlaybackQueue::new();
+        let entry = |id: &str, track_id: &str, origin| PlaybackEntry {
+            id: id.into(), origin, track: track(track_id, "Artist", id, &[]),
+        };
+        let initial = queue.replace(0, PlaybackReplacement {
+            entries: vec![entry("current", "ym:100", QueueOrigin::Manual), entry("removed", "ym:101", QueueOrigin::Dive), entry("manual", "ym:101", QueueOrigin::Manual)],
+            current_index: Some(0), exclusions: vec![],
+        }).unwrap();
+        let prefetch = crate::audio::PrefetchSlot::new();
+        let old_generation = prefetch.begin();
+        assert!(prefetch.set_if_current(old_generation, crate::audio::PrefetchEntry {
+            track_id: "ym:101".into(), url: "https://example.test".into(), is_hls: false,
+            hls: None, progressive: Some(vec![1]), valid_until: None,
+        }));
+        let notifications = Arc::new(Mutex::new(Vec::new()));
+        let captured = notifications.clone();
+        dive.set_playback_sync(queue.clone(), prefetch.clone(), Arc::new(move |state| captured.lock().unwrap().push(state)));
+        let revision = dive.anchor_revision();
+        dive.revalidate_playback_language(revision.wrapping_add(1));
+        assert_eq!(queue.state(), initial);
+        dive.revalidate_playback_language(revision);
+        let result = queue.state();
+        assert_eq!(result.revision, initial.revision + 1);
+        assert_eq!(result.entries[result.current_index.unwrap() + 1].id, "manual");
+        assert!(result.entries.iter().all(|entry| entry.id != "removed"));
+        assert_eq!(notifications.lock().unwrap().as_slice(), &[result.clone()]);
+        assert!(!prefetch.set_if_current(old_generation, crate::audio::PrefetchEntry {
+            track_id: "ym:101".into(), url: "https://example.test".into(), is_hls: false,
+            hls: None, progressive: Some(vec![1]), valid_until: None,
+        }));
+        assert!(prefetch.take_if_matches("ym:101").is_none());
+        assert!(matches!(queue.replace(initial.revision, PlaybackReplacement {
+            entries: initial.entries, current_index: Some(1), exclusions: vec![],
+        }), Err(PlaybackQueueError::RevisionConflict { .. })));
     }
 
     #[test]

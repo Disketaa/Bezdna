@@ -267,6 +267,7 @@ pub async fn play_track(
 pub async fn prefetch_track(
     state: State<'_, AppState>,
     track_id: String,
+    entry_id: String,
 ) -> Result<&'static str, AppError> {
     let valid_until = track_id
         .starts_with("ym:")
@@ -274,10 +275,16 @@ pub async fn prefetch_track(
     if state.engine.startup_active.load(Ordering::Acquire) {
         return Ok("deferred");
     }
-    if state.prefetch.current_track_id().as_deref() == Some(track_id.as_str()) {
-        return Ok("ready");
-    }
-    let generation = state.prefetch.begin();
+    let valid_entry = |queue: &crate::queue::PlaybackState| {
+        queue.entries.iter().enumerate().any(|(index, entry)| {
+            index >= queue.current_index.unwrap_or(0) && entry.id == entry_id && entry.track.id == track_id
+        })
+    };
+    let generation = state.playback_queue.with_state(|queue| {
+        if !valid_entry(queue) { return None; }
+        Some(state.prefetch.begin())
+    });
+    let Some(generation) = generation else { return Ok("superseded") };
 
     let info = state.source.resolve(&track_id).await?;
     if state.engine.startup_active.load(Ordering::Acquire) {
@@ -346,17 +353,20 @@ pub async fn prefetch_track(
                 analyze_prefetched_hls(&db, &tid, &url, &hls_ref);
             });
         }
-        let stored = state.prefetch.set_if_current(
-            generation,
-            PrefetchEntry {
-                track_id,
+        let stored = state.playback_queue.with_state(|queue| {
+            if !valid_entry(queue) {
+                if let Some(session) = hls.as_ref() { session.cancel(); }
+                return false;
+            }
+            state.prefetch.set_if_current(generation, PrefetchEntry {
+                track_id: track_id.clone(),
                 url: info.url,
                 is_hls,
                 hls,
                 progressive,
                 valid_until,
-            },
-        );
+            })
+        });
         return Ok(if stored { "ready" } else { "superseded" });
     }
     if let Some(session) = hls {

@@ -157,6 +157,38 @@ impl PlaybackQueue {
         self.inner.lock().expect("playback queue lock").clone()
     }
 
+    pub fn with_state<T>(&self, f: impl FnOnce(&PlaybackState) -> T) -> T {
+        f(&self.inner.lock().expect("playback queue lock"))
+    }
+
+    /// Revalidate and commit while holding the same lock used by queue selection.
+    pub fn revalidate_future_dive<F>(&self, check: F) -> Result<Option<PlaybackState>, PlaybackQueueError>
+    where
+        F: FnOnce(&PlaybackState, &mut dyn FnMut(&[String]) -> Result<(), PlaybackQueueError>) -> Result<(), PlaybackQueueError>,
+    {
+        let mut state = self.inner.lock().expect("playback queue lock");
+        let snapshot = state.clone();
+        let mut committed = None;
+        check(&snapshot, &mut |ids| {
+            let start = snapshot.current_index.map_or(0, |index| index + 1);
+            let entries: Vec<_> = snapshot.entries.iter().enumerate()
+                .filter(|(index, entry)| !(*index >= start && entry.origin == QueueOrigin::Dive && ids.contains(&entry.id)))
+                .map(|(_, entry)| entry.clone()).collect();
+            if entries.len() == snapshot.entries.len() { return Ok(()); }
+            let mut next = snapshot.clone();
+            next.revision = next.revision.checked_add(1).ok_or(PlaybackQueueError::RevisionExhausted)?;
+            next.entries = entries;
+            if let Some(db) = &self.db {
+                let json = serde_json::to_string(&next).map_err(|_| PlaybackQueueError::PersistenceFailed)?;
+                db.set_setting(PLAYBACK_QUEUE_SETTING_KEY, &json).map_err(|_| PlaybackQueueError::PersistenceFailed)?;
+            }
+            *state = next.clone();
+            committed = Some(next);
+            Ok(())
+        })?;
+        Ok(committed)
+    }
+
     pub fn validate_dive_current(
         &self,
         current_id: Option<&str>,

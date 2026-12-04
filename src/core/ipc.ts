@@ -180,6 +180,7 @@ export interface IpcEventMap {
   "player:state": PlayerState;
   "player:peaks": AudioPeaks;
   "radio:updated": RadioQueueSnapshot;
+  "playback:queue": PlaybackState;
   "updater:progress": UpdateProgress;
 }
 
@@ -292,8 +293,8 @@ export const player = {
   fetchImage: (url: string) => invoke<ArrayBuffer>("fetch_image", { url }),
   playTrack: (trackId: string, durationMs: number, crossfadeMs?: number, playSeq?: number) =>
     invoke<void>("play_track", { trackId, durationMs, crossfadeMs, playSeq }),
-  prefetchTrack: (trackId: string) =>
-    invoke<"ready" | "deferred" | "unsupported" | "superseded">("prefetch_track", { trackId }),
+  prefetchTrack: (trackId: string, entryId: string) =>
+    invoke<"ready" | "deferred" | "unsupported" | "superseded">("prefetch_track", { trackId, entryId }),
   pause: () => invoke<void>("player_pause"),
   resume: () => invoke<void>("player_resume"),
   seek: (positionMs: number) => invoke<void>("player_seek", { positionMs }),
@@ -443,6 +444,10 @@ export function onPlayerPeaks(handler: (peaks: AudioPeaks) => void): () => void 
 
 export function onRadioUpdated(handler: (snapshot: RadioQueueSnapshot) => void): () => void {
   return listen("radio:updated", handler);
+}
+
+export function onPlaybackQueueUpdated(handler: (state: PlaybackState) => void): () => void {
+  return listen("playback:queue", handler);
 }
 
 export interface UpdateInfo {

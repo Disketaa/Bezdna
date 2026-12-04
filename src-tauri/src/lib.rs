@@ -152,6 +152,13 @@ pub fn run() {
                 config.clone(),
                 Arc::clone(&source),
             );
+            let playback_queue = queue::PlaybackQueue::with_db(db.clone());
+            let queue_handle = app.handle().clone();
+            recommendations.dive().set_playback_sync(
+                playback_queue.clone(),
+                prefetch.clone(),
+                Arc::new(move |state| { let _ = queue_handle.emit("playback:queue", state); }),
+            );
             let detailed_trace_enabled = matches!(
                 config
                     .general
@@ -202,7 +209,7 @@ pub fn run() {
                 db: db.clone(),
                 prefetch,
                 recommendations,
-                playback_queue: queue::PlaybackQueue::with_db(db),
+                playback_queue,
                 search_sources: [yandex, soundcloud],
                 search_tasks: std::sync::Mutex::new(Vec::new()),
                 search_config: config.search.clone(),

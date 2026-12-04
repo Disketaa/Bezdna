@@ -200,6 +200,25 @@ test("returning to a previous occurrence preserves future dive tracks", async ()
   assert.equal(result.entries[result.current_index].id, "selected");
 });
 
+test("an automatic selection cannot resurrect a Dive occurrence removed during revalidation", async () => {
+  const store = backend([entry("current"), { ...entry("dive"), origin: "dive" }, entry("manual")]);
+  store.change((state) => ({ ...state, current_index: 0 }));
+  const replace = store.replace;
+  let first = true;
+  store.replace = async (...args) => {
+    if (first) {
+      first = false;
+      store.change((state) => ({ ...state, entries: state.entries.filter((item) => item.id !== "dive") }));
+    }
+    return replace(...args);
+  };
+  const executor = new PlaybackQueueExecutor(store);
+  await assert.rejects(executor.execute(selectEntry("dive")), QueueIntentUnavailable);
+  const state = await executor.read();
+  assert.equal(state.entries[state.current_index].id, "current");
+  assert.equal(state.entries[state.current_index + 1].id, "manual");
+});
+
 test("navigation preserves all occurrences and exclusions across rapid selections", async () => {
   const entries = [entry("a", "same"), entry("b", "same"), entry("c"), entry("d")];
   entries[2].origin = "dive";
