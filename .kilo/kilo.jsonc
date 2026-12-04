@@ -1,4 +1,10 @@
 {
   "$schema": "https://app.kilo.ai/config.json",
-  "snapshot": false
+  "snapshot": false,
+  "agent": {
+    "explore": {
+      "model": "openai/gpt-5.6-luna",
+      "variant": "low"
+    }
+  }
 }

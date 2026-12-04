@@ -52,6 +52,16 @@ impl ProviderCapabilities {
     }
 }
 
+/// A provider may opt into paginated artist catalog retrieval.
+#[derive(Debug)]
+pub enum CatalogPage<T> {
+    Unsupported,
+    Page {
+        items: T,
+        next_cursor: Option<String>,
+    },
+}
+
 /// Search and metadata lookup in a music catalog.
 #[async_trait]
 pub trait CatalogProvider: Send + Sync {
@@ -78,6 +88,20 @@ pub trait CatalogProvider: Send + Sync {
         &self,
         external_artist_id: &str,
     ) -> Result<Vec<TrackIdentity>, RecommendationError>;
+
+    /// Fetch at most `limit` discography tracks. `None` starts a traversal;
+    /// subsequent cursors are opaque and valid only for the same provider and artist.
+    /// Ordering and cursor stability across catalog mutations are provider-defined.
+    /// A missing next cursor means exhaustion, even when the page is full or empty.
+    /// `limit` must be positive. Provider failures are returned as errors.
+    async fn get_artist_discography_page(
+        &self,
+        _external_artist_id: &str,
+        _cursor: Option<&str>,
+        _limit: usize,
+    ) -> Result<CatalogPage<Vec<TrackIdentity>>, RecommendationError> {
+        Ok(CatalogPage::Unsupported)
+    }
 
     async fn get_similar_artists(
         &self,

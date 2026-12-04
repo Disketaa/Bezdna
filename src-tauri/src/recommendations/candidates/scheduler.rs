@@ -3,10 +3,10 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use tokio::sync::{Notify, Semaphore};
+use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard, Semaphore};
 
 use crate::recommendations::candidates::cache::CandidatePoolCache;
 use crate::recommendations::candidates::diagnostics::SourceContribution;
@@ -42,37 +42,81 @@ impl Default for SchedulerConfig {
 /// of issuing duplicate provider calls.
 #[derive(Default)]
 pub struct SingleFlight {
-    in_flight: Mutex<HashMap<String, Arc<Notify>>>,
+    in_flight: Mutex<HashMap<String, Weak<AsyncMutex<()>>>>,
 }
 
 impl SingleFlight {
-    pub async fn enter(&self, key: &str) -> Option<Arc<Notify>> {
-        let notify_existing = {
-            let mut guard = self.in_flight.lock().ok()?;
-            if let Some(n) = guard.get(key) {
-                Some(Arc::clone(n))
-            } else {
-                guard.insert(key.to_string(), Arc::new(Notify::new()));
-                None
+    async fn enter(&self, key: &str) -> OwnedMutexGuard<()> {
+        let lock = {
+            let mut guard = self.in_flight.lock().unwrap_or_else(|e| e.into_inner());
+            guard.retain(|_, lock| lock.strong_count() > 0);
+            match guard.get(key).and_then(Weak::upgrade) {
+                Some(lock) => lock,
+                None => {
+                    let lock = Arc::new(AsyncMutex::new(()));
+                    guard.insert(key.to_string(), Arc::downgrade(&lock));
+                    lock
+                }
             }
         };
-        if let Some(n) = notify_existing {
-            n.notified().await;
-            None
-        } else {
-            self.in_flight.lock().ok().and_then(|g| g.get(key).cloned())
-        }
-    }
-
-    pub fn leave(&self, key: &str) {
-        if let Ok(mut guard) = self.in_flight.lock() {
-            if let Some(n) = guard.remove(key) {
-                n.notify_waiters();
-            }
-        }
+        lock.lock_owned().await
     }
 }
 
+fn eligible(candidate: &PooledCandidate, blocked_keys: &HashSet<String>) -> bool {
+    candidate.playable
+        && !candidate.track.canonical_key.trim().is_empty()
+        && !candidate.track.id.0.trim().is_empty()
+        && !candidate.track.external_refs.is_empty()
+        && !blocked_keys.contains(&candidate.track.canonical_key)
+}
+
+fn has_novel_eligible(
+    items: &[PooledCandidate],
+    known: &HashSet<String>,
+    blocked: &HashSet<String>,
+) -> bool {
+    items
+        .iter()
+        .any(|item| eligible(item, blocked) && !known.contains(&item.track.canonical_key))
+}
+
+fn finish(
+    mut items: Vec<PooledCandidate>,
+    mut contribution: SourceContribution,
+    known: &HashSet<String>,
+    blocked: &HashSet<String>,
+    recovery: bool,
+) -> (Vec<PooledCandidate>, SourceContribution) {
+    contribution.raw_count = items.len();
+    let mut seen = HashSet::new();
+    let mut novel = HashSet::new();
+    let mut eligible_keys = HashSet::new();
+    let mut novel_eligible = HashSet::new();
+    for item in &items {
+        let key = &item.track.canonical_key;
+        if key.trim().is_empty() { continue; }
+        if known.contains(key) {
+            seen.insert(key);
+        } else if !key.trim().is_empty() {
+            novel.insert(key);
+        }
+        if eligible(item, blocked) {
+            eligible_keys.insert(key);
+            if !known.contains(key) { novel_eligible.insert(key); }
+        }
+    }
+    contribution.seen_count = seen.len();
+    contribution.novel_count = novel.len();
+    contribution.eligible_count = eligible_keys.len();
+    contribution.novel_eligible_count = novel_eligible.len();
+    if recovery {
+        items.retain(|item| !known.contains(&item.track.canonical_key));
+    }
+    (items, contribution)
+}
+
+#[allow(clippy::too_many_arguments)]
 pub async fn run_strategies_scheduled(
     strategies: &[Arc<dyn CandidateStrategy>],
     provider: Arc<RegisteredProvider>,
@@ -81,6 +125,9 @@ pub async fn run_strategies_scheduled(
     single_flight: Arc<SingleFlight>,
     cfg: &SchedulerConfig,
     cancel: &Arc<AtomicBool>,
+    known_keys: Arc<HashSet<String>>,
+    blocked_keys: Arc<HashSet<String>>,
+    recovery: bool,
 ) -> (Vec<PooledCandidate>, Vec<SourceContribution>, bool) {
     let caps = provider.recommendations.capabilities();
     let supported: Vec<&Arc<dyn CandidateStrategy>> = strategies
@@ -116,89 +163,72 @@ pub async fn run_strategies_scheduled(
         let sem = Arc::clone(&sem);
         let budget_used = Arc::clone(&budget_used);
         let cancel = Arc::clone(cancel);
+        let known_keys = Arc::clone(&known_keys);
+        let blocked_keys = Arc::clone(&blocked_keys);
         let max_budget = cfg.request_budget;
 
         handles.push(async move {
+            let mut contribution = SourceContribution {
+                strategy: strat.name().to_string(),
+                quota_share: share,
+                target_count,
+                raw_count: 0,
+                seen_count: 0,
+                novel_count: 0,
+                eligible_count: 0,
+                novel_eligible_count: 0,
+                latency_ms: 0,
+                api_requests: 0,
+                cache_hit: false,
+                cache_refresh: false,
+                error: None,
+            };
             if cancel.load(Ordering::Acquire) {
-                return (
-                    Vec::new(),
-                    SourceContribution {
-                        strategy: strat.name().to_string(),
-                        quota_share: share,
-                        target_count,
-                        raw_count: 0,
-                        latency_ms: 0,
-                        api_requests: 0,
-                        cache_hit: false,
-                        error: Some("cancelled".into()),
-                    },
-                    false,
-                );
+                contribution.error = Some("cancelled".into());
+                return (Vec::new(), contribution, false);
             }
 
             let cache_key = strat
                 .cache_key(&ctx)
                 .map(|key| scoped_cache_key(provider.id, target_count, &key));
-            if let Some(ref ck) = cache_key {
+            let mut bypassed_cache = false;
+            let _flight = if let Some(ref ck) = cache_key {
                 if let Some(cached) = cache.get(ck) {
-                    let raw_count = cached.len();
-                    return (
-                        cached,
-                        SourceContribution {
-                            strategy: strat.name().to_string(),
-                            quota_share: share,
-                            target_count,
-                            raw_count,
-                            latency_ms: 0,
-                            api_requests: 0,
-                            cache_hit: true,
-                            error: None,
-                        },
-                        false,
-                    );
+                    if !recovery || has_novel_eligible(&cached, &known_keys, &blocked_keys) {
+                        contribution.cache_hit = true;
+                        let (items, contribution) =
+                            finish(cached, contribution, &known_keys, &blocked_keys, recovery);
+                        return (items, contribution, false);
+                    }
+                    bypassed_cache = true;
                 }
-                let _leader = single_flight.enter(ck).await;
+                let guard = single_flight.enter(ck).await;
                 if let Some(cached) = cache.get(ck) {
-                    single_flight.leave(ck);
-                    let raw_count = cached.len();
-                    return (
-                        cached,
-                        SourceContribution {
-                            strategy: strat.name().to_string(),
-                            quota_share: share,
-                            target_count,
-                            raw_count,
-                            latency_ms: 0,
-                            api_requests: 0,
-                            cache_hit: true,
-                            error: None,
-                        },
-                        false,
-                    );
+                    if !recovery || has_novel_eligible(&cached, &known_keys, &blocked_keys) {
+                        contribution.cache_hit = true;
+                        let (items, contribution) =
+                            finish(cached, contribution, &known_keys, &blocked_keys, recovery);
+                        return (items, contribution, false);
+                    }
+                    bypassed_cache = true;
                 }
+                Some(guard)
+            } else {
+                None
+            };
+
+            if cancel.load(Ordering::Acquire) {
+                contribution.error = Some("cancelled".into());
+                return (Vec::new(), contribution, false);
             }
 
             if budget_used.fetch_add(1, Ordering::AcqRel) >= max_budget {
-                if let Some(ref ck) = cache_key {
-                    single_flight.leave(ck);
-                }
-                return (
-                    Vec::new(),
-                    SourceContribution {
-                        strategy: strat.name().to_string(),
-                        quota_share: share,
-                        target_count,
-                        raw_count: 0,
-                        latency_ms: 0,
-                        api_requests: 0,
-                        cache_hit: false,
-                        error: Some("request budget exhausted".into()),
-                    },
-                    true,
-                );
+                contribution.error = Some("request budget exhausted".into());
+                return (Vec::new(), contribution, true);
             }
 
             let _permit = sem.acquire().await;
+            contribution.cache_refresh = bypassed_cache;
             let t0 = Instant::now();
             let exec_res =
                 tokio::time::timeout(timeout, strat.execute(&provider, &ctx, target_count)).await;
@@ -208,55 +238,31 @@ pub async fn run_strategies_scheduled(
                 if let Ok(Ok(ref out)) = exec_res {
                     cache.put(ck.clone(), out.candidates.clone());
                 }
-                single_flight.leave(&ck);
             }
 
+            contribution.latency_ms = latency_ms;
             match exec_res {
                 Ok(Ok(out)) => {
-                    let count = out.candidates.len();
-                    (
+                    contribution.api_requests = out.api_requests;
+                    let (items, contribution) = finish(
                         out.candidates,
-                        SourceContribution {
-                            strategy: strat.name().to_string(),
-                            quota_share: share,
-                            target_count,
-                            raw_count: count,
-                            latency_ms,
-                            api_requests: out.api_requests,
-                            cache_hit: false,
-                            error: None,
-                        },
-                        false,
-                    )
+                        contribution,
+                        &known_keys,
+                        &blocked_keys,
+                        recovery,
+                    );
+                    (items, contribution, false)
                 }
-                Ok(Err(err)) => (
-                    Vec::new(),
-                    SourceContribution {
-                        strategy: strat.name().to_string(),
-                        quota_share: share,
-                        target_count,
-                        raw_count: 0,
-                        latency_ms,
-                        api_requests: 1,
-                        cache_hit: false,
-                        error: Some(err.to_string()),
-                    },
-                    true,
-                ),
-                Err(_) => (
-                    Vec::new(),
-                    SourceContribution {
-                        strategy: strat.name().to_string(),
-                        quota_share: share,
-                        target_count,
-                        raw_count: 0,
-                        latency_ms,
-                        api_requests: 1,
-                        cache_hit: false,
-                        error: Some("timeout".into()),
-                    },
-                    true,
-                ),
+                Ok(Err(err)) => {
+                    contribution.api_requests = 1;
+                    contribution.error = Some(err.to_string());
+                    (Vec::new(), contribution, true)
+                }
+                Err(_) => {
+                    contribution.api_requests = 1;
+                    contribution.error = Some("timeout".into());
+                    (Vec::new(), contribution, true)
+                }
             }
         });
     }
@@ -265,14 +271,10 @@ pub async fn run_strategies_scheduled(
     let mut all = Vec::new();
     let mut contribs = Vec::new();
     let mut degraded = false;
-    let mut seen_keys = HashSet::new();
 
     for (items, c, deg) in results {
         degraded |= deg;
-        for item in items {
-            seen_keys.insert(item.track.canonical_key.clone());
-            all.push(item);
-        }
+        all.extend(items);
         contribs.push(c);
     }
 
@@ -299,7 +301,258 @@ where
 
 #[cfg(test)]
 mod cache_key_tests {
-    use super::scoped_cache_key;
+    use super::*;
+    use crate::recommendations::candidates::strategies::{wrap_tracks, StrategyOutput};
+    use crate::recommendations::error::RecommendationError;
+    use crate::recommendations::evaluation::fixtures::offline_catalog_tracks;
+    use crate::recommendations::models::CandidateSourceKind;
+    use crate::recommendations::providers::{mock::MockMusicProvider, ProviderCapabilities};
+
+    struct TestStrategy {
+        output: Vec<PooledCandidate>,
+        calls: AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl CandidateStrategy for TestStrategy {
+        fn name(&self) -> &'static str {
+            "test"
+        }
+        fn default_share(&self) -> f64 {
+            1.0
+        }
+        fn is_supported(&self, _: &ProviderCapabilities) -> bool {
+            true
+        }
+        fn cache_key(&self, _: &StrategyContext) -> Option<String> {
+            Some("test".into())
+        }
+        async fn execute(
+            &self,
+            _: &RegisteredProvider,
+            _: &StrategyContext,
+            _: usize,
+        ) -> Result<StrategyOutput, RecommendationError> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            tokio::task::yield_now().await;
+            Ok(StrategyOutput {
+                candidates: self.output.clone(),
+                api_requests: 1,
+            })
+        }
+    }
+
+    fn candidates() -> Vec<PooledCandidate> {
+        wrap_tracks(
+            offline_catalog_tracks(),
+            "mock",
+            CandidateSourceKind::ArtistPopular,
+            None,
+            None,
+            None,
+            1,
+        )
+    }
+
+    async fn run(
+        strategy: Arc<TestStrategy>,
+        cache: Arc<CandidatePoolCache>,
+        flight: Arc<SingleFlight>,
+        known: HashSet<String>,
+        blocked: HashSet<String>,
+        recovery: bool,
+        budget: usize,
+    ) -> (Vec<PooledCandidate>, Vec<SourceContribution>, bool) {
+        let mock = Arc::new(MockMusicProvider::new(vec![], vec![]));
+        let provider = Arc::new(RegisteredProvider {
+            id: "mock",
+            enabled: true,
+            catalog: mock.clone(),
+            recommendations: mock.clone(),
+            resolver: mock,
+        });
+        let ctx = Arc::new(StrategyContext {
+            session_id: "test".into(),
+            seed_tracks: vec![],
+            seed_artists: vec![],
+            seed_genres: vec![],
+            expanded_artists: vec![],
+            now: 1,
+        });
+        let strategies: Vec<Arc<dyn CandidateStrategy>> = vec![strategy];
+        let config = SchedulerConfig {
+            target_pool_size: 5,
+            request_budget: budget,
+            ..Default::default()
+        };
+        run_strategies_scheduled(
+            &strategies,
+            provider,
+            ctx,
+            cache,
+            flight,
+            &config,
+            &Arc::new(AtomicBool::new(false)),
+            Arc::new(known),
+            Arc::new(blocked),
+            recovery,
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn recovery_refreshes_seen_cache_and_preserves_full_response() {
+        let items = candidates();
+        let known = HashSet::from([items[0].track.canonical_key.clone()]);
+        let strategy = Arc::new(TestStrategy {
+            output: vec![items[0].clone(), items[1].clone(), items[1].clone()],
+            calls: AtomicUsize::new(0),
+        });
+        let cache = Arc::new(CandidatePoolCache::default());
+        let flight = Arc::new(SingleFlight::default());
+        cache.put(scoped_cache_key("mock", 5, "test"), vec![items[0].clone()]);
+        let (out, diag, degraded) = run(
+            strategy.clone(),
+            cache.clone(),
+            flight.clone(),
+            known.clone(),
+            HashSet::new(),
+            true,
+            1,
+        )
+        .await;
+        assert!(!degraded);
+        assert_eq!(out.len(), 2);
+        assert_eq!(
+            (
+                diag[0].raw_count,
+                diag[0].seen_count,
+                diag[0].novel_count,
+                diag[0].eligible_count
+            ),
+            (3, 1, 1, 2)
+        );
+        assert_eq!(diag[0].novel_eligible_count, 1);
+        assert!(diag[0].cache_refresh && !diag[0].cache_hit);
+        assert_eq!(diag[0].api_requests, 1);
+        assert_eq!(
+            cache
+                .get(&scoped_cache_key("mock", 5, "test"))
+                .unwrap()
+                .len(),
+            3
+        );
+        let (out, diag, _) = run(
+            strategy.clone(),
+            cache,
+            flight,
+            known,
+            HashSet::new(),
+            false,
+            0,
+        )
+        .await;
+        assert_eq!(out.len(), 3);
+        assert!(diag[0].cache_hit);
+        assert_eq!(strategy.calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn partial_novel_cache_keeps_duplicates_and_reports_retrieval_counts() {
+        let items = candidates();
+        let mut unavailable = items[2].clone();
+        unavailable.playable = false;
+        let known = HashSet::from([items[0].track.canonical_key.clone()]);
+        let blocked = HashSet::from([items[2].track.canonical_key.clone()]);
+        let strategy = Arc::new(TestStrategy {
+            output: vec![],
+            calls: AtomicUsize::new(0),
+        });
+        let cache = Arc::new(CandidatePoolCache::default());
+        cache.put(
+            scoped_cache_key("mock", 5, "test"),
+            vec![
+                items[0].clone(),
+                items[1].clone(),
+                items[1].clone(),
+                unavailable,
+            ],
+        );
+        let (out, diag, degraded) = run(
+            strategy.clone(),
+            cache,
+            Arc::new(SingleFlight::default()),
+            known,
+            blocked,
+            true,
+            0,
+        )
+        .await;
+        assert!(!degraded);
+        assert_eq!(out.len(), 3);
+        assert_eq!(
+            (
+                diag[0].raw_count,
+                diag[0].seen_count,
+                diag[0].novel_count,
+                diag[0].eligible_count
+            ),
+            (4, 1, 2, 2)
+        );
+        assert_eq!(diag[0].novel_eligible_count, 1);
+        assert!(diag[0].cache_hit && !diag[0].cache_refresh);
+        assert_eq!(strategy.calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn budget_blocks_refresh_and_concurrent_cache_misses_are_single_flight() {
+        let items = candidates();
+        let known = HashSet::from([items[0].track.canonical_key.clone()]);
+        let strategy = Arc::new(TestStrategy {
+            output: vec![items[1].clone()],
+            calls: AtomicUsize::new(0),
+        });
+        let cache = Arc::new(CandidatePoolCache::default());
+        let flight = Arc::new(SingleFlight::default());
+        cache.put(scoped_cache_key("mock", 5, "test"), vec![items[0].clone()]);
+        let (out, diag, degraded) = run(
+            strategy.clone(),
+            cache.clone(),
+            flight.clone(),
+            known.clone(),
+            HashSet::new(),
+            true,
+            0,
+        )
+        .await;
+        assert!(out.is_empty() && degraded);
+        assert_eq!(diag[0].error.as_deref(), Some("request budget exhausted"));
+        assert!(!diag[0].cache_refresh);
+        let (a, b) = tokio::join!(
+            run(
+                strategy.clone(),
+                cache.clone(),
+                flight.clone(),
+                known.clone(),
+                HashSet::new(),
+                true,
+                1
+            ),
+            run(
+                strategy.clone(),
+                cache,
+                flight,
+                known,
+                HashSet::new(),
+                true,
+                1
+            ),
+        );
+        assert_eq!(strategy.calls.load(Ordering::SeqCst), 1);
+        assert_eq!(a.0.len(), 1);
+        assert_eq!(b.0.len(), 1);
+        assert_ne!(a.1[0].cache_hit, b.1[0].cache_hit);
+    }
 
     #[test]
     fn scopes_keys_by_provider_and_quota_without_ambiguity() {

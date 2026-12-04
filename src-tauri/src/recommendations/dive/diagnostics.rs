@@ -1,8 +1,20 @@
 //! Diagnostics for Infinite Dive Controller.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 use crate::recommendations::dive::state::DiveState;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SourceEligibility {
+    pub pool: usize,
+    pub after_queue_and_cooldown: usize,
+    pub after_language: usize,
+    pub after_fatigue: usize,
+    pub discovery_selected: usize,
+    pub discovery_rejected: usize,
+    pub inserted: usize,
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct EligibilityDiagnostics {
@@ -17,6 +29,8 @@ pub struct EligibilityDiagnostics {
     pub discovery_eligible: usize,
     pub inserted: usize,
     pub anchor_language_blocked: bool,
+    #[serde(default)]
+    pub sources: BTreeMap<String, SourceEligibility>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

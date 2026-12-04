@@ -8,9 +8,19 @@ pub struct SourceContribution {
     pub quota_share: f64,
     pub target_count: usize,
     pub raw_count: usize,
+    #[serde(default)]
+    pub seen_count: usize,
+    #[serde(default)]
+    pub novel_count: usize,
+    #[serde(default)]
+    pub eligible_count: usize,
+    #[serde(default)]
+    pub novel_eligible_count: usize,
     pub latency_ms: u64,
     pub api_requests: usize,
     pub cache_hit: bool,
+    #[serde(default)]
+    pub cache_refresh: bool,
     pub error: Option<String>,
 }
 

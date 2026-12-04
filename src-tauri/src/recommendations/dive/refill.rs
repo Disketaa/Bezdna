@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use crate::recommendations::candidates::diagnostics::CandidateEngineDiagnostics;
 use crate::recommendations::candidates::pool::CandidatePool;
 use crate::recommendations::candidates::CandidateEngine;
+use crate::recommendations::candidates::engine::CatalogRecoveryCursor;
 use crate::recommendations::dive::config::DiveConfig;
 use crate::recommendations::dive::state::DiveSeedContext;
 use crate::recommendations::intelligence::persistence::UserTasteSnapshot;
@@ -20,6 +21,7 @@ pub struct RefillOutcome {
     pub diagnostics: CandidateEngineDiagnostics,
     pub latency_ms: u64,
     pub novel_count: usize,
+    pub paging: CatalogRecoveryCursor,
 }
 
 fn novel_key_count<'a>(keys: impl Iterator<Item = &'a str>, known_keys: &HashSet<String>) -> usize {
@@ -64,16 +66,22 @@ pub async fn execute_pool_refill(
     now: i64,
     cancel: &Arc<AtomicBool>,
     known_keys: &HashSet<String>,
+    mut paging: CatalogRecoveryCursor,
 ) -> Option<RefillOutcome> {
     let t0 = Instant::now();
+    let (provider, budget) = crate::recommendations::candidates::budget::with_provider_call_budget(
+        (*provider).clone(), candidate_engine.retrieval_request_budget(), Arc::clone(cancel),
+    );
+    let provider = Arc::new(provider);
     let mut attempt = 0u32;
+    let mut previous_contributions = Vec::new();
 
     loop {
         if cancel.load(Ordering::Acquire) {
             return None;
         }
-        let (pool, diag) = candidate_engine
-            .generate_pool_with_artists(
+        let (pool, mut diag) = candidate_engine
+            .generate_pool_for_recovery(
                 Arc::clone(&provider),
                 snapshot,
                 anchor_track(&seed, provider.id)
@@ -84,6 +92,9 @@ pub async fn execute_pool_refill(
                 session_id.clone(),
                 now,
                 cancel,
+                known_keys,
+                !known_keys.is_empty() || attempt > 0,
+                &mut paging,
             )
             .await;
 
@@ -97,16 +108,21 @@ pub async fn execute_pool_refill(
                 .map(|item| item.track.canonical_key.as_str()),
             known_keys,
         );
-        if refill_finished(novel_count, attempt, cfg.max_retries) {
+        if refill_finished(novel_count, attempt, cfg.max_retries) || budget.count() >= budget.limit() {
+            previous_contributions.append(&mut diag.contributions);
+            diag.contributions = previous_contributions;
+            diag.total_api_requests = budget.count();
             return Some(RefillOutcome {
                 generation_id,
                 pool,
                 diagnostics: diag,
                 latency_ms: t0.elapsed().as_millis() as u64,
                 novel_count,
+                paging,
             });
         }
 
+        previous_contributions.append(&mut diag.contributions);
         attempt += 1;
         let backoff = cfg
             .base_backoff_ms
@@ -140,6 +156,25 @@ mod tests {
         assert!(!refill_finished(0, 2, 3));
         assert!(refill_finished(0, 3, 3));
         assert!(refill_finished(0, 0, 0));
+    }
+
+    #[tokio::test]
+    async fn recovery_shares_provider_budget_across_expansion_and_retries() {
+        use crate::recommendations::candidates::SchedulerConfig;
+        use crate::recommendations::intelligence::ListeningIntelligenceEngine;
+        use crate::recommendations::providers::mock::MockMusicProvider;
+        let mock = Arc::new(MockMusicProvider::new(vec![], vec![]));
+        let provider = Arc::new(RegisteredProvider { id: "mock", enabled: true, catalog: mock.clone(), recommendations: mock.clone(), resolver: mock.clone() });
+        let engine = CandidateEngine::new(SchedulerConfig { request_budget: 2, ..Default::default() }, Default::default());
+        let snapshot = ListeningIntelligenceEngine::new(Default::default()).snapshot();
+        let config = DiveConfig { max_retries: 5, ..Default::default() };
+        let seed = DiveSeedContext { artist_ids: vec!["a1".into()], artist_provider: Some("mock".into()), ..Default::default() };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let result = execute_pool_refill(&engine, provider, &snapshot, seed, "test".into(), 1, &config, 1, &cancel,
+            &HashSet::new(), CatalogRecoveryCursor::default()).await.unwrap();
+        assert_eq!(mock.request_count(), 2);
+        assert_eq!(result.diagnostics.total_api_requests, 2);
+        assert_eq!(result.novel_count, 0);
     }
 
     #[test]

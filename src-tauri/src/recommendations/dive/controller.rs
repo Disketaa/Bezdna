@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use crate::db::Database;
 use crate::recommendations::candidates::expansion::ArtistExpansionConfig;
 use crate::recommendations::candidates::pool::CandidatePool;
-use crate::recommendations::candidates::{CandidateEngine, SchedulerConfig};
+use crate::recommendations::candidates::{CandidateEngine, PooledCandidate, SchedulerConfig};
 use crate::recommendations::discovery::diagnostics::DiscoveryRejectionReason;
 use crate::recommendations::discovery::{DiscoveryConfig, DiscoveryEngine, FamiliarityCategory};
 use crate::recommendations::dive::buffer::{QueueEntry, QueueItemOrigin, UnifiedQueue};
@@ -326,6 +326,7 @@ pub(crate) struct DiveInner {
     pub(crate) last_refill_attempt_at: Option<i64>,
     pub(crate) last_refill_yield: usize,
     seen_candidates: HashSet<String>,
+    recovery_cursor: crate::recommendations::candidates::engine::CatalogRecoveryCursor,
     eligibility: EligibilityDiagnostics,
     recovery_task: Option<tokio::task::AbortHandle>,
     pub(crate) shown_keys: HashSet<String>,
@@ -427,6 +428,24 @@ pub(crate) struct PopularityStageDiagnostic {
     pub popular: usize, // > 500k
 }
 
+fn candidate_source_names(candidate: &PooledCandidate) -> HashSet<&'static str> {
+    std::iter::once(&candidate.primary_origin).chain(candidate.all_origins.iter()).map(|origin| {
+        use crate::recommendations::models::CandidateSourceKind;
+        match origin.source_kind {
+            CandidateSourceKind::PersonalWave => "personal_wave",
+            CandidateSourceKind::TrackRadio => "track_radio",
+            CandidateSourceKind::ArtistRadio => "artist_radio",
+            CandidateSourceKind::GenreRadio => "genre_radio",
+            CandidateSourceKind::SimilarArtists => "similar_artists",
+            CandidateSourceKind::ArtistPopular | CandidateSourceKind::ArtistDiscography => "artist_catalog",
+            CandidateSourceKind::NewReleases => "new_releases",
+            CandidateSourceKind::CatalogSearch => "catalog_search",
+            CandidateSourceKind::ExternalRecommendation => "external_recommendation",
+            CandidateSourceKind::Mock => "mock",
+        }
+    }).collect()
+}
+
 impl DiveController {
     pub fn new(
         db: Database,
@@ -522,6 +541,7 @@ impl DiveController {
                 last_refill_attempt_at: None,
                 last_refill_yield: 0,
                 seen_candidates: HashSet::new(),
+                recovery_cursor: Default::default(),
                 eligibility: EligibilityDiagnostics::default(),
                 recovery_task: None,
                 shown_keys: HashSet::new(),
@@ -909,6 +929,7 @@ impl DiveController {
         g.lifecycle.cancel_active();
         if let Some(task) = g.recovery_task.take() { task.abort(); }
         g.seen_candidates.clear();
+        g.recovery_cursor = Default::default();
         g.eligibility = EligibilityDiagnostics::default();
         g.pool.items.clear();
         g.last_refill_at = None;
@@ -1035,6 +1056,7 @@ impl DiveController {
             g.lifecycle.cancel_active();
             if let Some(task) = g.recovery_task.take() { task.abort(); }
             g.seen_candidates.clear();
+            g.recovery_cursor = Default::default();
             g.last_refill_at = None;
             g.last_refill_attempt_at = None;
             g.last_refill_yield = 0;
@@ -1348,12 +1370,12 @@ impl DiveController {
                 .take(32)
                 .collect(),
         };
-        let known_keys = {
+        let (known_keys, recovery_cursor) = {
             let g = self.inner.lock().expect("wave lock");
             let mut keys = g.seen_candidates.clone();
             keys.extend(g.pool.items.iter().map(|item| item.track.canonical_key.clone()));
             keys.extend(g.queue.items.iter().map(|item| item.track.canonical_key.clone()));
-            keys
+            (keys, g.recovery_cursor.clone())
         };
         let outcome = execute_pool_refill(
             &self.candidate_engine,
@@ -1366,6 +1388,7 @@ impl DiveController {
             now,
             &cancel,
             &known_keys,
+            recovery_cursor,
         )
         .await;
 
@@ -1435,6 +1458,12 @@ impl DiveController {
             })
             .collect();
         for contribution in &out.diagnostics.contributions {
+            tracing::info!(target: "dive", strategy = %safe_log_text(&contribution.strategy),
+                raw = contribution.raw_count, seen = contribution.seen_count,
+                novel = contribution.novel_count, eligible = contribution.eligible_count,
+                novel_eligible = contribution.novel_eligible_count,
+                cache_hit = contribution.cache_hit, cache_refresh = contribution.cache_refresh,
+                "[RETRIEVAL_SOURCE]");
             if let Some(error) = &contribution.error {
                 tracing::warn!(
                     target: "dive",
@@ -1497,6 +1526,7 @@ impl DiveController {
         }
 
         g.seen_candidates.extend(known_keys);
+        g.recovery_cursor = out.paging.clone();
         g.seen_candidates.extend(out.pool.items.iter().map(|item| item.track.canonical_key.clone()));
         tracing::info!(target: "dive", novel_count = out.novel_count, returned = out.pool.items.len(), "[REFILL] candidate novelty");
         let blocked = snap.explicit_dislikes.clone();
@@ -2714,6 +2744,9 @@ impl DiveController {
             return;
         }
         g.eligibility = EligibilityDiagnostics { raw: g.pool.items.len(), requested: needed, ..Default::default() };
+        for candidate in &g.pool.items {
+            for source in candidate_source_names(candidate) { g.eligibility.sources.entry(source.into()).or_default().pool += 1; }
+        }
 
         // Rank against the current anchor genres. This is the existing
         // `GenreScorer`, fed with the freshly enriched seed context; no second
@@ -2756,6 +2789,9 @@ impl DiveController {
         g.eligibility.queue_excluded = queue_excluded;
         g.eligibility.cooldown_excluded = cooldown_count;
         g.eligibility.after_queue_and_cooldown = rankable_pool.items.len();
+        for candidate in &rankable_pool.items {
+            for source in candidate_source_names(candidate) { g.eligibility.sources.entry(source.into()).or_default().after_queue_and_cooldown += 1; }
+        }
         let mut ranked = if rankable_pool.items.is_empty() {
             Vec::new()
         } else {
@@ -2767,6 +2803,9 @@ impl DiveController {
         Self::apply_popularity_adjustment(&mut ranked, g, now);
         Self::apply_language_adjustment(&mut ranked, g, now);
         g.eligibility.after_language = ranked.len();
+        for item in &ranked {
+            for source in candidate_source_names(&item.candidate) { g.eligibility.sources.entry(source.into()).or_default().after_language += 1; }
+        }
         let strict_language =
             g.config.language_affinity_preset == LanguageAffinityPreset::SourceLanguage;
         let anchor_language = if strict_language {
@@ -2927,6 +2966,9 @@ impl DiveController {
             )
         });
         g.eligibility.after_fatigue = fat_res.items.len();
+        for item in &fat_res.items {
+            for source in candidate_source_names(&item.item.candidate) { g.eligibility.sources.entry(source.into()).or_default().after_fatigue += 1; }
+        }
         if fat_res.items.is_empty() {
             tracing::warn!(
                 target: "dive",
@@ -2943,6 +2985,12 @@ impl DiveController {
         let genre_preset = g.config.genre_affinity_preset;
         let discovery_preset = g.config.discovery_preset;
         let dres = g.discovery.select_with_presets(fat_res, snap, needed, genre_preset, discovery_preset);
+        for decision in &dres.decisions {
+            for source in candidate_source_names(&decision.item.item.candidate) { g.eligibility.sources.entry(source.into()).or_default().discovery_selected += 1; }
+        }
+        for rejection in &dres.rejections {
+            for source in candidate_source_names(&rejection.item.item.candidate) { g.eligibility.sources.entry(source.into()).or_default().discovery_rejected += 1; }
+        }
         for decision in &dres.decisions {
             let key = &decision.item.item.candidate.track.canonical_key;
             self.trace_candidate(
@@ -3044,6 +3092,11 @@ impl DiveController {
             .map(|entry| entry.track.canonical_key.clone())
             .collect();
         g.eligibility.inserted = chosen_keys.len();
+        for candidate in &g.pool.items {
+            if chosen_keys.contains(&candidate.track.canonical_key) {
+                for source in candidate_source_names(candidate) { g.eligibility.sources.entry(source.into()).or_default().inserted += 1; }
+            }
+        }
         tracing::info!(target: "dive", eligibility = ?g.eligibility, "[ELIGIBILITY]");
         for (index, entry) in g.queue.items.iter().enumerate().skip(before_len) {
             tracing::info!(target: "dive", "[BUFFER_INSERTED] {} — {} | index: {} | anchor_revision: {}",
@@ -3970,6 +4023,17 @@ mod tests {
         let dive = DiveController::new(db, intelligence, None);
         dive.inner.lock().unwrap().config.language_affinity_preset = LanguageAffinityPreset::Flexible;
         dive
+    }
+
+    #[test]
+    fn eligibility_attribution_counts_each_distinct_strategy() {
+        use crate::recommendations::models::CandidateSourceKind;
+        let mut item = candidate("test:attribution", "Track", &[]);
+        item.primary_origin.source_kind = CandidateSourceKind::ArtistPopular;
+        let mut second = item.primary_origin.clone();
+        second.source_kind = CandidateSourceKind::SimilarArtists;
+        item.all_origins = vec![item.primary_origin.clone(), second.clone(), second];
+        assert_eq!(candidate_source_names(&item), HashSet::from(["artist_catalog", "similar_artists"]));
     }
 
     #[test]

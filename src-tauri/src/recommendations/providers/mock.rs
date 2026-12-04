@@ -9,8 +9,8 @@ use crate::recommendations::models::{
     ArtistIdentity, CandidateSourceKind, RecommendationCandidate, TrackIdentity,
 };
 use crate::recommendations::providers::{
-    make_candidate, CatalogProvider, ProviderCapabilities, RecommendationCandidateProvider,
-    TrackResolver,
+    make_candidate, CatalogPage, CatalogProvider, ProviderCapabilities,
+    RecommendationCandidateProvider, TrackResolver,
 };
 use crate::sources::StreamInfo;
 
@@ -138,6 +138,45 @@ impl CatalogProvider for MockMusicProvider {
         self.get_artist_popular(external_artist_id).await
     }
 
+    async fn get_artist_discography_page(
+        &self,
+        external_artist_id: &str,
+        cursor: Option<&str>,
+        limit: usize,
+    ) -> Result<CatalogPage<Vec<TrackIdentity>>, RecommendationError> {
+        if limit == 0 {
+            return Err(RecommendationError::InvalidSeed(
+                "page limit must be positive".into(),
+            ));
+        }
+        let offset = match cursor {
+            None => 0,
+            Some(value) => value.parse::<usize>().map_err(|_| {
+                RecommendationError::InvalidSeed("invalid mock catalog cursor".into())
+            })?,
+        };
+        self.record_call()?;
+        let mut matches = self
+            .tracks
+            .iter()
+            .filter(|t| {
+                t.artists.iter().any(|a| {
+                    a.external_refs
+                        .iter()
+                        .any(|r| r.external_id == external_artist_id)
+                        || a.id.0 == external_artist_id
+                })
+            })
+            .skip(offset);
+        let items: Vec<_> = matches.by_ref().take(limit).cloned().collect();
+        let next_cursor = if matches.next().is_some() {
+            Some((offset + items.len()).to_string())
+        } else {
+            None
+        };
+        Ok(CatalogPage::Page { items, next_cursor })
+    }
+
     async fn get_similar_artists(
         &self,
         external_artist_id: &str,
@@ -173,7 +212,10 @@ impl CatalogProvider for MockMusicProvider {
         // Look up the artist's monthly listeners from the track catalog.
         for track in &self.tracks {
             for artist in &track.artists {
-                if artist.external_refs.iter().any(|r| r.external_id == external_artist_id)
+                if artist
+                    .external_refs
+                    .iter()
+                    .any(|r| r.external_id == external_artist_id)
                     || artist.id.0 == external_artist_id
                 {
                     return Ok(track.monthly_listeners);
