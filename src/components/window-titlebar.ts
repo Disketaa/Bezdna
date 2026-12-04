@@ -26,6 +26,15 @@ template.innerHTML = `
       <span class="titlebar__title">Bezdna <span class="titlebar__version">${APP_VERSION}</span></span>
     </button>
     <div class="titlebar__controls">
+      ${import.meta.env.DEV ? `
+        <button class="titlebar__btn titlebar__btn--queue-log" type="button" aria-label="${t("copyQueueLog")}" data-tooltip="${t("copyQueueLog")}">
+          <svg class="titlebar__icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="5" y="4" width="8" height="10" rx="1" />
+            <path d="M10 4V3a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h1" />
+          </svg>
+        </button>
+        <span class="titlebar__separator" aria-hidden="true"></span>
+      ` : ""}
       <button class="titlebar__btn titlebar__btn--minimize" type="button" aria-label="${t("minimize")}" data-tooltip="${t("minimize")}">
         <svg class="titlebar__icon" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round">
           <path d="M2 6h8" />
@@ -59,6 +68,21 @@ export class WindowTitlebar extends Component {
     if (!this.querySelector(".titlebar")) {
       this.appendChild(template.content.cloneNode(true));
       this.maximizeBtn = this.querySelector<HTMLButtonElement>(".titlebar__btn--maximize");
+
+      if (import.meta.env.DEV) {
+        const button = this.querySelector<HTMLButtonElement>(".titlebar__btn--queue-log");
+        button?.addEventListener("click", async () => {
+          try {
+            const { copyQueueLog } = await import("./dev-queue-log");
+            await copyQueueLog();
+            button.dataset.tooltip = t("queueLogCopied");
+          } catch (error) {
+            console.error("Failed to copy queue log", error);
+            button.dataset.tooltip = t("queueLogCopyFailed");
+          }
+          window.setTimeout(() => { button.dataset.tooltip = t("copyQueueLog"); }, 2500);
+        });
+      }
 
       this.querySelector<HTMLButtonElement>(".titlebar__brand")?.addEventListener("click", () => {
         this.openChangelog();

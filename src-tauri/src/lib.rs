@@ -244,13 +244,6 @@ pub fn run() {
                 if let Ok(minimized) = window.is_minimized() {
                     let prev = WINDOW_MINIMIZED.swap(minimized, Ordering::Relaxed);
                     if prev != minimized {
-                        tracing::info!(
-                            target: "window",
-                            event = "window_visibility_changed",
-                            minimized,
-                            occluded = window_occlusion::is_occluded(),
-                            "window visibility changed"
-                        );
                         let _ = window.emit("window:minimized", minimized);
                     }
                 }

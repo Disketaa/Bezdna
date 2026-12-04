@@ -76,6 +76,13 @@ body[data-maximized="true"] .titlebar__brand {
   height: 100%;
 }
 
+.titlebar__separator {
+  align-self: center;
+  width: 1px;
+  height: 16px;
+  background: color-mix(in srgb, var(--color-secondary) 25%, transparent);
+}
+
 .titlebar__btn {
   display: inline-flex;
   align-items: center;

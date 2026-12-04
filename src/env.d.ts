@@ -18,6 +18,7 @@ declare module "*.svg?raw" {
 declare const __APP_VERSION__: string;
 
 interface ImportMeta {
+  readonly env: { readonly DEV: boolean };
   readonly hot?: {
     dispose(callback: () => void): void;
   };

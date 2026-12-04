@@ -133,13 +133,6 @@ fn publish(app: &tauri::AppHandle, state: Option<bool>) {
     if previous == occluded {
         return;
     }
-    tracing::info!(
-        target: "window",
-        event = "window_visibility_changed",
-        occluded,
-        known = state.is_some(),
-        "window visibility changed"
-    );
     let _ = app.emit("window:occluded", occluded);
 }
 
