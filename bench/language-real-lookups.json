@@ -1,0 +1,718 @@
+{
+  "results": [
+    {
+      "elapsed_ms": 1324,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 464269052
+    },
+    {
+      "elapsed_ms": 245,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 421414602
+    },
+    {
+      "elapsed_ms": 294,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 421414962
+    },
+    {
+      "elapsed_ms": 263,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 421334242
+    },
+    {
+      "elapsed_ms": 254,
+      "lookup": {
+        "reason": "LowConfidence",
+        "status": "unresolved"
+      },
+      "track_id": 114019930
+    },
+    {
+      "elapsed_ms": 403,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 102529048
+    },
+    {
+      "elapsed_ms": 233,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 105436452
+    },
+    {
+      "elapsed_ms": 414,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 114023094
+    },
+    {
+      "elapsed_ms": 412,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 1554913112
+    },
+    {
+      "elapsed_ms": 376,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 1520555492
+    },
+    {
+      "elapsed_ms": 245,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 1520270802
+    },
+    {
+      "elapsed_ms": 245,
+      "lookup": {
+        "reason": "NoMatch",
+        "status": "unresolved"
+      },
+      "track_id": 1520440252
+    },
+    {
+      "elapsed_ms": 287,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 2566497642
+    },
+    {
+      "elapsed_ms": 233,
+      "lookup": {
+        "reason": "AmbiguousMatch",
+        "status": "unresolved"
+      },
+      "track_id": 2603546032
+    },
+    {
+      "elapsed_ms": 244,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 2614365722
+    },
+    {
+      "elapsed_ms": 218,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 2603545962
+    },
+    {
+      "elapsed_ms": 441,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 405131082
+    },
+    {
+      "elapsed_ms": 263,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 3885162971
+    },
+    {
+      "elapsed_ms": 249,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 34658921
+    },
+    {
+      "elapsed_ms": 234,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 2016857297
+    },
+    {
+      "elapsed_ms": 229,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 118155476
+    },
+    {
+      "elapsed_ms": 299,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 118155462
+    },
+    {
+      "elapsed_ms": 212,
+      "lookup": {
+        "reason": "NoMatch",
+        "status": "unresolved"
+      },
+      "track_id": 1097727992
+    },
+    {
+      "elapsed_ms": 341,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 16100298
+    },
+    {
+      "elapsed_ms": 277,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 143769148
+    },
+    {
+      "elapsed_ms": 239,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 1164543092
+    },
+    {
+      "elapsed_ms": 300,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 1597444742
+    },
+    {
+      "elapsed_ms": 283,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 133202606
+    },
+    {
+      "elapsed_ms": 238,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 3219104281
+    },
+    {
+      "elapsed_ms": 281,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 3217387541
+    },
+    {
+      "elapsed_ms": 230,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 3219104291
+    },
+    {
+      "elapsed_ms": 239,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 3220326881
+    },
+    {
+      "elapsed_ms": 291,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 2738181911
+    },
+    {
+      "elapsed_ms": 234,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 4171006882
+    },
+    {
+      "elapsed_ms": 226,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 2738181151
+    },
+    {
+      "elapsed_ms": 311,
+      "lookup": {
+        "reason": "AmbiguousMatch",
+        "status": "unresolved"
+      },
+      "track_id": 2738179921
+    },
+    {
+      "elapsed_ms": 258,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 2194036177
+    },
+    {
+      "elapsed_ms": 440,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 2199689257
+    },
+    {
+      "elapsed_ms": 286,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 2214194427
+    },
+    {
+      "elapsed_ms": 250,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "rus",
+        "status": "known"
+      },
+      "track_id": 2194036267
+    },
+    {
+      "elapsed_ms": 360,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 108733466
+    },
+    {
+      "elapsed_ms": 378,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 108733464
+    },
+    {
+      "elapsed_ms": 279,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 108733456
+    },
+    {
+      "elapsed_ms": 334,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 108733474
+    },
+    {
+      "elapsed_ms": 261,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 3102130
+    },
+    {
+      "elapsed_ms": 241,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 3102138
+    },
+    {
+      "elapsed_ms": 277,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 3102141
+    },
+    {
+      "elapsed_ms": 392,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 44134601
+    },
+    {
+      "elapsed_ms": 420,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 62791738
+    },
+    {
+      "elapsed_ms": 409,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 68976286
+    },
+    {
+      "elapsed_ms": 222,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 14738297
+    },
+    {
+      "elapsed_ms": 265,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 14738294
+    },
+    {
+      "elapsed_ms": 462,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 698072092
+    },
+    {
+      "elapsed_ms": 315,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 1758960537
+    },
+    {
+      "elapsed_ms": 290,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 65347634
+    },
+    {
+      "elapsed_ms": 522,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 65347636
+    },
+    {
+      "elapsed_ms": 245,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 111780376
+    },
+    {
+      "elapsed_ms": 237,
+      "lookup": {
+        "reason": "AmbiguousMatch",
+        "status": "unresolved"
+      },
+      "track_id": 67232347
+    },
+    {
+      "elapsed_ms": 422,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 111780380
+    },
+    {
+      "elapsed_ms": 295,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 1905751117
+    },
+    {
+      "elapsed_ms": 353,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 2947516331
+    },
+    {
+      "elapsed_ms": 286,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 561856742
+    },
+    {
+      "elapsed_ms": 371,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 561856792
+    },
+    {
+      "elapsed_ms": 406,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 3214169391
+    },
+    {
+      "elapsed_ms": 386,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 142986206
+    },
+    {
+      "elapsed_ms": 405,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 139470659
+    },
+    {
+      "elapsed_ms": 404,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 79875064
+    },
+    {
+      "elapsed_ms": 526,
+      "lookup": {
+        "reason": "LowConfidence",
+        "status": "unresolved"
+      },
+      "track_id": 3663852612
+    },
+    {
+      "elapsed_ms": 421,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 576178932
+    },
+    {
+      "elapsed_ms": 394,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 117708444
+    },
+    {
+      "elapsed_ms": 444,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 79587580
+    },
+    {
+      "elapsed_ms": 370,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 403074632
+    },
+    {
+      "elapsed_ms": 243,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 71967076
+    },
+    {
+      "elapsed_ms": 254,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 71967080
+    },
+    {
+      "elapsed_ms": 247,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 716511452
+    },
+    {
+      "elapsed_ms": 368,
+      "lookup": {
+        "confidence": 0.8969118844519849,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 71967078
+    },
+    {
+      "elapsed_ms": 420,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 12724819
+    },
+    {
+      "elapsed_ms": 540,
+      "lookup": {
+        "confidence": 0.9864639565452424,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 83124206
+    },
+    {
+      "elapsed_ms": 436,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 38934641
+    },
+    {
+      "elapsed_ms": 365,
+      "lookup": {
+        "confidence": 1.0,
+        "language": "eng",
+        "status": "known"
+      },
+      "track_id": 100052792
+    }
+  ],
+  "source": "production LrclibClient"
+}

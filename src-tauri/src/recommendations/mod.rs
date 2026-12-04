@@ -15,6 +15,9 @@ pub mod feedback;
 pub mod history;
 pub mod intelligence;
 pub mod language;
+// Experimental only until an evaluation with independent labels meets acceptance.
+#[cfg(test)]
+mod language_prior;
 pub mod listenbrainz;
 pub mod listening;
 pub mod matching;

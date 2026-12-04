@@ -1,0 +1,1765 @@
+{
+  "source": "https://api.deezer.com",
+  "collected_at": "2026-12-04T19:25:36.086Z",
+  "sampling": {
+    "related_limit": 4,
+    "tracks_per_related_artist": 4,
+    "request_count": 42
+  },
+  "anchors": [
+    {
+      "id": 4505880,
+      "name": "Кино"
+    },
+    {
+      "id": 4913467,
+      "name": "Земфира"
+    },
+    {
+      "id": 4394822,
+      "name": "Сплин"
+    },
+    {
+      "id": 399,
+      "name": "Radiohead"
+    },
+    {
+      "id": 75798,
+      "name": "Adele"
+    },
+    {
+      "id": 892,
+      "name": "Coldplay"
+    }
+  ],
+  "candidates": [
+    {
+      "provider": "deezer",
+      "track_id": 464269052,
+      "primary_artist_id": 4637757,
+      "title": "Моя оборона",
+      "artist": "Гражданская Оборона",
+      "duration_seconds": 222,
+      "anchor": {
+        "id": 4505880,
+        "name": "Кино"
+      },
+      "related_artist": {
+        "id": 4637757,
+        "name": "Гражданская Оборона"
+      },
+      "related_index": 0,
+      "track_index": 0
+    },
+    {
+      "provider": "deezer",
+      "track_id": 421414602,
+      "primary_artist_id": 4637757,
+      "title": "Всё идёт по плану",
+      "artist": "Гражданская Оборона",
+      "duration_seconds": 299,
+      "anchor": {
+        "id": 4505880,
+        "name": "Кино"
+      },
+      "related_artist": {
+        "id": 4637757,
+        "name": "Гражданская Оборона"
+      },
+      "related_index": 0,
+      "track_index": 1
+    },
+    {
+      "provider": "deezer",
+      "track_id": 421414962,
+      "primary_artist_id": 4637757,
+      "title": "Мёртвые",
+      "artist": "Гражданская Оборона",
+      "duration_seconds": 156,
+      "anchor": {
+        "id": 4505880,
+        "name": "Кино"
+      },
+      "related_artist": {
+        "id": 4637757,
+        "name": "Гражданская Оборона"
+      },
+      "related_index": 0,
+      "track_index": 2
+    },
+    {
+      "provider": "deezer",
+      "track_id": 421334242,
+      "primary_artist_id": 4637757,
+      "title": "Долгая счастливая жизнь",
+      "artist": "Гражданская Оборона",
+      "duration_seconds": 325,
+      "anchor": {
+        "id": 4505880,
+        "name": "Кино"
+      },
+      "related_artist": {
+        "id": 4637757,
+        "name": "Гражданская Оборона"
+      },
+      "related_index": 0,
+      "track_index": 3
+    },
+    {
+      "provider": "deezer",
+      "track_id": 114019930,
+      "primary_artist_id": 4179069,
+      "title": "Прогулки по воде",
+      "artist": "Наутилус Помпилиус",
+      "duration_seconds": 221,
+      "anchor": {
+        "id": 4505880,
+        "name": "Кино"
+      },
+      "related_artist": {
+        "id": 4179069,
+        "name": "Наутилус Помпилиус"
+      },
+      "related_index": 1,
+      "track_index": 0
+    },
+    {
+      "provider": "deezer",
+      "track_id": 102529048,
+      "primary_artist_id": 4179069,
+      "title": "Скованные одной цепью",
+      "artist": "Наутилус Помпилиус",
+      "duration_seconds": 258,
+      "anchor": {
+        "id": 4505880,
+        "name": "Кино"
+      },
+      "related_artist": {
+        "id": 4179069,
+        "name": "Наутилус Помпилиус"
+      },
+      "related_index": 1,
+      "track_index": 1
+    },
+    {
+      "provider": "deezer",
+      "track_id": 105436452,
+      "primary_artist_id": 4179069,
+      "title": "Три царя",
+      "artist": "Наутилус Помпилиус",
+      "duration_seconds": 256,
+      "anchor": {
+        "id": 4505880,
+        "name": "Кино"
+      },
+      "related_artist": {
+        "id": 4179069,
+        "name": "Наутилус Помпилиус"
+      },
+      "related_index": 1,
+      "track_index": 2
+    },
+    {
+      "provider": "deezer",
+      "track_id": 114023094,
+      "primary_artist_id": 4179069,
+      "title": "Шар цвета хаки",
+      "artist": "Наутилус Помпилиус",
+      "duration_seconds": 157,
+      "anchor": {
+        "id": 4505880,
+        "name": "Кино"
+      },
+      "related_artist": {
+        "id": 4179069,
+        "name": "Наутилус Помпилиус"
+      },
+      "related_index": 1,
+      "track_index": 3
+    },
+    {
+      "provider": "deezer",
+      "track_id": 1554913112,
+      "primary_artist_id": 4913467,
+      "title": "Джозеф",
+      "artist": "Земфира",
+      "duration_seconds": 191,
+      "anchor": {
+        "id": 4505880,
+        "name": "Кино"
+      },
+      "related_artist": {
+        "id": 4913467,
+        "name": "Земфира"
+      },
+      "related_index": 2,
+      "track_index": 0
+    },
+    {
+      "provider": "deezer",
+      "track_id": 1520555492,
+      "primary_artist_id": 4913467,
+      "title": "ХОЧЕШЬ?",
+      "artist": "Земфира",
+      "duration_seconds": 198,
+      "anchor": {
+        "id": 4505880,
+        "name": "Кино"
+      },
+      "related_artist": {
+        "id": 4913467,
+        "name": "Земфира"
+      },
+      "related_index": 2,
+      "track_index": 1
+    },
+    {
+      "provider": "deezer",
+      "track_id": 1520270802,
+      "primary_artist_id": 4913467,
+      "title": "ЖИТЬ В ТВОЕЙ ГОЛОВЕ",
+      "artist": "Земфира",
+      "duration_seconds": 324,
+      "anchor": {
+        "id": 4505880,
+        "name": "Кино"
+      },
+      "related_artist": {
+        "id": 4913467,
+        "name": "Земфира"
+      },
+      "related_index": 2,
+      "track_index": 2
+    },
+    {
+      "provider": "deezer",
+      "track_id": 1520440252,
+      "primary_artist_id": 4913467,
+      "title": "∞",
+      "artist": "Земфира",
+      "duration_seconds": 304,
+      "anchor": {
+        "id": 4505880,
+        "name": "Кино"
+      },
+      "related_artist": {
+        "id": 4913467,
+        "name": "Земфира"
+      },
+      "related_index": 2,
+      "track_index": 3
+    },
+    {
+      "provider": "deezer",
+      "track_id": 2566497642,
+      "primary_artist_id": 4237492,
+      "title": "Наблюдатель",
+      "artist": "Король и Шут",
+      "duration_seconds": 285,
+      "anchor": {
+        "id": 4505880,
+        "name": "Кино"
+      },
+      "related_artist": {
+        "id": 4237492,
+        "name": "Король и Шут"
+      },
+      "related_index": 3,
+      "track_index": 0
+    },
+    {
+      "provider": "deezer",
+      "track_id": 2603546032,
+      "primary_artist_id": 4237492,
+      "title": "Воспоминания о былой любви",
+      "artist": "Король и Шут",
+      "duration_seconds": 296,
+      "anchor": {
+        "id": 4505880,
+        "name": "Кино"
+      },
+      "related_artist": {
+        "id": 4237492,
+        "name": "Король и Шут"
+      },
+      "related_index": 3,
+      "track_index": 1
+    },
+    {
+      "provider": "deezer",
+      "track_id": 2614365722,
+      "primary_artist_id": 4237492,
+      "title": "Ром",
+      "artist": "Король и Шут",
+      "duration_seconds": 162,
+      "anchor": {
+        "id": 4505880,
+        "name": "Кино"
+      },
+      "related_artist": {
+        "id": 4237492,
+        "name": "Король и Шут"
+      },
+      "related_index": 3,
+      "track_index": 2
+    },
+    {
+      "provider": "deezer",
+      "track_id": 2603545962,
+      "primary_artist_id": 4237492,
+      "title": "Проклятый старый дом",
+      "artist": "Король и Шут",
+      "duration_seconds": 258,
+      "anchor": {
+        "id": 4505880,
+        "name": "Кино"
+      },
+      "related_artist": {
+        "id": 4237492,
+        "name": "Король и Шут"
+      },
+      "related_index": 3,
+      "track_index": 3
+    },
+    {
+      "provider": "deezer",
+      "track_id": 405131082,
+      "primary_artist_id": 4546074,
+      "title": "Пора возвращаться домой",
+      "artist": "Би-2",
+      "duration_seconds": 288,
+      "anchor": {
+        "id": 4913467,
+        "name": "Земфира"
+      },
+      "related_artist": {
+        "id": 4546074,
+        "name": "Би-2"
+      },
+      "related_index": 0,
+      "track_index": 0
+    },
+    {
+      "provider": "deezer",
+      "track_id": 3885162971,
+      "primary_artist_id": 4546074,
+      "title": "Псалом 26",
+      "artist": "Би-2",
+      "duration_seconds": 303,
+      "anchor": {
+        "id": 4913467,
+        "name": "Земфира"
+      },
+      "related_artist": {
+        "id": 4546074,
+        "name": "Би-2"
+      },
+      "related_index": 0,
+      "track_index": 1
+    },
+    {
+      "provider": "deezer",
+      "track_id": 34658921,
+      "primary_artist_id": 4546074,
+      "title": "Молитва",
+      "artist": "Би-2",
+      "duration_seconds": 337,
+      "anchor": {
+        "id": 4913467,
+        "name": "Земфира"
+      },
+      "related_artist": {
+        "id": 4546074,
+        "name": "Би-2"
+      },
+      "related_index": 0,
+      "track_index": 2
+    },
+    {
+      "provider": "deezer",
+      "track_id": 2016857297,
+      "primary_artist_id": 4546074,
+      "title": "Красота (Bonus track)",
+      "artist": "Би-2",
+      "duration_seconds": 258,
+      "anchor": {
+        "id": 4913467,
+        "name": "Земфира"
+      },
+      "related_artist": {
+        "id": 4546074,
+        "name": "Би-2"
+      },
+      "related_index": 0,
+      "track_index": 3
+    },
+    {
+      "provider": "deezer",
+      "track_id": 118155476,
+      "primary_artist_id": 296604,
+      "title": "Морская капуста",
+      "artist": "Mumiy Troll",
+      "duration_seconds": 149,
+      "anchor": {
+        "id": 4913467,
+        "name": "Земфира"
+      },
+      "related_artist": {
+        "id": 296604,
+        "name": "Mumiy Troll"
+      },
+      "related_index": 1,
+      "track_index": 0
+    },
+    {
+      "provider": "deezer",
+      "track_id": 118155462,
+      "primary_artist_id": 296604,
+      "title": "Странные Игры",
+      "artist": "Mumiy Troll",
+      "duration_seconds": 214,
+      "anchor": {
+        "id": 4913467,
+        "name": "Земфира"
+      },
+      "related_artist": {
+        "id": 296604,
+        "name": "Mumiy Troll"
+      },
+      "related_index": 1,
+      "track_index": 1
+    },
+    {
+      "provider": "deezer",
+      "track_id": 1097727992,
+      "primary_artist_id": 296604,
+      "title": "Kosmicheskie sily",
+      "artist": "Mumiy Troll",
+      "duration_seconds": 204,
+      "anchor": {
+        "id": 4913467,
+        "name": "Земфира"
+      },
+      "related_artist": {
+        "id": 296604,
+        "name": "Mumiy Troll"
+      },
+      "related_index": 1,
+      "track_index": 2
+    },
+    {
+      "provider": "deezer",
+      "track_id": 16100298,
+      "primary_artist_id": 296604,
+      "title": "Владивосток 2000",
+      "artist": "Mumiy Troll",
+      "duration_seconds": 161,
+      "anchor": {
+        "id": 4913467,
+        "name": "Земфира"
+      },
+      "related_artist": {
+        "id": 296604,
+        "name": "Mumiy Troll"
+      },
+      "related_index": 1,
+      "track_index": 3
+    },
+    {
+      "provider": "deezer",
+      "track_id": 114019930,
+      "primary_artist_id": 4179069,
+      "title": "Прогулки по воде",
+      "artist": "Наутилус Помпилиус",
+      "duration_seconds": 221,
+      "anchor": {
+        "id": 4913467,
+        "name": "Земфира"
+      },
+      "related_artist": {
+        "id": 4179069,
+        "name": "Наутилус Помпилиус"
+      },
+      "related_index": 2,
+      "track_index": 0
+    },
+    {
+      "provider": "deezer",
+      "track_id": 102529048,
+      "primary_artist_id": 4179069,
+      "title": "Скованные одной цепью",
+      "artist": "Наутилус Помпилиус",
+      "duration_seconds": 258,
+      "anchor": {
+        "id": 4913467,
+        "name": "Земфира"
+      },
+      "related_artist": {
+        "id": 4179069,
+        "name": "Наутилус Помпилиус"
+      },
+      "related_index": 2,
+      "track_index": 1
+    },
+    {
+      "provider": "deezer",
+      "track_id": 105436452,
+      "primary_artist_id": 4179069,
+      "title": "Три царя",
+      "artist": "Наутилус Помпилиус",
+      "duration_seconds": 256,
+      "anchor": {
+        "id": 4913467,
+        "name": "Земфира"
+      },
+      "related_artist": {
+        "id": 4179069,
+        "name": "Наутилус Помпилиус"
+      },
+      "related_index": 2,
+      "track_index": 2
+    },
+    {
+      "provider": "deezer",
+      "track_id": 114023094,
+      "primary_artist_id": 4179069,
+      "title": "Шар цвета хаки",
+      "artist": "Наутилус Помпилиус",
+      "duration_seconds": 157,
+      "anchor": {
+        "id": 4913467,
+        "name": "Земфира"
+      },
+      "related_artist": {
+        "id": 4179069,
+        "name": "Наутилус Помпилиус"
+      },
+      "related_index": 2,
+      "track_index": 3
+    },
+    {
+      "provider": "deezer",
+      "track_id": 143769148,
+      "primary_artist_id": 4394822,
+      "title": "Романс",
+      "artist": "Сплин",
+      "duration_seconds": 205,
+      "anchor": {
+        "id": 4913467,
+        "name": "Земфира"
+      },
+      "related_artist": {
+        "id": 4394822,
+        "name": "Сплин"
+      },
+      "related_index": 3,
+      "track_index": 0
+    },
+    {
+      "provider": "deezer",
+      "track_id": 1164543092,
+      "primary_artist_id": 4394822,
+      "title": "Передайте это Гарри Поттеру, если вдруг его встретите",
+      "artist": "Сплин",
+      "duration_seconds": 326,
+      "anchor": {
+        "id": 4913467,
+        "name": "Земфира"
+      },
+      "related_artist": {
+        "id": 4394822,
+        "name": "Сплин"
+      },
+      "related_index": 3,
+      "track_index": 1
+    },
+    {
+      "provider": "deezer",
+      "track_id": 1597444742,
+      "primary_artist_id": 4394822,
+      "title": "Топай!",
+      "artist": "Сплин",
+      "duration_seconds": 172,
+      "anchor": {
+        "id": 4913467,
+        "name": "Земфира"
+      },
+      "related_artist": {
+        "id": 4394822,
+        "name": "Сплин"
+      },
+      "related_index": 3,
+      "track_index": 2
+    },
+    {
+      "provider": "deezer",
+      "track_id": 133202606,
+      "primary_artist_id": 4394822,
+      "title": "Тревога",
+      "artist": "Сплин",
+      "duration_seconds": 201,
+      "anchor": {
+        "id": 4913467,
+        "name": "Земфира"
+      },
+      "related_artist": {
+        "id": 4394822,
+        "name": "Сплин"
+      },
+      "related_index": 3,
+      "track_index": 3
+    },
+    {
+      "provider": "deezer",
+      "track_id": 405131082,
+      "primary_artist_id": 4546074,
+      "title": "Пора возвращаться домой",
+      "artist": "Би-2",
+      "duration_seconds": 288,
+      "anchor": {
+        "id": 4394822,
+        "name": "Сплин"
+      },
+      "related_artist": {
+        "id": 4546074,
+        "name": "Би-2"
+      },
+      "related_index": 0,
+      "track_index": 0
+    },
+    {
+      "provider": "deezer",
+      "track_id": 3885162971,
+      "primary_artist_id": 4546074,
+      "title": "Псалом 26",
+      "artist": "Би-2",
+      "duration_seconds": 303,
+      "anchor": {
+        "id": 4394822,
+        "name": "Сплин"
+      },
+      "related_artist": {
+        "id": 4546074,
+        "name": "Би-2"
+      },
+      "related_index": 0,
+      "track_index": 1
+    },
+    {
+      "provider": "deezer",
+      "track_id": 34658921,
+      "primary_artist_id": 4546074,
+      "title": "Молитва",
+      "artist": "Би-2",
+      "duration_seconds": 337,
+      "anchor": {
+        "id": 4394822,
+        "name": "Сплин"
+      },
+      "related_artist": {
+        "id": 4546074,
+        "name": "Би-2"
+      },
+      "related_index": 0,
+      "track_index": 2
+    },
+    {
+      "provider": "deezer",
+      "track_id": 2016857297,
+      "primary_artist_id": 4546074,
+      "title": "Красота (Bonus track)",
+      "artist": "Би-2",
+      "duration_seconds": 258,
+      "anchor": {
+        "id": 4394822,
+        "name": "Сплин"
+      },
+      "related_artist": {
+        "id": 4546074,
+        "name": "Би-2"
+      },
+      "related_index": 0,
+      "track_index": 3
+    },
+    {
+      "provider": "deezer",
+      "track_id": 3219104281,
+      "primary_artist_id": 4329396,
+      "title": "У шамана три руки",
+      "artist": "Пикник",
+      "duration_seconds": 209,
+      "anchor": {
+        "id": 4394822,
+        "name": "Сплин"
+      },
+      "related_artist": {
+        "id": 4329396,
+        "name": "Пикник"
+      },
+      "related_index": 1,
+      "track_index": 0
+    },
+    {
+      "provider": "deezer",
+      "track_id": 3217387541,
+      "primary_artist_id": 4329396,
+      "title": "Египтянин",
+      "artist": "Пикник",
+      "duration_seconds": 310,
+      "anchor": {
+        "id": 4394822,
+        "name": "Сплин"
+      },
+      "related_artist": {
+        "id": 4329396,
+        "name": "Пикник"
+      },
+      "related_index": 1,
+      "track_index": 1
+    },
+    {
+      "provider": "deezer",
+      "track_id": 3219104291,
+      "primary_artist_id": 4329396,
+      "title": "И летает голова то вверх, то вниз",
+      "artist": "Пикник",
+      "duration_seconds": 297,
+      "anchor": {
+        "id": 4394822,
+        "name": "Сплин"
+      },
+      "related_artist": {
+        "id": 4329396,
+        "name": "Пикник"
+      },
+      "related_index": 1,
+      "track_index": 2
+    },
+    {
+      "provider": "deezer",
+      "track_id": 3220326881,
+      "primary_artist_id": 4329396,
+      "title": "Говорит и показывает",
+      "artist": "Пикник",
+      "duration_seconds": 257,
+      "anchor": {
+        "id": 4394822,
+        "name": "Сплин"
+      },
+      "related_artist": {
+        "id": 4329396,
+        "name": "Пикник"
+      },
+      "related_index": 1,
+      "track_index": 3
+    },
+    {
+      "provider": "deezer",
+      "track_id": 2738181911,
+      "primary_artist_id": 4487263,
+      "title": "Стая",
+      "artist": "ДДТ",
+      "duration_seconds": 254,
+      "anchor": {
+        "id": 4394822,
+        "name": "Сплин"
+      },
+      "related_artist": {
+        "id": 4487263,
+        "name": "ДДТ"
+      },
+      "related_index": 2,
+      "track_index": 0
+    },
+    {
+      "provider": "deezer",
+      "track_id": 4171006882,
+      "primary_artist_id": 4487263,
+      "title": "Херь",
+      "artist": "ДДТ",
+      "duration_seconds": 307,
+      "anchor": {
+        "id": 4394822,
+        "name": "Сплин"
+      },
+      "related_artist": {
+        "id": 4487263,
+        "name": "ДДТ"
+      },
+      "related_index": 2,
+      "track_index": 1
+    },
+    {
+      "provider": "deezer",
+      "track_id": 2738181151,
+      "primary_artist_id": 4487263,
+      "title": "2020",
+      "artist": "ДДТ",
+      "duration_seconds": 303,
+      "anchor": {
+        "id": 4394822,
+        "name": "Сплин"
+      },
+      "related_artist": {
+        "id": 4487263,
+        "name": "ДДТ"
+      },
+      "related_index": 2,
+      "track_index": 2
+    },
+    {
+      "provider": "deezer",
+      "track_id": 2738179921,
+      "primary_artist_id": 4487263,
+      "title": "Летели облака",
+      "artist": "ДДТ",
+      "duration_seconds": 264,
+      "anchor": {
+        "id": 4394822,
+        "name": "Сплин"
+      },
+      "related_artist": {
+        "id": 4487263,
+        "name": "ДДТ"
+      },
+      "related_index": 2,
+      "track_index": 3
+    },
+    {
+      "provider": "deezer",
+      "track_id": 2194036177,
+      "primary_artist_id": 4179076,
+      "title": "С войны",
+      "artist": "Чайф",
+      "duration_seconds": 332,
+      "anchor": {
+        "id": 4394822,
+        "name": "Сплин"
+      },
+      "related_artist": {
+        "id": 4179076,
+        "name": "Чайф"
+      },
+      "related_index": 3,
+      "track_index": 0
+    },
+    {
+      "provider": "deezer",
+      "track_id": 2199689257,
+      "primary_artist_id": 4179076,
+      "title": "17 лет",
+      "artist": "Чайф",
+      "duration_seconds": 271,
+      "anchor": {
+        "id": 4394822,
+        "name": "Сплин"
+      },
+      "related_artist": {
+        "id": 4179076,
+        "name": "Чайф"
+      },
+      "related_index": 3,
+      "track_index": 1
+    },
+    {
+      "provider": "deezer",
+      "track_id": 2214194427,
+      "primary_artist_id": 4179076,
+      "title": "Пусть всё будет так, как ты захочешь (17 лет)",
+      "artist": "Чайф",
+      "duration_seconds": 259,
+      "anchor": {
+        "id": 4394822,
+        "name": "Сплин"
+      },
+      "related_artist": {
+        "id": 4179076,
+        "name": "Чайф"
+      },
+      "related_index": 3,
+      "track_index": 2
+    },
+    {
+      "provider": "deezer",
+      "track_id": 2194036267,
+      "primary_artist_id": 4179076,
+      "title": "Поплачь о нём",
+      "artist": "Чайф",
+      "duration_seconds": 378,
+      "anchor": {
+        "id": 4394822,
+        "name": "Сплин"
+      },
+      "related_artist": {
+        "id": 4179076,
+        "name": "Чайф"
+      },
+      "related_index": 3,
+      "track_index": 3
+    },
+    {
+      "provider": "deezer",
+      "track_id": 108733466,
+      "primary_artist_id": 664,
+      "title": "Lover, You Should've Come Over",
+      "artist": "Jeff Buckley",
+      "duration_seconds": 402,
+      "anchor": {
+        "id": 399,
+        "name": "Radiohead"
+      },
+      "related_artist": {
+        "id": 664,
+        "name": "Jeff Buckley"
+      },
+      "related_index": 0,
+      "track_index": 0
+    },
+    {
+      "provider": "deezer",
+      "track_id": 108733464,
+      "primary_artist_id": 664,
+      "title": "Hallelujah",
+      "artist": "Jeff Buckley",
+      "duration_seconds": 414,
+      "anchor": {
+        "id": 399,
+        "name": "Radiohead"
+      },
+      "related_artist": {
+        "id": 664,
+        "name": "Jeff Buckley"
+      },
+      "related_index": 0,
+      "track_index": 1
+    },
+    {
+      "provider": "deezer",
+      "track_id": 108733456,
+      "primary_artist_id": 664,
+      "title": "Grace",
+      "artist": "Jeff Buckley",
+      "duration_seconds": 322,
+      "anchor": {
+        "id": 399,
+        "name": "Radiohead"
+      },
+      "related_artist": {
+        "id": 664,
+        "name": "Jeff Buckley"
+      },
+      "related_index": 0,
+      "track_index": 2
+    },
+    {
+      "provider": "deezer",
+      "track_id": 108733474,
+      "primary_artist_id": 664,
+      "title": "Forget Her",
+      "artist": "Jeff Buckley",
+      "duration_seconds": 313,
+      "anchor": {
+        "id": 399,
+        "name": "Radiohead"
+      },
+      "related_artist": {
+        "id": 664,
+        "name": "Jeff Buckley"
+      },
+      "related_index": 0,
+      "track_index": 3
+    },
+    {
+      "provider": "deezer",
+      "track_id": 3102130,
+      "primary_artist_id": 743,
+      "title": "Song 2",
+      "artist": "Blur",
+      "duration_seconds": 121,
+      "anchor": {
+        "id": 399,
+        "name": "Radiohead"
+      },
+      "related_artist": {
+        "id": 743,
+        "name": "Blur"
+      },
+      "related_index": 1,
+      "track_index": 0
+    },
+    {
+      "provider": "deezer",
+      "track_id": 3102138,
+      "primary_artist_id": 743,
+      "title": "Girls & Boys",
+      "artist": "Blur",
+      "duration_seconds": 259,
+      "anchor": {
+        "id": 399,
+        "name": "Radiohead"
+      },
+      "related_artist": {
+        "id": 743,
+        "name": "Blur"
+      },
+      "related_index": 1,
+      "track_index": 1
+    },
+    {
+      "provider": "deezer",
+      "track_id": 3102141,
+      "primary_artist_id": 743,
+      "title": "Country House",
+      "artist": "Blur",
+      "duration_seconds": 237,
+      "anchor": {
+        "id": 399,
+        "name": "Radiohead"
+      },
+      "related_artist": {
+        "id": 743,
+        "name": "Blur"
+      },
+      "related_index": 1,
+      "track_index": 2
+    },
+    {
+      "provider": "deezer",
+      "track_id": 44134601,
+      "primary_artist_id": 743,
+      "title": "Girls & Boys (2012 Remaster)",
+      "artist": "Blur",
+      "duration_seconds": 291,
+      "anchor": {
+        "id": 399,
+        "name": "Radiohead"
+      },
+      "related_artist": {
+        "id": 743,
+        "name": "Blur"
+      },
+      "related_index": 1,
+      "track_index": 3
+    },
+    {
+      "provider": "deezer",
+      "track_id": 62791738,
+      "primary_artist_id": 193331,
+      "title": "Bullet With Butterfly Wings (Remastered 2012)",
+      "artist": "The Smashing Pumpkins",
+      "duration_seconds": 258,
+      "anchor": {
+        "id": 399,
+        "name": "Radiohead"
+      },
+      "related_artist": {
+        "id": 193331,
+        "name": "The Smashing Pumpkins"
+      },
+      "related_index": 2,
+      "track_index": 0
+    },
+    {
+      "provider": "deezer",
+      "track_id": 68976286,
+      "primary_artist_id": 193331,
+      "title": "1979",
+      "artist": "The Smashing Pumpkins",
+      "duration_seconds": 266,
+      "anchor": {
+        "id": 399,
+        "name": "Radiohead"
+      },
+      "related_artist": {
+        "id": 193331,
+        "name": "The Smashing Pumpkins"
+      },
+      "related_index": 2,
+      "track_index": 1
+    },
+    {
+      "provider": "deezer",
+      "track_id": 14738297,
+      "primary_artist_id": 193331,
+      "title": "Disarm (2011 Remaster)",
+      "artist": "The Smashing Pumpkins",
+      "duration_seconds": 196,
+      "anchor": {
+        "id": 399,
+        "name": "Radiohead"
+      },
+      "related_artist": {
+        "id": 193331,
+        "name": "The Smashing Pumpkins"
+      },
+      "related_index": 2,
+      "track_index": 2
+    },
+    {
+      "provider": "deezer",
+      "track_id": 14738294,
+      "primary_artist_id": 193331,
+      "title": "Today (2011 Remaster)",
+      "artist": "The Smashing Pumpkins",
+      "duration_seconds": 201,
+      "anchor": {
+        "id": 399,
+        "name": "Radiohead"
+      },
+      "related_artist": {
+        "id": 193331,
+        "name": "The Smashing Pumpkins"
+      },
+      "related_index": 2,
+      "track_index": 3
+    },
+    {
+      "provider": "deezer",
+      "track_id": 698072092,
+      "primary_artist_id": 5806,
+      "title": "Dawn Chorus",
+      "artist": "Thom Yorke",
+      "duration_seconds": 323,
+      "anchor": {
+        "id": 399,
+        "name": "Radiohead"
+      },
+      "related_artist": {
+        "id": 5806,
+        "name": "Thom Yorke"
+      },
+      "related_index": 3,
+      "track_index": 0
+    },
+    {
+      "provider": "deezer",
+      "track_id": 1758960537,
+      "primary_artist_id": 573,
+      "title": "Shipwreck",
+      "artist": "Modeselektor",
+      "duration_seconds": 372,
+      "anchor": {
+        "id": 399,
+        "name": "Radiohead"
+      },
+      "related_artist": {
+        "id": 5806,
+        "name": "Thom Yorke"
+      },
+      "related_index": 3,
+      "track_index": 1
+    },
+    {
+      "provider": "deezer",
+      "track_id": 65347634,
+      "primary_artist_id": 3629661,
+      "title": "Before Your Very Eyes...",
+      "artist": "Atoms For Peace",
+      "duration_seconds": 347,
+      "anchor": {
+        "id": 399,
+        "name": "Radiohead"
+      },
+      "related_artist": {
+        "id": 5806,
+        "name": "Thom Yorke"
+      },
+      "related_index": 3,
+      "track_index": 2
+    },
+    {
+      "provider": "deezer",
+      "track_id": 65347636,
+      "primary_artist_id": 3629661,
+      "title": "Default",
+      "artist": "Atoms For Peace",
+      "duration_seconds": 315,
+      "anchor": {
+        "id": 399,
+        "name": "Radiohead"
+      },
+      "related_artist": {
+        "id": 5806,
+        "name": "Thom Yorke"
+      },
+      "related_index": 3,
+      "track_index": 3
+    },
+    {
+      "provider": "deezer",
+      "track_id": 111780376,
+      "primary_artist_id": 1097709,
+      "title": "Stay With Me",
+      "artist": "Sam Smith",
+      "duration_seconds": 172,
+      "anchor": {
+        "id": 75798,
+        "name": "Adele"
+      },
+      "related_artist": {
+        "id": 1097709,
+        "name": "Sam Smith"
+      },
+      "related_index": 0,
+      "track_index": 0
+    },
+    {
+      "provider": "deezer",
+      "track_id": 67232347,
+      "primary_artist_id": 1494500,
+      "title": "La La La",
+      "artist": "Naughty Boy",
+      "duration_seconds": 220,
+      "anchor": {
+        "id": 75798,
+        "name": "Adele"
+      },
+      "related_artist": {
+        "id": 1097709,
+        "name": "Sam Smith"
+      },
+      "related_index": 0,
+      "track_index": 1
+    },
+    {
+      "provider": "deezer",
+      "track_id": 111780380,
+      "primary_artist_id": 1097709,
+      "title": "I'm Not The Only One",
+      "artist": "Sam Smith",
+      "duration_seconds": 239,
+      "anchor": {
+        "id": 75798,
+        "name": "Adele"
+      },
+      "related_artist": {
+        "id": 1097709,
+        "name": "Sam Smith"
+      },
+      "related_index": 0,
+      "track_index": 2
+    },
+    {
+      "provider": "deezer",
+      "track_id": 1905751117,
+      "primary_artist_id": 1097709,
+      "title": "Unholy",
+      "artist": "Sam Smith",
+      "duration_seconds": 157,
+      "anchor": {
+        "id": 75798,
+        "name": "Adele"
+      },
+      "related_artist": {
+        "id": 1097709,
+        "name": "Sam Smith"
+      },
+      "related_index": 0,
+      "track_index": 3
+    },
+    {
+      "provider": "deezer",
+      "track_id": 2947516331,
+      "primary_artist_id": 75491,
+      "title": "Die With A Smile",
+      "artist": "Lady Gaga",
+      "duration_seconds": 250,
+      "anchor": {
+        "id": 75798,
+        "name": "Adele"
+      },
+      "related_artist": {
+        "id": 75491,
+        "name": "Lady Gaga"
+      },
+      "related_index": 1,
+      "track_index": 0
+    },
+    {
+      "provider": "deezer",
+      "track_id": 561856742,
+      "primary_artist_id": 75491,
+      "title": "Shallow",
+      "artist": "Lady Gaga",
+      "duration_seconds": 216,
+      "anchor": {
+        "id": 75798,
+        "name": "Adele"
+      },
+      "related_artist": {
+        "id": 75491,
+        "name": "Lady Gaga"
+      },
+      "related_index": 1,
+      "track_index": 1
+    },
+    {
+      "provider": "deezer",
+      "track_id": 561856792,
+      "primary_artist_id": 75491,
+      "title": "Always Remember Us This Way",
+      "artist": "Lady Gaga",
+      "duration_seconds": 210,
+      "anchor": {
+        "id": 75798,
+        "name": "Adele"
+      },
+      "related_artist": {
+        "id": 75491,
+        "name": "Lady Gaga"
+      },
+      "related_index": 1,
+      "track_index": 2
+    },
+    {
+      "provider": "deezer",
+      "track_id": 3214169391,
+      "primary_artist_id": 75491,
+      "title": "Abracadabra",
+      "artist": "Lady Gaga",
+      "duration_seconds": 223,
+      "anchor": {
+        "id": 75798,
+        "name": "Adele"
+      },
+      "related_artist": {
+        "id": 75491,
+        "name": "Lady Gaga"
+      },
+      "related_index": 1,
+      "track_index": 3
+    },
+    {
+      "provider": "deezer",
+      "track_id": 142986206,
+      "primary_artist_id": 384236,
+      "title": "Perfect",
+      "artist": "Ed Sheeran",
+      "duration_seconds": 263,
+      "anchor": {
+        "id": 75798,
+        "name": "Adele"
+      },
+      "related_artist": {
+        "id": 384236,
+        "name": "Ed Sheeran"
+      },
+      "related_index": 2,
+      "track_index": 0
+    },
+    {
+      "provider": "deezer",
+      "track_id": 139470659,
+      "primary_artist_id": 384236,
+      "title": "Shape of You",
+      "artist": "Ed Sheeran",
+      "duration_seconds": 233,
+      "anchor": {
+        "id": 75798,
+        "name": "Adele"
+      },
+      "related_artist": {
+        "id": 384236,
+        "name": "Ed Sheeran"
+      },
+      "related_index": 2,
+      "track_index": 1
+    },
+    {
+      "provider": "deezer",
+      "track_id": 79875064,
+      "primary_artist_id": 384236,
+      "title": "Thinking out Loud",
+      "artist": "Ed Sheeran",
+      "duration_seconds": 281,
+      "anchor": {
+        "id": 75798,
+        "name": "Adele"
+      },
+      "related_artist": {
+        "id": 384236,
+        "name": "Ed Sheeran"
+      },
+      "related_index": 2,
+      "track_index": 2
+    },
+    {
+      "provider": "deezer",
+      "track_id": 3663852612,
+      "primary_artist_id": 160,
+      "title": "Hips Don't Lie Anniversary Version",
+      "artist": "Shakira",
+      "duration_seconds": 209,
+      "anchor": {
+        "id": 75798,
+        "name": "Adele"
+      },
+      "related_artist": {
+        "id": 384236,
+        "name": "Ed Sheeran"
+      },
+      "related_index": 2,
+      "track_index": 3
+    },
+    {
+      "provider": "deezer",
+      "track_id": 576178932,
+      "primary_artist_id": 3469,
+      "title": "Snowman",
+      "artist": "Sia",
+      "duration_seconds": 165,
+      "anchor": {
+        "id": 75798,
+        "name": "Adele"
+      },
+      "related_artist": {
+        "id": 3469,
+        "name": "Sia"
+      },
+      "related_index": 3,
+      "track_index": 0
+    },
+    {
+      "provider": "deezer",
+      "track_id": 117708444,
+      "primary_artist_id": 3469,
+      "title": "Unstoppable",
+      "artist": "Sia",
+      "duration_seconds": 218,
+      "anchor": {
+        "id": 75798,
+        "name": "Adele"
+      },
+      "related_artist": {
+        "id": 3469,
+        "name": "Sia"
+      },
+      "related_index": 3,
+      "track_index": 1
+    },
+    {
+      "provider": "deezer",
+      "track_id": 79587580,
+      "primary_artist_id": 3469,
+      "title": "Chandelier",
+      "artist": "Sia",
+      "duration_seconds": 216,
+      "anchor": {
+        "id": 75798,
+        "name": "Adele"
+      },
+      "related_artist": {
+        "id": 3469,
+        "name": "Sia"
+      },
+      "related_index": 3,
+      "track_index": 2
+    },
+    {
+      "provider": "deezer",
+      "track_id": 403074632,
+      "primary_artist_id": 9761322,
+      "title": "Dusk Till Dawn (feat. Sia) (Radio Edit)",
+      "artist": "ZAYN",
+      "duration_seconds": 239,
+      "anchor": {
+        "id": 75798,
+        "name": "Adele"
+      },
+      "related_artist": {
+        "id": 3469,
+        "name": "Sia"
+      },
+      "related_index": 3,
+      "track_index": 3
+    },
+    {
+      "provider": "deezer",
+      "track_id": 71967076,
+      "primary_artist_id": 106,
+      "title": "Everybody's Changing",
+      "artist": "Keane",
+      "duration_seconds": 215,
+      "anchor": {
+        "id": 892,
+        "name": "Coldplay"
+      },
+      "related_artist": {
+        "id": 106,
+        "name": "Keane"
+      },
+      "related_index": 0,
+      "track_index": 0
+    },
+    {
+      "provider": "deezer",
+      "track_id": 71967080,
+      "primary_artist_id": 106,
+      "title": "This Is The Last Time",
+      "artist": "Keane",
+      "duration_seconds": 207,
+      "anchor": {
+        "id": 892,
+        "name": "Coldplay"
+      },
+      "related_artist": {
+        "id": 106,
+        "name": "Keane"
+      },
+      "related_index": 0,
+      "track_index": 1
+    },
+    {
+      "provider": "deezer",
+      "track_id": 716511452,
+      "primary_artist_id": 106,
+      "title": "With Or Without You (BBC Jo Whiley Session / 2004)",
+      "artist": "Keane",
+      "duration_seconds": 210,
+      "anchor": {
+        "id": 892,
+        "name": "Coldplay"
+      },
+      "related_artist": {
+        "id": 106,
+        "name": "Keane"
+      },
+      "related_index": 0,
+      "track_index": 2
+    },
+    {
+      "provider": "deezer",
+      "track_id": 71967078,
+      "primary_artist_id": 106,
+      "title": "Bend & Break",
+      "artist": "Keane",
+      "duration_seconds": 220,
+      "anchor": {
+        "id": 892,
+        "name": "Coldplay"
+      },
+      "related_artist": {
+        "id": 106,
+        "name": "Keane"
+      },
+      "related_index": 0,
+      "track_index": 3
+    },
+    {
+      "provider": "deezer",
+      "track_id": 142986206,
+      "primary_artist_id": 384236,
+      "title": "Perfect",
+      "artist": "Ed Sheeran",
+      "duration_seconds": 263,
+      "anchor": {
+        "id": 892,
+        "name": "Coldplay"
+      },
+      "related_artist": {
+        "id": 384236,
+        "name": "Ed Sheeran"
+      },
+      "related_index": 1,
+      "track_index": 0
+    },
+    {
+      "provider": "deezer",
+      "track_id": 139470659,
+      "primary_artist_id": 384236,
+      "title": "Shape of You",
+      "artist": "Ed Sheeran",
+      "duration_seconds": 233,
+      "anchor": {
+        "id": 892,
+        "name": "Coldplay"
+      },
+      "related_artist": {
+        "id": 384236,
+        "name": "Ed Sheeran"
+      },
+      "related_index": 1,
+      "track_index": 1
+    },
+    {
+      "provider": "deezer",
+      "track_id": 79875064,
+      "primary_artist_id": 384236,
+      "title": "Thinking out Loud",
+      "artist": "Ed Sheeran",
+      "duration_seconds": 281,
+      "anchor": {
+        "id": 892,
+        "name": "Coldplay"
+      },
+      "related_artist": {
+        "id": 384236,
+        "name": "Ed Sheeran"
+      },
+      "related_index": 1,
+      "track_index": 2
+    },
+    {
+      "provider": "deezer",
+      "track_id": 3663852612,
+      "primary_artist_id": 160,
+      "title": "Hips Don't Lie Anniversary Version",
+      "artist": "Shakira",
+      "duration_seconds": 209,
+      "anchor": {
+        "id": 892,
+        "name": "Coldplay"
+      },
+      "related_artist": {
+        "id": 384236,
+        "name": "Ed Sheeran"
+      },
+      "related_index": 1,
+      "track_index": 3
+    },
+    {
+      "provider": "deezer",
+      "track_id": 576178932,
+      "primary_artist_id": 3469,
+      "title": "Snowman",
+      "artist": "Sia",
+      "duration_seconds": 165,
+      "anchor": {
+        "id": 892,
+        "name": "Coldplay"
+      },
+      "related_artist": {
+        "id": 3469,
+        "name": "Sia"
+      },
+      "related_index": 2,
+      "track_index": 0
+    },
+    {
+      "provider": "deezer",
+      "track_id": 117708444,
+      "primary_artist_id": 3469,
+      "title": "Unstoppable",
+      "artist": "Sia",
+      "duration_seconds": 218,
+      "anchor": {
+        "id": 892,
+        "name": "Coldplay"
+      },
+      "related_artist": {
+        "id": 3469,
+        "name": "Sia"
+      },
+      "related_index": 2,
+      "track_index": 1
+    },
+    {
+      "provider": "deezer",
+      "track_id": 79587580,
+      "primary_artist_id": 3469,
+      "title": "Chandelier",
+      "artist": "Sia",
+      "duration_seconds": 216,
+      "anchor": {
+        "id": 892,
+        "name": "Coldplay"
+      },
+      "related_artist": {
+        "id": 3469,
+        "name": "Sia"
+      },
+      "related_index": 2,
+      "track_index": 2
+    },
+    {
+      "provider": "deezer",
+      "track_id": 403074632,
+      "primary_artist_id": 9761322,
+      "title": "Dusk Till Dawn (feat. Sia) (Radio Edit)",
+      "artist": "ZAYN",
+      "duration_seconds": 239,
+      "anchor": {
+        "id": 892,
+        "name": "Coldplay"
+      },
+      "related_artist": {
+        "id": 3469,
+        "name": "Sia"
+      },
+      "related_index": 2,
+      "track_index": 3
+    },
+    {
+      "provider": "deezer",
+      "track_id": 12724819,
+      "primary_artist_id": 1188,
+      "title": "Moves Like Jagger (Studio Recording From \"The Voice\" Performance)",
+      "artist": "Maroon 5",
+      "duration_seconds": 201,
+      "anchor": {
+        "id": 892,
+        "name": "Coldplay"
+      },
+      "related_artist": {
+        "id": 1188,
+        "name": "Maroon 5"
+      },
+      "related_index": 3,
+      "track_index": 0
+    },
+    {
+      "provider": "deezer",
+      "track_id": 83124206,
+      "primary_artist_id": 1188,
+      "title": "Animals",
+      "artist": "Maroon 5",
+      "duration_seconds": 231,
+      "anchor": {
+        "id": 892,
+        "name": "Coldplay"
+      },
+      "related_artist": {
+        "id": 1188,
+        "name": "Maroon 5"
+      },
+      "related_index": 3,
+      "track_index": 1
+    },
+    {
+      "provider": "deezer",
+      "track_id": 38934641,
+      "primary_artist_id": 1188,
+      "title": "Payphone",
+      "artist": "Maroon 5",
+      "duration_seconds": 231,
+      "anchor": {
+        "id": 892,
+        "name": "Coldplay"
+      },
+      "related_artist": {
+        "id": 1188,
+        "name": "Maroon 5"
+      },
+      "related_index": 3,
+      "track_index": 2
+    },
+    {
+      "provider": "deezer",
+      "track_id": 100052792,
+      "primary_artist_id": 1188,
+      "title": "Maps",
+      "artist": "Maroon 5",
+      "duration_seconds": 191,
+      "anchor": {
+        "id": 892,
+        "name": "Coldplay"
+      },
+      "related_artist": {
+        "id": 1188,
+        "name": "Maroon 5"
+      },
+      "related_index": 3,
+      "track_index": 3
+    }
+  ]
+}
