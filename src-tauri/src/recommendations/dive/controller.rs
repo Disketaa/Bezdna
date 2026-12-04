@@ -305,6 +305,39 @@ fn ranking_context_for_seed(seed: &DiveSeedContext) -> RankingContext {
     }
 }
 
+/// A candidate from the unified Dive buffer that has been claimed for a future
+/// transactional append. The buffer entry itself is never removed while the
+/// reservation is active, so cancellation needs no rollback.
+#[derive(Debug, Clone)]
+#[allow(dead_code)] // Wired into the transactional append in the next stage.
+struct DiveReservation {
+    reservation_id: u64,
+    buffer_entry_id: String,
+    playback_entry_id: String,
+    track: crate::recommendations::models::TrackIdentity,
+    canonical_key: String,
+
+    anchor_revision: u64,
+    generation: u64,
+    queue_revision: u64,
+
+    expected_current_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
+enum ReservationError {
+    Disabled,
+    AlreadyReserved,
+    NotFound,
+    StaleReservation,
+    StaleAnchor,
+    StaleGeneration,
+    CandidateMissing,
+    CandidateIneligible,
+    IdExhausted,
+}
+
 pub(crate) struct DiveInner {
     pub(crate) config: DiveConfig,
     pub(crate) state: DiveState,
@@ -350,6 +383,9 @@ pub(crate) struct DiveInner {
     anchor_retry_count: u32,
     /// Epoch seconds of the last anchor retry attempt (for backoff).
     anchor_last_retry_at: Option<i64>,
+    /// At most one candidate may be reserved for a transactional append.
+    reservation: Option<DiveReservation>,
+    next_reservation_id: u64,
 }
 
 #[derive(Clone)]
@@ -366,6 +402,10 @@ pub struct DiveController {
     trace: Arc<Mutex<crate::recommendations::trace::RecommendationTrace>>,
     refill_gate: Arc<tokio::sync::Mutex<()>>,
     append_gate: Arc<tokio::sync::Mutex<()>>,
+    /// Serializes reservation creation/cancellation with future transactional
+    /// commits. Lock order: async gate -> transaction_guard -> intelligence ->
+    /// DiveInner (or -> PlaybackQueue). Never acquired under DiveInner.
+    transaction_guard: Arc<Mutex<()>>,
     language_gate: Arc<tokio::sync::Semaphore>,
     language_lookup: Arc<dyn LanguageLookup>,
     playback_sync: Arc<std::sync::RwLock<Option<PlaybackSync>>>,
@@ -557,6 +597,8 @@ impl DiveController {
                 anchor_language_state: AnchorLanguageState::Pending,
                 anchor_retry_count: 0,
                 anchor_last_retry_at: None,
+                reservation: None,
+                next_reservation_id: 0,
             })),
             db,
             intelligence,
@@ -571,6 +613,7 @@ impl DiveController {
             )),
             refill_gate: Arc::new(tokio::sync::Mutex::new(())),
             append_gate: Arc::new(tokio::sync::Mutex::new(())),
+            transaction_guard: Arc::new(Mutex::new(())),
             language_gate: Arc::new(tokio::sync::Semaphore::new(1)),
             language_lookup: Arc::new(LrclibClient::new()),
             playback_sync: Arc::new(std::sync::RwLock::new(None)),
@@ -1182,6 +1225,140 @@ impl DiveController {
 
     pub(crate) fn append_gate(&self) -> &tokio::sync::Mutex<()> {
         &self.append_gate
+    }
+
+    /// Picks the first unpinned future Dive buffer entry as a reservation
+    /// candidate. Selection rules match the existing buffer semantics: entries
+    /// before or at the current playback position are never reserved.
+    fn reservation_candidate_locked(inner: &DiveInner) -> Option<QueueEntry> {
+        let after_current = inner.queue.current_index.map(|index| index + 1).unwrap_or(0);
+        inner
+            .queue
+            .items
+            .iter()
+            .skip(after_current)
+            .find(|entry| entry.origin == QueueItemOrigin::Dive && !entry.pinned)
+            .cloned()
+    }
+
+    /// Reserves one buffered candidate against an immutable authoritative queue
+    /// snapshot. The candidate stays in the buffer; only the reservation slot is
+    /// populated. At most one reservation may be active.
+    #[allow(dead_code)] // Wired into the transactional append in the next stage.
+    fn prepare_reservation(
+        &self,
+        snapshot: &crate::queue::PlaybackState,
+    ) -> Result<Option<DiveReservation>, ReservationError> {
+        let _transaction = self
+            .transaction_guard
+            .lock()
+            .map_err(|_| ReservationError::Disabled)?;
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|_| ReservationError::Disabled)?;
+
+        if !inner.config.use_infinite_dive || matches!(inner.state, DiveState::Disabled) {
+            return Err(ReservationError::Disabled);
+        }
+        if inner.reservation.is_some() {
+            return Err(ReservationError::AlreadyReserved);
+        }
+        let Some(entry) = Self::reservation_candidate_locked(&inner) else {
+            return Ok(None);
+        };
+
+        let mut next_id = inner.next_reservation_id;
+        let (reservation_id, playback_entry_id) = loop {
+            next_id = next_id.checked_add(1).ok_or(ReservationError::IdExhausted)?;
+            let candidate_id = format!("dive-reservation-{next_id}");
+            if snapshot
+                .entries
+                .iter()
+                .all(|entry| entry.id != candidate_id)
+            {
+                break (next_id, candidate_id);
+            }
+        };
+        inner.next_reservation_id = reservation_id;
+
+        let reservation = DiveReservation {
+            reservation_id,
+            buffer_entry_id: entry.entry_id.clone(),
+            playback_entry_id,
+            track: entry.track.clone(),
+            canonical_key: entry.track.canonical_key.clone(),
+            anchor_revision: inner.anchor_revision,
+            generation: inner.lifecycle.current_generation(),
+            queue_revision: snapshot.revision,
+            expected_current_id: snapshot
+                .current_index
+                .and_then(|index| snapshot.entries.get(index))
+                .map(|entry| entry.id.clone()),
+        };
+        inner.reservation = Some(reservation.clone());
+        Ok(Some(reservation))
+    }
+
+    /// Validates a reservation while the caller already holds the Dive lock.
+    /// The authoritative playback queue is not locked here; its revision is
+    /// checked by the conditional commit in the next stage.
+    #[allow(dead_code)] // Wired into the transactional append in the next stage.
+    fn validate_reservation_locked(
+        inner: &DiveInner,
+        reservation_id: u64,
+    ) -> Result<(), ReservationError> {
+        let reservation = inner
+            .reservation
+            .as_ref()
+            .ok_or(ReservationError::NotFound)?;
+
+        if reservation.reservation_id != reservation_id {
+            return Err(ReservationError::StaleReservation);
+        }
+        if !inner.config.use_infinite_dive || matches!(inner.state, DiveState::Disabled) {
+            return Err(ReservationError::Disabled);
+        }
+        if reservation.anchor_revision != inner.anchor_revision {
+            return Err(ReservationError::StaleAnchor);
+        }
+        if reservation.generation != inner.lifecycle.current_generation() {
+            return Err(ReservationError::StaleGeneration);
+        }
+
+        let position = inner
+            .queue
+            .items
+            .iter()
+            .position(|entry| entry.entry_id == reservation.buffer_entry_id)
+            .ok_or(ReservationError::CandidateMissing)?;
+        let entry = &inner.queue.items[position];
+        let after_current = inner.queue.current_index.map(|index| index + 1).unwrap_or(0);
+        if entry.origin != QueueItemOrigin::Dive
+            || entry.pinned
+            || position < after_current
+            || entry.track.canonical_key != reservation.canonical_key
+        {
+            return Err(ReservationError::CandidateIneligible);
+        }
+        Ok(())
+    }
+
+    /// Cancels the active reservation if it matches. Idempotent and safe to call
+    /// for a different/older id; the buffered candidate is never removed.
+    #[allow(dead_code)] // Wired into the transactional append in the next stage.
+    fn cancel_reservation_locked(inner: &mut DiveInner, reservation_id: u64) -> bool {
+        if inner
+            .reservation
+            .as_ref()
+            .map(|reservation| reservation.reservation_id)
+            != Some(reservation_id)
+        {
+            return false;
+        }
+
+        inner.reservation = None;
+        true
     }
 
     pub(crate) async fn refill_after_unsuccessful_append(&self, now: i64) {
@@ -4038,6 +4215,193 @@ mod tests {
         let dive = DiveController::new(db, intelligence, None);
         dive.inner.lock().unwrap().config.language_affinity_preset = LanguageAffinityPreset::Flexible;
         dive
+    }
+
+    fn reservation_snapshot(revision: u64) -> crate::queue::PlaybackState {
+        crate::queue::PlaybackState {
+            revision,
+            entries: Vec::new(),
+            current_index: None,
+            exclusions: Vec::new(),
+        }
+    }
+
+    fn controller_with_reservable_buffer() -> DiveController {
+        let dive = controller();
+        let mut g = dive.inner.lock().unwrap();
+        g.config.use_infinite_dive = true;
+        g.state = DiveState::Active;
+        g.anchor_revision = 11;
+        for index in 0..3 {
+            g.queue.items.push(QueueEntry {
+                entry_id: format!("dive-test-{index}"),
+                track: identity(
+                    &format!("test:reservation-{index}"),
+                    "Candidate Artist",
+                    &format!("Reservation Track {index}"),
+                    &["electronic"],
+                ),
+                origin: QueueItemOrigin::Dive,
+                pinned: false,
+                stage: TrackLifecycleStage::Buffered,
+                discovery: None,
+            });
+        }
+        drop(g);
+        dive
+    }
+
+    #[test]
+    fn reservation_preserves_buffer_entry() {
+        let dive = controller_with_reservable_buffer();
+        let snapshot = reservation_snapshot(3);
+        let before = dive.queue_snapshot();
+
+        let reservation = dive.prepare_reservation(&snapshot).unwrap().unwrap();
+
+        let after = dive.queue_snapshot();
+        assert_eq!(before.items.len(), after.items.len());
+        assert!(after
+            .items
+            .iter()
+            .any(|entry| entry.entry_id == reservation.buffer_entry_id
+                && entry.track.canonical_key == reservation.canonical_key));
+        let g = dive.inner.lock().unwrap();
+        let stored = g.reservation.as_ref().unwrap();
+        assert_eq!(stored.reservation_id, reservation.reservation_id);
+        assert_eq!(stored.playback_entry_id, reservation.playback_entry_id);
+        assert_eq!(stored.queue_revision, 3);
+        assert_eq!(stored.anchor_revision, 11);
+        assert_eq!(stored.generation, g.lifecycle.current_generation());
+        assert_eq!(g.queue.items.len(), after.items.len());
+    }
+
+    #[test]
+    fn reservation_prevents_double_reservation() {
+        let dive = controller_with_reservable_buffer();
+        let snapshot = reservation_snapshot(4);
+        let first = dive.prepare_reservation(&snapshot).unwrap().unwrap();
+
+        let error = dive.prepare_reservation(&snapshot).unwrap_err();
+
+        assert_eq!(error, ReservationError::AlreadyReserved);
+        let g = dive.inner.lock().unwrap();
+        let stored = g.reservation.as_ref().unwrap();
+        assert_eq!(stored.reservation_id, first.reservation_id);
+        assert_eq!(stored.buffer_entry_id, first.buffer_entry_id);
+    }
+
+    #[test]
+    fn reservation_cancel_preserves_candidate() {
+        let dive = controller_with_reservable_buffer();
+        let snapshot = reservation_snapshot(5);
+        let first = dive.prepare_reservation(&snapshot).unwrap().unwrap();
+
+        {
+            let mut g = dive.inner.lock().unwrap();
+            assert!(DiveController::cancel_reservation_locked(
+                &mut g,
+                first.reservation_id
+            ));
+            assert!(g.reservation.is_none());
+            assert!(g
+                .queue
+                .items
+                .iter()
+                .any(|entry| entry.entry_id == first.buffer_entry_id));
+        }
+
+        // The candidate is available again and gets a fresh playback entry id.
+        let second = dive.prepare_reservation(&snapshot).unwrap().unwrap();
+        assert_eq!(second.buffer_entry_id, first.buffer_entry_id);
+        assert!(second.reservation_id > first.reservation_id);
+        assert_ne!(second.playback_entry_id, first.playback_entry_id);
+    }
+
+    #[test]
+    fn reservation_cancel_is_idempotent() {
+        let dive = controller_with_reservable_buffer();
+        let snapshot = reservation_snapshot(6);
+        let reservation = dive.prepare_reservation(&snapshot).unwrap().unwrap();
+        let mut g = dive.inner.lock().unwrap();
+
+        assert!(DiveController::cancel_reservation_locked(
+            &mut g,
+            reservation.reservation_id
+        ));
+        assert!(!DiveController::cancel_reservation_locked(
+            &mut g,
+            reservation.reservation_id
+        ));
+        assert!(g.reservation.is_none());
+        assert!(g
+            .queue
+            .items
+            .iter()
+            .any(|entry| entry.entry_id == reservation.buffer_entry_id));
+    }
+
+    #[test]
+    fn reservation_rejects_stale_id() {
+        let dive = controller_with_reservable_buffer();
+        let snapshot = reservation_snapshot(7);
+        let reservation = dive.prepare_reservation(&snapshot).unwrap().unwrap();
+        let g = dive.inner.lock().unwrap();
+
+        assert_eq!(
+            DiveController::validate_reservation_locked(&g, reservation.reservation_id + 1),
+            Err(ReservationError::StaleReservation)
+        );
+        assert_eq!(
+            DiveController::validate_reservation_locked(&g, reservation.reservation_id),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn reservation_rejects_stale_anchor() {
+        let dive = controller_with_reservable_buffer();
+        let snapshot = reservation_snapshot(8);
+        let reservation = dive.prepare_reservation(&snapshot).unwrap().unwrap();
+        let mut g = dive.inner.lock().unwrap();
+        g.anchor_revision += 1;
+
+        assert_eq!(
+            DiveController::validate_reservation_locked(&g, reservation.reservation_id),
+            Err(ReservationError::StaleAnchor)
+        );
+        assert!(g.reservation.is_some());
+    }
+
+    #[test]
+    fn reservation_rejects_stale_generation() {
+        let dive = controller_with_reservable_buffer();
+        let snapshot = reservation_snapshot(9);
+        let reservation = dive.prepare_reservation(&snapshot).unwrap().unwrap();
+        let mut g = dive.inner.lock().unwrap();
+        g.lifecycle.begin_generation();
+
+        assert_eq!(
+            DiveController::validate_reservation_locked(&g, reservation.reservation_id),
+            Err(ReservationError::StaleGeneration)
+        );
+    }
+
+    #[test]
+    fn reservation_rejects_removed_candidate() {
+        let dive = controller_with_reservable_buffer();
+        let snapshot = reservation_snapshot(10);
+        let reservation = dive.prepare_reservation(&snapshot).unwrap().unwrap();
+        let mut g = dive.inner.lock().unwrap();
+        g.queue
+            .items
+            .retain(|entry| entry.entry_id != reservation.buffer_entry_id);
+
+        assert_eq!(
+            DiveController::validate_reservation_locked(&g, reservation.reservation_id),
+            Err(ReservationError::CandidateMissing)
+        );
+        assert!(g.reservation.is_some());
     }
 
     #[test]
