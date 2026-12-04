@@ -166,6 +166,26 @@ impl PlaybackQueue {
         f(&self.inner.lock().expect("playback queue lock"))
     }
 
+    /// Test-only: rewrites entries and the cursor without bumping the revision so
+    /// the stale-current guard can be exercised independently of the revision CAS.
+    #[cfg(test)]
+    pub(crate) fn set_current_for_test(&self, current_id: Option<&str>) {
+        let mut state = self.inner.lock().expect("playback queue lock");
+        if let Some(id) = current_id {
+            if !state.entries.iter().any(|entry| entry.id == id) {
+                state.entries.push(PlaybackEntry {
+                    id: id.to_string(),
+                    origin: QueueOrigin::Manual,
+                    track: serde_json::from_value(serde_json::json!({
+                        "id": id, "title": id, "artist": id, "duration_ms": 1000
+                    }))
+                    .unwrap(),
+                });
+            }
+        }
+        state.current_index = current_id.and_then(|id| state.entries.iter().position(|e| e.id == id));
+    }
+
     /// Revalidate and commit while holding the same lock used by queue selection.
     pub fn revalidate_future_dive<F>(&self, check: F) -> Result<Option<PlaybackState>, PlaybackQueueError>
     where

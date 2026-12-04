@@ -1049,6 +1049,22 @@ pub async fn dive_append_to_playback_queue(
     .await
 }
 
+/// Not wired into a production command or the handler list yet. Kept isolated so
+/// the reservation commit can be validated without switching production append.
+#[allow(dead_code)]
+#[tauri::command]
+pub fn dive_commit_reservation(
+    state: State<'_, AppState>,
+    reservation_id: u64,
+    select_new: bool,
+) -> Result<crate::queue::PlaybackState, String> {
+    state
+        .recommendations
+        .dive()
+        .commit_reservation(&state.playback_queue, reservation_id, select_new)
+        .map_err(|error| error.to_string())
+}
+
 pub(crate) async fn append_dive_with_refill<F, Fut>(
     queue: &crate::queue::PlaybackQueue,
     dive: &crate::recommendations::dive::DiveController,
