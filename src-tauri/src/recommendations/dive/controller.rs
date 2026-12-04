@@ -875,7 +875,11 @@ impl DiveController {
     }
 
     pub fn update_config(&self, next: DiveConfig) -> DiveConfig {
+        let _transaction = self.transaction_guard.lock().expect("transaction guard");
         let mut g = self.inner.lock().expect("wave lock");
+        if g.config.use_infinite_dive && !next.use_infinite_dive {
+            Self::invalidate_reservation_locked(&mut g, "dive_disabled");
+        }
         g.config = next.clone();
         let _ = DivePersistence::save(
             &self.db,
@@ -989,7 +993,23 @@ impl DiveController {
         exporter.export()
     }
 
+    /// Drops the active reservation without touching the buffer, the pool or the
+    /// authoritative queue. The monotonically increasing reservation id is kept.
+    fn invalidate_reservation_locked(inner: &mut DiveInner, reason: &'static str) {
+        if let Some(reservation) = inner.reservation.take() {
+            tracing::debug!(
+                target: "dive",
+                reservation_id = reservation.reservation_id,
+                anchor_revision = reservation.anchor_revision,
+                generation = reservation.generation,
+                reason,
+                "Dive reservation invalidated"
+            );
+        }
+    }
+
     fn invalidate_locked(&self, g: &mut DiveInner) {
+        Self::invalidate_reservation_locked(g, "context_invalidated");
         g.lifecycle.cancel_active();
         if let Some(task) = g.recovery_task.take() { task.abort(); }
         g.seen_candidates.clear();
@@ -1054,6 +1074,7 @@ impl DiveController {
 
     /// Cancel pending work and remove only unpinned future Dive items.
     pub fn invalidate(&self) {
+        let _transaction = self.transaction_guard.lock().expect("transaction guard");
         let mut g = self.inner.lock().expect("wave lock");
         self.invalidate_locked(&mut g);
     }
@@ -1072,6 +1093,7 @@ impl DiveController {
     }
 
     pub fn set_seed_context_explicit(&self, seed: DiveSeedContext, reason: &str, manual: bool) -> bool {
+        let _transaction = self.transaction_guard.lock().expect("transaction guard");
         let mut seed = seed;
         self.apply_cached_seed_genres(&mut seed);
         let mut g = self.inner.lock().expect("wave lock");
@@ -1115,6 +1137,7 @@ impl DiveController {
         if !changed && !repeat {
             return false;
         }
+        Self::invalidate_reservation_locked(&mut g, "anchor_changed");
         let old = g.seed.clone();
         if repeat {
             g.lifecycle.cancel_active();
@@ -1152,11 +1175,13 @@ impl DiveController {
     }
 
     pub fn restore_missing_anchor(&self, mut seed: DiveSeedContext) {
+        let _transaction = self.transaction_guard.lock().expect("transaction guard");
         self.apply_cached_seed_genres(&mut seed);
         let mut g = self.inner.lock().expect("wave lock");
         if g.session_anchor.is_some() || SessionAnchor::from_seed(&seed, 0, 0).is_none() {
             return;
         }
+        Self::invalidate_reservation_locked(&mut g, "anchor_changed");
         self.invalidate_locked(&mut g);
         let old = g.seed.clone();
         g.seed = seed;
@@ -1173,7 +1198,9 @@ impl DiveController {
     }
 
     pub fn disable(&self) -> DiveState {
+        let _transaction = self.transaction_guard.lock().expect("transaction guard");
         let mut g = self.inner.lock().expect("wave lock");
+        Self::invalidate_reservation_locked(&mut g, "dive_disabled");
         self.invalidate_locked(&mut g);
         g.config.use_infinite_dive = false;
         g.state = DiveState::Disabled;
@@ -1202,7 +1229,9 @@ impl DiveController {
     pub async fn enable_with_seed(&self, mut seed: DiveSeedContext, now: i64) -> DiveState {
         self.apply_cached_seed_genres(&mut seed);
         let (gen_id, cancel, cfg, seed) = {
+            let _transaction = self.transaction_guard.lock().expect("transaction guard");
             let mut g = self.inner.lock().expect("wave lock");
+            Self::invalidate_reservation_locked(&mut g, "generation_changed");
             self.invalidate_locked(&mut g);
             if g.seed != seed {
                 let old = g.seed.clone();
@@ -1399,6 +1428,10 @@ impl DiveController {
             let _gate = controller.refill_gate.lock().await;
             let now = crate::db::now_epoch();
             let generation = {
+                let _transaction = controller
+                    .transaction_guard
+                    .lock()
+                    .expect("transaction guard");
                 let mut g = controller.inner.lock().expect("wave lock");
                 g.recovery_task = None;
                 if g.anchor_revision != revision || matches!(g.state, DiveState::Disabled) { return; }
@@ -1410,6 +1443,7 @@ impl DiveController {
                     }
                 }
                 g.last_refill_attempt_at = Some(now);
+                Self::invalidate_reservation_locked(&mut g, "generation_changed");
                 let (id, cancel) = g.lifecycle.begin_generation();
                 g.trace_generation = Some(GenerationId::new());
                 g.trace_ordinals.clear();
@@ -1441,6 +1475,7 @@ impl DiveController {
             self.refill_gate.lock().await
         };
         let should_refill = {
+            let _transaction = self.transaction_guard.lock().expect("transaction guard");
             let mut g = self.inner.lock().expect("wave lock");
             if matches!(g.state, DiveState::Disabled) {
                 return;
@@ -1466,6 +1501,7 @@ impl DiveController {
                 }
             }
             g.last_refill_attempt_at = Some(now);
+            Self::invalidate_reservation_locked(&mut g, "generation_changed");
             let (gen_id, cancel) = g.lifecycle.begin_generation();
             g.trace_generation = Some(GenerationId::new());
             g.trace_ordinals.clear();
@@ -3382,6 +3418,9 @@ impl DiveController {
             };
 
         // Keep the same lock order as playback handling: intelligence, then dive.
+        // The transaction guard is the outer boundary so context changes cannot
+        // race a reservation.
+        let _transaction = self.transaction_guard.lock().expect("transaction guard");
         let mut intel = self.intelligence.lock().expect("intel lock");
         let mut g = self.inner.lock().expect("wave lock");
 
@@ -3449,6 +3488,7 @@ impl DiveController {
             }
             if changed {
                 // A refill captured the old seed; it must not publish after this update.
+                Self::invalidate_reservation_locked(&mut g, "generation_cancelled");
                 if matches!(g.state, DiveState::Initializing | DiveState::Refilling) {
                     g.lifecycle.cancel_active();
                     g.state = DiveState::Active;
@@ -4270,12 +4310,8 @@ mod tests {
         }
     }
 
-    fn controller_with_reservable_buffer() -> DiveController {
-        let dive = controller();
+    fn push_reservation_candidates(dive: &DiveController) {
         let mut g = dive.inner.lock().unwrap();
-        g.config.use_infinite_dive = true;
-        g.state = DiveState::Active;
-        g.anchor_revision = 11;
         for index in 0..3 {
             g.queue.items.push(QueueEntry {
                 entry_id: format!("dive-test-{index}"),
@@ -4291,7 +4327,17 @@ mod tests {
                 discovery: None,
             });
         }
-        drop(g);
+    }
+
+    fn controller_with_reservable_buffer() -> DiveController {
+        let dive = controller();
+        {
+            let mut g = dive.inner.lock().unwrap();
+            g.config.use_infinite_dive = true;
+            g.state = DiveState::Active;
+            g.anchor_revision = 11;
+        }
+        push_reservation_candidates(&dive);
         dive
     }
 
@@ -4574,6 +4620,143 @@ mod tests {
 
         assert!(reservation_ids.windows(2).all(|pair| pair[1] > pair[0]));
         assert_eq!(playback_ids.len(), reservation_ids.len());
+    }
+
+    #[test]
+    fn reservation_invalidated_on_anchor_change() {
+        let dive = controller_with_reservable_buffer();
+        let reservation = dive
+            .prepare_reservation(&reservation_snapshot(20))
+            .unwrap()
+            .unwrap();
+
+        dive.set_seed_context(DiveSeedContext::from_track(Some(&track(
+            "ym:900",
+            "New Anchor",
+            "New Anchor",
+            &["ambient"],
+        ))));
+
+        let g = dive.inner.lock().unwrap();
+        assert!(g.reservation.is_none());
+        assert_eq!(
+            DiveController::validate_reservation_locked(&g, reservation.reservation_id),
+            Err(ReservationError::NotFound)
+        );
+    }
+
+    #[tokio::test]
+    async fn reservation_invalidated_on_generation_start() {
+        let dive = controller_with_reservable_buffer();
+        let reservation = dive
+            .prepare_reservation(&reservation_snapshot(21))
+            .unwrap()
+            .unwrap();
+
+        dive.enable_with_seed(
+            DiveSeedContext::from_track(Some(&track(
+                "ym:901",
+                "Generation Anchor",
+                "Generation Anchor",
+                &["electronic"],
+            ))),
+            crate::db::now_epoch(),
+        )
+        .await;
+
+        let g = dive.inner.lock().unwrap();
+        assert!(g.reservation.is_none());
+        assert_eq!(
+            DiveController::validate_reservation_locked(&g, reservation.reservation_id),
+            Err(ReservationError::NotFound)
+        );
+    }
+
+    #[test]
+    fn reservation_invalidated_on_generation_cancel() {
+        let dive = controller_with_reservable_buffer();
+        let reservation = dive
+            .prepare_reservation(&reservation_snapshot(22))
+            .unwrap()
+            .unwrap();
+
+        dive.invalidate();
+
+        let g = dive.inner.lock().unwrap();
+        assert!(g.reservation.is_none());
+        assert_eq!(
+            DiveController::validate_reservation_locked(&g, reservation.reservation_id),
+            Err(ReservationError::NotFound)
+        );
+    }
+
+    #[test]
+    fn reservation_invalidated_on_dive_disable() {
+        let dive = controller_with_reservable_buffer();
+        let reservation = dive
+            .prepare_reservation(&reservation_snapshot(23))
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(dive.disable(), DiveState::Disabled);
+
+        let g = dive.inner.lock().unwrap();
+        assert!(g.reservation.is_none());
+        assert_eq!(
+            DiveController::validate_reservation_locked(&g, reservation.reservation_id),
+            Err(ReservationError::NotFound)
+        );
+    }
+
+    #[test]
+    fn reservation_preserved_on_unchanged_context() {
+        let dive = controller_with_reservable_buffer();
+        let reservation = dive
+            .prepare_reservation(&reservation_snapshot(24))
+            .unwrap()
+            .unwrap();
+
+        // The controller starts with the default (empty) seed; re-applying the
+        // identical context must not bump the anchor or cancel anything.
+        dive.set_seed_context(DiveSeedContext::default());
+
+        let g = dive.inner.lock().unwrap();
+        let stored = g
+            .reservation
+            .as_ref()
+            .expect("reservation must survive an unchanged context");
+        assert_eq!(stored.reservation_id, reservation.reservation_id);
+        assert_eq!(
+            DiveController::validate_reservation_locked(&g, reservation.reservation_id),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn reservation_id_not_reused_after_invalidation() {
+        let dive = controller_with_reservable_buffer();
+        let first = dive
+            .prepare_reservation(&reservation_snapshot(25))
+            .unwrap()
+            .unwrap();
+
+        dive.invalidate();
+
+        {
+            let mut g = dive.inner.lock().unwrap();
+            g.state = DiveState::Active;
+            g.config.use_infinite_dive = true;
+            g.anchor_revision = 12;
+        }
+        push_reservation_candidates(&dive);
+
+        let second = dive
+            .prepare_reservation(&reservation_snapshot(26))
+            .unwrap()
+            .unwrap();
+
+        assert!(second.reservation_id > first.reservation_id);
+        assert_ne!(second.playback_entry_id, first.playback_entry_id);
     }
 
     #[test]
