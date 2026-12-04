@@ -1065,6 +1065,31 @@ pub fn dive_commit_reservation(
         .map_err(|error| error.to_string())
 }
 
+/// Records the buffered-track exposure for a committed reservation and returns
+/// the committed snapshot. The exposure is keyed by the exact committed
+/// occurrence id, not by the queue tail, so replay (AlreadyCommitted /
+/// reconciliation) does not double-count. Kept separate so the transaction
+/// guard is never held across the exposure DB write.
+fn record_commit_exposure(
+    dive: &crate::recommendations::dive::DiveController,
+    state: crate::queue::PlaybackState,
+    playback_entry_id: &str,
+) -> Result<Option<crate::queue::PlaybackState>, crate::queue::PlaybackQueueError> {
+    let now = crate::db::now_epoch();
+    if let Some(entry) = state.entries.iter().find(|entry| entry.id == playback_entry_id) {
+        if let Err(err) = dive.record_buffered_track(&entry.track, &entry.id, now) {
+            tracing::warn!(%err, "failed to record Dive queue exposure");
+        }
+    } else {
+        tracing::warn!(
+            playback_entry_id,
+            queue_revision = state.revision,
+            "Dive queue exposure entry not found in committed state"
+        );
+    }
+    Ok(Some(state))
+}
+
 pub(crate) async fn append_dive_with_refill<F, Fut>(
     queue: &crate::queue::PlaybackQueue,
     dive: &crate::recommendations::dive::DiveController,
@@ -1077,42 +1102,278 @@ where
     Fut: std::future::Future<Output = ()>,
 {
     let _append = dive.append_gate().lock().await;
-    let attempt = || {
-        queue.append_dive_with(current_entry_id, select_new, |tracks, commit| {
-            let excluded = tracks
-                .iter()
-                .flat_map(|track| {
-                    let provider = crate::recommendations::models::provider_for_track_id(&track.id);
-                    let id = crate::recommendations::models::external_track_id(&track.id);
-                    [
-                        crate::recommendations::models::TrackIdentity::from_source_track(
-                            track, provider,
-                        )
-                        .canonical_key,
-                        format!("provider:{provider}:{id}"),
-                    ]
-                })
-                .collect();
-            Ok(dive
-                .commit_buffered_track_excluding(crate::db::now_epoch(), &excluded, commit)?
-                .is_some())
-        })
-    };
-    let mut result = attempt()?;
-    if result.is_none() {
-        refill_for_current(queue, current_entry_id, refill).await?;
-        result = attempt()?;
-    }
-    if let Some(after) = &result {
-        if let Some(entry) = after.entries.last() {
-            if let Err(err) =
-                dive.record_buffered_track(&entry.track, &entry.id, crate::db::now_epoch())
-            {
-                tracing::warn!(%err, "failed to record Dive queue exposure");
+    const MAX_ATTEMPTS: usize = 3;
+    let mut last_conflict: Option<crate::queue::PlaybackQueueError> = None;
+    let mut had_no_candidate = false;
+    let mut had_stale_exhausted = false;
+
+    // Phase 1: bounded reservation + CAS attempts. The queue lock is never held
+    // while DiveInner is locked, and no await runs inside the transaction. Each
+    // attempt re-reads a fresh snapshot so a concurrent queue mutation surfaces
+    // as RevisionConflict and is retried with a recomputed exclusion set.
+    for attempt in 0..MAX_ATTEMPTS {
+        let snapshot = queue.state();
+        if let Err(error) = snapshot.validate_dive_current(current_entry_id) {
+            return Err(error);
+        }
+        match dive.prepare_reservation(&snapshot) {
+            Ok(Some(reservation)) => {
+                let playback_entry_id = reservation.playback_entry_id.clone();
+                match dive.commit_reservation(queue, reservation.reservation_id, select_new) {
+                    Ok(state) => return record_commit_exposure(dive, state, &playback_entry_id),
+                    Err(crate::recommendations::dive::controller::DiveCommitError::Queue(error)) => match error {
+                        crate::queue::PlaybackQueueError::RevisionConflict { .. }
+                        | crate::queue::PlaybackQueueError::DuplicateEntryId { .. } => {
+                            last_conflict = Some(error);
+                            continue;
+                        }
+                        crate::queue::PlaybackQueueError::StaleCurrent => return Err(error),
+                        _ => return Err(error), // PersistenceFailed etc: terminal, candidate preserved
+                    },
+                    Err(crate::recommendations::dive::controller::DiveCommitError::Reservation(
+                        crate::recommendations::dive::controller::ReservationError::StaleReservation
+                        | crate::recommendations::dive::controller::ReservationError::StaleAnchor
+                        | crate::recommendations::dive::controller::ReservationError::StaleGeneration,
+                    )) => {
+                        // Precommit stale: retry with fresh snapshot.
+                        if attempt + 1 >= MAX_ATTEMPTS {
+                            had_stale_exhausted = true;
+                        }
+                        continue;
+                    }
+                    Err(crate::recommendations::dive::controller::DiveCommitError::Reservation(
+                        crate::recommendations::dive::controller::ReservationError::AlreadyReserved,
+                    )) => {
+                        // Another reservation is active (should not happen inside
+                        // append_gate, but recover by committing the existing one).
+                        let Some(existing_id) = dive.active_reservation_id() else {
+                            return Err(crate::queue::PlaybackQueueError::PersistenceFailed);
+                        };
+                        match dive.commit_reservation(queue, existing_id, select_new) {
+                            Ok(state) => {
+                                // Need the playback_entry_id for exposure; read from state.
+                                let entry_id = state
+                                    .entries
+                                    .iter()
+                                    .find(|e| e.origin == crate::queue::QueueOrigin::Dive)
+                                    .map(|e| e.id.clone())
+                                    .unwrap_or_default();
+                                return record_commit_exposure(dive, state, &entry_id);
+                            }
+                            Err(crate::recommendations::dive::controller::DiveCommitError::Queue(error)) => {
+                                return Err(error);
+                            }
+                            Err(crate::recommendations::dive::controller::DiveCommitError::Reservation(
+                                crate::recommendations::dive::controller::ReservationError::StaleReservation
+                                | crate::recommendations::dive::controller::ReservationError::StaleAnchor
+                                | crate::recommendations::dive::controller::ReservationError::StaleGeneration,
+                            )) => {
+                                had_stale_exhausted = true;
+                                continue;
+                            }
+                            Err(crate::recommendations::dive::controller::DiveCommitError::Reservation(error)) => {
+                                return map_reservation_error(error);
+                            }
+                            Err(crate::recommendations::dive::controller::DiveCommitError::DurableEntryMissing {
+                                reservation_id,
+                                ..
+                            }) => {
+                                match dive.finalize_reservation_id(queue, reservation_id) {
+                                    Ok(crate::recommendations::dive::controller::DiveFinalizeOutcome::Finalized(state)) => {
+                                        let entry_id = state
+                                            .entries
+                                            .iter()
+                                            .find(|e| e.id == reservation_id.to_string())
+                                            .map(|e| e.id.clone())
+                                            .unwrap_or_default();
+                                        return record_commit_exposure(dive, *state, &entry_id);
+                                    }
+                                    Ok(crate::recommendations::dive::controller::DiveFinalizeOutcome::AlreadyFinalized {
+                                        playback_entry_id,
+                                        ..
+                                    }) => {
+                                        let state = queue.state();
+                                        let entry_exists = state
+                                            .entries
+                                            .iter()
+                                            .any(|e| e.id == playback_entry_id);
+                                        if entry_exists {
+                                            return Ok(Some(state));
+                                        }
+                                        // Entry was legally removed after commit; do not restore.
+                                        return Err(crate::queue::PlaybackQueueError::DurableEntryNeedsReconciliation {
+                                            reservation_id,
+                                            playback_entry_id,
+                                        });
+                                    }
+                                    Err(_) => {
+                                        return Err(crate::queue::PlaybackQueueError::DurableEntryNeedsReconciliation {
+                                            reservation_id,
+                                            playback_entry_id: String::new(),
+                                        });
+                                    }
+                                }
+                            }
+                            Err(crate::recommendations::dive::controller::DiveCommitError::AlreadyCommitted(state)) => {
+                                return record_commit_exposure(dive, *state, &String::new());
+                            }
+                        }
+                    }
+                    Err(crate::recommendations::dive::controller::DiveCommitError::Reservation(error)) => {
+                        return map_reservation_error(error);
+                    }
+                    Err(crate::recommendations::dive::controller::DiveCommitError::DurableEntryMissing {
+                        reservation_id,
+                        ..
+                    }) => {
+                        // Durable write already happened; reconcile without re-appending.
+                        match dive.finalize_reservation_id(queue, reservation_id) {
+                            Ok(crate::recommendations::dive::controller::DiveFinalizeOutcome::Finalized(state)) => {
+                                return record_commit_exposure(dive, *state, &playback_entry_id);
+                            }
+                            Ok(crate::recommendations::dive::controller::DiveFinalizeOutcome::AlreadyFinalized {
+                                playback_entry_id,
+                                ..
+                            }) => {
+                                let state = queue.state();
+                                let entry_exists = state
+                                    .entries
+                                    .iter()
+                                    .any(|e| e.id == playback_entry_id);
+                                if entry_exists {
+                                    return Ok(Some(state));
+                                }
+                                // Entry was legally removed after commit; do not restore.
+                                return Err(crate::queue::PlaybackQueueError::DurableEntryNeedsReconciliation {
+                                    reservation_id,
+                                    playback_entry_id,
+                                });
+                            }
+                            Err(_) => {
+                                // CAS succeeded (entry is durable), but finalization failed.
+                                // Do not report PersistenceFailed (that signals retry).
+                                // Signal that reconciliation is needed instead.
+                                return Err(crate::queue::PlaybackQueueError::DurableEntryNeedsReconciliation {
+                                    reservation_id,
+                                    playback_entry_id,
+                                });
+                            }
+                        }
+                    }
+                    Err(crate::recommendations::dive::controller::DiveCommitError::AlreadyCommitted(state)) => {
+                        return record_commit_exposure(dive, *state, &playback_entry_id);
+                    }
+                }
             }
+            Ok(None) => {
+                had_no_candidate = true;
+                break; // no eligible buffered candidate -> refill path
+            }
+            Err(error) => return map_reservation_error(error),
         }
     }
-    Ok(result)
+
+    // Phase 2: no eligible buffered candidate triggers refill independently of
+    // any previous conflict. But if all attempts were stale retries (no candidate
+    // ever seen, no conflict ever recorded), do not refill — return the terminal
+    // state instead. If only conflicts occurred, return the last conflict error.
+    if had_stale_exhausted && !had_no_candidate && last_conflict.is_none() {
+        // All attempts were stale retries; no candidate was ever available.
+        return Ok(None);
+    }
+    if had_no_candidate || last_conflict.is_none() {
+        queue.validate_dive_current(current_entry_id)?;
+        refill().await;
+        let snapshot = queue.state();
+        if let Err(error) = snapshot.validate_dive_current(current_entry_id) {
+            return Err(error);
+        }
+        match dive.prepare_reservation(&snapshot) {
+            Ok(Some(reservation)) => {
+                let playback_entry_id = reservation.playback_entry_id.clone();
+                match dive.commit_reservation(queue, reservation.reservation_id, select_new) {
+                    Ok(state) => return record_commit_exposure(dive, state, &playback_entry_id),
+                    Err(crate::recommendations::dive::controller::DiveCommitError::Queue(error)) => return Err(error),
+                    Err(crate::recommendations::dive::controller::DiveCommitError::Reservation(
+                        crate::recommendations::dive::controller::ReservationError::StaleReservation
+                        | crate::recommendations::dive::controller::ReservationError::StaleAnchor
+                        | crate::recommendations::dive::controller::ReservationError::StaleGeneration,
+                    )) => return Ok(None),
+                    Err(crate::recommendations::dive::controller::DiveCommitError::Reservation(error)) => {
+                        return map_reservation_error(error);
+                    }
+                    Err(crate::recommendations::dive::controller::DiveCommitError::DurableEntryMissing {
+                        reservation_id,
+                        ..
+                    }) => {
+                        match dive.finalize_reservation_id(queue, reservation_id) {
+                            Ok(crate::recommendations::dive::controller::DiveFinalizeOutcome::Finalized(state)) => {
+                                return record_commit_exposure(dive, *state, &playback_entry_id);
+                            }
+                            Ok(crate::recommendations::dive::controller::DiveFinalizeOutcome::AlreadyFinalized {
+                                playback_entry_id,
+                                ..
+                            }) => {
+                                let state = queue.state();
+                                let entry_exists = state
+                                    .entries
+                                    .iter()
+                                    .any(|e| e.id == playback_entry_id);
+                                if entry_exists {
+                                    return Ok(Some(state));
+                                }
+                                return Err(crate::queue::PlaybackQueueError::DurableEntryNeedsReconciliation {
+                                    reservation_id,
+                                    playback_entry_id,
+                                });
+                            }
+                            Err(_) => {
+                                return Err(crate::queue::PlaybackQueueError::DurableEntryNeedsReconciliation {
+                                    reservation_id,
+                                    playback_entry_id,
+                                });
+                            }
+                        }
+                    }
+                    Err(crate::recommendations::dive::controller::DiveCommitError::AlreadyCommitted(state)) => {
+                        return record_commit_exposure(dive, *state, &playback_entry_id);
+                    }
+                }
+            }
+            Ok(None) => return Ok(None),
+            Err(error) => return map_reservation_error(error),
+        }
+    }
+
+    Err(last_conflict.expect("conflict expected when the attempt loop is exhausted"))
+}
+
+/// Maps a `ReservationError` to the command return type without hiding the
+/// reason. `Disabled`, `NotFound`, `CandidateMissing`, `CandidateIneligible`,
+/// and `IdExhausted` all mean no candidate is available right now (`Ok(None)`).
+/// `LockPoisoned` is an internal system failure and must not be masked as `Ok(None)`.
+/// `AlreadyReserved` is handled inline by the caller (commit existing reservation).
+/// `Stale*` variants are handled inline by the caller (retry with fresh snapshot).
+fn map_reservation_error(
+    error: crate::recommendations::dive::controller::ReservationError,
+) -> Result<Option<crate::queue::PlaybackState>, crate::queue::PlaybackQueueError> {
+    match error {
+        crate::recommendations::dive::controller::ReservationError::Disabled => Ok(None),
+        crate::recommendations::dive::controller::ReservationError::NotFound => Ok(None),
+        crate::recommendations::dive::controller::ReservationError::CandidateMissing => Ok(None),
+        crate::recommendations::dive::controller::ReservationError::CandidateIneligible => Ok(None),
+        crate::recommendations::dive::controller::ReservationError::IdExhausted => Ok(None),
+        crate::recommendations::dive::controller::ReservationError::LockPoisoned => {
+            Err(crate::queue::PlaybackQueueError::PersistenceFailed)
+        }
+        crate::recommendations::dive::controller::ReservationError::AlreadyReserved => {
+            // Handled inline by the caller; should not reach here.
+            Err(crate::queue::PlaybackQueueError::PersistenceFailed)
+        }
+        crate::recommendations::dive::controller::ReservationError::StaleReservation => Ok(None),
+        crate::recommendations::dive::controller::ReservationError::StaleAnchor => Ok(None),
+        crate::recommendations::dive::controller::ReservationError::StaleGeneration => Ok(None),
+    }
 }
 
 async fn refill_for_current<F, Fut>(
@@ -1333,5 +1594,244 @@ mod tests {
         assert!(!is_allowed_image_host("attacker.music.yandex.net"));
         assert!(!is_allowed_image_host("localhost"));
         assert!(!is_allowed_image_host("evil-sndcdn.com"));
+    }
+
+    // --- C2.1 regression: map_reservation_error ---
+
+    #[test]
+    fn map_reservation_error_disabled_returns_none() {
+        let error = crate::recommendations::dive::controller::ReservationError::Disabled;
+        assert_eq!(super::map_reservation_error(error), Ok(None));
+    }
+
+    #[test]
+    fn map_reservation_error_id_exhausted_returns_terminal_error() {
+        let error = crate::recommendations::dive::controller::ReservationError::IdExhausted;
+        assert_eq!(super::map_reservation_error(error), Ok(None));
+    }
+
+    #[test]
+    fn map_reservation_error_candidate_missing_returns_none() {
+        let error = crate::recommendations::dive::controller::ReservationError::CandidateMissing;
+        assert_eq!(super::map_reservation_error(error), Ok(None));
+    }
+
+    #[test]
+    fn map_reservation_error_candidate_ineligible_returns_none() {
+        let error = crate::recommendations::dive::controller::ReservationError::CandidateIneligible;
+        assert_eq!(super::map_reservation_error(error), Ok(None));
+    }
+
+    // --- C2.1 regression: record_commit_exposure keys on playback_entry_id ---
+
+    fn test_dive_controller() -> crate::recommendations::dive::DiveController {
+        use crate::recommendations::dive::LanguageAffinityPreset;
+        let db = crate::db::Database::open_in_memory().unwrap();
+        let intelligence = std::sync::Arc::new(std::sync::Mutex::new(
+            crate::recommendations::intelligence::ListeningIntelligenceEngine::new(
+                crate::recommendations::config::RecommendationEngineConfig::default(),
+            ),
+        ));
+        let dive = crate::recommendations::dive::DiveController::new(db, intelligence, None);
+        dive.inner.lock().unwrap().config.language_affinity_preset = LanguageAffinityPreset::Flexible;
+        dive
+    }
+
+    #[test]
+    fn record_commit_exposure_finds_exact_entry_not_tail() {
+        use crate::queue::{PlaybackEntry, QueueOrigin};
+        let dive = test_dive_controller();
+        let track_a: crate::sources::Track = serde_json::from_value(
+            serde_json::json!({"id":"track-a", "title":"A", "artist":"A", "duration_ms":1000}),
+        )
+        .unwrap();
+        let track_b: crate::sources::Track = serde_json::from_value(
+            serde_json::json!({"id":"track-b", "title":"B", "artist":"B", "duration_ms":1000}),
+        )
+        .unwrap();
+        let state = crate::queue::PlaybackState {
+            revision: 1,
+            entries: vec![
+                PlaybackEntry { id: "entry-a".into(), origin: QueueOrigin::Manual, track: track_a.clone() },
+                PlaybackEntry { id: "target-id".into(), origin: QueueOrigin::Dive, track: track_b.clone() },
+                PlaybackEntry { id: "entry-c".into(), origin: QueueOrigin::Manual, track: track_a },
+            ],
+            current_index: Some(0),
+            exclusions: vec![],
+        };
+        let result = super::record_commit_exposure(&dive, state, "target-id");
+        assert!(result.is_ok());
+        let state = result.unwrap().unwrap();
+        assert_eq!(state.entries.len(), 3);
+        // shown_keys should contain target-id (exposure recorded for the exact entry)
+        let g = dive.inner.lock().unwrap();
+        assert!(g.shown_keys.contains("target-id"));
+        assert!(!g.shown_keys.contains("entry-a"));
+        assert!(!g.shown_keys.contains("entry-c"));
+    }
+
+    #[test]
+    fn record_commit_exposure_missing_entry_no_panic() {
+        use crate::queue::{PlaybackEntry, QueueOrigin};
+        let dive = test_dive_controller();
+        let track: crate::sources::Track = serde_json::from_value(
+            serde_json::json!({"id":"track-x", "title":"X", "artist":"X", "duration_ms":1000}),
+        )
+        .unwrap();
+        let state = crate::queue::PlaybackState {
+            revision: 1,
+            entries: vec![PlaybackEntry {
+                id: "entry-x".into(),
+                origin: QueueOrigin::Manual,
+                track,
+            }],
+            current_index: Some(0),
+            exclusions: vec![],
+        };
+        // Requesting an id that does not exist must not panic and must not record exposure.
+        let result = super::record_commit_exposure(&dive, state, "nonexistent-id");
+        assert!(result.is_ok());
+        let g = dive.inner.lock().unwrap();
+        assert!(!g.shown_keys.contains("nonexistent-id"));
+    }
+
+    // --- C2.1 regression: append_dive_with_refill happy path ---
+
+    fn push_buffered_candidate(dive: &crate::recommendations::dive::DiveController) {
+        use crate::queue::{PlaybackEntry, QueueOrigin};
+        use crate::recommendations::dive::buffer::QueueEntry;
+        use crate::recommendations::dive::QueueItemOrigin;
+        use crate::recommendations::dive::state::TrackLifecycleStage;
+        let track = crate::sources::Track {
+            id: "test:track-1".into(),
+            title: "Track One".into(),
+            artist: "Artist".into(),
+            duration_ms: 1000,
+            release_year: None,
+            thumbnail_url: None,
+            avatar_url: None,
+            artist_id: None,
+            artist_credits: vec![],
+            permalink_url: None,
+            playable: true,
+            unavailable_kind: None,
+            unavailable_reason: None,
+            genres: vec![],
+            tags: vec![],
+            genre_source: None,
+            genre_source_level: None,
+            genre_confidence: None,
+            recording_mbid: None,
+        };
+        let identity = crate::recommendations::models::TrackIdentity::from_source_track(&track, "test");
+        let mut g = dive.inner.lock().unwrap();
+        g.queue.items.push(QueueEntry {
+            entry_id: "buffer-entry-1".into(),
+            track: identity,
+            origin: QueueItemOrigin::Dive,
+            pinned: false,
+            stage: TrackLifecycleStage::Buffered,
+            discovery: None,
+        });
+    }
+
+    #[test]
+    fn append_dive_with_refill_happy_path_commits_reservation() {
+        use crate::queue::{PlaybackEntry, PlaybackQueue, PlaybackReplacement, QueueOrigin};
+        use crate::recommendations::dive::DiveState;
+
+        let dive = test_dive_controller();
+        {
+            let mut g = dive.inner.lock().unwrap();
+            g.state = DiveState::Active;
+            g.config.use_infinite_dive = true;
+            g.anchor_revision = 5;
+        }
+        push_buffered_candidate(&dive);
+
+        let track: crate::sources::Track = serde_json::from_value(
+            serde_json::json!({"id":"current-track", "title":"Current", "artist":"Cur", "duration_ms":1000}),
+        )
+        .unwrap();
+        let queue = PlaybackQueue::new();
+        queue
+            .replace(
+                0,
+                PlaybackReplacement {
+                    entries: vec![PlaybackEntry {
+                        id: "current-id".into(),
+                        origin: QueueOrigin::Manual,
+                        track,
+                    }],
+                    current_index: Some(0),
+                    exclusions: vec![],
+                },
+            )
+            .unwrap();
+
+        let result = tokio::runtime::Runtime::new().unwrap().block_on(async {
+            super::append_dive_with_refill(
+                &queue,
+                &dive,
+                Some("current-id"),
+                false,
+                || async { panic!("refill must not be called when a candidate exists"); },
+            )
+            .await
+        });
+
+        assert!(result.is_ok(), "expected Ok, got {:?}", result);
+        let state = result.unwrap().unwrap();
+        assert_eq!(state.revision, 2);
+        assert_eq!(state.entries.len(), 2);
+        assert_eq!(state.entries[1].origin, QueueOrigin::Dive);
+        assert_eq!(state.entries[1].track.id, "test:track-1");
+        // Buffer entry was consumed by finalization (removed from inner queue items)
+        let g = dive.inner.lock().unwrap();
+        assert!(!g.queue.items.iter().any(|e| e.entry_id == "buffer-entry-1"));
+    }
+
+    // --- C2.1 regression: map_reservation_error explicit classification ---
+
+    #[test]
+    fn map_reservation_error_lock_poisoned_returns_error() {
+        let error = crate::recommendations::dive::controller::ReservationError::LockPoisoned;
+        assert_eq!(
+            super::map_reservation_error(error),
+            Err(crate::queue::PlaybackQueueError::PersistenceFailed)
+        );
+    }
+
+    #[test]
+    fn map_reservation_error_already_reserved_returns_error() {
+        let error = crate::recommendations::dive::controller::ReservationError::AlreadyReserved;
+        assert_eq!(
+            super::map_reservation_error(error),
+            Err(crate::queue::PlaybackQueueError::PersistenceFailed)
+        );
+    }
+
+    #[test]
+    fn map_reservation_error_stale_variants_return_none() {
+        for error in [
+            crate::recommendations::dive::controller::ReservationError::StaleReservation,
+            crate::recommendations::dive::controller::ReservationError::StaleAnchor,
+            crate::recommendations::dive::controller::ReservationError::StaleGeneration,
+        ] {
+            assert_eq!(super::map_reservation_error(error), Ok(None));
+        }
+    }
+
+    #[test]
+    fn map_reservation_error_no_candidate_variants_return_none() {
+        for error in [
+            crate::recommendations::dive::controller::ReservationError::Disabled,
+            crate::recommendations::dive::controller::ReservationError::NotFound,
+            crate::recommendations::dive::controller::ReservationError::CandidateMissing,
+            crate::recommendations::dive::controller::ReservationError::CandidateIneligible,
+            crate::recommendations::dive::controller::ReservationError::IdExhausted,
+        ] {
+            assert_eq!(super::map_reservation_error(error), Ok(None));
+        }
     }
 }

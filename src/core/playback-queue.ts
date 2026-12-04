@@ -2,7 +2,7 @@ import type { Track } from "./ipc";
 
 export interface PlaybackEntry {
   id: string;
-  origin: "manual" | "dive";
+  origin: "manual" | "dive" | "pinned";
   track: Track;
 }
 

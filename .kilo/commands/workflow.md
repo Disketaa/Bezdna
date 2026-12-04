@@ -6,9 +6,7 @@ subtask: false
 ---
 
 # Hybrid engineering workflow
-
 ## User task
-
 $ARGUMENTS
 
 If no new task is supplied, use the most recent actionable user request in this session. If none exists, ask for the task. Do not treat an unexpanded template variable as a task.

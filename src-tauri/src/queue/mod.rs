@@ -19,6 +19,7 @@ const PLAYBACK_QUEUE_SETTING_KEY: &str = "playback_queue_state_v1";
 pub enum QueueOrigin {
     Manual,
     Dive,
+    Pinned,
 }
 
 /// A playback occurrence, not a track identity. Duplicate tracks need distinct IDs.
@@ -61,7 +62,7 @@ pub struct PlaybackState {
 }
 
 impl PlaybackState {
-    fn validate_dive_current(&self, current_id: Option<&str>) -> Result<(), PlaybackQueueError> {
+    pub(crate) fn validate_dive_current(&self, current_id: Option<&str>) -> Result<(), PlaybackQueueError> {
         let valid = if self.entries.is_empty() {
             self.current_index.is_none() && current_id.is_none()
         } else {
@@ -86,12 +87,18 @@ pub enum PlaybackQueueError {
     RevisionExhausted,
     PersistenceFailed,
     StaleCurrent,
+    LanguageRevalidationPending,
+    /// Durable queue write succeeded but the reservation could not be finalized.
+    /// The occurrence is present in the durable queue; do not retry append.
+    /// Reconcile using the reservation and playback entry IDs.
+    DurableEntryNeedsReconciliation { reservation_id: u64, playback_entry_id: String },
 }
 
 /// An independent store. It is not automatically synchronized with RadioQueue.
 #[derive(Clone)]
 pub struct PlaybackQueue {
     inner: Arc<Mutex<PlaybackState>>,
+    language_blocked: Arc<Mutex<BTreeSet<String>>>,
     db: Option<Database>,
 }
 
@@ -111,6 +118,7 @@ impl PlaybackQueue {
                 exclusions: Vec::new(),
             })),
             db: None,
+            language_blocked: Default::default(),
         }
     }
 
@@ -155,6 +163,7 @@ impl PlaybackQueue {
         Self {
             inner: Arc::new(Mutex::new(initial)),
             db: Some(db),
+            language_blocked: Default::default(),
         }
     }
 
@@ -186,32 +195,41 @@ impl PlaybackQueue {
         state.current_index = current_id.and_then(|id| state.entries.iter().position(|e| e.id == id));
     }
 
-    /// Revalidate and commit while holding the same lock used by queue selection.
-    pub fn revalidate_future_dive<F>(&self, check: F) -> Result<Option<PlaybackState>, PlaybackQueueError>
-    where
-        F: FnOnce(&PlaybackState, &mut dyn FnMut(&[String]) -> Result<(), PlaybackQueueError>) -> Result<(), PlaybackQueueError>,
-    {
+    /// Removes only exact future Dive occurrences from the validated snapshot.
+    pub(crate) fn remove_future_dive_if_revision(
+        &self,
+        snapshot: &PlaybackState,
+        ids: &[String],
+    ) -> Result<Option<PlaybackState>, PlaybackQueueError> {
         let mut state = self.inner.lock().expect("playback queue lock");
-        let snapshot = state.clone();
-        let mut committed = None;
-        check(&snapshot, &mut |ids| {
-            let start = snapshot.current_index.map_or(0, |index| index + 1);
-            let entries: Vec<_> = snapshot.entries.iter().enumerate()
-                .filter(|(index, entry)| !(*index >= start && entry.origin == QueueOrigin::Dive && ids.contains(&entry.id)))
-                .map(|(_, entry)| entry.clone()).collect();
-            if entries.len() == snapshot.entries.len() { return Ok(()); }
-            let mut next = snapshot.clone();
-            next.revision = next.revision.checked_add(1).ok_or(PlaybackQueueError::RevisionExhausted)?;
-            next.entries = entries;
-            if let Some(db) = &self.db {
-                let json = serde_json::to_string(&next).map_err(|_| PlaybackQueueError::PersistenceFailed)?;
-                db.set_setting(PLAYBACK_QUEUE_SETTING_KEY, &json).map_err(|_| PlaybackQueueError::PersistenceFailed)?;
-            }
-            *state = next.clone();
-            committed = Some(next);
-            Ok(())
-        })?;
-        Ok(committed)
+        if state.revision != snapshot.revision {
+            return Err(PlaybackQueueError::RevisionConflict { expected: snapshot.revision, actual: state.revision });
+        }
+        let current_id = |s: &PlaybackState| s.current_index.and_then(|i| s.entries.get(i)).map(|e| e.id.clone());
+        if state.current_index != snapshot.current_index || current_id(&state) != current_id(snapshot) {
+            return Err(PlaybackQueueError::StaleCurrent);
+        }
+        let mut next = state.clone();
+        let start = state.current_index.map_or(0, |index| index + 1);
+        let mut index = 0;
+        let mut blocked = self.language_blocked.lock().expect("language block lock");
+        blocked.clear();
+        next.entries.retain(|entry| {
+            let remove = index >= start && entry.origin == QueueOrigin::Dive && ids.contains(&entry.id);
+            index += 1;
+            if remove { blocked.insert(entry.id.clone()); }
+            !remove
+        });
+        if blocked.is_empty() { return Ok(None); }
+        // Keep rejected occurrences blocked if the durable write fails.
+        next.revision = next.revision.checked_add(1).ok_or(PlaybackQueueError::RevisionExhausted)?;
+        if let Some(db) = &self.db {
+            let json = serde_json::to_string(&next).map_err(|_| PlaybackQueueError::PersistenceFailed)?;
+            db.set_setting(PLAYBACK_QUEUE_SETTING_KEY, &json).map_err(|_| PlaybackQueueError::PersistenceFailed)?;
+        }
+        *state = next.clone();
+        blocked.clear();
+        Ok(Some(next))
     }
 
     pub fn validate_dive_current(
@@ -331,6 +349,11 @@ impl PlaybackQueue {
         {
             return Err(PlaybackQueueError::InvalidCurrentIndex);
         }
+        if replacement.current_index.and_then(|i| replacement.entries.get(i)).is_some_and(|entry| {
+            self.language_blocked.lock().expect("language block lock").contains(&entry.id)
+        }) {
+            return Err(PlaybackQueueError::LanguageRevalidationPending);
+        }
         let mut ids = BTreeSet::new();
         for entry in &replacement.entries {
             if entry.id.is_empty() {
@@ -382,6 +405,19 @@ mod tests {
             origin,
             track: track(track_id),
         }
+    }
+
+    #[test]
+    fn conditional_dive_removal_checks_current_even_at_same_revision() {
+        let queue = PlaybackQueue::new();
+        let snapshot = queue.replace(0, PlaybackReplacement {
+            entries: vec![playback_entry("first", "track", QueueOrigin::Manual), playback_entry("next", "track", QueueOrigin::Dive)],
+            current_index: Some(0),
+            exclusions: vec![],
+        }).unwrap();
+        queue.set_current_for_test(Some("next"));
+        assert_eq!(queue.remove_future_dive_if_revision(&snapshot, &["next".into()]), Err(PlaybackQueueError::StaleCurrent));
+        assert_eq!(queue.state().entries, snapshot.entries);
     }
 
     #[test]

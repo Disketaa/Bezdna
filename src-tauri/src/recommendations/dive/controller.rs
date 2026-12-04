@@ -319,11 +319,11 @@ fn ranking_context_for_seed(seed: &DiveSeedContext) -> RankingContext {
 /// reservation is active, so cancellation needs no rollback.
 #[derive(Debug, Clone)]
 #[allow(dead_code)] // Wired into the transactional append in the next stage.
-struct DiveReservation {
-    reservation_id: u64,
+pub(crate) struct DiveReservation {
+    pub(crate) reservation_id: u64,
     buffer_entry_id: String,
-    playback_entry_id: String,
-    track: crate::recommendations::models::TrackIdentity,
+    pub(crate) playback_entry_id: String,
+    pub(crate) track: crate::recommendations::models::TrackIdentity,
     canonical_key: String,
 
     anchor_revision: u64,
@@ -348,6 +348,9 @@ pub(crate) enum ReservationError {
     CandidateMissing,
     CandidateIneligible,
     IdExhausted,
+    /// Mutex lock was poisoned by a panic in a previous holder. This is an
+    /// internal system failure, not a normal "Dive is disabled" state.
+    LockPoisoned,
 }
 
 /// Outcome of a reservation finalization. Success means the reserved playback
@@ -744,36 +747,66 @@ impl DiveController {
     }
 
     fn revalidate_playback_language(&self, revision: u64) {
+        self.revalidate_playback_language_with(revision, || {});
+    }
+
+    fn revalidate_playback_language_with(&self, revision: u64, mut before_cas: impl FnMut()) {
+        use crate::queue::{PlaybackQueueError, QueueOrigin};
         use crate::recommendations::dive::LanguageAffinityPreset;
         let Some(sync) = self.playback_sync.read().ok().and_then(|sync| sync.clone()) else { return };
-        let result = sync.queue.revalidate_future_dive(|state, commit| {
-            let Ok(g) = self.inner.lock() else { return Ok(()) };
-            if g.anchor_revision != revision || g.config.language_affinity_preset != LanguageAffinityPreset::SourceLanguage || matches!(g.state, DiveState::Disabled) {
-                return Ok(());
+        let transaction = self.transaction_guard.lock().expect("transaction guard");
+        const MAX_ATTEMPTS: usize = 3;
+        for attempt in 1..=MAX_ATTEMPTS {
+            let snapshot = sync.queue.state();
+            let stale = {
+                let g = self.inner.lock().expect("Dive inner lock");
+                if g.anchor_revision != revision { return; }
+                if g.config.language_affinity_preset != LanguageAffinityPreset::SourceLanguage || matches!(g.state, DiveState::Disabled) {
+                    Vec::new()
+                } else {
+                    let now = crate::db::now_epoch();
+                    let hint = |key: &str| g.language_cache.get(key)
+                        .filter(|(_, at)| now.saturating_sub(*at) < LANGUAGE_CACHE_TTL_SECS)
+                        .map(|(hint, _)| hint);
+                    let anchor = g.seed.track.as_ref().and_then(|track| language_track_key(&track.provider_track_id)).and_then(|key| hint(&key));
+                    let start = snapshot.current_index.map_or(0, |index| index + 1);
+                    snapshot.entries.iter().skip(start)
+                        .filter(|entry| entry.origin == QueueOrigin::Dive)
+                        .filter(|entry| {
+                            let candidate = language_track_key(&entry.track.id).and_then(|key| hint(&key));
+                            !language_eligible(anchor, candidate)
+                        })
+                        .map(|entry| entry.id.clone()).collect::<Vec<_>>()
+                }
+            };
+            let queue_revision_before = snapshot.revision;
+            let reason = "source_language_incompatible";
+            tracing::debug!(anchor_revision = revision, queue_revision_before, attempt, entry_ids = ?stale, reason, "LANGUAGE_REVALIDATION_STARTED");
+            before_cas();
+            match sync.queue.remove_future_dive_if_revision(&snapshot, &stale) {
+                Ok(Some(state)) => {
+                    sync.prefetch.clear();
+                    tracing::info!(anchor_revision = revision, queue_revision_before, queue_revision_after = state.revision, entry_ids = ?stale, reason, "LANGUAGE_REVALIDATION_COMMITTED");
+                    drop(transaction);
+                    (sync.notify)(state);
+                    return;
+                }
+                Ok(None) => return,
+                Err(error @ (PlaybackQueueError::RevisionConflict { .. } | PlaybackQueueError::StaleCurrent)) => {
+                    let queue_revision_after = match error {
+                        PlaybackQueueError::RevisionConflict { actual, .. } => actual,
+                        _ => queue_revision_before,
+                    };
+                    tracing::debug!(anchor_revision = revision, queue_revision_before, queue_revision_after, attempt, entry_ids = ?stale, reason, ?error, "LANGUAGE_REVALIDATION_CONFLICT");
+                    if attempt < MAX_ATTEMPTS { continue; }
+                    tracing::warn!(anchor_revision = revision, queue_revision_before, queue_revision_after, attempt, entry_ids = ?stale, reason, ?error, "LANGUAGE_REVALIDATION_FAILED");
+                }
+                Err(error) => {
+                    sync.prefetch.clear();
+                    tracing::error!(anchor_revision = revision, queue_revision_before, queue_revision_after = queue_revision_before, entry_ids = ?stale, reason, ?error, "LANGUAGE_REVALIDATION_FAILED");
+                }
             }
-            let now = crate::db::now_epoch();
-            let hint = |key: &str| g.language_cache.get(key)
-                .filter(|(_, at)| now.saturating_sub(*at) < LANGUAGE_CACHE_TTL_SECS)
-                .map(|(hint, _)| hint);
-            let anchor = g.seed.track.as_ref().and_then(|track| language_track_key(&track.provider_track_id)).and_then(|key| hint(&key));
-            let start = state.current_index.map_or(0, |index| index + 1);
-            let stale: Vec<String> = state.entries.iter().skip(start)
-                .filter(|entry| entry.origin == crate::queue::QueueOrigin::Dive)
-                .filter(|entry| {
-                    let candidate = language_track_key(&entry.track.id).and_then(|key| hint(&key));
-                    !language_eligible(anchor, candidate)
-                })
-                .map(|entry| entry.id.clone()).collect();
-            if !stale.is_empty() {
-                commit(&stale)?;
-                sync.prefetch.clear();
-            }
-            Ok(())
-        });
-        match result {
-            Ok(Some(state)) => (sync.notify)(state),
-            Ok(None) => {},
-            Err(error) => tracing::error!(?error, "failed to revalidate playback queue language"),
+            return;
         }
     }
 
@@ -1412,20 +1445,34 @@ impl DiveController {
 
     /// Reserves one buffered candidate against an immutable authoritative queue
     /// snapshot. The candidate stays in the buffer; only the reservation slot is
-    /// populated. At most one reservation may be active.
+    /// populated. At most one reservation may be active. When no eligible
+    /// candidate is already buffered, the pool is synchronously refreshed into
+    /// the buffer (no network, no await) so a pooled candidate can be reserved
+    /// without triggering the asynchronous refill path.
     #[allow(dead_code)] // Wired into the transactional append in the next stage.
-    fn prepare_reservation(
+    pub(crate) fn prepare_reservation(
         &self,
         snapshot: &crate::queue::PlaybackState,
     ) -> Result<Option<DiveReservation>, ReservationError> {
         let _transaction = self
             .transaction_guard
             .lock()
-            .map_err(|_| ReservationError::Disabled)?;
+            .map_err(|_| ReservationError::LockPoisoned)?;
+
+        // Intelligence snapshot is taken before DiveInner to preserve the agreed
+        // lock order: transaction_guard -> Intelligence -> DiveInner.
+        let intelligence_snapshot = {
+            let intelligence = self
+                .intelligence
+                .lock()
+                .map_err(|_| ReservationError::LockPoisoned)?;
+            intelligence.snapshot()
+        };
+
         let mut inner = self
             .inner
             .lock()
-            .map_err(|_| ReservationError::Disabled)?;
+            .map_err(|_| ReservationError::LockPoisoned)?;
 
         if !inner.config.use_infinite_dive || matches!(inner.state, DiveState::Disabled) {
             return Err(ReservationError::Disabled);
@@ -1434,7 +1481,18 @@ impl DiveController {
             return Err(ReservationError::AlreadyReserved);
         }
         let excluded_keys = playback_entry_exclusions(&snapshot.entries);
-        let Some(entry) = Self::reservation_candidate_locked(&inner, &excluded_keys) else {
+        let mut entry = Self::reservation_candidate_locked(&inner, &excluded_keys);
+        if entry.is_none() {
+            let now = crate::db::now_epoch();
+            self.refresh_buffer_for_exclusions_locked(
+                &mut inner,
+                &intelligence_snapshot,
+                now,
+                Some(&excluded_keys),
+            );
+            entry = Self::reservation_candidate_locked(&inner, &excluded_keys);
+        }
+        let Some(entry) = entry else {
             return Ok(None);
         };
 
@@ -1958,6 +2016,15 @@ impl DiveController {
                     reservation.reservation_id == reservation_id && reservation.finalized
                 })
                 .cloned()
+        })
+    }
+
+    /// Returns the ID of the active (non-finalized) reservation, if any.
+    /// Used by the production append path to reconcile an existing reservation
+    /// instead of silently reporting an empty buffer.
+    pub(crate) fn active_reservation_id(&self) -> Option<u64> {
+        self.inner.lock().ok().and_then(|inner| {
+            inner.reservation.as_ref().filter(|r| !r.finalized).map(|r| r.reservation_id)
         })
     }
 
@@ -6304,13 +6371,14 @@ mod tests {
             g.language_cache.insert("ym:100".into(), (LanguageHint::known("rus", 0.9), now));
             g.language_cache.insert("ym:101".into(), (LanguageHint::known("eng", 0.9), now));
         }
-        let queue = PlaybackQueue::new();
+        let db = Database::open_in_memory().unwrap();
+        let queue = PlaybackQueue::with_db(db.clone());
         let entry = |id: &str, track_id: &str, origin| PlaybackEntry {
             id: id.into(), origin, track: track(track_id, "Artist", id, &[]),
         };
         let initial = queue.replace(0, PlaybackReplacement {
-            entries: vec![entry("current", "ym:100", QueueOrigin::Manual), entry("removed", "ym:101", QueueOrigin::Dive), entry("manual", "ym:101", QueueOrigin::Manual)],
-            current_index: Some(0), exclusions: vec![],
+            entries: vec![entry("history", "ym:101", QueueOrigin::Dive), entry("current", "ym:101", QueueOrigin::Dive), entry("removed", "ym:101", QueueOrigin::Dive), entry("manual", "ym:101", QueueOrigin::Manual), entry("pinned", "ym:101", QueueOrigin::Pinned)],
+            current_index: Some(1), exclusions: vec![],
         }).unwrap();
         let prefetch = crate::audio::PrefetchSlot::new();
         let old_generation = prefetch.begin();
@@ -6324,9 +6392,40 @@ mod tests {
         let revision = dive.anchor_revision();
         dive.revalidate_playback_language(revision.wrapping_add(1));
         assert_eq!(queue.state(), initial);
+        db.with_conn(|conn| {
+            conn.execute_batch("CREATE TRIGGER fail_queue_write BEFORE INSERT ON app_settings WHEN NEW.key = 'playback_queue_state_v1' BEGIN SELECT RAISE(FAIL, 'test failure'); END;")?;
+            Ok(())
+        }).unwrap();
         dive.revalidate_playback_language(revision);
+        assert_eq!(queue.state(), initial);
+        assert!(notifications.lock().unwrap().is_empty());
+        assert!(prefetch.take_if_matches("ym:101").is_none());
+        let old_generation = prefetch.begin();
+        assert!(prefetch.set_if_current(old_generation, crate::audio::PrefetchEntry {
+            track_id: "ym:101".into(), url: "https://example.test".into(), is_hls: false,
+            hls: None, progressive: Some(vec![1]), valid_until: None,
+        }));
+        db.with_conn(|conn| { conn.execute_batch("DROP TRIGGER fail_queue_write")?; Ok(()) }).unwrap();
+        assert_eq!(queue.replace(initial.revision, PlaybackReplacement {
+            entries: initial.entries.clone(), current_index: Some(2), exclusions: vec![],
+        }), Err(PlaybackQueueError::LanguageRevalidationPending));
+        let mut attempts = 0;
+        dive.revalidate_playback_language_with(revision, || {
+            assert!(dive.inner.try_lock().is_ok());
+            assert!(dive.transaction_guard.try_lock().is_err());
+            attempts += 1;
+            if attempts == 1 {
+                queue.replace(initial.revision, PlaybackReplacement {
+                    entries: initial.entries.clone(), current_index: initial.current_index, exclusions: vec!["keep".into()],
+                }).unwrap();
+            }
+        });
+        assert_eq!(attempts, 2);
         let result = queue.state();
-        assert_eq!(result.revision, initial.revision + 1);
+        assert_eq!(result.revision, initial.revision + 2);
+        assert_eq!(result.exclusions, ["keep"]);
+        assert_eq!(result.current_index, Some(1));
+        assert_eq!(result.entries.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["history", "current", "manual", "pinned"]);
         assert_eq!(result.entries[result.current_index.unwrap() + 1].id, "manual");
         assert!(result.entries.iter().all(|entry| entry.id != "removed"));
         assert_eq!(notifications.lock().unwrap().as_slice(), &[result.clone()]);
@@ -7080,6 +7179,7 @@ mod tests {
         {
             let mut g = dive.inner.lock().unwrap();
             g.state = DiveState::Active;
+            g.config.use_infinite_dive = true;
             g.config.buffer_size = 3;
             for i in 0..4 {
                 let track = identity(&format!("test:{i}"), "Artist", &format!("Track {i}"), &[]);
@@ -7377,7 +7477,11 @@ mod tests {
     fn dive_append_concurrent_calls_wait_for_one_refill() {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
             let dive = controller();
-            dive.inner.lock().unwrap().state = DiveState::Active;
+            {
+                let mut g = dive.inner.lock().unwrap();
+                g.state = DiveState::Active;
+                g.config.use_infinite_dive = true;
+            }
             let queue = crate::queue::PlaybackQueue::new();
             let (started_tx, started_rx) = tokio::sync::oneshot::channel();
             let (finish_tx, finish_rx) = tokio::sync::oneshot::channel();
@@ -7451,7 +7555,11 @@ mod tests {
             .unwrap()
             .block_on(async {
                 let dive = controller();
-                dive.inner.lock().unwrap().state = DiveState::Active;
+                {
+                    let mut g = dive.inner.lock().unwrap();
+                    g.state = DiveState::Active;
+                    g.config.use_infinite_dive = true;
+                }
                 let guard = dive.refill_gate.lock().await;
                 let cloned = dive.clone();
                 let (started_tx, started_rx) = tokio::sync::oneshot::channel();
