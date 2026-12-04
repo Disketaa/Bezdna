@@ -398,6 +398,12 @@ pub enum CandidateSourceKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RetrievalLanguageConstraint {
+    Russian,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CandidateOrigin {
     pub provider: String,
     pub source_kind: CandidateSourceKind,
@@ -407,6 +413,8 @@ pub struct CandidateOrigin {
     pub seed_ref: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raw_score: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_language_constraint: Option<RetrievalLanguageConstraint>,
 }
 
 /// Provider-agnostic recommendation candidate.
@@ -668,6 +676,7 @@ mod tests {
                     station_id: Some("user:onyourwave".into()),
                     seed_ref: None,
                     raw_score: None,
+                    requested_language_constraint: None,
                 },
                 extra_origins: vec![],
                 playable: true,
@@ -681,6 +690,7 @@ mod tests {
                     station_id: None,
                     seed_ref: None,
                     raw_score: None,
+                    requested_language_constraint: None,
                 },
                 extra_origins: vec![],
                 playable: true,
@@ -694,6 +704,7 @@ mod tests {
                     station_id: Some("track:10".into()),
                     seed_ref: Some("ym:10".into()),
                     raw_score: None,
+                    requested_language_constraint: None,
                 },
                 extra_origins: vec![],
                 playable: true,

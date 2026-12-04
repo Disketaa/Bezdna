@@ -67,6 +67,7 @@ pub async fn execute_pool_refill(
     cancel: &Arc<AtomicBool>,
     known_keys: &HashSet<String>,
     mut paging: CatalogRecoveryCursor,
+    russian_radio: bool,
 ) -> Option<RefillOutcome> {
     let t0 = Instant::now();
     let (provider, budget) = crate::recommendations::candidates::budget::with_provider_call_budget(
@@ -95,6 +96,7 @@ pub async fn execute_pool_refill(
                 known_keys,
                 !known_keys.is_empty() || attempt > 0,
                 &mut paging,
+                russian_radio,
             )
             .await;
 
@@ -171,7 +173,7 @@ mod tests {
         let seed = DiveSeedContext { artist_ids: vec!["a1".into()], artist_provider: Some("mock".into()), ..Default::default() };
         let cancel = Arc::new(AtomicBool::new(false));
         let result = execute_pool_refill(&engine, provider, &snapshot, seed, "test".into(), 1, &config, 1, &cancel,
-            &HashSet::new(), CatalogRecoveryCursor::default()).await.unwrap();
+            &HashSet::new(), CatalogRecoveryCursor::default(), false).await.unwrap();
         assert_eq!(mock.request_count(), 2);
         assert_eq!(result.diagnostics.total_api_requests, 2);
         assert_eq!(result.novel_count, 0);

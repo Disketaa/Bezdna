@@ -173,6 +173,32 @@ enum AnchorLanguageState {
     Error,
 }
 
+fn russian_retrieval_enabled(enabled: bool, state: AnchorLanguageState, hint: Option<&LanguageHint>) -> bool {
+    enabled && state == AnchorLanguageState::Known
+        && hint.and_then(LanguageHint::known_language) == Some("rus")
+}
+
+fn fresh_retrieval_hint(hint: &LanguageHint, observed_at: i64, now: i64) -> bool {
+    now.checked_sub(observed_at).is_some_and(|age| age >= 0 && age < language_hint_ttl(hint))
+}
+
+#[test]
+fn russian_retrieval_requires_enabled_confirmed_anchor() {
+    let rus = LanguageHint::known("rus", 0.9);
+    assert!(russian_retrieval_enabled(true, AnchorLanguageState::Known, Some(&rus)));
+    assert!(!russian_retrieval_enabled(false, AnchorLanguageState::Known, Some(&rus)));
+    for state in [AnchorLanguageState::Pending, AnchorLanguageState::Error, AnchorLanguageState::Unknown, AnchorLanguageState::Instrumental] {
+        assert!(!russian_retrieval_enabled(true, state, Some(&rus)));
+    }
+    assert!(!russian_retrieval_enabled(true, AnchorLanguageState::Known, None));
+    assert!(!russian_retrieval_enabled(true, AnchorLanguageState::Known, Some(&LanguageHint::known("eng", 0.9))));
+    assert!(!russian_retrieval_enabled(true, AnchorLanguageState::Known, Some(&LanguageHint::instrumental())));
+    let ttl = language_hint_ttl(&rus);
+    assert!(fresh_retrieval_hint(&rus, 100, 100 + ttl - 1));
+    assert!(!fresh_retrieval_hint(&rus, 100, 100 + ttl));
+    assert!(!fresh_retrieval_hint(&rus, 101, 100));
+}
+
 /// Centralized language compatibility predicate for SourceLanguage mode.
 ///
 /// Used at ranking, buffer insertion, and revalidation so all three paths
@@ -618,6 +644,15 @@ fn candidate_queue_or_cooldown_exclusion(
     excluded_keys: Option<&HashSet<String>>,
 ) -> (bool, Option<trace::ExclusionReason>) {
     let key = &candidate.track.canonical_key;
+    if g.seed.track.as_ref().is_some_and(|anchor| {
+        let provider = crate::recommendations::models::provider_for_track_id(&anchor.provider_track_id);
+        let id = crate::recommendations::models::external_track_id(&anchor.provider_track_id);
+        candidate.track.provider_track_id(provider).is_some_and(|candidate_id| {
+            crate::recommendations::models::external_track_id(candidate_id) == id
+        })
+    }) {
+        return (true, Some(trace::ExclusionReason::Other));
+    }
     if excluded_keys.is_some_and(|keys| track_matches_exclusions(&candidate.track, keys))
         || g.queue.contains_track(&candidate.track)
     {
@@ -1024,6 +1059,31 @@ impl DiveController {
             .unwrap_or_default()
     }
 
+    pub fn set_experimental_russian_rotor(
+        &self,
+        enabled: bool,
+    ) -> Result<DiveConfig, crate::recommendations::error::RecommendationError> {
+        let _transaction = self.transaction_guard.lock().expect("transaction guard");
+        let mut g = self.inner.lock().expect("wave lock");
+        let mut config = g.config.clone();
+        let changed = config.experimental_russian_rotor != enabled;
+        config.experimental_russian_rotor = enabled;
+        DivePersistence::save(&self.db, &DivePersistedState {
+            config: config.clone(), state: g.state.clone(), seed: g.seed.clone(),
+        })?;
+        if changed {
+            Self::invalidate_reservation_locked(&mut g, "retrieval_policy_changed");
+            g.lifecycle.cancel_active();
+            if let Some(task) = g.recovery_task.take() { task.abort(); }
+            if !matches!(g.state, DiveState::Disabled) {
+                g.state = DiveState::Active;
+                self.schedule_recovery_locked(&mut g, 0);
+            }
+        }
+        g.config = config.clone();
+        Ok(config)
+    }
+
     pub fn set_popularity_preset(
         &self,
         preset: PopularityPreset,
@@ -1130,9 +1190,11 @@ impl DiveController {
         Ok(config)
     }
 
-    pub fn update_config(&self, next: DiveConfig) -> DiveConfig {
+    pub fn update_config(&self, mut next: DiveConfig) -> DiveConfig {
         let _transaction = self.transaction_guard.lock().expect("transaction guard");
         let mut g = self.inner.lock().expect("wave lock");
+        // Changes to this setting must use the dedicated fallible setter.
+        next.experimental_russian_rotor = g.config.experimental_russian_rotor;
         if g.config.use_infinite_dive && !next.use_infinite_dive {
             Self::invalidate_reservation_locked(&mut g, "dive_disabled");
         } else if selection_policy_changed(&g.config, &next) {
@@ -2306,12 +2368,19 @@ impl DiveController {
                 .take(32)
                 .collect(),
         };
-        let (known_keys, recovery_cursor) = {
+        let (known_keys, recovery_cursor, russian_radio) = {
             let g = self.inner.lock().expect("wave lock");
+            if !g.lifecycle.is_current(gen_id) { return; }
             let mut keys = g.seen_candidates.clone();
             keys.extend(g.pool.items.iter().map(|item| item.track.canonical_key.clone()));
             keys.extend(g.queue.items.iter().map(|item| item.track.canonical_key.clone()));
-            (keys, g.recovery_cursor.clone())
+            let hint = seed.track.as_ref()
+                    .and_then(|track| language_track_key(&track.provider_track_id))
+                    .and_then(|key| g.language_cache.get(&key))
+                    .filter(|(hint, ts)| fresh_retrieval_hint(hint, *ts, crate::db::now_epoch()))
+                    .map(|(hint, _)| hint);
+            let russian_radio = g.seed == seed && russian_retrieval_enabled(cfg.experimental_russian_rotor, g.anchor_language_state, hint);
+            (keys, g.recovery_cursor.clone(), russian_radio)
         };
         let outcome = execute_pool_refill(
             &self.candidate_engine,
@@ -2325,6 +2394,7 @@ impl DiveController {
             &cancel,
             &known_keys,
             recovery_cursor,
+            russian_radio,
         )
         .await;
 
@@ -3048,6 +3118,12 @@ impl DiveController {
                                 LanguageStatus::Known => {
                                     g.anchor_language_state = AnchorLanguageState::Known;
                                     anchor_updated = true;
+                                    if g.config.experimental_russian_rotor
+                                        && hint.known_language() == Some("rus")
+                                        && !matches!(g.state, DiveState::Disabled)
+                                    {
+                                        controller.schedule_recovery_locked(&mut g, 0);
+                                    }
                                     tracing::info!(
                                         target: "dive",
                                         language = hint.language.as_deref().unwrap_or("?"),
@@ -4569,6 +4645,7 @@ impl DiveController {
                         station_id: origin.station_id.as_deref().and_then(trace::safe_text),
                         seed_ref: origin.seed_ref.as_deref().and_then(trace::safe_text),
                         raw_score: origin.raw_score,
+                        requested_language_constraint: origin.requested_language_constraint.clone(),
                     })
                     .collect(),
                 seed_label: c.seed_label.as_deref().and_then(trace::safe_text),
@@ -5104,6 +5181,7 @@ mod tests {
                 station_id: None,
                 seed_ref: Some("seed".into()),
                 raw_score: Some(0.8),
+                requested_language_constraint: None,
             },
             all_origins: vec![],
             seed_label: None,
@@ -5167,6 +5245,7 @@ mod tests {
             station_id: None,
             seed_ref: Some(seed_ref.into()),
             raw_score: Some(0.8),
+            requested_language_constraint: None,
         };
         PooledCandidate {
             track,
@@ -5189,6 +5268,63 @@ mod tests {
         let dive = DiveController::new(db, intelligence, None);
         dive.inner.lock().unwrap().config.language_affinity_preset = LanguageAffinityPreset::Flexible;
         dive
+    }
+
+    #[test]
+    fn retrieval_toggle_persists_and_cancels_only_on_change() {
+        let dive = controller_with_reservable_buffer();
+        let before = dive.queue_snapshot();
+        let (old_id, old_cancel) = dive.inner.lock().unwrap().lifecycle.begin_generation();
+        assert!(dive.set_experimental_russian_rotor(true).unwrap().experimental_russian_rotor);
+        let after = dive.queue_snapshot();
+        assert_eq!(before.items.iter().map(|e| &e.entry_id).collect::<Vec<_>>(), after.items.iter().map(|e| &e.entry_id).collect::<Vec<_>>());
+        assert_eq!(before.current_index, after.current_index);
+        assert!(old_cancel.load(std::sync::atomic::Ordering::Acquire));
+        assert!(!dive.inner.lock().unwrap().lifecycle.is_current(old_id));
+        assert!(DivePersistence::load(&dive.db).unwrap().unwrap().config.experimental_russian_rotor);
+        let (id, cancel) = dive.inner.lock().unwrap().lifecycle.begin_generation();
+        dive.set_experimental_russian_rotor(true).unwrap();
+        assert!(!cancel.load(std::sync::atomic::Ordering::Acquire));
+        assert!(dive.inner.lock().unwrap().lifecycle.is_current(id));
+    }
+
+    #[test]
+    fn retrieval_toggle_does_not_publish_or_cancel_on_persistence_failure() {
+        let dive = controller();
+        dive.db.with_conn(|conn| {
+            conn.execute_batch("CREATE TRIGGER fail_rotor_setting BEFORE INSERT ON app_settings WHEN NEW.key = 'dive_controller_state_v1' BEGIN SELECT RAISE(FAIL, 'test failure'); END;")?;
+            Ok(())
+        }).unwrap();
+        let (id, cancel) = dive.inner.lock().unwrap().lifecycle.begin_generation();
+        assert!(dive.set_experimental_russian_rotor(true).is_err());
+        assert!(!dive.get_config().experimental_russian_rotor);
+        assert!(!cancel.load(std::sync::atomic::Ordering::Acquire));
+        assert!(dive.inner.lock().unwrap().lifecycle.is_current(id));
+    }
+
+    #[tokio::test]
+    async fn retrieval_toggle_rejects_result_from_inflight_generation() {
+        let dive = std::sync::Arc::new(controller_with_reservable_buffer());
+        let (generation, cancelled) = dive.inner.lock().unwrap().lifecycle.begin_generation();
+        let started = std::sync::Arc::new(tokio::sync::Notify::new());
+        let release = std::sync::Arc::new(tokio::sync::Notify::new());
+        let worker = {
+            let dive = dive.clone();
+            let started = started.clone();
+            let release = release.clone();
+            tokio::spawn(async move {
+                started.notify_one();
+                release.notified().await;
+                dive.inner.lock().unwrap().lifecycle.is_current(generation)
+            })
+        };
+        started.notified().await;
+        let before = dive.queue_snapshot();
+        dive.set_experimental_russian_rotor(true).unwrap();
+        release.notify_one();
+        assert!(!worker.await.unwrap());
+        assert!(cancelled.load(std::sync::atomic::Ordering::Acquire));
+        assert_eq!(before.items.len(), dive.queue_snapshot().items.len());
     }
 
     fn reservation_snapshot(revision: u64) -> crate::queue::PlaybackState {
@@ -5249,6 +5385,20 @@ mod tests {
         }
         push_reservation_candidates(&dive);
         dive
+    }
+
+    #[test]
+    fn anchor_is_excluded_even_when_not_in_queue() {
+        let dive = controller();
+        let mut g = dive.inner.lock().unwrap();
+        let mut candidate = candidate("ym:85676627", "Anchor", &[]);
+        candidate.track = TrackIdentity::from_source_track(&track("ym:85676627", "Artist", "Anchor", &[]), "yandex");
+        g.seed.track = Some(crate::recommendations::dive::DiveSeedTrack {
+            provider_track_id: "ym:85676627".into(),
+            label: "Anchor".into(), artist: "Artist".into(), title: "Anchor".into(),
+            duration_ms: None, recording_mbid: None, tags: vec![],
+        });
+        assert!(candidate_queue_or_cooldown_exclusion(&candidate, &g, false, 0, None).0);
     }
 
     #[test]
@@ -8898,6 +9048,7 @@ mod tests {
                         station_id: None,
                         seed_ref: Some("seed".into()),
                         raw_score: Some(0.8),
+                        requested_language_constraint: None,
                     },
                     all_origins: vec![],
                     seed_label: None,

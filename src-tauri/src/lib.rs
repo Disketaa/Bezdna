@@ -314,6 +314,7 @@ pub fn run() {
             commands::dive_set_genre_affinity_preset,
             commands::dive_set_discovery_preset,
             commands::dive_set_language_affinity_preset,
+            commands::dive_set_experimental_russian_rotor,
             commands::dive_update_config,
             commands::audio_settings_get,
             commands::audio_settings_set,

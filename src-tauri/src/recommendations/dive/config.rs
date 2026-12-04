@@ -51,6 +51,8 @@ pub struct DiveConfig {
     /// Feature flag: when true, DiveController manages adaptive Dive playback;
     /// when false, legacy RecommendationEngine remains active.
     pub use_infinite_dive: bool,
+    /// Experimental Russian Rotor retrieval, which may change the account's last wave.
+    pub experimental_russian_rotor: bool,
     /// Target candidate pool size (100-300).
     pub target_pool_size: usize,
     /// Number of upcoming Dive tracks maintained in the queue buffer (3-5).
@@ -76,6 +78,7 @@ impl Default for DiveConfig {
     fn default() -> Self {
         Self {
             use_infinite_dive: false,
+            experimental_russian_rotor: false,
             target_pool_size: 150,
             buffer_size: 4,
             refill_threshold: 8,
@@ -99,9 +102,13 @@ mod tests {
     fn older_dive_configs_default_new_presets_to_balanced() {
         let config: DiveConfig = serde_json::from_str(r#"{"use_infinite_dive":true}"#).unwrap();
         assert!(config.use_infinite_dive);
+        assert!(!config.experimental_russian_rotor);
         assert_eq!(config.genre_affinity_preset, GenreAffinityPreset::Balanced);
         assert_eq!(config.discovery_preset, DiscoveryPreset::Balanced);
-        assert_eq!(config.language_affinity_preset, LanguageAffinityPreset::SourceLanguage);
+        assert_eq!(
+            config.language_affinity_preset,
+            LanguageAffinityPreset::SourceLanguage
+        );
     }
 
     #[test]
@@ -109,10 +116,13 @@ mod tests {
         let config = DiveConfig {
             genre_affinity_preset: GenreAffinityPreset::Strict,
             discovery_preset: DiscoveryPreset::Exploratory,
+            experimental_russian_rotor: true,
             ..DiveConfig::default()
         };
         let json = serde_json::to_string(&config).unwrap();
+        assert!(json.contains("\"experimental_russian_rotor\":true"));
         let restored: DiveConfig = serde_json::from_str(&json).unwrap();
+        assert!(restored.experimental_russian_rotor);
         assert_eq!(restored.genre_affinity_preset, GenreAffinityPreset::Strict);
         assert_eq!(restored.discovery_preset, DiscoveryPreset::Exploratory);
     }

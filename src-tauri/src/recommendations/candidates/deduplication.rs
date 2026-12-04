@@ -146,6 +146,7 @@ fn same_origin(
         && left.source_kind == right.source_kind
         && left.station_id == right.station_id
         && left.seed_ref == right.seed_ref
+        && left.requested_language_constraint == right.requested_language_constraint
 }
 
 #[cfg(test)]

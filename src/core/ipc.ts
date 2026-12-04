@@ -147,6 +147,7 @@ export interface RecommendationSettingsSnapshot {
 
 export interface DiveConfig {
   use_infinite_dive: boolean;
+  experimental_russian_rotor: boolean;
   target_pool_size: number;
   buffer_size: number;
   refill_threshold: number;
@@ -403,6 +404,11 @@ export const player = {
     invoke<RecommendationSettingsSnapshot>("recommendation_settings_get"),
 
   getDiveConfig: () => invoke<DiveConfig>("dive_get_config"),
+
+  setExperimentalRussianRotor: (enabled: boolean) =>
+    invoke<DiveConfig>("dive_set_experimental_russian_rotor", { enabled }),
+
+  updateDiveConfig: (config: DiveConfig) => invoke<DiveConfig>("dive_update_config", { config }),
 
   setDivePopularityPreset: (preset: DiveConfig["popularity_preset"]) =>
     invoke<DiveConfig>("dive_set_popularity_preset", { preset }),

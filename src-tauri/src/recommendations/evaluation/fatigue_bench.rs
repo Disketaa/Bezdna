@@ -107,6 +107,7 @@ fn make_pool(size: usize, now: i64) -> CandidatePool {
             station_id: None,
             seed_ref: None,
             raw_score: None,
+            requested_language_constraint: None,
         };
         items.push(PooledCandidate {
             track,

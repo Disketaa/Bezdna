@@ -330,6 +330,7 @@ mod tests {
             station_id: None,
             seed_ref: seed_ref.map(str::to_string),
             raw_score: None,
+            requested_language_constraint: None,
         }
     }
 

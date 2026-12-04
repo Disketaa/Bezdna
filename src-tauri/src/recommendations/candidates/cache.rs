@@ -114,6 +114,7 @@ mod tests {
             station_id: None,
             seed_ref: Some("seed-1".into()),
             raw_score: None,
+            requested_language_constraint: None,
         };
         let candidate = PooledCandidate {
             track,

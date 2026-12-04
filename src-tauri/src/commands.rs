@@ -1277,6 +1277,14 @@ pub fn dive_set_language_affinity_preset(
 }
 
 #[tauri::command]
+pub fn dive_set_experimental_russian_rotor(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<crate::recommendations::dive::DiveConfig, AppError> {
+    state.recommendations.dive().set_experimental_russian_rotor(enabled).map_err(AppError::from)
+}
+
+#[tauri::command]
 pub fn dive_update_config(
     state: State<'_, AppState>,
     config: crate::recommendations::dive::DiveConfig,

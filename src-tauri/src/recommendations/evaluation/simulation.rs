@@ -542,6 +542,7 @@ fn sim_origin() -> CandidateOrigin {
         station_id: None,
         seed_ref: None,
         raw_score: None,
+        requested_language_constraint: None,
     }
 }
 

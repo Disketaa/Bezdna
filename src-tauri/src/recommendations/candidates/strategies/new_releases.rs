@@ -45,6 +45,7 @@ impl CandidateStrategy for NewReleasesStrategy {
                 ctx.now,
             ),
             api_requests: 1,
+            error: None,
         })
     }
 }

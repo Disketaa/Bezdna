@@ -697,7 +697,7 @@ mod tests {
         use std::collections::HashSet;
 
         let track = crate::recommendations::evaluation::fixtures::offline_catalog_tracks().remove(0);
-        let origin = CandidateOrigin { provider: "test".into(), source_kind: CandidateSourceKind::Mock, station_id: None, seed_ref: None, raw_score: None };
+        let origin = CandidateOrigin { provider: "test".into(), source_kind: CandidateSourceKind::Mock, station_id: None, seed_ref: None, raw_score: None, requested_language_constraint: None };
         let items = (0..2).map(|i| {
             let mut track = track.clone();
             track.title = format!("Distinct song {i}");

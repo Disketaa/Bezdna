@@ -18,6 +18,22 @@ const SALT: &str = "XGRlBW9FXlekgbPrRHuSiA";
 
 pub struct YandexSource {
     http: Client,
+    rotor_http: Client,
+}
+
+/// A numeric Yandex track or artist anchor for a Russian-language Rotor session.
+pub enum RotorSeed<'a> {
+    Track(&'a str),
+    Artist(&'a str),
+}
+
+/// One Rotor response. `raw_count` includes entries discarded by track parsing.
+pub struct RotorSessionPage {
+    pub session_id: String,
+    pub accepted_seeds: Option<Vec<Value>>,
+    pub tracks: Vec<Track>,
+    pub raw_count: usize,
+    pub terminated: bool,
 }
 
 impl YandexSource {
@@ -31,7 +47,16 @@ impl YandexSource {
             .timeout(Duration::from_secs(20))
             .build()
             .map_err(|_| AppError::Source("could not create Yandex Music HTTP client".into()))?;
-        Ok(Self { http })
+        let rotor_http = Client::builder()
+            .no_proxy()
+            .redirect(Policy::none())
+            .retry(reqwest::retry::never())
+            .user_agent("Yandex-Music-API")
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(20))
+            .build()
+            .map_err(|_| AppError::Source("could not create Yandex Music HTTP client".into()))?;
+        Ok(Self { http, rotor_http })
     }
 
     fn token() -> Result<String, AppError> {
@@ -46,8 +71,9 @@ impl YandexSource {
 
     async fn api_get(&self, path: &str, query: &[(&str, &str)]) -> Result<Value, AppError> {
         let token = Self::token()?;
-        let response = self
-            .http
+        let budgeted = crate::recommendations::candidates::budget::admit_http_attempt()
+            .map_err(|error| AppError::Source(error.to_string()))?;
+        let response = if budgeted { &self.rotor_http } else { &self.http }
             .get(format!("{API}{path}"))
             .header(reqwest::header::AUTHORIZATION, format!("OAuth {token}"))
             .header("X-Yandex-Music-Client", "YandexMusicAndroid/24023621")
@@ -66,6 +92,123 @@ impl YandexSource {
             .await
             .map_err(|_| failure("invalid Yandex Music API response"))
     }
+
+    async fn rotor_post(&self, path: &str, body: &Value) -> Result<Value, AppError> {
+        let token = Self::token()?;
+        crate::recommendations::candidates::budget::admit_http_attempt()
+            .map_err(|error| AppError::Source(error.to_string()))?;
+        let response = self
+            .rotor_http
+            .post(format!("{API}{path}"))
+            .header(reqwest::header::AUTHORIZATION, format!("OAuth {token}"))
+            .header("X-Yandex-Music-Client", "YandexMusicAndroid/24023621")
+            .json(body)
+            .send()
+            .await
+            .map_err(|_| failure("Yandex Music rotor request failed"))?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(AppError::Source(format!(
+                "Yandex Music API returned HTTP {status}"
+            )));
+        }
+        response
+            .json()
+            .await
+            .map_err(|_| failure("invalid Yandex Music rotor response"))
+    }
+}
+
+fn rotor_seed_payload(seed: RotorSeed<'_>) -> Result<(Value, Vec<String>), AppError> {
+    let (kind, id) = match seed {
+        RotorSeed::Track(id) => ("track", id.strip_prefix("ym:").unwrap_or(id)),
+        RotorSeed::Artist(id) => ("artist", id),
+    };
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(AppError::Source(
+            "invalid Yandex Music rotor seed ID".into(),
+        ));
+    }
+    let seeds = vec![format!("{kind}:{id}"), "settingLanguage:russian".into()];
+    Ok((
+        serde_json::json!({"seeds": seeds, "includeWaveModel": true, "incognito": true}),
+        seeds,
+    ))
+}
+
+fn valid_rotor_session_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 256
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn parse_rotor_page(
+    response: &Value,
+    session_id: Option<&str>,
+    requested: Option<&[String]>,
+) -> Result<RotorSessionPage, AppError> {
+    let result = response
+        .get("result")
+        .filter(|v| v.is_object())
+        .ok_or_else(|| failure("invalid Yandex Music rotor response"))?;
+    let id = match session_id {
+        Some(id) => {
+            if result
+                .get("radioSessionId")
+                .is_some_and(|returned| returned.as_str() != Some(id))
+            {
+                return Err(failure("mismatched Yandex Music rotor session ID"));
+            }
+            id
+        }
+        None => result["radioSessionId"]
+            .as_str()
+            .ok_or_else(|| failure("invalid Yandex Music rotor session ID"))?,
+    };
+    if !valid_rotor_session_id(id) {
+        return Err(failure("invalid Yandex Music rotor session ID"));
+    }
+    let accepted_seeds = match result.get("acceptedSeeds") {
+        None => None,
+        Some(Value::Array(seeds)) => Some(seeds.clone()),
+        Some(_) => return Err(failure("invalid Yandex Music rotor accepted seeds")),
+    };
+    if let Some(requested) = requested {
+        let accepted = accepted_seeds.as_ref().ok_or_else(|| {
+            AppError::Source("Yandex Music rotor did not confirm accepted seeds".into())
+        })?;
+        if !requested.iter().all(|seed| {
+            accepted.iter().any(|value| {
+                value.as_str() == Some(seed)
+                    || seed.split_once(':').is_some_and(|(kind, id)| {
+                        value["type"].as_str() == Some(kind) && value["value"].as_str() == Some(id)
+                    })
+            })
+        }) {
+            return Err(AppError::Source(
+                "Yandex Music rotor rejected or did not confirm requested seeds".into(),
+            ));
+        }
+    }
+    let terminated = result["unknownSession"].as_bool() == Some(true)
+        || result["terminated"].as_bool() == Some(true);
+    let sequence = match result.get("sequence") {
+        Some(Value::Array(sequence)) => sequence.as_slice(),
+        None if terminated => &[],
+        _ => return Err(failure("invalid Yandex Music rotor sequence")),
+    };
+    Ok(RotorSessionPage {
+        session_id: id.to_owned(),
+        accepted_seeds,
+        tracks: sequence
+            .iter()
+            .filter_map(|item| parse_track(&item["track"]))
+            .collect(),
+        raw_count: sequence.len(),
+        terminated,
+    })
 }
 
 fn failure(message: &str) -> AppError {
@@ -375,6 +518,51 @@ fn best_download(entries: &[Value]) -> Option<&Value> {
 }
 
 impl YandexSource {
+    /// Creates an experimental incognito Russian-constrained session. At most one
+    /// HTTP request is sent, including on failure. Incognito does not guarantee
+    /// isolation or that the language constraint affects recommendations.
+    pub async fn rotor_session_new(
+        &self,
+        seed: RotorSeed<'_>,
+    ) -> Result<RotorSessionPage, AppError> {
+        let (body, seeds) = rotor_seed_payload(seed)?;
+        let response = self.rotor_post("/rotor/session/new", &body).await?;
+        parse_rotor_page(&response, None, Some(&seeds))
+    }
+
+    /// Explicitly fetches one more page, sending at most one HTTP request. Queue
+    /// entries are numeric Yandex track IDs, optionally prefixed with `ym:`.
+    pub async fn rotor_session_continue(
+        &self,
+        session_id: &str,
+        queue: &[String],
+    ) -> Result<RotorSessionPage, AppError> {
+        if !valid_rotor_session_id(session_id) {
+            return Err(AppError::Source(
+                "invalid Yandex Music rotor session ID".into(),
+            ));
+        }
+        let queue: Vec<&str> = queue
+            .iter()
+            .map(|id| id.strip_prefix("ym:").unwrap_or(id))
+            .collect();
+        if queue
+            .iter()
+            .any(|id| id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()))
+        {
+            return Err(AppError::Source(
+                "invalid Yandex Music rotor queue ID".into(),
+            ));
+        }
+        let response = self
+            .rotor_post(
+                &format!("/rotor/session/{session_id}/tracks"),
+                &serde_json::json!({"queue": queue}),
+            )
+            .await?;
+        parse_rotor_page(&response, Some(session_id), None)
+    }
+
     /// Fetches tracks from a Yandex Music Rotor station (e.g. `user:onyourwave`,
     /// `track:{id}`, `artist:{id}`, `genre:{genre}`).
     pub async fn rotor_station_tracks(&self, station_id: &str) -> Result<Vec<Track>, AppError> {
@@ -419,7 +607,8 @@ impl YandexSource {
         if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
             return Err(AppError::Source("invalid artist ID".into()));
         }
-        self.api_get(&format!("/artists/{id}/brief-info"), &[]).await
+        self.api_get(&format!("/artists/{id}/brief-info"), &[])
+            .await
     }
 
     /// Fetches `stats.lastMonthListeners` from `/artists/{id}/brief-info`.
@@ -428,7 +617,9 @@ impl YandexSource {
         if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
             return Ok(None);
         }
-        let response = self.api_get(&format!("/artists/{id}/brief-info"), &[]).await?;
+        let response = self
+            .api_get(&format!("/artists/{id}/brief-info"), &[])
+            .await?;
         let listeners = response["result"]["artist"]["stats"]["lastMonthListeners"]
             .as_u64()
             .or_else(|| response["result"]["stats"]["lastMonthListeners"].as_u64());
@@ -724,6 +915,89 @@ impl MusicSource for YandexSource {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn rotor_payload_and_ids_are_constrained() {
+        let (body, seeds) = rotor_seed_payload(RotorSeed::Track("ym:123")).unwrap();
+        assert_eq!(
+            body,
+            json!({"seeds":["track:123", "settingLanguage:russian"], "includeWaveModel":true, "incognito":true})
+        );
+        assert_eq!(seeds[0], "track:123");
+        assert_eq!(
+            rotor_seed_payload(RotorSeed::Artist("42")).unwrap().1[0],
+            "artist:42"
+        );
+        for id in ["", "ym:", "12/3", " 123", "123?x"] {
+            assert!(rotor_seed_payload(RotorSeed::Track(id)).is_err());
+        }
+        for id in ["", ".", "..", "a/b", "a%2fb", "a?b", "a#b", "a b", "a\\b"] {
+            assert!(!valid_rotor_session_id(id));
+        }
+        assert!(valid_rotor_session_id("abc-123_X"));
+    }
+
+    #[test]
+    fn rotor_page_requires_acknowledgement_and_preserves_response() {
+        let seeds = vec!["track:123".to_owned(), "settingLanguage:russian".to_owned()];
+        let response = json!({"result":{"radioSessionId":"session-1", "acceptedSeeds":["track:123", "settingLanguage:russian", {"other":true}], "sequence":[{"track":{"id":1,"title":"Song","available":true}}, {"track":{"id":2,"title":"Unavailable","available":false}}]}});
+        let page = parse_rotor_page(&response, None, Some(&seeds)).unwrap();
+        assert_eq!(page.session_id, "session-1");
+        assert_eq!(
+            page.accepted_seeds.unwrap(),
+            response["result"]["acceptedSeeds"]
+                .as_array()
+                .unwrap()
+                .clone()
+        );
+        assert_eq!(page.raw_count, 2);
+        assert_eq!(page.tracks.len(), 1);
+        assert!(!page.terminated);
+        let mut actual_shape = response.clone();
+        actual_shape["result"]["acceptedSeeds"] = json!([
+            {"type":"settingLanguage", "value":"russian"},
+            {"type":"track", "value":"123"}
+        ]);
+        assert!(parse_rotor_page(&actual_shape, None, Some(&seeds)).is_ok());
+        actual_shape["result"]["acceptedSeeds"] = json!([
+            {"type":"artist", "value":"42"},
+            {"type":"settingLanguage", "value":"russian"}
+        ]);
+        let artist_seeds = vec!["artist:42".to_owned(), "settingLanguage:russian".to_owned()];
+        assert!(parse_rotor_page(&actual_shape, None, Some(&artist_seeds)).is_ok());
+        for accepted in [
+            json!([]),
+            json!(["track:123"]),
+            json!([{"seed":"track:123"}, "settingLanguage:russian"]),
+            json!([{"type":"track", "value":"123"}, {"type":"settingLanguage", "value":"not-russian"}]),
+            Value::Null,
+        ] {
+            let mut bad = response.clone();
+            bad["result"]["acceptedSeeds"] = accepted;
+            assert!(parse_rotor_page(&bad, None, Some(&seeds)).is_err());
+        }
+        let ended = parse_rotor_page(
+            &json!({"result":{"unknownSession":true}}),
+            Some("abc"),
+            None,
+        )
+        .unwrap();
+        assert!(ended.terminated);
+        assert_eq!(ended.raw_count, 0);
+        assert!(ended.accepted_seeds.is_none());
+        assert!(parse_rotor_page(
+            &json!({"result":{"radioSessionId":"other", "sequence":[]}}),
+            Some("abc"),
+            None
+        )
+        .is_err());
+        assert!(parse_rotor_page(
+            &json!({"result":{"radioSessionId":"../bad", "sequence":[]}}),
+            None,
+            None
+        )
+        .is_err());
+    }
 
     #[test]
     fn preserves_structured_artist_credits() {

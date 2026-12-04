@@ -36,6 +36,7 @@ impl CandidateStrategy for PersonalWaveStrategy {
         Ok(StrategyOutput {
             candidates: wrap_candidates(cands, Some("Personal Wave".into()), None, ctx.now),
             api_requests: 1,
+            error: None,
         })
     }
 }

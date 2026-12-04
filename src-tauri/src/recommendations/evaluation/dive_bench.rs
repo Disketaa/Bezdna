@@ -302,6 +302,7 @@ mod tests {
             station_id: None,
             seed_ref: None,
             raw_score: None,
+            requested_language_constraint: None,
         };
         let mut drift = 0;
         let mut reference_drift = 0;
@@ -385,6 +386,7 @@ mod tests {
             station_id: None,
             seed_ref: None,
             raw_score: None,
+            requested_language_constraint: None,
         };
         let items = ["Song", "Song (Club Remix)", "Song (Radio Remix)"]
             .into_iter()
@@ -470,6 +472,7 @@ mod tests {
             station_id: None,
             seed_ref: None,
             raw_score: None,
+            requested_language_constraint: None,
         };
         let items = tracks
             .into_iter()
@@ -541,6 +544,7 @@ mod tests {
             station_id: None,
             seed_ref: None,
             raw_score: None,
+            requested_language_constraint: None,
         };
         let items = tracks.into_iter().enumerate().map(|(source_rank, track)| PooledCandidate {
             track, primary_origin: origin.clone(), all_origins: vec![origin.clone()],
@@ -597,7 +601,7 @@ mod tests {
         let mismatch_key = tracks[2].canonical_key.clone();
         let origin = CandidateOrigin {
             provider: MOCK_PROVIDER_ID.into(), source_kind: CandidateSourceKind::PersonalWave,
-            station_id: None, seed_ref: None, raw_score: None,
+            station_id: None, seed_ref: None, raw_score: None, requested_language_constraint: None,
         };
         let items = tracks.into_iter().enumerate().map(|(source_rank, track)| PooledCandidate {
             track, primary_origin: origin.clone(), all_origins: vec![origin.clone()],

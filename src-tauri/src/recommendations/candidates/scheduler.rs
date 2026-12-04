@@ -230,20 +230,29 @@ pub async fn run_strategies_scheduled(
             let _permit = sem.acquire().await;
             contribution.cache_refresh = bypassed_cache;
             let t0 = Instant::now();
-            let exec_res =
-                tokio::time::timeout(timeout, strat.execute(&provider, &ctx, target_count)).await;
+            let call_count = Arc::new(AtomicUsize::new(0));
+            let exec_res = crate::recommendations::candidates::budget::count_strategy_calls(
+                Arc::clone(&call_count),
+                tokio::time::timeout(timeout, strat.execute(&provider, &ctx, target_count)),
+            ).await;
+            let counted_calls = provider.recommendations.call_budget_instrumented()
+                .then(|| call_count.load(Ordering::Relaxed));
             let latency_ms = t0.elapsed().as_millis() as u64;
 
             if let Some(ck) = cache_key {
                 if let Ok(Ok(ref out)) = exec_res {
+                    if strat.cacheable(&ctx, out) && !cancel.load(Ordering::Acquire) {
                     cache.put(ck.clone(), out.candidates.clone());
+                    }
                 }
             }
 
             contribution.latency_ms = latency_ms;
             match exec_res {
                 Ok(Ok(out)) => {
-                    contribution.api_requests = out.api_requests;
+                    contribution.api_requests = counted_calls.unwrap_or(out.api_requests);
+                    contribution.error = out.error;
+                    let degraded = contribution.error.is_some();
                     let (items, contribution) = finish(
                         out.candidates,
                         contribution,
@@ -251,15 +260,15 @@ pub async fn run_strategies_scheduled(
                         &blocked_keys,
                         recovery,
                     );
-                    (items, contribution, false)
+                    (items, contribution, degraded)
                 }
                 Ok(Err(err)) => {
-                    contribution.api_requests = 1;
+                    contribution.api_requests = counted_calls.unwrap_or(1);
                     contribution.error = Some(err.to_string());
                     (Vec::new(), contribution, true)
                 }
                 Err(_) => {
-                    contribution.api_requests = 1;
+                    contribution.api_requests = counted_calls.unwrap_or(1);
                     contribution.error = Some("timeout".into());
                     (Vec::new(), contribution, true)
                 }
@@ -338,6 +347,7 @@ mod cache_key_tests {
             Ok(StrategyOutput {
                 candidates: self.output.clone(),
                 api_requests: 1,
+                error: None,
             })
         }
     }
@@ -377,6 +387,7 @@ mod cache_key_tests {
             seed_artists: vec![],
             seed_genres: vec![],
             expanded_artists: vec![],
+            russian_radio: false,
             now: 1,
         });
         let strategies: Vec<Arc<dyn CandidateStrategy>> = vec![strategy];

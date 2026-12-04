@@ -31,6 +31,7 @@ impl ArtistCatalogStrategy {
                 items: StrategyOutput {
                     candidates: vec![],
                     api_requests: 0,
+                    error: None,
                 },
                 next_cursor: None,
             });
@@ -44,6 +45,7 @@ impl ArtistCatalogStrategy {
                 items: StrategyOutput {
                     candidates: vec![],
                     api_requests: 0,
+                    error: None,
                 },
                 next_cursor: None,
             });
@@ -68,6 +70,7 @@ impl ArtistCatalogStrategy {
                     items: StrategyOutput {
                         candidates,
                         api_requests: 1,
+                        error: None,
                     },
                     next_cursor,
                 })
@@ -105,6 +108,7 @@ impl CandidateStrategy for ArtistCatalogStrategy {
             return Ok(StrategyOutput {
                 candidates: Vec::new(),
                 api_requests: 0,
+                error: None,
             });
         };
         let Some(ext) = artist
@@ -115,6 +119,7 @@ impl CandidateStrategy for ArtistCatalogStrategy {
             return Ok(StrategyOutput {
                 candidates: Vec::new(),
                 api_requests: 0,
+                error: None,
             });
         };
 
@@ -142,6 +147,7 @@ impl CandidateStrategy for ArtistCatalogStrategy {
         Ok(StrategyOutput {
             candidates: wrapped,
             api_requests: 1,
+            error: None,
         })
     }
 }
@@ -181,6 +187,7 @@ mod tests {
             )],
             seed_genres: vec![],
             expanded_artists: vec![],
+            russian_radio: false,
             now: 42,
         };
         (mock, provider, ctx)

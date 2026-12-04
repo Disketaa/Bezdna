@@ -133,6 +133,7 @@ impl CandidateStrategy for SimilarArtistsStrategy {
         Ok(StrategyOutput {
             candidates: all,
             api_requests: reqs,
+            error: None,
         })
     }
 }
@@ -169,6 +170,7 @@ mod tests {
             seed_artists: vec![],
             seed_genres: vec![],
             expanded_artists: nodes,
+            russian_radio: false,
             now: 42,
         }
     }

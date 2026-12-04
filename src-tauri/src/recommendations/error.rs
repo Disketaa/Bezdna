@@ -29,6 +29,12 @@ pub enum RecommendationError {
 
     #[error("recommendation request cancelled")]
     Cancelled,
+
+    #[error("provider call budget exhausted")]
+    CallBudgetExhausted,
+
+    #[error("provider call cancelled before admission")]
+    CallCancelled,
 }
 
 impl From<RecommendationError> for AppError {

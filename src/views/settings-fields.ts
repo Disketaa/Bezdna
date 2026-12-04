@@ -25,6 +25,7 @@ type SegmentedOption = { value: number; caption?: TextKey; tooltip?: string } & 
 type Field =
   | { type: "language"; id: string; label: TextKey; options: Option<string>[] }
   | { type: "dive-toggle"; id: string; label: TextKey; hint: TextKey }
+  | { type: "dive-experimental-toggle"; id: string; label: TextKey; hint: TextKey }
   | {
       type: "dive-preset";
       id: string;
@@ -66,6 +67,7 @@ export const settingsSections: { title: TextKey; icon: SettingsIcon; fields: Fie
     icon: "language",
     fields: [
       { type: "dive-toggle", id: "general-dive", label: "dive", hint: "diveSettingsHint" },
+      { type: "dive-experimental-toggle", id: "dive-russian-rotor", label: "diveRussianRotor", hint: "diveRussianRotorWarning" },
       {
         type: "dive-preset",
         id: "dive-language-affinity",
@@ -316,7 +318,8 @@ export function renderSettingsFields(): string {
           if (
             field.type === "toggle" ||
             field.type === "appearance-toggle" ||
-            field.type === "dive-toggle"
+            field.type === "dive-toggle" ||
+            field.type === "dive-experimental-toggle"
           )
             return renderSettingsRow({
               tag: "label",
@@ -324,7 +327,7 @@ export function renderSettingsFields(): string {
               attributes: `data-enabled-by="${"enabledBy" in field ? (field.enabledBy ?? "") : ""}" data-search-keys="${field.label} ${field.hint}" data-tooltip="${t("enable")}" data-tooltip-persist data-tooltip-anchor=".settings-view__switch-control"`,
               title: t(field.label),
               hint: `<span class="settings-view__hint marquee-viewport settings-view__marquee"><span>${t(field.hint)}</span></span>`,
-              control: `<span class="settings-view__switch-control"><input id="${field.id}" class="settings-view__switch" type="checkbox" ${field.type === "dive-toggle" ? "disabled" : `data-${field.type === "toggle" ? "audio" : "appearance"}-key="${field.key}"`} />${field.type === "appearance-toggle" && section.fields.some((item) => "enabledBy" in item && item.enabledBy === field.key) ? chevronUp("settings-view__switch-chevron") : '<span class="settings-view__disc" aria-hidden="true"></span>'}</span>`,
+              control: `<span class="settings-view__switch-control"><input id="${field.id}" class="settings-view__switch" type="checkbox" ${field.type === "dive-toggle" || field.type === "dive-experimental-toggle" ? "disabled" : `data-${field.type === "toggle" ? "audio" : "appearance"}-key="${field.key}"`} />${field.type === "appearance-toggle" && section.fields.some((item) => "enabledBy" in item && item.enabledBy === field.key) ? chevronUp("settings-view__switch-chevron") : '<span class="settings-view__disc" aria-hidden="true"></span>'}</span>`,
             });
           if (field.type === "dive-preset")
             return renderSettingsRow({

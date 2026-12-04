@@ -168,6 +168,7 @@ impl CandidateEngine {
             seed_artists,
             seed_genres,
             expanded_artists: Vec::new(),
+            russian_radio: false,
             now,
         };
         (ctx, expansion_seeds, known_listened_ids)
@@ -212,7 +213,7 @@ impl CandidateEngine {
         cancel: &Arc<AtomicBool>,
     ) -> (CandidatePool, CandidateEngineDiagnostics) {
         self.generate_pool_for_recovery(provider, snapshot, explicit_seed_track, explicit_seed_genre,
-            artist_ids, artist_name, session_id, now, cancel, &HashSet::new(), false, &mut CatalogRecoveryCursor::default()).await
+            artist_ids, artist_name, session_id, now, cancel, &HashSet::new(), false, &mut CatalogRecoveryCursor::default(), false).await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -230,6 +231,7 @@ impl CandidateEngine {
         known_keys: &HashSet<String>,
         recovery: bool,
         paging: &mut CatalogRecoveryCursor,
+        russian_radio: bool,
     ) -> (CandidatePool, CandidateEngineDiagnostics) {
         let (mut ctx, mut expansion_seeds, known_listened_ids) = self.build_context(
             snapshot,
@@ -238,6 +240,7 @@ impl CandidateEngine {
             session_id,
             now,
         );
+        ctx.russian_radio = russian_radio;
 
         let mut anchors = Vec::new();
         for id in artist_ids.iter().filter(|id| !id.trim().is_empty()) {
@@ -497,11 +500,11 @@ mod recovery_tests {
         let mut cursor = CatalogRecoveryCursor::default();
         for expected in ["3", "6"] {
             let (_, _) = engine.generate_pool_for_recovery(provider.clone(), &snapshot, None, None,
-                &["a1".into()], None, "session".into(), 1, &cancel, &known, true, &mut cursor).await;
+                &["a1".into()], None, "session".into(), 1, &cancel, &known, true, &mut cursor, false).await;
             assert_eq!(cursor.cursor.as_deref(), Some(expected));
         }
         let (pool, diagnostics) = engine.generate_pool_for_recovery(provider, &snapshot, None, None,
-            &["a1".into()], None, "session".into(), 1, &cancel, &known, true, &mut cursor).await;
+            &["a1".into()], None, "session".into(), 1, &cancel, &known, true, &mut cursor, false).await;
         assert!(pool.items.iter().any(|item| item.track.canonical_key == "page-6"));
         assert!(diagnostics.contributions.iter().any(|item| item.strategy == "artist_catalog_page" && item.novel_eligible_count > 0));
     }

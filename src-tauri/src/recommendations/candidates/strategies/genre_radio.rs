@@ -40,12 +40,14 @@ impl CandidateStrategy for GenreRadioStrategy {
             return Ok(StrategyOutput {
                 candidates: Vec::new(),
                 api_requests: 0,
+                error: None,
             });
         };
         let Some(normalized_genre) = normalize_genre(genre) else {
             return Ok(StrategyOutput {
                 candidates: Vec::new(),
                 api_requests: 0,
+                error: None,
             });
         };
         if provider
@@ -56,6 +58,7 @@ impl CandidateStrategy for GenreRadioStrategy {
             return Ok(StrategyOutput {
                 candidates: Vec::new(),
                 api_requests: 0,
+                error: None,
             });
         }
         let cands = provider
@@ -65,6 +68,7 @@ impl CandidateStrategy for GenreRadioStrategy {
         Ok(StrategyOutput {
             candidates: wrap_candidates(cands, Some(normalized_genre), None, ctx.now),
             api_requests: 1,
+            error: None,
         })
     }
 }
@@ -110,6 +114,7 @@ mod tests {
                 )],
                 seed_genres: vec![("video game".into(), "session_anchor".into())],
                 expanded_artists: Vec::new(),
+                russian_radio: false,
                 now: 0,
             };
 
