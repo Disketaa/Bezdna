@@ -30,9 +30,14 @@ pub struct PlaybackEntry {
 }
 
 impl PlaybackEntry {
+    /// Generates a playback occurrence ID using the project-wide UUID source.
+    pub(crate) fn new_entry_id() -> String {
+        Uuid::new_v4().to_string()
+    }
+
     pub fn new(track: Track, origin: QueueOrigin) -> Self {
         Self {
-            id: Uuid::new_v4().to_string(),
+            id: Self::new_entry_id(),
             origin,
             track,
         }

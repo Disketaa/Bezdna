@@ -457,6 +457,27 @@ fn track_matches_exclusions(
         })
 }
 
+/// Builds the same exclusion keys the production append path derives from the
+/// authoritative playback queue: canonical identity plus provider identity.
+fn playback_entry_exclusions(entries: &[crate::queue::PlaybackEntry]) -> HashSet<String> {
+    entries
+        .iter()
+        .flat_map(|entry| {
+            let provider =
+                crate::recommendations::models::provider_for_track_id(&entry.track.id);
+            let id = crate::recommendations::models::external_track_id(&entry.track.id);
+            [
+                crate::recommendations::models::TrackIdentity::from_source_track(
+                    &entry.track,
+                    provider,
+                )
+                .canonical_key,
+                format!("provider:{provider}:{id}"),
+            ]
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
 pub(crate) struct PopularityStageDiagnostic {
@@ -1227,17 +1248,24 @@ impl DiveController {
         &self.append_gate
     }
 
-    /// Picks the first unpinned future Dive buffer entry as a reservation
-    /// candidate. Selection rules match the existing buffer semantics: entries
-    /// before or at the current playback position are never reserved.
-    fn reservation_candidate_locked(inner: &DiveInner) -> Option<QueueEntry> {
+    /// Picks the first unpinned future Dive buffer entry that is not present in
+    /// the authoritative playback queue. Excluded entries stay buffered and are
+    /// simply skipped.
+    fn reservation_candidate_locked(
+        inner: &DiveInner,
+        excluded_keys: &HashSet<String>,
+    ) -> Option<QueueEntry> {
         let after_current = inner.queue.current_index.map(|index| index + 1).unwrap_or(0);
         inner
             .queue
             .items
             .iter()
             .skip(after_current)
-            .find(|entry| entry.origin == QueueItemOrigin::Dive && !entry.pinned)
+            .find(|entry| {
+                entry.origin == QueueItemOrigin::Dive
+                    && !entry.pinned
+                    && !track_matches_exclusions(&entry.track, excluded_keys)
+            })
             .cloned()
     }
 
@@ -1264,28 +1292,21 @@ impl DiveController {
         if inner.reservation.is_some() {
             return Err(ReservationError::AlreadyReserved);
         }
-        let Some(entry) = Self::reservation_candidate_locked(&inner) else {
+        let excluded_keys = playback_entry_exclusions(&snapshot.entries);
+        let Some(entry) = Self::reservation_candidate_locked(&inner, &excluded_keys) else {
             return Ok(None);
         };
 
-        let mut next_id = inner.next_reservation_id;
-        let (reservation_id, playback_entry_id) = loop {
-            next_id = next_id.checked_add(1).ok_or(ReservationError::IdExhausted)?;
-            let candidate_id = format!("dive-reservation-{next_id}");
-            if snapshot
-                .entries
-                .iter()
-                .all(|entry| entry.id != candidate_id)
-            {
-                break (next_id, candidate_id);
-            }
-        };
+        let reservation_id = inner
+            .next_reservation_id
+            .checked_add(1)
+            .ok_or(ReservationError::IdExhausted)?;
         inner.next_reservation_id = reservation_id;
 
         let reservation = DiveReservation {
             reservation_id,
             buffer_entry_id: entry.entry_id.clone(),
-            playback_entry_id,
+            playback_entry_id: crate::queue::PlaybackEntry::new_entry_id(),
             track: entry.track.clone(),
             canonical_key: entry.track.canonical_key.clone(),
             anchor_revision: inner.anchor_revision,
@@ -1300,9 +1321,12 @@ impl DiveController {
         Ok(Some(reservation))
     }
 
-    /// Validates a reservation while the caller already holds the Dive lock.
-    /// The authoritative playback queue is not locked here; its revision is
-    /// checked by the conditional commit in the next stage.
+    /// Validates structural reservation freshness while the caller already holds
+    /// the Dive lock. Ranking, Fatigue, Language and Discovery eligibility are
+    /// deliberately not duplicated here. Full eligibility protection and
+    /// reservation invalidation on context changes land in B2. The authoritative
+    /// playback queue is not locked here either; its revision is checked by the
+    /// conditional commit in B2.
     #[allow(dead_code)] // Wired into the transactional append in the next stage.
     fn validate_reservation_locked(
         inner: &DiveInner,
@@ -4226,6 +4250,26 @@ mod tests {
         }
     }
 
+    fn reservation_snapshot_with_tracks(
+        revision: u64,
+        tracks: Vec<Track>,
+    ) -> crate::queue::PlaybackState {
+        crate::queue::PlaybackState {
+            revision,
+            entries: tracks
+                .into_iter()
+                .enumerate()
+                .map(|(index, track)| crate::queue::PlaybackEntry {
+                    id: format!("playback-test-{index}"),
+                    origin: crate::queue::QueueOrigin::Dive,
+                    track,
+                })
+                .collect(),
+            current_index: None,
+            exclusions: Vec::new(),
+        }
+    }
+
     fn controller_with_reservable_buffer() -> DiveController {
         let dive = controller();
         let mut g = dive.inner.lock().unwrap();
@@ -4402,6 +4446,134 @@ mod tests {
             Err(ReservationError::CandidateMissing)
         );
         assert!(g.reservation.is_some());
+    }
+
+    #[test]
+    fn reservation_skips_candidate_in_authoritative_queue() {
+        let dive = controller_with_reservable_buffer();
+        let snapshot = reservation_snapshot_with_tracks(
+            11,
+            vec![track(
+                "test:reservation-0",
+                "Candidate Artist",
+                "Reservation Track 0",
+                &["electronic"],
+            )],
+        );
+        let before = dive.queue_snapshot();
+
+        let reservation = dive.prepare_reservation(&snapshot).unwrap().unwrap();
+
+        assert_eq!(reservation.buffer_entry_id, "dive-test-1");
+        let after = dive.queue_snapshot();
+        assert_eq!(before.items.len(), after.items.len());
+        assert!(after
+            .items
+            .iter()
+            .any(|entry| entry.entry_id == "dive-test-0"));
+    }
+
+    #[test]
+    fn reservation_selects_next_nonexcluded_candidate() {
+        let dive = controller_with_reservable_buffer();
+        // Same provider identity as the first buffer entry but a different
+        // canonical identity: only the provider exclusion key can match.
+        let snapshot = reservation_snapshot_with_tracks(
+            12,
+            vec![track(
+                "test:reservation-0",
+                "Candidate Artist",
+                "A Completely Different Title",
+                &["electronic"],
+            )],
+        );
+
+        let reservation = dive.prepare_reservation(&snapshot).unwrap().unwrap();
+
+        assert_eq!(reservation.buffer_entry_id, "dive-test-1");
+        let excluded_canonical_key = identity(
+            "test:reservation-0",
+            "Candidate Artist",
+            "Reservation Track 0",
+            &["electronic"],
+        )
+        .canonical_key;
+        assert_ne!(reservation.canonical_key, excluded_canonical_key);
+    }
+
+    #[test]
+    fn reservation_returns_none_when_all_candidates_excluded() {
+        let dive = controller_with_reservable_buffer();
+        let snapshot = reservation_snapshot_with_tracks(
+            13,
+            (0..3)
+                .map(|index| {
+                    track(
+                        &format!("test:reservation-{index}"),
+                        "Candidate Artist",
+                        &format!("Reservation Track {index}"),
+                        &["electronic"],
+                    )
+                })
+                .collect(),
+        );
+        let before = dive.queue_snapshot();
+
+        assert!(dive.prepare_reservation(&snapshot).unwrap().is_none());
+
+        let g = dive.inner.lock().unwrap();
+        assert!(g.reservation.is_none());
+        assert_eq!(g.queue.items.len(), before.items.len());
+        assert_eq!(g.queue.items.len(), 3);
+    }
+
+    #[test]
+    fn reservation_exclusions_preserve_buffer() {
+        let dive = controller_with_reservable_buffer();
+        let snapshot = reservation_snapshot_with_tracks(
+            14,
+            vec![track(
+                "test:reservation-0",
+                "Candidate Artist",
+                "Reservation Track 0",
+                &["electronic"],
+            )],
+        );
+
+        let reservation = dive.prepare_reservation(&snapshot).unwrap().unwrap();
+
+        assert_eq!(reservation.buffer_entry_id, "dive-test-1");
+        let g = dive.inner.lock().unwrap();
+        let ids: HashSet<_> = g
+            .queue
+            .items
+            .iter()
+            .map(|entry| entry.entry_id.as_str())
+            .collect();
+        assert_eq!(ids, HashSet::from(["dive-test-0", "dive-test-1", "dive-test-2"]));
+    }
+
+    #[test]
+    fn reservation_playback_entry_ids_are_unique() {
+        let dive = controller_with_reservable_buffer();
+        let snapshot = reservation_snapshot(15);
+        let mut playback_ids = HashSet::new();
+        let mut reservation_ids = Vec::new();
+
+        for _ in 0..8 {
+            let reservation = dive.prepare_reservation(&snapshot).unwrap().unwrap();
+            assert!(!reservation.playback_entry_id.starts_with("dive-reservation-"));
+            assert!(playback_ids.insert(reservation.playback_entry_id.clone()));
+            reservation_ids.push(reservation.reservation_id);
+            let mut g = dive.inner.lock().unwrap();
+            assert!(DiveController::cancel_reservation_locked(
+                &mut g,
+                reservation.reservation_id
+            ));
+        }
+
+        assert!(reservation_ids.windows(2).all(|pair| pair[1] > pair[0]));
+        assert_eq!(playback_ids.len(), reservation_ids.len());
     }
 
     #[test]
