@@ -938,10 +938,12 @@ pub fn dive_set_seed(
         Some("manual_queue_select") => "manual_queue_select",
         _ => "other",
     };
-    state
-        .recommendations
-        .dive()
-        .set_seed_context_with_reason(seed, reason);
+    let dive = state.recommendations.dive();
+    let repeat = dive.set_seed_context_explicit(seed, reason, manual);
+
+    if repeat {
+        dive.rebuild_after_manual_reselection(crate::db::now_epoch());
+    }
 }
 
 #[tauri::command]
