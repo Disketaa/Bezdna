@@ -305,6 +305,8 @@ pub fn run() {
             commands::playback_queue_get,
             commands::playback_queue_replace,
             commands::dive_get_diagnostics,
+            #[cfg(debug_assertions)]
+            logging::dive_log_snapshot,
             commands::dive_export_trace,
             commands::dive_export_dive_trace,
             commands::dive_get_config,

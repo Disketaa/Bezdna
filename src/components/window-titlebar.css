@@ -78,8 +78,8 @@ body[data-maximized="true"] .titlebar__brand {
 
 .titlebar__separator {
   align-self: center;
-  width: 1px;
-  height: 16px;
+  width: var(--border-width);
+  height: var(--space-4);
   background: color-mix(in srgb, var(--color-secondary) 25%, transparent);
 }
 

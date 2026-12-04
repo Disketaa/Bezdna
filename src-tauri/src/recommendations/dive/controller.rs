@@ -2284,6 +2284,21 @@ impl DiveController {
                     .and_then(language_track_key)
                     .and_then(|key| get_hint(&key));
                 let eligible = language_eligible(anchor_hint, hint);
+                #[cfg(debug_assertions)]
+                tracing::debug!(
+                    target: "dive",
+                    revision = g.anchor_revision,
+                    candidate_ordinal = ?g.trace_ordinals.get(&item.candidate.track.canonical_key),
+                    canonical_key = %safe_log_text(&item.candidate.track.canonical_key),
+                    anchor_status = ?anchor_hint.map(|h| h.status),
+                    anchor_language = ?anchor_hint.and_then(|h| h.language.as_deref()).map(safe_log_text),
+                    anchor_confidence = ?anchor_hint.and_then(|h| h.confidence),
+                    candidate_status = ?hint.map(|h| h.status),
+                    candidate_language = ?hint.and_then(|h| h.language.as_deref()).map(safe_log_text),
+                    candidate_confidence = ?hint.and_then(|h| h.confidence),
+                    eligible,
+                    "[LANGUAGE_GATE] candidate decision"
+                );
                 if !eligible {
                     match hint {
                         Some(h) if h.status == LanguageStatus::Unknown => rejected_unknown += 1,
