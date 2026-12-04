@@ -2686,7 +2686,7 @@ impl DiveController {
             if g.language_failures.get(&key).is_some_and(|retry| retry.blocks(&lookup_key)) {
                 return;
             }
-            if self.language_negative_suppresses(g, &key, &lookup_key) {
+            if self.language_negative_suppresses(g, &key, &lookup_key, now) {
                 cached += 1;
                 return;
             }
@@ -2829,7 +2829,7 @@ impl DiveController {
             );
             if !anchor_resolved {
                 let lookup_key = language_lookup_key(&request);
-                if self.language_negative_suppresses(g, &anchor_key, &lookup_key) {
+                if self.language_negative_suppresses(g, &anchor_key, &lookup_key, now) {
                     if g.anchor_language_state != AnchorLanguageState::Unknown {
                         g.anchor_language_state = AnchorLanguageState::Unknown;
                         Self::invalidate_reservation_locked(g, "language_changed");
@@ -2879,9 +2879,10 @@ impl DiveController {
         self.schedule_candidate_language_requests_locked(g, provider, &anchor_key, now, dislikes, playback);
     }
 
-    fn language_negative_suppresses(&self, g: &DiveInner, key: &str, lookup_key: &str) -> bool {
-        g.language_negative_keys.get(key).is_some_and(|seen| seen == lookup_key)
-            || self.db.track_language_retry_suppressed("yandex", key, lookup_key)
+    fn language_negative_suppresses(&self, g: &DiveInner, key: &str, lookup_key: &str, now: i64) -> bool {
+        (g.language_negative_keys.get(key).is_some_and(|seen| seen == lookup_key)
+            && g.language_cache.get(key).is_some_and(|(hint, at)| now.saturating_sub(*at) < language_hint_ttl(hint)))
+            || self.db.track_language_retry_suppressed("yandex", key, lookup_key, now)
             .unwrap_or_else(|error| {
                 tracing::debug!(%error, "Failed to read language retry marker");
                 false
@@ -9229,8 +9230,8 @@ mod tests {
             let expired_at = g.language_cache["ym:100"].1 + LANGUAGE_NEGATIVE_TTL_SECS;
             dive.schedule_language_enrichment_locked(&mut g, &provider, expired_at);
             assert!(!g.language_cache.contains_key("ym:100"));
-            assert!(g.language_inflight.is_empty());
-            assert_eq!(g.anchor_language_state, AnchorLanguageState::Unknown);
+            assert!(g.language_inflight.contains("ym:100"));
+            assert_eq!(g.anchor_language_state, AnchorLanguageState::Pending);
             assert_eq!(g.queue.future_dive_count(), 0);
             // Current track preserved.
             assert_eq!(g.queue.items[0].entry_id, "current");

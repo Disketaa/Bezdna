@@ -9,6 +9,7 @@ use rusqlite::Connection;
 use crate::error::AppError;
 
 pub const SCHEMA_VERSION: i64 = 9;
+const MAX_LANGUAGE_NEGATIVE_MARKERS: i64 = 512;
 
 #[derive(Clone)]
 pub struct Database {
@@ -659,13 +660,14 @@ impl Database {
         provider: &str,
         track_id: &str,
         lookup_key: &str,
+        now: i64,
     ) -> Result<bool, AppError> {
         self.with_conn(|conn| {
             Ok(conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM track_language_cache
                   WHERE provider = ?1 AND track_id = ?2 AND lookup_key = ?3
-                    AND unresolved_reason IS NOT NULL)",
-                rusqlite::params![provider, track_id, lookup_key],
+                    AND unresolved_reason IS NOT NULL AND expires_at > ?4)",
+                rusqlite::params![provider, track_id, lookup_key, now],
                 |row| row.get(0),
             )?)
         })
@@ -677,8 +679,9 @@ impl Database {
         negative: Option<(&str, &str)>,
     ) -> Result<(), AppError> {
         let (reason, lookup_key) = negative.unzip();
-        self.with_conn(|conn| {
-            conn.execute(
+        self.with_conn_mut(|conn| {
+            let tx = conn.transaction()?;
+            tx.execute(
                 "INSERT INTO track_language_cache
                     (provider, track_id, status, language, confidence, updated_at, expires_at,
                      unresolved_reason, lookup_key)
@@ -707,6 +710,20 @@ impl Database {
                     lookup_key,
                 ],
             )?;
+            if negative.is_some() {
+                tx.execute(
+                    "DELETE FROM track_language_cache WHERE unresolved_reason IS NOT NULL AND expires_at <= ?1",
+                    [now_epoch()],
+                )?;
+                tx.execute(
+                    "DELETE FROM track_language_cache WHERE rowid IN (
+                        SELECT rowid FROM track_language_cache WHERE unresolved_reason IS NOT NULL
+                        ORDER BY updated_at DESC, provider ASC, track_id ASC LIMIT -1 OFFSET ?1
+                    )",
+                    [MAX_LANGUAGE_NEGATIVE_MARKERS],
+                )?;
+            }
+            tx.commit()?;
             Ok(())
         })
     }
@@ -717,9 +734,8 @@ impl Database {
         limit: usize,
     ) -> Result<Vec<TrackLanguageEntry>, AppError> {
         self.with_conn(|conn| {
-            // Typed negatives keep their retry marker after the hint expires.
             conn.execute(
-                "DELETE FROM track_language_cache WHERE expires_at <= ?1 AND lookup_key IS NULL",
+                "DELETE FROM track_language_cache WHERE expires_at <= ?1",
                 rusqlite::params![now],
             )?;
             let mut stmt = conn.prepare(
@@ -902,7 +918,7 @@ mod tests {
     }
 
     #[test]
-    fn v9_rechecks_only_legacy_unknown_and_keeps_versioned_retry_markers() {
+    fn v9_rechecks_legacy_unknown_and_expires_retry_markers() {
         let conn = Connection::open_in_memory().unwrap();
         apply_v8_migration(&conn).unwrap();
         conn.pragma_update(None, "user_version", 8i64).unwrap();
@@ -917,16 +933,31 @@ mod tests {
         assert!(db.get_track_language("yandex", "legacy", 2).unwrap().is_none());
         assert_eq!(db.load_track_languages(2, 10).unwrap().len(), 2);
 
+        let now = now_epoch();
         db.store_track_language(&TrackLanguageEntry {
             provider: "yandex".into(), track_id: "legacy".into(), status: "unknown".into(),
-            language: None, confidence: None, updated_at: 2, expires_at: 12,
+            language: None, confidence: None, updated_at: now, expires_at: now + 10,
         }, Some(("no_match", "v2:recording"))).unwrap();
         db.configure_and_migrate(false).unwrap();
-        assert!(db.get_track_language("yandex", "legacy", 11).unwrap().is_some());
-        assert!(db.load_track_languages(12, 10).unwrap().iter().all(|row| row.track_id != "legacy"));
-        assert!(db.track_language_retry_suppressed("yandex", "legacy", "v2:recording").unwrap());
-        assert!(!db.track_language_retry_suppressed("yandex", "legacy", "v3:recording").unwrap());
-        assert!(!db.track_language_retry_suppressed("yandex", "legacy", "v2:updated metadata").unwrap());
+        assert!(db.track_language_retry_suppressed("yandex", "legacy", "v2:recording", now + 9).unwrap());
+        assert!(!db.track_language_retry_suppressed("yandex", "legacy", "v2:recording", now + 10).unwrap());
+        assert!(!db.track_language_retry_suppressed("yandex", "legacy", "v3:recording", now).unwrap());
+        assert!(db.load_track_languages(now + 10, 10).unwrap().iter().all(|row| row.track_id != "legacy"));
+    }
+
+    #[test]
+    fn negative_language_markers_are_bounded() {
+        let db = Database::open_in_memory().unwrap();
+        let now = now_epoch();
+        for id in 0..MAX_LANGUAGE_NEGATIVE_MARKERS + 10 {
+            db.store_track_language(&TrackLanguageEntry {
+                provider: "yandex".into(), track_id: id.to_string(), status: "unknown".into(),
+                language: None, confidence: None, updated_at: now, expires_at: now + 60,
+            }, Some(("no_match", "v2:recording"))).unwrap();
+        }
+        let count: i64 = db.with_conn(|conn| Ok(conn.query_row(
+            "SELECT COUNT(*) FROM track_language_cache WHERE unresolved_reason IS NOT NULL", [], |row| row.get(0))?)).unwrap();
+        assert_eq!(count, MAX_LANGUAGE_NEGATIVE_MARKERS);
     }
 
     #[test]
