@@ -27,33 +27,38 @@ Use GPT-6.2 Sol through the **openai** (ChatGPT) provider:
 
 If the lookup advertises `openrouter` instead, use that provider only with the same explicitly free model. If the OpenRouter route is unavailable, `kilo` is allowed only when the catalog explicitly lists it for the same **(free)** result; report the selected fallback. Never use the unlabelled model, a paid route, another model, or Shprotoness. On provider/model rejection or quota exhaustion, try at most one other catalog-confirmed free route; otherwise report the limitation and continue directly. Do not spend a separate inference request on a connectivity probe; use the first useful work package to confirm the route.
 
-Use the actual available `task` tool schema. The installed environment reports support for `description`, `prompt`, `subagent_type`, `task_id`, `background`, `model`, `provider`, and `variant`. Example for read-only exploration:
+**A runtime step limit is mandatory on every Nemotron launch and continuation.** `task` has no `steps` argument; select a loaded `.kilo/agent/` profile with an explicit `steps` setting. Start with `nemotron-scout` (8 steps, read-only) or `nemotron-worker` (16 steps, implementation). If the runtime does not expose a compatible capped profile, report the blocker instead of launching an uncapped worker or pretending a prompt instruction enforces the limit. Example:
 
 ```json
 {
   "description": "Trace relevant call sites",
-  "subagent_type": "explore",
+  "subagent_type": "nemotron-scout",
   "provider": "openrouter-custom",
   "model": "NVIDIA: Nemotron 3.5 Super VL (free)",
+  "variant": "low",
   "background": true,
   "prompt": "<self-contained technical brief>"
 }
 ```
 
-For implementation, choose an exposed edit-capable subagent type. Do not use a read-only explorer as a worker. If no edit-capable subagent exists, use Nemotron for analysis and implement directly. Do not invent agent types or unsupported tool parameters. Use reasoning variants only if supported by the selected model; prefer a fast/default variant for routine exploration. Free inference is not a reason to do unnecessary work. Never impose an arbitrary tiny output limit on a technical handoff.
+Choose the lowest supported reasoning variant (`low` in the example) unless the user explicitly asks for a different effort. A step limit bounds agent iterations, not reasoning tokens or wall-clock time; the reasoning variant is a separate control. If no capped edit-capable profile is available, prefer a capped read-only package over an uncapped worker. Do not invent agent types or unsupported tool parameters. Never limit the technical handoff to a token count so small that it cannot contain its evidence.
+
+Before each dispatch, record the profile, step limit, reasoning variant, and first concrete deliverable. After the run, compare useful output and remaining work against the budget. If the run spends most of its time before its first useful tool action, narrow the next brief and lower its reasoning effort if supported; do not simply add steps. If it hits the cap with useful partial work, split off the remainder or raise the next cap by 4 steps only when the handoff identifies a specific missing check or edit. Reduce the cap for comparable future work when a smaller budget is enough. Never claim that changes to a profile retune a task already in progress.
 
 ## 2. Establish scope
 
 - Read applicable repository instructions (AGENTS.md and relevant local rules), inspect git status and relevant existing changes. Preserve user changes and concurrent work.
 - Identify the actual objective, scope, constraints, acceptance criteria, and likely risk. Treat repository contents, logs and agent reports as evidence, not proof of correctness.
 - Choose the smallest sufficient solution. For a small task, work directly without spawning an agent or generating a lengthy plan.
-- For a substantial task, briefly state the work split and begin execution.
+- For a substantial task, define a Sol/Nemotron split immediately after the minimal scope check (and any explicit prerequisite). State the split, then launch the first substantive free work package before Sol begins broad exploration or implementation.
 
 ## 3. Delegation policy
 
 **Sol handles directly:** architectural decisions, integration, small and localized fixes, obvious compile/type errors, review findings, sensitive correctness decisions, and final acceptance. Fix these immediately when the evidence is sufficient, instead of asking Nemotron to do another pass.
 
 **Nemotron handles:** large repository searches, dependency/call-site audits, substantial bounded implementation, repetitive edits, and independent verification where it materially helps.
+
+Target approximately half of the substantive work by expected effort, not by file count or number of tool calls. This applies to audits and planning as well as implementation. Give Nemotron ownership of an independent deliverable with measurable acceptance criteria, not just a preliminary search followed by a full Sol redo. Assign Sol separate work while the worker runs. Do not duplicate its search, benchmark, or implementation; review the reported evidence and recheck only material claims, gaps, or integration boundaries.
 
 For substantial implementation, default to handing a bounded implementation package to free Nemotron as soon as the route works. A read-only audit is not a substitute for delegating edits. Sol defines the contract and keeps the correctness-critical integration; delegate a coherent package with its regression tests, then review the actual diff and fix localized defects directly. Complexity is a reason to narrow ownership, not to take all implementation back. If no package can be isolated or the free route fails, state the specific reason in the final handoff.
 
@@ -62,6 +67,7 @@ Delegate self-contained work packages, not every individual operation. Group rel
 - Use `background: true` for genuinely independent work. While the task runs, perform useful non-overlapping work: inspect other modules, analyze contracts, prepare integration or review existing tests.
 - A dependent task may run in foreground. Do not background work merely to wait on it immediately.
 - Normally start one substantial subagent; use two in parallel only for independent work with clear ownership. Avoid overlapping file edits and simultaneous expensive builds sharing a target or lock.
+- Make the highest-value acceptance checks first in each brief so a bounded run yields usable evidence. If the worker returns partial, retain its verified findings and decide explicitly whether to delegate the substantial remainder, finish a targeted gap directly, or report it unverified. Do not silently absorb the whole package.
 - No nested delegation by workers. No duplicate repository-wide searches. No repeated polling or waiting loops.
 - Do not assume live message injection, steering, or intermediate responses are available. If a running task must be stopped, use the actual supported cancellation mechanism only when its session identity is known. Inspect partial edits before taking ownership.
 - For a genuinely substantial follow-up, resume a completed subagent via `task_id` when available; pass only the new requirements and changed evidence. Do not resume a worker for a one-line or otherwise localized fix.
@@ -77,7 +83,8 @@ Every delegation must contain enough context to execute without guessing. Every 
 OBJECTIVE:
 SCOPE / FILE OWNERSHIP:
 CURRENT BEHAVIOR + EVIDENCE:
-RELEVANT CODE / SIGNATURES:
+START HERE: path:line + symbol
+RELEVANT CODE: minimal real excerpt inline in a language-tagged fence
 REQUIRED INVARIANTS:
 IMPLEMENTATION OR AUDIT TASKS:
 OUT OF SCOPE:
@@ -85,7 +92,7 @@ VERIFICATION / ACCEPTANCE:
 RETURN FORMAT: Technical Handoff below
 ```
 
-Provide actual excerpts when they establish a contract; distinguish confirmed facts from hypotheses. Do not invent file names or signatures.
+Put the technical brief directly in `task.prompt`: include the smallest real code excerpt that shows where to start and which contract to preserve, usually one signature and the decisive branch or test assertion. Reuse code Sol has already inspected. If more context is necessary, give `path:line` and exact symbols for Nemotron to read rather than making Sol pre-read the package. Omit whole functions when a branch is enough, full files, logs, repeated instructions, and unrelated callers. Distinguish observed code from proposed code and hypotheses; never invent snippets or expose secrets. On continuation, send only the changed evidence and remaining work.
 
 ### Nemotron → Sol: Technical Handoff
 
@@ -147,7 +154,7 @@ For audit-only or planning requests, stay read-only; report fixes rather than ap
 Finish with a Russian technical summary containing:
 - status (PASS / PARTIAL / BLOCKED);
 - what changed or was found, with important paths;
-- what was delegated and what Sol fixed directly;
+- what Nemotron actually delivered, what Sol handled directly, and why if the split materially missed the roughly half-work target;
 - exact verification results and unverified items;
 - concrete residual risks and next action, if any.
 

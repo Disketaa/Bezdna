@@ -1,0 +1,38 @@
+run;anchor;provider_track_id;canonical_key;artist;title;retrieval_strategy;language_before_enrichment;source_attempted;source_result;language_after_enrichment;confidence;latency_ms;gate_decision;rejection_reason;exact_http_status
+1;ooes - последнее лето;ym:89543;feist::my moon my man;Feist;My Moon My Man;TrackRadio;unknown;LRCLIB search;known;eng;1;218;reject;mismatch;
+1;ooes - последнее лето;ym:72579566;ella::superfresh;ELLA;SUPERFRESH;TrackRadio;unknown;LRCLIB search;known;rus;1;233;allow_same;;
+1;ooes - последнее лето;ym:56569025;girl in red::bad idea;girl in red;bad idea!;TrackRadio;unknown;LRCLIB search;known;eng;1;326;reject;mismatch;
+1;ooes - последнее лето;ym:27646744;sohodolls::1724;Sohodolls;1724;TrackRadio;unknown;LRCLIB search;known;eng;1;215;reject;mismatch;
+1;ooes - последнее лето;ym:111537489;конец солнечных дней::рассвет;конец солнечных дней;рассвет;TrackRadio;unknown;LRCLIB search;known;rus;1;212;allow_same;;
+1;Иван Дорн - Телепорт;ym:39844167;dj smash::moscow never sleeps;DJ SMASH;Moscow Never Sleeps;TrackRadio;unknown;LRCLIB search;unknown;unknown;;222;reject;unresolved;
+1;Иван Дорн - Телепорт;ym:147181884;sweetiele::vyzee;sweetiele;VYZEE;TrackRadio;unknown;LRCLIB search;known;eng;1;250;reject;mismatch;
+1;Иван Дорн - Телепорт;ym:46409994;phantogram::when i m small;Phantogram;When I'm Small;TrackRadio;unknown;LRCLIB search;known;eng;1;222;reject;mismatch;
+1;Иван Дорн - Телепорт;ym:45258870;hiland::knowledge;Hiland;Knowledge;TrackRadio;unknown;LRCLIB search;unknown;unknown;;231;reject;unresolved;
+1;Иван Дорн - Телепорт;ym:145034478;chvppler::but only love can break your heart;CHVPPLER;but only love can break your heart;TrackRadio;unknown;LRCLIB search;unknown;unknown;;235;reject;unresolved;
+1;Billie Eilish - bad guy;ym:23559960;twenty one pilots::stressed out;twenty one pilots;Stressed Out;TrackRadio;unknown;LRCLIB search;known;eng;1;455;allow_same;;
+1;Billie Eilish - bad guy;ym:60292250;weeknd::blinding lights;The Weeknd;Blinding Lights;TrackRadio;unknown;LRCLIB search;known;eng;1;234;allow_same;;
+1;Billie Eilish - bad guy;ym:5702921;icona pop::i love it;Icona Pop;I Love It;TrackRadio;unknown;LRCLIB search;known;eng;1;240;allow_same;;
+1;Billie Eilish - bad guy;ym:4427406;one t::the magic key;One-T;The Magic Key;TrackRadio;unknown;LRCLIB search;known;eng;1;282;allow_same;;
+1;Billie Eilish - bad guy;ym:360946;katy perry::i kissed a girl;Katy Perry;I Kissed a Girl;TrackRadio;unknown;LRCLIB search;known;eng;1;262;allow_same;;
+1;Claude Debussy - Clair de lune;ym:146245413;baandit::rumination;BAANDIT!;rumination;TrackRadio;unknown;LRCLIB search;instrumental;instrumental;;226;allow_instrumental_anchor;;
+1;Claude Debussy - Clair de lune;ym:140261933;caleb arredondo::hope;Caleb Arredondo;Hope;TrackRadio;unknown;LRCLIB search;unknown;unknown;;212;allow_instrumental_anchor;;
+1;Claude Debussy - Clair de lune;ym:120950901;avith ortega::peace and serenity;Avith Ortega;Peace and Serenity;TrackRadio;unknown;LRCLIB search;unknown;unknown;;212;allow_instrumental_anchor;;
+1;Claude Debussy - Clair de lune;ym:130749874;imperial orchestra::una mattina;Imperial Orchestra;Una Mattina;TrackRadio;unknown;LRCLIB search;unknown;unknown;;218;allow_instrumental_anchor;;
+1;Claude Debussy - Clair de lune;ym:146312582;vagabond::september piano cover::cover;Vagabond;September - Piano Cover;TrackRadio;unknown;LRCLIB search;unknown;unknown;;210;allow_instrumental_anchor;;
+2;ooes - зима;ym:105503825;unknown beat::under my skin;unknown.beat;Under My Skin;TrackRadio;unknown;LRCLIB search;unknown;unknown;;215;reject;unresolved;200
+2;ooes - зима;ym:56569025;girl in red::bad idea;girl in red;bad idea!;TrackRadio;unknown;LRCLIB search;known;eng;1;385;reject;mismatch;200
+2;ooes - зима;ym:158016032;inoyamaland::glass chime;INOYAMALAND;GLASS CHIME;TrackRadio;unknown;LRCLIB search;unknown;unknown;;223;reject;unresolved;404
+2;ooes - зима;ym:133032306;ella::суперфреш 2 0;ELLA;Суперфреш 2.0;TrackRadio;unknown;LRCLIB search;known;rus;1;286;allow_same;;200
+2;ooes - зима;ym:40361229;juice wrld::all girls are the same;Juice WRLD;All Girls Are The Same;TrackRadio;unknown;LRCLIB search;known;eng;1;312;reject;mismatch;200
+2;ooes - зима;ym:89543;feist::my moon my man;Feist;My Moon My Man;ArtistRadio;unknown;LRCLIB search;known;eng;1;216;reject;mismatch;200
+2;ooes - зима;ym:37411943;pastel ghost::clouds;Pastel Ghost;Clouds;ArtistRadio;unknown;LRCLIB search;known;eng;1;214;reject;mismatch;200
+2;ooes - зима;ym:140705519;we are not friends::save the world;We Are Not Friends;Save the World;ArtistRadio;unknown;LRCLIB search;instrumental;instrumental;;225;allow_instrumental_candidate;;200
+2;Иван Дорн - Телепорт;ym:39844167;dj smash::moscow never sleeps;DJ SMASH;Moscow Never Sleeps;TrackRadio;unknown;LRCLIB search;unknown;unknown;;221;reject;unresolved;200
+2;Иван Дорн - Телепорт;ym:89543;feist::my moon my man;Feist;My Moon My Man;TrackRadio;unknown;LRCLIB search;known;eng;1;341;reject;mismatch;200
+2;Иван Дорн - Телепорт;ym:147181884;sweetiele::vyzee;sweetiele;VYZEE;TrackRadio;unknown;LRCLIB search;known;eng;1;224;reject;mismatch;200
+2;Иван Дорн - Телепорт;ym:116518715;a d o r::young world;A.D.O.R.;Young World;TrackRadio;unknown;LRCLIB search;known;eng;1;261;reject;mismatch;404
+2;Иван Дорн - Телепорт;ym:146674652;vano 3000::running away;VANO 3000;Running Away;TrackRadio;unknown;LRCLIB search;unknown;unknown;;229;reject;unresolved;200
+2;Иван Дорн - Телепорт;ym:148092909;jack marlow::who do u;Jack Marlow;Who do u?;ArtistRadio;unknown;LRCLIB search;known;eng;1;312;reject;mismatch;200
+2;Иван Дорн - Телепорт;ym:122370584;stolen gin::gypsy woman;Stolen Gin;Gypsy Woman;ArtistRadio;unknown;LRCLIB search;known;eng;1;215;reject;mismatch;404
+2;Иван Дорн - Телепорт;ym:99233916;big k r i t::so cool;Big K.R.I.T.;So Cool;ArtistRadio;unknown;LRCLIB search;known;eng;1;230;reject;mismatch;200
+2;Иван Дорн - Телепорт;ym:61938393;metroplane::be where i am;Metroplane;Be Where I Am;ArtistRadio;unknown;LRCLIB search;known;eng;1;222;reject;mismatch;200

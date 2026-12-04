@@ -655,7 +655,8 @@ impl Database {
                     language = excluded.language,
                     confidence = excluded.confidence,
                     updated_at = excluded.updated_at,
-                    expires_at = excluded.expires_at",
+                    expires_at = excluded.expires_at
+                 WHERE excluded.updated_at > track_language_cache.updated_at",
                 rusqlite::params![
                     entry.provider,
                     entry.track_id,
@@ -676,11 +677,16 @@ impl Database {
         limit: usize,
     ) -> Result<Vec<TrackLanguageEntry>, AppError> {
         self.with_conn(|conn| {
+            // Retain provider recordings until expiration; prune only expired rows.
+            conn.execute(
+                "DELETE FROM track_language_cache WHERE expires_at <= ?1",
+                rusqlite::params![now],
+            )?;
             let mut stmt = conn.prepare(
                 "SELECT provider, track_id, status, language, confidence, updated_at, expires_at
                  FROM track_language_cache
                  WHERE expires_at > ?1
-                 ORDER BY updated_at DESC
+                 ORDER BY updated_at DESC, provider ASC, track_id ASC
                  LIMIT ?2",
             )?;
             let rows = stmt.query_map(rusqlite::params![now, limit as i64], |row| {
@@ -796,6 +802,63 @@ mod tests {
             db.load_track_languages(now, 10).expect("load").len(),
             1
         );
+    }
+
+    #[test]
+    fn track_language_cache_prunes_expired_and_preserves_newer_recording() {
+        let db = Database::open_in_memory().expect("in memory db");
+        let expired = TrackLanguageEntry {
+            provider: "yandex".to_string(),
+            track_id: "expired".to_string(),
+            status: "not_found".to_string(),
+            language: None,
+            confidence: None,
+            updated_at: 1,
+            expires_at: 9,
+        };
+        let fresh = TrackLanguageEntry {
+            provider: "yandex".to_string(),
+            track_id: "fresh".to_string(),
+            status: "identified".to_string(),
+            language: Some("en".to_string()),
+            confidence: Some(0.9),
+            updated_at: 20,
+            expires_at: 200,
+        };
+        db.upsert_track_language(&expired).expect("insert expired");
+        db.upsert_track_language(&fresh).expect("insert fresh");
+
+        let stale_update = TrackLanguageEntry {
+            status: "not_found".to_string(),
+            language: None,
+            confidence: None,
+            updated_at: 19,
+            expires_at: 300,
+            ..fresh.clone()
+        };
+        db.upsert_track_language(&stale_update)
+            .expect("ignore stale update");
+        let kept = db
+            .get_track_language("yandex", "fresh", 10)
+            .expect("get fresh")
+            .expect("fresh survives");
+        assert_eq!(kept.status, "identified");
+        assert_eq!(kept.updated_at, 20);
+
+        let loaded = db.load_track_languages(10, 10).expect("load/prune");
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].track_id, "fresh");
+        let expired_count: i64 = db
+            .with_conn(|conn| {
+                conn.query_row(
+                    "SELECT COUNT(*) FROM track_language_cache WHERE track_id = 'expired'",
+                    [],
+                    |row| row.get(0),
+                )
+                .map_err(Into::into)
+            })
+            .expect("count expired");
+        assert_eq!(expired_count, 0);
     }
 
     #[test]
