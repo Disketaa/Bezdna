@@ -2614,7 +2614,7 @@ impl DiveController {
 
         // Stage 5: After Fatigue
         let fatigue_candidate_limit = ranked.len();
-        let mut fat_res = g.fatigue.apply(
+        let mut fat_res = g.fatigue.apply_strict(
             ranked,
             &g.favorites,
             &snap.explicit_dislikes,
@@ -2913,7 +2913,7 @@ impl DiveController {
         // Discovery may reject candidates by context, so fatigue must not truncate
         // the pool before those alternatives reach the gate.
         let fatigue_candidate_limit = ranked.len();
-        let mut fat_res = g.fatigue.apply(
+        let mut fat_res = g.fatigue.apply_strict(
             ranked,
             &g.favorites,
             &snap.explicit_dislikes,
@@ -5700,6 +5700,19 @@ mod tests {
                 .load(std::sync::atomic::Ordering::Relaxed),
             1
         );
+        // Expiring track cooldown does not waive the consecutive-artist rule.
+        assert!(g.queue.items.is_empty());
+        assert_eq!(g.pool.items.len(), 1);
+        let mut separator = playback_event(
+            "separator-play",
+            &track("test:separator", "Other Artist", "Separator", &[]),
+        );
+        separator.kind = ListeningEventKind::PlaybackEnd;
+        separator.started_at = recovered_at - 1;
+        separator.ended_at = recovered_at - 1;
+        separator.actual_listened_ms = 180_000;
+        g.fatigue.record_listening_event(&separator);
+        dive.refresh_buffer_locked(&mut g, &snapshot, recovered_at);
         assert_eq!(g.queue.items.len(), 1);
         assert_eq!(
             g.queue.current_track().unwrap().track.canonical_key,
@@ -5716,11 +5729,12 @@ mod tests {
         let mut g = dive.inner.lock().unwrap();
         g.state = DiveState::Active;
         let favorite = candidate("test:favorite", "Favorite", &[]);
-        let blocked = candidate("test:blocked", "Blocked", &[]);
+        let mut blocked = candidate("test:blocked", "Blocked", &[]);
+        blocked.track = identity("test:blocked", "Other Artist", "Blocked", &[]);
         let favorite_key = favorite.track.canonical_key.clone();
         let blocked_key = blocked.track.canonical_key.clone();
-        for (key, title) in [("test:favorite", "Favorite"), ("test:blocked", "Blocked")] {
-            let mut event = playback_event(key, &track(key, "Candidate Artist", title, &[]));
+        for (key, artist, title) in [("test:favorite", "Candidate Artist", "Favorite"), ("test:blocked", "Other Artist", "Blocked")] {
+            let mut event = playback_event(key, &track(key, artist, title, &[]));
             event.kind = ListeningEventKind::PlaybackEnd;
             event.started_at = 100;
             event.ended_at = 100;
@@ -6797,6 +6811,21 @@ mod tests {
         let provider = yandex_provider();
 
         // Resolve anchor to Instrumental — neutral, no language restriction.
+        {
+            let mut g = dive.inner.lock().unwrap();
+            for item in &mut g.pool.items {
+                let id = item.track.provider_track_id("yandex").unwrap().to_string();
+                let title = item.track.title.clone();
+                item.track = TrackIdentity::from_source_track(
+                    &track(&id, &format!("Artist {id}"), &title, &["electronic"]),
+                    "yandex",
+                );
+            }
+            g.language_cache.insert("201".into(), (LanguageHint::known("rus", 0.95), now));
+            g.language_cache.insert("202".into(), (LanguageHint::known("eng", 0.95), now));
+            g.language_cache.insert("203".into(), (LanguageHint::instrumental(), now));
+            g.language_cache.insert("204".into(), (LanguageHint::unknown(), now));
+        }
         lookup.results.lock().unwrap().insert(
             "Anchor:Anchor".into(),
             LanguageHint::instrumental(),
@@ -6825,7 +6854,7 @@ mod tests {
         {
             let g = dive.inner.lock().unwrap();
             assert_eq!(g.anchor_language_state, AnchorLanguageState::Instrumental);
-            // All candidates (including english 202) should be eligible.
+            // Language eligibility is independent of the artist-diversity policy.
             let buffered: Vec<_> = g
                 .queue
                 .items
@@ -6834,10 +6863,10 @@ mod tests {
                 .filter(|e| e.origin == QueueItemOrigin::Dive && !e.pinned)
                 .map(|e| e.track.provider_track_id("yandex").unwrap().to_string())
                 .collect();
-            assert!(
-                buffered.iter().any(|id| id == "ym:202"),
-                "english candidate should be eligible when anchor is instrumental: {buffered:?}"
-            );
+            for id in ["ym:201", "ym:202", "ym:203", "ym:204"] {
+                assert!(buffered.iter().any(|candidate| candidate == id),
+                    "candidate {id} should be eligible when anchor is instrumental: {buffered:?}");
+            }
         }
     }
 

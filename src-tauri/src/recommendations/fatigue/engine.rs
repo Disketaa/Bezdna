@@ -149,6 +149,29 @@ impl FatigueEngine {
         limit: usize,
         now: i64,
     ) -> FatigueResult {
+        self.apply_with_policy(ranked, favorites, blocked_keys, limit, now, false)
+    }
+
+    pub(crate) fn apply_strict(
+        &self,
+        ranked: Vec<RankedPoolItem>,
+        favorites: &HashSet<String>,
+        blocked_keys: &HashSet<String>,
+        limit: usize,
+        now: i64,
+    ) -> FatigueResult {
+        self.apply_with_policy(ranked, favorites, blocked_keys, limit, now, true)
+    }
+
+    fn apply_with_policy(
+        &self,
+        ranked: Vec<RankedPoolItem>,
+        favorites: &HashSet<String>,
+        blocked_keys: &HashSet<String>,
+        limit: usize,
+        now: i64,
+        strict: bool,
+    ) -> FatigueResult {
         let input_count = ranked.len();
         let mut seen_exact = HashSet::new();
         let mut scored_candidates: Vec<FatigueAdjustedItem> = Vec::with_capacity(ranked.len());
@@ -262,6 +285,9 @@ impl FatigueEngine {
             let mut picked_idx: Option<(usize, RelaxationLevel)> = None;
 
             for &lvl in &levels {
+                if strict && lvl != RelaxationLevel::Strict {
+                    break;
+                }
                 if let Some(idx) = scored_candidates.iter().position(|cand| {
                     if cand.fatigue.original_relevance_score < self.config.min_relevance_floor {
                         return false;

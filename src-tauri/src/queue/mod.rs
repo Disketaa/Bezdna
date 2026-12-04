@@ -199,6 +199,46 @@ impl PlaybackQueue {
             .validate_dive_current(current_id)
     }
 
+    /// Commits a preselected occurrence only if the playback snapshot is current.
+    /// Selection and Dive state validation must happen outside the queue lock.
+    #[allow(dead_code)] // Used by the transactional Dive integration in the next stage.
+    pub(crate) fn append_dive_if_revision(
+        &self,
+        expected_revision: u64,
+        current_id: Option<&str>,
+        entry_id: String,
+        track: Track,
+        select_new: bool,
+    ) -> Result<PlaybackState, PlaybackQueueError> {
+        let mut state = self.inner.lock().expect("playback queue lock");
+        if state.revision != expected_revision {
+            return Err(PlaybackQueueError::RevisionConflict {
+                expected: expected_revision,
+                actual: state.revision,
+            });
+        }
+        state.validate_dive_current(current_id)?;
+        if entry_id.is_empty() {
+            return Err(PlaybackQueueError::EmptyEntryId);
+        }
+        if state.entries.iter().any(|entry| entry.id == entry_id) {
+            return Err(PlaybackQueueError::DuplicateEntryId { id: entry_id });
+        }
+        let mut next = state.clone();
+        next.revision = next.revision.checked_add(1).ok_or(PlaybackQueueError::RevisionExhausted)?;
+        next.entries.push(PlaybackEntry { id: entry_id, origin: QueueOrigin::Dive, track });
+        if select_new {
+            next.current_index = Some(next.entries.len() - 1);
+        }
+        if let Some(db) = &self.db {
+            let json = serde_json::to_string(&next).map_err(|_| PlaybackQueueError::PersistenceFailed)?;
+            db.set_setting(PLAYBACK_QUEUE_SETTING_KEY, &json)
+                .map_err(|_| PlaybackQueueError::PersistenceFailed)?;
+        }
+        *state = next.clone();
+        Ok(next)
+    }
+
     /// Runs selection and durable insertion while excluding concurrent queue mutations.
     pub fn append_dive_with<F>(
         &self,
@@ -317,6 +357,59 @@ mod tests {
             origin,
             track: track(track_id),
         }
+    }
+
+    #[test]
+    fn conditional_dive_append_rejects_concurrent_queue_mutation() {
+        let queue = PlaybackQueue::new();
+        let initial = queue.replace(0, PlaybackReplacement {
+            entries: vec![playback_entry("current", "manual", QueueOrigin::Manual)],
+            current_index: Some(0), exclusions: vec!["keep".into()],
+        }).unwrap();
+        let snapshot = queue.state();
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+        let worker_queue = queue.clone();
+        let worker_barrier = barrier.clone();
+        let worker = std::thread::spawn(move || {
+            worker_barrier.wait();
+            worker_queue.replace(initial.revision, PlaybackReplacement {
+                entries: vec![playback_entry("current", "manual", QueueOrigin::Manual), playback_entry("manual-next", "next", QueueOrigin::Manual)],
+                current_index: Some(0), exclusions: vec!["keep".into()],
+            }).unwrap()
+        });
+        barrier.wait();
+        let changed = worker.join().unwrap();
+        assert_eq!(queue.append_dive_if_revision(snapshot.revision, Some("current"), "reserved".into(), track("candidate"), false),
+            Err(PlaybackQueueError::RevisionConflict { expected: snapshot.revision, actual: changed.revision }));
+        assert_eq!(queue.state(), changed);
+    }
+
+    #[test]
+    fn conditional_dive_append_validates_identity_and_persists() {
+        let db = Database::open_in_memory().unwrap();
+        let queue = PlaybackQueue::with_db(db.clone());
+        let state = queue.append_dive_if_revision(0, None, "reserved".into(), track("candidate"), true).unwrap();
+        assert_eq!(state.current_index, Some(0));
+        assert_eq!(state.entries[0].id, "reserved");
+        assert_eq!(PlaybackQueue::with_db(db).state(), state);
+        assert_eq!(queue.append_dive_if_revision(state.revision, Some("reserved"), "reserved".into(), track("other"), false),
+            Err(PlaybackQueueError::DuplicateEntryId { id: "reserved".into() }));
+        assert_eq!(queue.state(), state);
+    }
+
+    #[test]
+    fn conditional_dive_append_failure_keeps_revision_and_allows_retry() {
+        let db = Database::open_in_memory().unwrap();
+        let queue = PlaybackQueue::with_db(db.clone());
+        db.with_conn(|conn| {
+            conn.execute_batch("CREATE TRIGGER fail_queue_insert BEFORE INSERT ON app_settings WHEN NEW.key = 'playback_queue_state_v1' BEGIN SELECT RAISE(FAIL, 'test failure'); END;")?;
+            Ok(())
+        }).unwrap();
+        assert_eq!(queue.append_dive_if_revision(0, None, "reserved".into(), track("candidate"), true), Err(PlaybackQueueError::PersistenceFailed));
+        assert_eq!(queue.state().revision, 0);
+        assert!(queue.state().entries.is_empty());
+        db.with_conn(|conn| { conn.execute_batch("DROP TRIGGER fail_queue_insert")?; Ok(()) }).unwrap();
+        assert_eq!(queue.append_dive_if_revision(0, None, "reserved".into(), track("candidate"), true).unwrap().revision, 1);
     }
 
     #[test]

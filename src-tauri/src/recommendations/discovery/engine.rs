@@ -16,7 +16,7 @@ use crate::recommendations::discovery::feedback::ProgressiveArtistDiscovery;
 use crate::recommendations::discovery::novelty::user_novelty_score;
 use crate::recommendations::dive::{DiscoveryPreset, GenreAffinityPreset};
 use crate::recommendations::fatigue::cooldown::CooldownStatus;
-use crate::recommendations::fatigue::diagnostics::{FatigueAdjustedItem, PoolReplenishStatus};
+use crate::recommendations::fatigue::diagnostics::FatigueAdjustedItem;
 use crate::recommendations::fatigue::FatigueResult;
 use crate::recommendations::intelligence::persistence::UserTasteSnapshot;
 use crate::recommendations::models::CandidateSourceKind;
@@ -348,10 +348,6 @@ impl DiscoveryEngine {
         genre_preset: GenreAffinityPreset,
         discovery_preset: DiscoveryPreset,
     ) -> DiscoveryResult {
-        let needs_replenishment = matches!(
-            fatigue_res.diagnostics.replenish_status,
-            Some(PoolReplenishStatus::NeedsReplenishment { .. })
-        );
         let seed_artist_ids: Vec<String> = snap
             .artists
             .artists
@@ -561,7 +557,7 @@ impl DiscoveryEngine {
                 })
                 .map(|(i, _)| i);
 
-            let idx = best_idx.unwrap_or_default();
+            let Some(idx) = best_idx else { break };
             let chosen = pool.remove(idx);
             let mut remaining = Vec::with_capacity(pool.len());
             for candidate in pool.drain(..) {
@@ -668,7 +664,7 @@ impl DiscoveryEngine {
         } else {
             new_disc as f64 / selected.len() as f64
         };
-        diag.needs_candidate_replenishment = needs_replenishment || selected.len() < limit;
+        diag.needs_candidate_replenishment = selected.len() < limit;
 
         DiscoveryResult {
             decisions: selected,
@@ -688,6 +684,47 @@ impl Default for DiscoveryEngine {
 mod tests {
     use super::*;
     use crate::recommendations::ranking::scorers::genre::GenreMatch;
+
+    #[test]
+    fn discovery_respects_artist_cap_and_actual_buffer_need() {
+        use crate::recommendations::candidates::pool::{CandidatePool, PooledCandidate};
+        use crate::recommendations::fatigue::{FatigueConfig, FatigueEngine};
+        use crate::recommendations::fatigue::diagnostics::PoolReplenishStatus;
+        use crate::recommendations::intelligence::ListeningIntelligenceEngine;
+        use crate::recommendations::models::{CandidateOrigin, CandidateSourceKind};
+        use crate::recommendations::ranking::{config::RankingV2Config, engine::BezdnaRankingEngine, scoring::RankingContext};
+        use crate::recommendations::config::RecommendationEngineConfig;
+        use std::collections::HashSet;
+
+        let track = crate::recommendations::evaluation::fixtures::offline_catalog_tracks().remove(0);
+        let origin = CandidateOrigin { provider: "test".into(), source_kind: CandidateSourceKind::Mock, station_id: None, seed_ref: None, raw_score: None };
+        let items = (0..2).map(|i| {
+            let mut track = track.clone();
+            track.title = format!("Distinct song {i}");
+            track.canonical_key = format!("distinct-{i}");
+            PooledCandidate { track, primary_origin: origin.clone(), all_origins: vec![origin.clone()], seed_label: None, fetched_at: 100, source_rank: i, profile_link: None, playable: true, cache_hit: false }
+        }).collect();
+        let pool = CandidatePool { items, target_size: 2, created_at: 100 };
+        let snap = ListeningIntelligenceEngine::new(RecommendationEngineConfig::default()).snapshot();
+        let mut ranked = BezdnaRankingEngine::new(RankingV2Config::default()).rank(&pool, &snap, &RankingContext::default());
+        for item in &mut ranked { item.breakdown.final_score = 0.9; }
+        let strict = FatigueEngine::new(FatigueConfig::default()).apply_strict(ranked.clone(), &HashSet::new(), &HashSet::new(), 2, 100);
+        assert_eq!(strict.items.len(), 1);
+        assert!(matches!(strict.diagnostics.replenish_status, Some(PoolReplenishStatus::NeedsReplenishment { .. })));
+        let relaxed = FatigueEngine::new(FatigueConfig::default()).apply(ranked.clone(), &HashSet::new(), &HashSet::new(), 2, 100);
+        assert_eq!(relaxed.items.len(), 2);
+        assert!(relaxed.diagnostics.max_relaxation_used.is_some());
+        let config = FatigueConfig { forbid_consecutive_primary_artist: false, max_artist_in_last_5: usize::MAX, max_artist_in_last_20: usize::MAX, ..FatigueConfig::default() };
+        let adjusted = FatigueEngine::new(config).apply(ranked, &HashSet::new(), &HashSet::new(), 2, 100);
+        let mut single = FatigueResult { items: adjusted.items.clone(), diagnostics: adjusted.diagnostics.clone() };
+        single.diagnostics.replenish_status = Some(PoolReplenishStatus::NeedsReplenishment { reason: "larger pool request".into() });
+        let result = DiscoveryEngine::default().select(single, &snap, 1);
+        assert_eq!(result.decisions.len(), 1);
+        assert!(!result.diagnostics.needs_candidate_replenishment);
+        let result = DiscoveryEngine::default().select(adjusted, &snap, 2);
+        assert_eq!(result.decisions.len(), 1);
+        assert!(result.diagnostics.needs_candidate_replenishment);
+    }
 
     #[test]
     fn dive_preset_adjustments_are_independent_and_balanced_is_neutral() {
