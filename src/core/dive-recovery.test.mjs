@@ -83,3 +83,21 @@ test("an explicit autoplay request during pending preload remains effective", as
   await flush();
   assert.deepEqual(calls, [false, true]);
 });
+
+test("a failed read after durable append does not become an empty retry", async () => {
+  let resolveFirst;
+  let calls = 0;
+  const dive = coordinator(() => {
+    calls++;
+    return new Promise((resolve) => { resolveFirst = resolve; });
+  });
+  dive.prepare();
+  await flush();
+  dive.recover();
+  resolveFirst({ invoked: true, after: null, failure: {
+    type: "durable_entry_needs_reconciliation", reservation_id: 7, playback_entry_id: "d",
+  }, readError: new Error("offline") });
+  await flush();
+  assert.equal(calls, 1);
+  assert.equal(dive.suppressed(), false);
+});

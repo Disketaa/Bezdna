@@ -1,4 +1,4 @@
-import type { PlaybackReplacement, PlaybackState } from "./playback-queue";
+import type { DiveAppendReceipt, PlaybackReplacement, PlaybackState } from "./playback-queue";
 
 export type StreamFailureKind =
   | "unsupported_format"
@@ -292,10 +292,11 @@ export const player = {
   searchArtistRecent: (id: string) => invoke<Track[]>("search_artist_recent", { id }),
   searchArtistAvatar: (id: string) => invoke<string | null>("search_artist_avatar", { id }),
   fetchImage: (url: string) => invoke<ArrayBuffer>("fetch_image", { url }),
-  playTrack: (trackId: string, durationMs: number, crossfadeMs?: number, playSeq?: number) =>
-    invoke<void>("play_track", { trackId, durationMs, crossfadeMs, playSeq }),
-  prefetchTrack: (trackId: string, entryId: string) =>
-    invoke<"ready" | "deferred" | "unsupported" | "superseded">("prefetch_track", { trackId, entryId }),
+  playTrack: (trackId: string, durationMs: number, crossfadeMs?: number, playSeq?: number,
+    playbackEntryId?: string, automatic?: boolean) =>
+    invoke<void>("play_track", { trackId, durationMs, crossfadeMs, playSeq, playbackEntryId, automatic }),
+  prefetchTrack: (trackId: string, entryId: string, currentEntryId: string) =>
+    invoke<"ready" | "deferred" | "unsupported" | "superseded">("prefetch_track", { trackId, entryId, currentEntryId }),
   pause: () => invoke<void>("player_pause"),
   resume: () => invoke<void>("player_resume"),
   seek: (positionMs: number) => invoke<void>("player_seek", { positionMs }),
@@ -344,7 +345,7 @@ export const player = {
   diveSessionAnchorExists: () => invoke<boolean>("dive_session_anchor_exists"),
   diveExportTrace: () => invoke<string>("dive_export_trace"),
   diveAppendToPlaybackQueue: (currentEntryId: string | null, selectNew: boolean) =>
-    invoke<PlaybackState | null>("dive_append_to_playback_queue", { currentEntryId, selectNew }),
+    invoke<DiveAppendReceipt | null>("dive_append_to_playback_queue", { currentEntryId, selectNew }),
   playbackQueueGet: () => invoke<PlaybackState>("playback_queue_get"),
   playbackQueueReplace: (expected: number, replacement: PlaybackReplacement) =>
     invoke<PlaybackState>("playback_queue_replace", { expected, replacement }),

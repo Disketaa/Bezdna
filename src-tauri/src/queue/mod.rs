@@ -87,11 +87,21 @@ pub enum PlaybackQueueError {
     RevisionExhausted,
     PersistenceFailed,
     StaleCurrent,
+    DiveContextChanged,
+    LockPoisoned,
+    ReservationIdExhausted,
+    ReservationBusy,
     LanguageRevalidationPending,
     /// Durable queue write succeeded but the reservation could not be finalized.
     /// The occurrence is present in the durable queue; do not retry append.
     /// Reconcile using the reservation and playback entry IDs.
     DurableEntryNeedsReconciliation { reservation_id: u64, playback_entry_id: String },
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum PlaybackTarget<'a> {
+    Current,
+    PrefetchFrom(&'a str),
 }
 
 /// An independent store. It is not automatically synchronized with RadioQueue.
@@ -171,8 +181,38 @@ impl PlaybackQueue {
         self.inner.lock().expect("playback queue lock").clone()
     }
 
-    pub fn with_state<T>(&self, f: impl FnOnce(&PlaybackState) -> T) -> T {
-        f(&self.inner.lock().expect("playback queue lock"))
+    pub(crate) fn try_state(&self) -> Result<PlaybackState, PlaybackQueueError> {
+        Ok(self.inner.lock().map_err(|_| PlaybackQueueError::LockPoisoned)?.clone())
+    }
+
+    /// Validate and publish under the same queue lock. `publish` must not do I/O.
+    pub(crate) fn with_playback_target<T>(
+        &self,
+        target: PlaybackTarget<'_>,
+        entry_id: &str,
+        track_id: &str,
+        dive_allowed: bool,
+        publish: impl FnOnce() -> T,
+    ) -> Result<Option<T>, PlaybackQueueError> {
+        let state = self.inner.lock().map_err(|_| PlaybackQueueError::LockPoisoned)?;
+        let current = state.current_index.and_then(|i| state.entries.get(i));
+        let entry = match target {
+            PlaybackTarget::Current => current,
+            PlaybackTarget::PrefetchFrom(from) if current.is_some_and(|entry| entry.id == from) => {
+                if from == entry_id { current } else {
+                    state.entries.iter().skip(state.current_index.map_or(0, |i| i + 1)).find(|entry| entry.track.playable)
+                }
+            }
+            PlaybackTarget::PrefetchFrom(_) => None,
+        };
+        let Some(entry) = entry.filter(|entry| entry.id == entry_id && entry.track.id == track_id && entry.track.playable) else {
+            return Ok(None);
+        };
+        if entry.origin == QueueOrigin::Dive && (!dive_allowed || self.language_blocked.lock()
+            .map_err(|_| PlaybackQueueError::LockPoisoned)?.contains(entry_id)) {
+            return Ok(None);
+        }
+        Ok(Some(publish()))
     }
 
     /// Test-only: rewrites entries and the cursor without bumping the revision so
@@ -201,7 +241,7 @@ impl PlaybackQueue {
         snapshot: &PlaybackState,
         ids: &[String],
     ) -> Result<Option<PlaybackState>, PlaybackQueueError> {
-        let mut state = self.inner.lock().expect("playback queue lock");
+        let mut state = self.inner.lock().map_err(|_| PlaybackQueueError::LockPoisoned)?;
         if state.revision != snapshot.revision {
             return Err(PlaybackQueueError::RevisionConflict { expected: snapshot.revision, actual: state.revision });
         }
@@ -212,15 +252,20 @@ impl PlaybackQueue {
         let mut next = state.clone();
         let start = state.current_index.map_or(0, |index| index + 1);
         let mut index = 0;
-        let mut blocked = self.language_blocked.lock().expect("language block lock");
-        blocked.clear();
+        let mut blocked = self.language_blocked.lock().map_err(|_| PlaybackQueueError::LockPoisoned)?;
+        let mut rejected = BTreeSet::new();
         next.entries.retain(|entry| {
             let remove = index >= start && entry.origin == QueueOrigin::Dive && ids.contains(&entry.id);
             index += 1;
-            if remove { blocked.insert(entry.id.clone()); }
+            if remove { rejected.insert(entry.id.clone()); }
             !remove
         });
-        if blocked.is_empty() { return Ok(None); }
+        if rejected.is_empty() {
+            // The matching authoritative snapshot was revalidated with no future incompatibilities.
+            blocked.retain(|id| state.entries.iter().take(start).any(|entry| &entry.id == id));
+            return Ok(None);
+        }
+        blocked.extend(rejected);
         // Keep rejected occurrences blocked if the durable write fails.
         next.revision = next.revision.checked_add(1).ok_or(PlaybackQueueError::RevisionExhausted)?;
         if let Some(db) = &self.db {
@@ -228,7 +273,7 @@ impl PlaybackQueue {
             db.set_setting(PLAYBACK_QUEUE_SETTING_KEY, &json).map_err(|_| PlaybackQueueError::PersistenceFailed)?;
         }
         *state = next.clone();
-        blocked.clear();
+        blocked.retain(|id| state.entries.iter().take(start).any(|entry| &entry.id == id));
         Ok(Some(next))
     }
 
@@ -253,7 +298,7 @@ impl PlaybackQueue {
         track: Track,
         select_new: bool,
     ) -> Result<PlaybackState, PlaybackQueueError> {
-        let mut state = self.inner.lock().expect("playback queue lock");
+        let mut state = self.inner.lock().map_err(|_| PlaybackQueueError::LockPoisoned)?;
         if state.revision != expected_revision {
             return Err(PlaybackQueueError::RevisionConflict {
                 expected: expected_revision,
@@ -283,6 +328,7 @@ impl PlaybackQueue {
     }
 
     /// Runs selection and durable insertion while excluding concurrent queue mutations.
+    #[cfg(test)]
     pub fn append_dive_with<F>(
         &self,
         current_id: Option<&str>,
@@ -336,7 +382,7 @@ impl PlaybackQueue {
         expected: u64,
         replacement: PlaybackReplacement,
     ) -> Result<PlaybackState, PlaybackQueueError> {
-        let mut state = self.inner.lock().expect("playback queue lock");
+        let mut state = self.inner.lock().map_err(|_| PlaybackQueueError::LockPoisoned)?;
         if state.revision != expected {
             return Err(PlaybackQueueError::RevisionConflict {
                 expected,
@@ -349,10 +395,11 @@ impl PlaybackQueue {
         {
             return Err(PlaybackQueueError::InvalidCurrentIndex);
         }
-        if replacement.current_index.and_then(|i| replacement.entries.get(i)).is_some_and(|entry| {
-            self.language_blocked.lock().expect("language block lock").contains(&entry.id)
-        }) {
-            return Err(PlaybackQueueError::LanguageRevalidationPending);
+        if let Some(entry) = replacement.current_index.and_then(|i| replacement.entries.get(i)) {
+            if entry.origin == QueueOrigin::Dive && self.language_blocked.lock()
+                .map_err(|_| PlaybackQueueError::LockPoisoned)?.contains(&entry.id) {
+                return Err(PlaybackQueueError::LanguageRevalidationPending);
+            }
         }
         let mut ids = BTreeSet::new();
         for entry in &replacement.entries {

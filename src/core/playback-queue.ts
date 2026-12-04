@@ -16,6 +16,11 @@ export interface PlaybackState extends PlaybackReplacement {
   revision: number;
 }
 
+export interface DiveAppendReceipt {
+  state: PlaybackState;
+  playback_entry_id: string;
+}
+
 export interface PlaybackQueueTransport {
   get(): Promise<PlaybackState>;
   replace(expected: number, replacement: PlaybackReplacement): Promise<PlaybackState>;
@@ -240,6 +245,37 @@ function isConflict(error: unknown): boolean {
   );
 }
 
+export type DiveAppendFailure =
+  | { type: "durable_entry_needs_reconciliation"; reservation_id: number; playback_entry_id: string }
+  | { type: "context_changed" | "persistence_failed" | "internal_failure" | "unknown" };
+
+function classifyDiveAppendFailure(error: unknown): DiveAppendFailure {
+  if (typeof error !== "object" || error === null || !("type" in error)) return { type: "unknown" };
+  switch (error.type) {
+    case "durable_entry_needs_reconciliation":
+      if ("reservation_id" in error && typeof error.reservation_id === "number" &&
+          "playback_entry_id" in error && typeof error.playback_entry_id === "string" && error.playback_entry_id) {
+        return { type: error.type, reservation_id: error.reservation_id, playback_entry_id: error.playback_entry_id };
+      }
+      return { type: "unknown" };
+    case "dive_context_changed":
+    case "stale_current":
+    case "revision_conflict":
+      return { type: "context_changed" };
+    case "persistence_failed":
+      return { type: error.type };
+    case "reservation_busy":
+    case "reservation_id_exhausted":
+    case "lock_poisoned":
+    case "duplicate_entry_id":
+    case "empty_entry_id":
+    case "revision_exhausted":
+      return { type: "internal_failure" };
+    default:
+      return { type: "unknown" };
+  }
+}
+
 /** Serializes intents; only snapshots returned by the backend are exposed. */
 export class PlaybackQueueExecutor {
   private tail: Promise<void> = Promise.resolve();
@@ -269,19 +305,33 @@ export class PlaybackQueueExecutor {
   appendDive(
     currentEntryId: string | null,
     canStart: () => boolean,
-    append: (currentEntryId: string | null, selectNew: boolean) => Promise<PlaybackState | null>,
-  ): Promise<{ before: PlaybackState; after: PlaybackState | null; invoked: boolean; error?: unknown }> {
+    append: (currentEntryId: string | null, selectNew: boolean) => Promise<DiveAppendReceipt | null>,
+  ): Promise<{
+    before: PlaybackState;
+    after: PlaybackState | null;
+    invoked: boolean;
+    playbackEntryId?: string;
+    failure?: DiveAppendFailure;
+    error?: unknown;
+    readError?: unknown;
+  }> {
     return this.serialize(async () => {
       const before = structuredClone(await this.transport.get());
       if (!canStart() || !canPrepareDive(before, currentEntryId)) {
         return { before, after: null, invoked: false };
       }
       try {
-        const after = await append(currentEntryId, false);
-        return { before, after: after && structuredClone(after), invoked: true };
+        const receipt = await append(currentEntryId, false);
+        return { before, after: receipt && structuredClone(receipt.state), invoked: true,
+          playbackEntryId: receipt?.playback_entry_id };
       } catch (error) {
-        const after = structuredClone(await this.transport.get());
-        return { before, after, invoked: true, error };
+        const failure = classifyDiveAppendFailure(error);
+        try {
+          const after = structuredClone(await this.transport.get());
+          return { before, after: after.revision >= before.revision ? after : null, invoked: true, failure, error };
+        } catch (readError) {
+          return { before, after: null, invoked: true, failure, error, readError };
+        }
       }
     });
   }

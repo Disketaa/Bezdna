@@ -159,6 +159,8 @@ pub fn run() {
                 prefetch.clone(),
                 Arc::new(move |state| { let _ = queue_handle.emit("playback:queue", state); }),
             );
+            let dive = recommendations.dive();
+            dive.revalidate_playback_language(dive.anchor_revision());
             let recovery_handle = app.handle().clone();
             recommendations.dive().set_recovery_notify(Arc::new(move || {
                 let _ = recovery_handle.emit("dive:recovered", ());
@@ -299,9 +301,7 @@ pub fn run() {
             commands::dive_playback_start,
             commands::dive_disable,
             commands::dive_get_state,
-            commands::dive_take_track,
             commands::dive_append_to_playback_queue,
-            commands::dive_record_buffered,
             commands::playback_queue_get,
             commands::playback_queue_replace,
             commands::dive_get_diagnostics,

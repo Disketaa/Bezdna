@@ -332,9 +332,14 @@ pub(crate) struct DiveReservation {
 
     expected_current_id: Option<String>,
 
-    /// Set once the exact playback occurrence is durably in its authoritative
-    /// queue. A finalized reservation is never re-appended.
-    finalized: bool,
+    phase: ReservationPhase,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReservationPhase {
+    Reserved,
+    Persisted,
+    Finalized,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -353,34 +358,6 @@ pub(crate) enum ReservationError {
     LockPoisoned,
 }
 
-/// Outcome of a reservation finalization. Success means the reserved playback
-/// occurrence is durably in its authoritative queue and the reservation was
-/// released. AlreadyFinalized reports that the same finalized reservation is
-/// being finalized again (idempotent replay / crash reconciliation).
-#[derive(Debug, Clone)]
-#[allow(dead_code)] // Not wired into a production command yet.
-pub(crate) enum DiveFinalizeOutcome {
-    Finalized(Box<crate::queue::PlaybackState>),
-    AlreadyFinalized {
-        reservation_id: u64,
-        playback_entry_id: String,
-    },
-}
-
-/// A finalization failure. `Durable` means the queue write committed and must be
-/// reconciled, never retried or re-appended; every other variant is an ordinary
-/// precommit failure after which the reservation slot is already cleared and the
-/// candidate stays buffered.
-#[derive(Debug, Clone)]
-#[allow(dead_code)] // Not wired into a production command yet.
-pub(crate) enum DiveFinalizeError {
-    Durable {
-        reservation_id: u64,
-        playback_entry_id: String,
-    },
-    Precommit(ReservationError),
-}
-
 /// Reason a reservation could not be committed. `AlreadyCommitted` carries the
 /// durable queue state so callers stop retrying instead of re-appending.
 #[derive(Debug, Clone)]
@@ -394,7 +371,10 @@ pub(crate) enum DiveCommitError {
         reservation_id: u64,
         playback_entry_id: String,
     },
-    AlreadyCommitted(Box<crate::queue::PlaybackState>),
+    AlreadyCommitted {
+        state: Box<crate::queue::PlaybackState>,
+        playback_entry_id: String,
+    },
 }
 
 impl From<ReservationError> for DiveCommitError {
@@ -418,7 +398,7 @@ impl std::fmt::Display for DiveCommitError {
                 f,
                 "dive reservation {reservation_id} playback {playback_entry_id} missing from durable queue; reconcile"
             ),
-            DiveCommitError::AlreadyCommitted(_) => {
+            DiveCommitError::AlreadyCommitted { .. } => {
                 write!(f, "dive reservation already committed; reconcile instead of re-appending")
             }
         }
@@ -450,6 +430,7 @@ pub(crate) struct DiveInner {
     eligibility: EligibilityDiagnostics,
     recovery_task: Option<tokio::task::AbortHandle>,
     pub(crate) shown_keys: HashSet<String>,
+    buffered_exposure_dirty: bool,
     pub(crate) trace_session_id: SessionId,
     pub(crate) trace_generation: Option<GenerationId>,
     pub(crate) trace_ordinals: HashMap<String, u32>,
@@ -472,6 +453,7 @@ pub(crate) struct DiveInner {
     anchor_last_retry_at: Option<i64>,
     /// At most one candidate may be reserved for a transactional append.
     reservation: Option<DiveReservation>,
+    last_finalized_reservation: Option<DiveReservation>,
     next_reservation_id: u64,
 }
 
@@ -693,6 +675,7 @@ impl DiveController {
                 eligibility: EligibilityDiagnostics::default(),
                 recovery_task: None,
                 shown_keys: HashSet::new(),
+                buffered_exposure_dirty: false,
                 trace_session_id: SessionId::new(),
                 trace_generation: None,
                 trace_ordinals: HashMap::new(),
@@ -706,6 +689,7 @@ impl DiveController {
                 anchor_retry_count: 0,
                 anchor_last_retry_at: None,
                 reservation: None,
+                last_finalized_reservation: None,
                 next_reservation_id: 0,
             })),
             db,
@@ -746,36 +730,72 @@ impl DiveController {
         if let Some(notify) = notify { notify(); }
     }
 
-    fn revalidate_playback_language(&self, revision: u64) {
+    pub(crate) fn revalidate_playback_language(&self, revision: u64) {
         self.revalidate_playback_language_with(revision, || {});
+    }
+
+    fn playback_language_eligible(g: &DiveInner, track_id: &str, now: i64) -> bool {
+        use crate::recommendations::dive::LanguageAffinityPreset;
+        if g.config.language_affinity_preset != LanguageAffinityPreset::SourceLanguage {
+            return true;
+        }
+        let hint = |key: &str| g.language_cache.get(key)
+            .filter(|(_, at)| now.saturating_sub(*at) < LANGUAGE_CACHE_TTL_SECS)
+            .map(|(hint, _)| hint);
+        let anchor = g.seed.track.as_ref()
+            .and_then(|track| language_track_key(&track.provider_track_id)).and_then(|key| hint(&key));
+        let candidate = language_track_key(track_id).and_then(|key| hint(&key));
+        language_eligible(anchor, candidate)
+    }
+
+    pub(crate) fn with_authorized_playback<T>(
+        &self,
+        queue: &crate::queue::PlaybackQueue,
+        target: crate::queue::PlaybackTarget<'_>,
+        entry_id: &str,
+        track_id: &str,
+        automatic: bool,
+        publish: impl FnOnce() -> T,
+    ) -> Result<Option<T>, crate::queue::PlaybackQueueError> {
+        use crate::queue::PlaybackQueueError as Q;
+        let _transaction = self.transaction_guard.lock().map_err(|_| Q::LockPoisoned)?;
+        let dive_allowed = {
+            let g = self.inner.lock().map_err(|_| Q::LockPoisoned)?;
+            !g.reservation.as_ref().is_some_and(|r| r.playback_entry_id == entry_id
+                && r.phase == ReservationPhase::Persisted)
+                && (!automatic || Self::playback_language_eligible(&g, track_id, crate::db::now_epoch()))
+        };
+        queue.with_playback_target(target, entry_id, track_id, dive_allowed, publish)
     }
 
     fn revalidate_playback_language_with(&self, revision: u64, mut before_cas: impl FnMut()) {
         use crate::queue::{PlaybackQueueError, QueueOrigin};
         use crate::recommendations::dive::LanguageAffinityPreset;
         let Some(sync) = self.playback_sync.read().ok().and_then(|sync| sync.clone()) else { return };
-        let transaction = self.transaction_guard.lock().expect("transaction guard");
+        let Ok(transaction) = self.transaction_guard.lock() else {
+            tracing::error!("Dive language revalidation: poisoned transaction lock");
+            return;
+        };
         const MAX_ATTEMPTS: usize = 3;
         for attempt in 1..=MAX_ATTEMPTS {
-            let snapshot = sync.queue.state();
+            let snapshot = match sync.queue.try_state() {
+                Ok(snapshot) => snapshot,
+                Err(error) => { tracing::error!(?error, "Dive language revalidation snapshot failed"); return; }
+            };
             let stale = {
-                let g = self.inner.lock().expect("Dive inner lock");
+                let Ok(g) = self.inner.lock() else {
+                    tracing::error!("Dive language revalidation: poisoned state lock");
+                    return;
+                };
                 if g.anchor_revision != revision { return; }
                 if g.config.language_affinity_preset != LanguageAffinityPreset::SourceLanguage || matches!(g.state, DiveState::Disabled) {
                     Vec::new()
                 } else {
                     let now = crate::db::now_epoch();
-                    let hint = |key: &str| g.language_cache.get(key)
-                        .filter(|(_, at)| now.saturating_sub(*at) < LANGUAGE_CACHE_TTL_SECS)
-                        .map(|(hint, _)| hint);
-                    let anchor = g.seed.track.as_ref().and_then(|track| language_track_key(&track.provider_track_id)).and_then(|key| hint(&key));
                     let start = snapshot.current_index.map_or(0, |index| index + 1);
                     snapshot.entries.iter().skip(start)
                         .filter(|entry| entry.origin == QueueOrigin::Dive)
-                        .filter(|entry| {
-                            let candidate = language_track_key(&entry.track.id).and_then(|key| hint(&key));
-                            !language_eligible(anchor, candidate)
-                        })
+                        .filter(|entry| !Self::playback_language_eligible(&g, &entry.track.id, now))
                         .map(|entry| entry.id.clone()).collect::<Vec<_>>()
                 }
             };
@@ -1108,6 +1128,10 @@ impl DiveController {
             .unwrap_or_default()
     }
 
+    pub(crate) fn append_anchor_revision(&self) -> Result<u64, ReservationError> {
+        Ok(self.inner.lock().map_err(|_| ReservationError::LockPoisoned)?.anchor_revision)
+    }
+
     pub fn session_anchor(&self) -> Option<SessionAnchor> {
         self.inner
             .lock()
@@ -1138,6 +1162,9 @@ impl DiveController {
     /// Drops the active reservation without touching the buffer, the pool or the
     /// authoritative queue. The monotonically increasing reservation id is kept.
     fn invalidate_reservation_locked(inner: &mut DiveInner, reason: &'static str) {
+        if inner.reservation.as_ref().is_some_and(|r| r.phase != ReservationPhase::Reserved) {
+            return;
+        }
         if let Some(reservation) = inner.reservation.take() {
             tracing::debug!(
                 target: "dive",
@@ -1515,7 +1542,7 @@ impl DiveController {
                 .current_index
                 .and_then(|index| snapshot.entries.get(index))
                 .map(|entry| entry.id.clone()),
-            finalized: false,
+            phase: ReservationPhase::Reserved,
         };
         inner.reservation = Some(reservation.clone());
         Ok(Some(reservation))
@@ -1577,7 +1604,7 @@ impl DiveController {
         let Some(reservation) = inner.reservation.as_ref() else {
             return false;
         };
-        if reservation.reservation_id != reservation_id || reservation.finalized {
+        if reservation.reservation_id != reservation_id || reservation.phase != ReservationPhase::Reserved {
             return false;
         }
 
@@ -1761,22 +1788,35 @@ impl DiveController {
         let _transaction = self
             .transaction_guard
             .lock()
-            .map_err(|_| DiveCommitError::Reservation(ReservationError::Disabled))?;
+            .map_err(|_| ReservationError::LockPoisoned)?;
+
+        let replay = {
+            let inner = self.inner.lock().map_err(|_| ReservationError::LockPoisoned)?;
+            inner.last_finalized_reservation.as_ref()
+                .filter(|r| r.reservation_id == reservation_id)
+                .or_else(|| inner.reservation.as_ref().filter(|r| {
+                    r.reservation_id == reservation_id && r.phase == ReservationPhase::Persisted
+                }))
+                .cloned()
+        };
+        if let Some(reservation) = replay {
+            let state = queue.try_state().map_err(|_| Self::reconciliation_error(&reservation))?;
+            if reservation.phase == ReservationPhase::Persisted {
+                let mut inner = self.inner.lock().map_err(|_| Self::reconciliation_error(&reservation))?;
+                self.apply_finalize_locked(&mut inner, &reservation, &state);
+            }
+            return Err(DiveCommitError::AlreadyCommitted {
+                state: Box::new(state),
+                playback_entry_id: reservation.playback_entry_id,
+            });
+        }
 
         // 1. Validate and retain the reservation; never hold the queue lock here.
         let reservation = {
             let mut inner = self
                 .inner
                 .lock()
-                .map_err(|_| ReservationError::Disabled)?;
-            if let Some(active) = inner.reservation.as_ref().filter(|active| {
-                active.reservation_id == reservation_id && active.finalized
-            }) {
-                return Err(DiveCommitError::DurableEntryMissing {
-                    reservation_id,
-                    playback_entry_id: active.playback_entry_id.clone(),
-                });
-            }
+                .map_err(|_| ReservationError::LockPoisoned)?;
             if let Err(error) = Self::validate_reservation_locked(&inner, reservation_id) {
                 let _ = Self::cancel_reservation_locked(&mut inner, reservation_id);
                 return Err(DiveCommitError::Reservation(error));
@@ -1804,7 +1844,7 @@ impl DiveController {
 
         // 2. Convert identity outside every Dive lock.
         let Some(track) = Self::reservation_track(&reservation) else {
-            let mut inner = self.inner.lock().expect("wave lock");
+            let mut inner = self.inner.lock().map_err(|_| ReservationError::LockPoisoned)?;
             Self::trace_reservation_cancelled(
                 &reservation,
                 inner.lifecycle.current_generation(),
@@ -1825,7 +1865,7 @@ impl DiveController {
             select_new,
         );
         if let Err(error) = &append {
-            let mut inner = self.inner.lock().expect("wave lock");
+            let mut inner = self.inner.lock().map_err(|_| ReservationError::LockPoisoned)?;
             let candidate_preserved = inner
                 .queue
                 .items
@@ -1860,56 +1900,31 @@ impl DiveController {
 
         // 4. Finalize under `DiveInner` using the exact durable CAS result.
         let committed = append.expect("successful append result");
-        let mut inner = self
-            .inner
-            .lock()
-            .map_err(|_| DiveCommitError::DurableEntryMissing {
-                reservation_id,
-                playback_entry_id: reservation.playback_entry_id.clone(),
-            })?;
-        match Self::apply_finalize_locked(self, &mut inner, &reservation, &committed) {
-            Ok(state) => Ok(state),
-            Err(error) => {
-                if let Some(active) = inner.reservation.as_mut().filter(|active| {
-                    active.reservation_id == reservation.reservation_id
-                }) {
-                    active.finalized = true;
-                }
-                tracing::error!(
-                    target: "dive",
-                    reservation_id,
-                    playback_entry_id = %reservation.playback_entry_id,
-                    ?error,
-                    "Dive reservation committed but finalization needs reconciliation"
-                );
-                Err(DiveCommitError::DurableEntryMissing {
-                    reservation_id,
-                    playback_entry_id: reservation.playback_entry_id.clone(),
-                })
+        let mut reservation = reservation;
+        reservation.phase = ReservationPhase::Persisted;
+        let mut inner = match self.inner.lock() {
+            Ok(inner) => inner,
+            Err(poisoned) => {
+                // Preserve the receipt, but do not continue on a poisoned state.
+                poisoned.into_inner().reservation = Some(reservation.clone());
+                return Err(Self::reconciliation_error(&reservation));
             }
+        };
+        inner.reservation = Some(reservation.clone());
+        if !committed.entries.iter().any(|entry| {
+            entry.id == reservation.playback_entry_id && entry.origin == crate::queue::QueueOrigin::Dive
+        }) {
+            return Err(Self::reconciliation_error(&reservation));
         }
+        self.apply_finalize_locked(&mut inner, &reservation, &committed);
+        Ok(committed)
     }
 
-    /// Durably records that the reserved occurrence is in the queue: marks the
-    /// reservation finalized, consumes exactly the reserved buffer entry (index
-    /// fix-up, cursor and history preserved) and releases the slot. Idempotent for
-    /// a finalized reservation; the buffer is never refilled here.
-    fn finalize_reservation(
-        &self,
-        reservation: &DiveReservation,
-        queue: &crate::queue::PlaybackQueue,
-    ) -> Result<crate::queue::PlaybackState, DiveCommitError> {
-        // The queue lock must not be held here. Read the durable snapshot first.
-        let state = queue.state();
-        let _transaction = self
-            .transaction_guard
-            .lock()
-            .map_err(|_| DiveCommitError::Reservation(ReservationError::Disabled))?;
-        let mut inner = self
-            .inner
-            .lock()
-            .map_err(|_| DiveCommitError::Reservation(ReservationError::Disabled))?;
-        Self::apply_finalize_locked(self, &mut inner, reservation, &state)
+    fn reconciliation_error(reservation: &DiveReservation) -> DiveCommitError {
+        DiveCommitError::DurableEntryMissing {
+            reservation_id: reservation.reservation_id,
+            playback_entry_id: reservation.playback_entry_id.clone(),
+        }
     }
 
     fn apply_finalize_locked(
@@ -1917,55 +1932,22 @@ impl DiveController {
         inner: &mut DiveInner,
         reservation: &DiveReservation,
         state: &crate::queue::PlaybackState,
-    ) -> Result<crate::queue::PlaybackState, DiveCommitError> {
+    ) {
+        debug_assert_eq!(reservation.phase, ReservationPhase::Persisted);
         let generation = inner.lifecycle.current_generation();
-
-        // Idempotent replay: the same reservation is already finalized.
-        if inner.reservation.as_ref().is_some_and(|active| {
-            active.reservation_id == reservation.reservation_id && active.finalized
-        }) && !inner.queue.items.iter().any(|entry| {
-            entry.entry_id == reservation.buffer_entry_id
-        })
-        {
-            tracing::debug!(
-                target: "dive",
-                event = "RESERVATION_FINALIZED",
-                reservation_id = reservation.reservation_id,
-                playback_entry_id = %reservation.playback_entry_id,
-                anchor_revision = reservation.anchor_revision,
-                generation,
-                queue_revision = state.revision,
-                idempotent = true,
-                "Dive reservation finalize replayed"
-            );
-            return Ok(state.clone());
-        }
-
-        // The occurrence must be present in the exact reserved form.
-        let present = state.entries.iter().any(|entry| {
-            entry.id == reservation.playback_entry_id
-                && entry.origin == crate::queue::QueueOrigin::Dive
-        });
-        if !present {
-            Self::trace_reservation_failed(
-                reservation,
-                generation,
-                state.revision,
-                "durable_entry_missing",
-                true,
-            );
-            return Err(DiveCommitError::DurableEntryMissing {
-                reservation_id: reservation.reservation_id,
-                playback_entry_id: reservation.playback_entry_id.clone(),
-            });
-        }
 
         let mut removed = false;
         if let Some(position) = inner
             .queue
             .items
             .iter()
-            .position(|entry| entry.entry_id == reservation.buffer_entry_id)
+            .enumerate()
+            .position(|(index, entry)| inner.queue.current_index.is_none_or(|current| index > current)
+                && entry.entry_id == reservation.buffer_entry_id
+                && entry.track.canonical_key == reservation.canonical_key
+                && entry.origin == QueueItemOrigin::Dive
+                && entry.stage == TrackLifecycleStage::Buffered
+                && !entry.pinned)
         {
             let current_id = inner
                 .queue
@@ -1993,6 +1975,10 @@ impl DiveController {
         }) {
             inner.reservation = None;
         }
+        inner.last_finalized_reservation = Some(DiveReservation {
+            phase: ReservationPhase::Finalized,
+            ..reservation.clone()
+        });
         tracing::debug!(
             target: "dive",
             event = "RESERVATION_FINALIZED",
@@ -2004,99 +1990,22 @@ impl DiveController {
             consumed_buffer_entry = removed,
             "Dive reservation finalized"
         );
-        Ok(state.clone())
     }
 
-    fn reservation_to_finalize(&self, reservation_id: u64) -> Option<DiveReservation> {
-        self.inner.lock().ok().and_then(|inner| {
-            inner
-                .reservation
-                .as_ref()
-                .filter(|reservation| {
-                    reservation.reservation_id == reservation_id && reservation.finalized
-                })
-                .cloned()
-        })
-    }
-
-    /// Returns the ID of the active (non-finalized) reservation, if any.
-    /// Used by the production append path to reconcile an existing reservation
-    /// instead of silently reporting an empty buffer.
-    pub(crate) fn active_reservation_id(&self) -> Option<u64> {
-        self.inner.lock().ok().and_then(|inner| {
-            inner.reservation.as_ref().filter(|r| !r.finalized).map(|r| r.reservation_id)
-        })
-    }
-
-    /// Reconciliation entry point. Re-applies finalization for a reservation that
-    /// was already durably committed. Never re-appends. Returns `AlreadyFinalized`
-    /// when the buffer entry was already consumed, is idempotent when the slot is
-    /// finalized, and refuses any other state.
-    #[allow(dead_code)] // Not wired into a production command yet.
-    pub(crate) fn finalize_reservation_id(
+    /// Resolve outstanding work before validating the cursor of a new append.
+    /// A leftover precommit reservation belongs to an older request; cancel it
+    /// rather than using its cursor or select intent for the new request.
+    pub(crate) fn outstanding_append(
         &self,
-        queue: &crate::queue::PlaybackQueue,
-        reservation_id: u64,
-    ) -> Result<DiveFinalizeOutcome, DiveFinalizeError> {
-        let Some(reservation) = self.reservation_to_finalize(reservation_id) else {
-            return Err(DiveFinalizeError::Precommit(ReservationError::NotFound));
-        };
-        let state = queue.state();
-        let present = state
-            .entries
-            .iter()
-            .any(|entry| entry.id == reservation.playback_entry_id);
-        if !present {
-            return Err(DiveFinalizeError::Durable {
-                reservation_id,
-                playback_entry_id: reservation.playback_entry_id,
-            });
-        }
-        let consumed = {
-            let inner = self
-                .inner
-                .lock()
-                .map_err(|_| DiveFinalizeError::Precommit(ReservationError::Disabled))?;
-            !inner
-                .queue
-                .items
-                .iter()
-                .any(|entry| entry.entry_id == reservation.buffer_entry_id)
-        };
-        if consumed {
-            let _transaction = self
-                .transaction_guard
-                .lock()
-                .map_err(|_| DiveFinalizeError::Precommit(ReservationError::Disabled))?;
-            let mut inner = self
-                .inner
-                .lock()
-                .map_err(|_| DiveFinalizeError::Precommit(ReservationError::Disabled))?;
-            if inner
-                .reservation
-                .as_ref()
-                .is_some_and(|active| active.reservation_id == reservation_id)
-            {
-                inner.reservation = None;
+    ) -> Result<Option<DiveReservation>, ReservationError> {
+        let _transaction = self.transaction_guard.lock().map_err(|_| ReservationError::LockPoisoned)?;
+        let mut inner = self.inner.lock().map_err(|_| ReservationError::LockPoisoned)?;
+        match inner.reservation.clone() {
+            Some(r) if r.phase == ReservationPhase::Reserved => {
+                Self::cancel_reservation_locked(&mut inner, r.reservation_id);
+                Ok(None)
             }
-            return Ok(DiveFinalizeOutcome::AlreadyFinalized {
-                reservation_id,
-                playback_entry_id: reservation.playback_entry_id,
-            });
-        }
-        match self.finalize_reservation(&reservation, queue) {
-            Ok(state) => Ok(DiveFinalizeOutcome::Finalized(Box::new(state))),
-            Err(DiveCommitError::DurableEntryMissing { .. }) => Err(DiveFinalizeError::Durable {
-                reservation_id,
-                playback_entry_id: reservation.playback_entry_id,
-            }),
-            Err(DiveCommitError::Reservation(error)) => Err(DiveFinalizeError::Precommit(error)),
-            Err(DiveCommitError::Queue(_)) | Err(DiveCommitError::AlreadyCommitted(_)) => {
-                Err(DiveFinalizeError::Durable {
-                    reservation_id,
-                    playback_entry_id: reservation.playback_entry_id,
-                })
-            }
+            reservation => Ok(reservation),
         }
     }
 
@@ -4738,14 +4647,33 @@ impl DiveController {
         let provider = crate::recommendations::models::provider_for_track_id(&track.id);
         let identity =
             crate::recommendations::models::TrackIdentity::from_source_track(track, provider);
-        let _transaction = self.transaction_guard.lock().expect("transaction guard");
-        let mut g = self.inner.lock().expect("wave lock");
+        let _transaction = self.transaction_guard.lock()
+            .map_err(|_| crate::error::AppError::Db("Dive transaction lock poisoned".into()))?;
+        let mut g = self.inner.lock()
+            .map_err(|_| crate::error::AppError::Db("Dive state lock poisoned".into()))?;
         if g.shown_keys.insert(entry_id.to_string()) {
             Self::invalidate_reservation_locked(&mut g, "playback_feedback_changed");
             g.fatigue
                 .record_exposure(&identity.canonical_key, ExposureKind::Buffered, now);
+            g.buffered_exposure_dirty = true;
         }
-        g.fatigue.save_to_db(&self.db)
+        Ok(self.flush_buffered_exposure_locked(&mut g)?)
+    }
+
+    pub(crate) fn retry_buffered_exposure(&self) -> Result<(), crate::error::AppError> {
+        let _transaction = self.transaction_guard.lock()
+            .map_err(|_| crate::error::AppError::Db("Dive transaction lock poisoned".into()))?;
+        let mut g = self.inner.lock()
+            .map_err(|_| crate::error::AppError::Db("Dive state lock poisoned".into()))?;
+        self.flush_buffered_exposure_locked(&mut g)
+    }
+
+    fn flush_buffered_exposure_locked(&self, g: &mut DiveInner) -> Result<(), crate::error::AppError> {
+        if g.buffered_exposure_dirty {
+            g.fatigue.save_to_db(&self.db)?;
+            g.buffered_exposure_dirty = false;
+        }
+        Ok(())
     }
 
     pub fn next_track(&self, now: i64) -> Option<QueueEntry> {
@@ -5791,6 +5719,36 @@ mod tests {
     }
 
     #[test]
+    fn reservation_commit_reports_a_poisoned_guard() {
+        let (dive, queue, _) = commit_controller();
+        let reservation = dive.prepare_reservation(&queue.state()).unwrap().unwrap();
+        let other = dive.clone();
+        assert!(std::thread::spawn(move || {
+            let _guard = other.transaction_guard.lock().unwrap();
+            panic!("poison test guard");
+        }).join().is_err());
+        assert!(matches!(dive.commit_reservation(&queue, reservation.reservation_id, false),
+            Err(DiveCommitError::Reservation(ReservationError::LockPoisoned))));
+        assert!(queue.state().entries.is_empty());
+    }
+
+    #[tokio::test]
+    async fn stale_append_retries_are_bounded_and_do_not_refill() {
+        use crate::queue::PlaybackQueueError;
+        let (dive, queue, _) = commit_controller();
+        // The buffer occurrence is structurally valid but no longer round-trips
+        // to its canonical identity, so each reserved commit is rejected.
+        dive.inner.lock().unwrap().queue.items[0].track.canonical_key = "stale-identity".into();
+        let result = crate::commands::append_dive_with_refill(&queue, &dive, None, false,
+            || async { panic!("a stale candidate is not a buffer deficit") }).await;
+        assert_eq!(result, Err(PlaybackQueueError::DiveContextChanged));
+        assert!(queue.state().entries.is_empty());
+        let g = dive.inner.lock().unwrap();
+        assert_eq!(g.next_reservation_id, 3);
+        assert!(g.reservation.is_none());
+    }
+
+    #[test]
     fn reservation_commit_consumes_exact_buffer_entry() {
         let (dive, queue, _db) = commit_controller();
         // An earlier manual item makes it the current track; the three Dive
@@ -6157,12 +6115,13 @@ mod tests {
             .commit_reservation(&queue, reservation.reservation_id, false)
             .unwrap();
 
-        // Replaying the same id after the slot released must not append again.
+        // Replaying the same id after the slot released reports the committed occurrence.
         let replay = dive.commit_reservation(&queue, reservation.reservation_id, false);
 
         assert!(matches!(
             replay,
-            Err(DiveCommitError::Reservation(ReservationError::NotFound))
+            Err(DiveCommitError::AlreadyCommitted { playback_entry_id, .. })
+                if playback_entry_id == reservation.playback_entry_id
         ));
         assert_eq!(queue.state(), committed);
         assert_eq!(
@@ -6183,38 +6142,32 @@ mod tests {
             .prepare_reservation(&queue.state())
             .unwrap()
             .unwrap();
-        let track = DiveController::reservation_track(&reservation).unwrap();
-        let durable = queue
-            .append_dive_if_revision(
-                reservation.queue_revision,
-                reservation.expected_current_id.as_deref(),
-                reservation.playback_entry_id.clone(),
-                track,
-                false,
-            )
-            .unwrap();
-
-        // Finalize twice under `DiveInner`; both report the durable state and the
-        // buffer entry is consumed exactly once.
-        let first = {
-            let mut g = dive.inner.lock().unwrap();
-            DiveController::apply_finalize_locked(&dive, &mut g, &reservation, &durable).unwrap()
-        };
-        let first_consumed = !dive
+        let failed = dive.commit_reservation_core(&queue, reservation.reservation_id, false,
+            |queue, revision, current, entry_id, track, select| {
+                let mut state = queue.append_dive_if_revision(revision, current, entry_id, track, select)?;
+                state.entries.clear(); // Inject an unusable CAS response, not a failed write.
+                Ok(state)
+            });
+        assert!(matches!(failed, Err(DiveCommitError::DurableEntryMissing { .. })));
+        let durable = queue.state();
+        {
+            let mut inner = dive.inner.lock().unwrap();
+            DiveController::invalidate_reservation_locked(&mut inner, "test_anchor_change");
+            inner.anchor_revision += 1;
+        }
+        assert_eq!(dive.outstanding_append().unwrap().unwrap().reservation_id, reservation.reservation_id);
+        let first = dive.commit_reservation_core(&queue, reservation.reservation_id, false,
+            |_, _, _, _, _, _| panic!("a persisted reservation cannot enter CAS"));
+        assert!(matches!(first, Err(DiveCommitError::AlreadyCommitted { state, playback_entry_id })
+            if *state == durable && playback_entry_id == reservation.playback_entry_id));
+        assert!(!dive
             .inner
             .lock()
             .unwrap()
             .queue
             .items
             .iter()
-            .any(|entry| entry.entry_id == reservation.buffer_entry_id);
-        let second = dive
-            .finalize_reservation(&reservation, &queue)
-            .unwrap();
-
-        assert_eq!(first, durable);
-        assert_eq!(second, durable);
-        assert!(first_consumed);
+            .any(|entry| entry.entry_id == reservation.buffer_entry_id));
         assert_eq!(
             queue
                 .state()
@@ -6224,20 +6177,14 @@ mod tests {
                 .count(),
             1
         );
-        // Reconciliation of an already-consumed finalization is idempotent and
-        // never re-appends.
-        dive.inner.lock().unwrap().reservation = Some(DiveReservation {
-            finalized: true,
-            ..reservation.clone()
-        });
-        let reconciled = dive
-            .finalize_reservation_id(&queue, reservation.reservation_id)
-            .unwrap();
-        assert!(matches!(
-            reconciled,
-            DiveFinalizeOutcome::AlreadyFinalized { .. }
-        ));
-        assert_eq!(queue.state(), durable);
+        let removed = queue.replace(durable.revision, crate::queue::PlaybackReplacement {
+            entries: vec![], current_index: None, exclusions: durable.exclusions,
+        }).unwrap();
+        let second = dive.commit_reservation_core(&queue, reservation.reservation_id, false,
+            |_, _, _, _, _, _| panic!("a finalized reservation cannot enter CAS"));
+        assert!(matches!(second, Err(DiveCommitError::AlreadyCommitted { state, playback_entry_id })
+            if *state == removed && playback_entry_id == reservation.playback_entry_id));
+        assert_eq!(queue.state(), removed);
     }
 
     #[test]
@@ -6359,7 +6306,7 @@ mod tests {
 
     #[test]
     fn language_revalidation_removes_authoritative_future_and_invalidates_prefetch() {
-        use crate::queue::{PlaybackEntry, PlaybackQueue, PlaybackQueueError, PlaybackReplacement, QueueOrigin};
+        use crate::queue::{PlaybackEntry, PlaybackQueue, PlaybackQueueError, PlaybackReplacement, PlaybackTarget, QueueOrigin};
         use crate::recommendations::dive::LanguageAffinityPreset;
         let dive = controller();
         dive.set_seed_context(DiveSeedContext::from_track(Some(&track("ym:100", "Anchor", "Anchor", &[]))));
@@ -6383,6 +6330,7 @@ mod tests {
         let prefetch = crate::audio::PrefetchSlot::new();
         let old_generation = prefetch.begin();
         assert!(prefetch.set_if_current(old_generation, crate::audio::PrefetchEntry {
+            playback_entry_id: "removed".into(),
             track_id: "ym:101".into(), url: "https://example.test".into(), is_hls: false,
             hls: None, progressive: Some(vec![1]), valid_until: None,
         }));
@@ -6399,9 +6347,16 @@ mod tests {
         dive.revalidate_playback_language(revision);
         assert_eq!(queue.state(), initial);
         assert!(notifications.lock().unwrap().is_empty());
-        assert!(prefetch.take_if_matches("ym:101").is_none());
+        assert_eq!(dive.with_authorized_playback(&queue, PlaybackTarget::PrefetchFrom("current"),
+            "removed", "ym:101", true, || panic!("blocked occurrence cannot publish")).unwrap(), None::<()>);
+        let reopened = PlaybackQueue::with_db(db.clone());
+        assert_eq!(reopened.state(), initial);
+        assert_eq!(dive.with_authorized_playback(&reopened, PlaybackTarget::PrefetchFrom("current"),
+            "removed", "ym:101", true, || panic!("current policy must reject without the in-memory block")).unwrap(), None::<()>);
+        assert!(prefetch.take_if_matches("ym:101", Some("removed")).is_none());
         let old_generation = prefetch.begin();
         assert!(prefetch.set_if_current(old_generation, crate::audio::PrefetchEntry {
+            playback_entry_id: "removed".into(),
             track_id: "ym:101".into(), url: "https://example.test".into(), is_hls: false,
             hls: None, progressive: Some(vec![1]), valid_until: None,
         }));
@@ -6427,13 +6382,18 @@ mod tests {
         assert_eq!(result.current_index, Some(1));
         assert_eq!(result.entries.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["history", "current", "manual", "pinned"]);
         assert_eq!(result.entries[result.current_index.unwrap() + 1].id, "manual");
+        assert_eq!(dive.with_authorized_playback(&queue, PlaybackTarget::PrefetchFrom("current"),
+            "removed", "ym:101", true, || panic!("removed occurrence cannot publish")).unwrap(), None::<()>);
+        assert_eq!(dive.with_authorized_playback(&queue, PlaybackTarget::PrefetchFrom("current"),
+            "manual", "ym:101", true, || "published").unwrap(), Some("published"));
         assert!(result.entries.iter().all(|entry| entry.id != "removed"));
         assert_eq!(notifications.lock().unwrap().as_slice(), &[result.clone()]);
         assert!(!prefetch.set_if_current(old_generation, crate::audio::PrefetchEntry {
+            playback_entry_id: "removed".into(),
             track_id: "ym:101".into(), url: "https://example.test".into(), is_hls: false,
             hls: None, progressive: Some(vec![1]), valid_until: None,
         }));
-        assert!(prefetch.take_if_matches("ym:101").is_none());
+        assert!(prefetch.take_if_matches("ym:101", Some("removed")).is_none());
         assert!(matches!(queue.replace(initial.revision, PlaybackReplacement {
             entries: initial.entries, current_index: Some(1), exclusions: vec![],
         }), Err(PlaybackQueueError::RevisionConflict { .. })));
@@ -7448,7 +7408,7 @@ mod tests {
             .unwrap()
             .unwrap();
             assert_eq!(called.get(), 1);
-            assert_eq!(result.entries.last().unwrap().track.title, "Fresh");
+            assert_eq!(result.state.entries.last().unwrap().track.title, "Fresh");
             let g = dive.inner.lock().unwrap();
             assert_eq!(g.queue.items.len(), 4);
             assert_eq!(g.pool.items.len(), 20);
@@ -7469,7 +7429,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-            assert_eq!(result.entries.last().unwrap().track.title, "Available");
+            assert_eq!(result.state.entries.last().unwrap().track.title, "Available");
         });
     }
 
@@ -7534,7 +7494,7 @@ mod tests {
             second_rx.await.unwrap();
             finish_tx.send(()).unwrap();
             assert_eq!(
-                first.await.unwrap().unwrap().unwrap().entries[0]
+                first.await.unwrap().unwrap().unwrap().state.entries[0]
                     .track
                     .title,
                 "Generated"
@@ -7669,6 +7629,23 @@ mod tests {
                 .unwrap()
                 .is_none());
         }
+    }
+
+    #[test]
+    fn buffered_exposure_save_failure_retries_without_incrementing() {
+        use crate::recommendations::fatigue::persistence::FatiguePersistence;
+        let (dive, _, db) = commit_controller();
+        let item = track("test:retry-exposure", "Artist", "Track", &[]);
+        db.with_conn(|conn| {
+            conn.execute_batch("CREATE TRIGGER fail_buffered_exposure BEFORE INSERT ON app_settings WHEN NEW.key = 'fatigue_state_v1' BEGIN SELECT RAISE(FAIL, 'test failure'); END;")?;
+            Ok(())
+        }).unwrap();
+        assert!(dive.record_buffered_track(&item, "exact-occurrence", 42).is_err());
+        assert!(dive.record_buffered_track(&item, "exact-occurrence", 43).is_err());
+        db.with_conn(|conn| { conn.execute_batch("DROP TRIGGER fail_buffered_exposure")?; Ok(()) }).unwrap();
+        dive.retry_buffered_exposure().unwrap();
+        let saved = FatiguePersistence::load_snapshot(&db).unwrap().unwrap();
+        assert_eq!(saved.exposure.records.values().map(|record| record.buffered_count).sum::<u32>(), 1);
     }
 
     #[test]

@@ -93,6 +93,7 @@ pub enum EngineCommand {
 #[derive(Clone)]
 pub struct PrefetchEntry {
     pub track_id: String,
+    pub playback_entry_id: String,
     pub url: String,
     pub is_hls: bool,
     pub hls: Option<Arc<HlsSession>>,
@@ -152,11 +153,12 @@ impl PrefetchSlot {
         true
     }
 
-    pub fn take_if_matches(&self, track_id: &str) -> Option<PrefetchEntry> {
+    pub fn take_if_matches(&self, track_id: &str, playback_entry_id: Option<&str>) -> Option<PrefetchEntry> {
         let mut guard = self.inner.lock().expect("prefetch slot");
         guard.generation = guard.generation.wrapping_add(1);
         if guard.entry.as_ref().is_some_and(|e| {
             e.track_id == track_id
+                && Some(e.playback_entry_id.as_str()) == playback_entry_id
                 && e.valid_until
                     .map_or(true, |deadline| Instant::now() < deadline)
         }) {
@@ -1364,6 +1366,7 @@ mod tests {
     fn prefetch_slot_rejects_stale_requests_and_expired_links() {
         let slot = PrefetchSlot::new();
         let entry = |id: &str, valid_until| PrefetchEntry {
+            playback_entry_id: id.into(),
             track_id: id.into(),
             url: "https://example.test/audio".into(),
             is_hls: false,
@@ -1376,16 +1379,19 @@ mod tests {
         assert!(slot.set_if_current(current, entry("b", None)));
         assert!(!slot.set_if_current(old, entry("a", None)));
         assert_eq!(
-            slot.take_if_matches("b").unwrap().progressive,
+            slot.take_if_matches("b", Some("b")).unwrap().progressive,
             Some(vec![1, 2, 3])
         );
         let generation = slot.begin();
         assert!(slot.set_if_current(generation, entry("expired", Some(Instant::now()))));
         assert!(slot.current_track_id().is_none());
-        assert!(slot.take_if_matches("expired").is_none());
+        assert!(slot.take_if_matches("expired", Some("expired")).is_none());
         let generation = slot.begin();
-        assert!(slot.take_if_matches("playing").is_none());
+        assert!(slot.take_if_matches("playing", Some("playing")).is_none());
         assert!(!slot.set_if_current(generation, entry("late", None)));
+        let generation = slot.begin();
+        assert!(slot.set_if_current(generation, entry("same-track", None)));
+        assert!(slot.take_if_matches("same-track", Some("another-occurrence")).is_none());
     }
 
     #[test]

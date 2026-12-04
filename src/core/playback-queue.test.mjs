@@ -269,7 +269,7 @@ test("atomic append is serialized before rapid navigation", async () => {
     started();
     await gate;
     store.change((state) => ({ ...state, entries: [...state.entries, { ...entry("d"), origin: "dive" }] }));
-    return store.get();
+    return { state: await store.get(), playback_entry_id: "d" };
   });
   await running;
   const navigation = executor.execute(selectEntry("a"));
@@ -292,9 +292,28 @@ test("atomic append rereads after ambiguous failure before later navigation", as
   const navigation = executor.execute(selectEntry("a"));
   const result = await append;
   assert.match(result.error.message, /response lost/);
+  assert.equal(result.failure.type, "unknown");
   assert.equal(result.after.entries.at(-1).id, "d");
   assert.equal(calls, 1);
   assert.deepEqual((await navigation).entries.map((item) => item.id), ["a", "b", "d"]);
+});
+
+test("durable IPC rejection preserves the occurrence receipt and only rereads", async () => {
+  const store = backend([entry("a"), entry("b")]);
+  const calls = [];
+  const executor = new PlaybackQueueExecutor({ ...store, get: async () => {
+    calls.push("get");
+    return store.get();
+  } });
+  const receipt = { type: "durable_entry_needs_reconciliation", reservation_id: 7, playback_entry_id: "d" };
+  const result = await executor.appendDive("b", () => true, async () => {
+    calls.push("append");
+    store.change((state) => ({ ...state, entries: [...state.entries, { ...entry("d"), origin: "dive" }, entry("tail")] }));
+    throw receipt;
+  });
+  assert.deepEqual(calls, ["get", "append", "get"]);
+  assert.deepEqual(result.failure, receipt);
+  assert.equal(result.after.entries.find((item) => item.id === result.failure.playback_entry_id).id, "d");
 });
 
 test("invalidated playback cannot start an atomic append while waiting in executor", async () => {
@@ -350,7 +369,7 @@ test("bootstrap append never selects and stale selection restores a null cursor"
     assert.equal(id, null);
     assert.equal(select, false);
     store.change((state) => ({ ...state, entries: [{ ...entry("d"), origin: "dive" }] }));
-    return store.get();
+    return { state: await store.get(), playback_entry_id: "d" };
   });
   assert.equal(append.after.current_index, null);
   let valid = true;
