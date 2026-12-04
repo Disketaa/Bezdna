@@ -78,6 +78,7 @@ import {
   onPlayerState,
   onRadioUpdated,
   onPlaybackQueueUpdated,
+  onDiveRecovered,
   player,
   windowControls,
   type FeedbackType,
@@ -1174,7 +1175,7 @@ if (app) {
       if (!result.after) {
         if (request === diveRequest) {
           diveEmptyResult.record(confirmedEntryId, expectedPlaySeq);
-          retryAfterNull = divePendingRetry.take();
+          retryAfterNull = true;
         }
         return;
       }
@@ -1395,8 +1396,8 @@ if (app) {
       });
       diveTrackPending = false;
       dive.setDiveLoading(false);
-      if (retryAfterNull && request === diveRequest && diveEnabled && eligible()) {
-        prepareDiveTrack(true, false, true);
+      if (retryAfterNull && divePendingRetry.take() && request === diveRequest && diveEnabled && eligible()) {
+        prepareDiveTrack(retryAutoplay, !retryAutoplay, true);
       } else if (request !== diveRequest && diveEnabled) {
         prepareDiveTrack(retryAutoplay, !retryAutoplay && Boolean(currentTrack));
       }
@@ -2492,6 +2493,10 @@ if (app) {
     .catch(() => {});
 
   const unlistenReveal = initRevealOutline();
+  const unlistenDiveRecovered = onDiveRecovered(() => {
+    diveEmptyResult.clear();
+    prepareDiveTrack(false, true, true);
+  });
   const unlistenPlaybackQueue = onPlaybackQueueUpdated((state) => {
     if (state.revision <= playbackState.revision) return;
     prefetchedForIndex = -1;
@@ -2662,6 +2667,7 @@ if (app) {
     window.removeEventListener("beforeunload", onBeforeUnload);
     window.removeEventListener("keydown", onKeyDown, true);
     unlistenReveal();
+    unlistenDiveRecovered();
     unlistenPlaybackQueue();
     unlistenVisibility();
     unlistenRadio();

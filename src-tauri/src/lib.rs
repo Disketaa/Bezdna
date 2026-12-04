@@ -159,6 +159,10 @@ pub fn run() {
                 prefetch.clone(),
                 Arc::new(move |state| { let _ = queue_handle.emit("playback:queue", state); }),
             );
+            let recovery_handle = app.handle().clone();
+            recommendations.dive().set_recovery_notify(Arc::new(move || {
+                let _ = recovery_handle.emit("dive:recovered", ());
+            }));
             let detailed_trace_enabled = matches!(
                 config
                     .general

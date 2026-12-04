@@ -181,6 +181,7 @@ export interface IpcEventMap {
   "player:peaks": AudioPeaks;
   "radio:updated": RadioQueueSnapshot;
   "playback:queue": PlaybackState;
+  "dive:recovered": void;
   "updater:progress": UpdateProgress;
 }
 
@@ -448,6 +449,10 @@ export function onRadioUpdated(handler: (snapshot: RadioQueueSnapshot) => void):
 
 export function onPlaybackQueueUpdated(handler: (state: PlaybackState) => void): () => void {
   return listen("playback:queue", handler);
+}
+
+export function onDiveRecovered(handler: () => void): () => void {
+  return listen("dive:recovered", handler);
 }
 
 export interface UpdateInfo {

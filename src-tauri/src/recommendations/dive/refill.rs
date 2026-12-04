@@ -1,5 +1,6 @@
 //! Async pool refill with bounded retries, exponential backoff, and cancellation.
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -18,6 +19,17 @@ pub struct RefillOutcome {
     pub pool: CandidatePool,
     pub diagnostics: CandidateEngineDiagnostics,
     pub latency_ms: u64,
+    pub novel_count: usize,
+}
+
+fn novel_key_count<'a>(keys: impl Iterator<Item = &'a str>, known_keys: &HashSet<String>) -> usize {
+    keys.filter(|key| !known_keys.contains(*key))
+        .collect::<HashSet<_>>()
+        .len()
+}
+
+fn refill_finished(novel_count: usize, attempt: u32, max_retries: u32) -> bool {
+    novel_count > 0 || attempt >= max_retries
 }
 
 fn anchor_track<'a>(
@@ -51,6 +63,7 @@ pub async fn execute_pool_refill(
     cfg: &DiveConfig,
     now: i64,
     cancel: &Arc<AtomicBool>,
+    known_keys: &HashSet<String>,
 ) -> Option<RefillOutcome> {
     let t0 = Instant::now();
     let mut attempt = 0u32;
@@ -78,17 +91,26 @@ pub async fn execute_pool_refill(
             return None;
         }
 
-        if !pool.items.is_empty() || attempt >= cfg.max_retries {
+        let novel_count = novel_key_count(
+            pool.items
+                .iter()
+                .map(|item| item.track.canonical_key.as_str()),
+            known_keys,
+        );
+        if refill_finished(novel_count, attempt, cfg.max_retries) {
             return Some(RefillOutcome {
                 generation_id,
                 pool,
                 diagnostics: diag,
                 latency_ms: t0.elapsed().as_millis() as u64,
+                novel_count,
             });
         }
 
         attempt += 1;
-        let backoff = cfg.base_backoff_ms.saturating_mul(1u64 << (attempt - 1));
+        let backoff = cfg
+            .base_backoff_ms
+            .saturating_mul(1u64.checked_shl(attempt - 1).unwrap_or(u64::MAX));
         tokio::time::sleep(Duration::from_millis(backoff.min(5_000))).await;
     }
 }
@@ -97,6 +119,28 @@ pub async fn execute_pool_refill(
 mod tests {
     use super::*;
     use crate::recommendations::dive::state::DiveSeedTrack;
+
+    #[test]
+    fn novelty_counts_unique_keys_not_known_to_the_caller() {
+        let known = HashSet::from(["known".to_string()]);
+        assert_eq!(novel_key_count([].into_iter(), &known), 0);
+        assert_eq!(novel_key_count(["known", "known"].into_iter(), &known), 0);
+        assert_eq!(
+            novel_key_count(["known", "new", "new", "other"].into_iter(), &known),
+            2
+        );
+        assert_eq!(known.len(), 1);
+        assert_eq!(novel_key_count(["known"].into_iter(), &HashSet::new()), 1);
+    }
+
+    #[test]
+    fn retries_are_bounded_by_novelty_and_retry_budget() {
+        assert!(refill_finished(1, 0, 3));
+        assert!(!refill_finished(0, 0, 3));
+        assert!(!refill_finished(0, 2, 3));
+        assert!(refill_finished(0, 3, 3));
+        assert!(refill_finished(0, 0, 0));
+    }
 
     #[test]
     fn artist_ids_require_a_matching_explicit_track_provider() {

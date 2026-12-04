@@ -5,6 +5,21 @@ use serde::{Deserialize, Serialize};
 use crate::recommendations::dive::state::DiveState;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct EligibilityDiagnostics {
+    pub raw: usize,
+    pub requested: usize,
+    pub queue_excluded: usize,
+    pub cooldown_excluded: usize,
+    pub after_queue_and_cooldown: usize,
+    pub after_ranking: usize,
+    pub after_language: usize,
+    pub after_fatigue: usize,
+    pub discovery_eligible: usize,
+    pub inserted: usize,
+    pub anchor_language_blocked: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DiveDiagnostics {
     pub state: Option<DiveState>,
     pub generation_id: u64,
@@ -20,4 +35,6 @@ pub struct DiveDiagnostics {
     pub total_api_requests: usize,
     pub cache_hit_rate: Option<f64>,
     pub last_refill_latency_ms: Option<u64>,
+    #[serde(default)]
+    pub eligibility: EligibilityDiagnostics,
 }
