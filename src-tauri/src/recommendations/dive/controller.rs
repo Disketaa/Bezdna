@@ -29,8 +29,8 @@ use crate::recommendations::fatigue::{ExposureKind, FatigueEngine};
 use crate::recommendations::intelligence::genre::classify_genre;
 use crate::recommendations::intelligence::ListeningIntelligenceEngine;
 use crate::recommendations::language::{
-    LanguageHint, LanguageLookup, LanguageRequest, LanguageStatus, LrclibClient,
-    LANGUAGE_CACHE_TTL_SECS,
+    LanguageHint, LanguageLookup, LanguageRequest, LanguageStatus, LookupFailure, LookupOutcome,
+    LrclibClient, UnresolvedReason, LANGUAGE_CACHE_TTL_SECS,
 };
 use crate::recommendations::listening::{EventAcceptResult, RichListeningEvent};
 use crate::recommendations::providers::RegisteredProvider;
@@ -56,6 +56,57 @@ const MAX_LANGUAGE_CACHE_ENTRIES: usize = 512;
 const MAX_LANGUAGE_OUTSTANDING: usize = 512;
 
 const MAX_LANGUAGE_CONCURRENT_REQUESTS: usize = 1;
+const LANGUAGE_NEGATIVE_TTL_SECS: i64 = 6 * 60 * 60;
+const LANGUAGE_LOOKUP_VERSION: u32 = 2;
+const LANGUAGE_MAX_RETRIES: u32 = 3;
+
+fn language_lookup_key(request: &LanguageRequest) -> String {
+    serde_json::json!([
+        LANGUAGE_LOOKUP_VERSION, request.artist, request.title,
+        request.duration_ms, format!("{:?}", request.version_kind)
+    ]).to_string()
+}
+
+fn language_hint_ttl(hint: &LanguageHint) -> i64 {
+    match hint.status {
+        LanguageStatus::Unknown => LANGUAGE_NEGATIVE_TTL_SECS,
+        _ => LANGUAGE_CACHE_TTL_SECS,
+    }
+}
+
+struct LanguageRetry {
+    lookup_key: String,
+    failures: u32,
+    not_before: tokio::time::Instant,
+}
+
+impl LanguageRetry {
+    fn blocks(&self, lookup_key: &str) -> bool {
+        self.lookup_key == lookup_key
+            && (self.failures > LANGUAGE_MAX_RETRIES || self.not_before > tokio::time::Instant::now())
+    }
+}
+
+fn language_retry_delay(failure: &LookupFailure, failures: u32) -> std::time::Duration {
+    let backoff = 1u64 << failures.saturating_sub(1).min(LANGUAGE_MAX_RETRIES);
+    let seconds = match failure {
+        LookupFailure::RateLimited { retry_after_secs } => retry_after_secs
+            .unwrap_or(30)
+            .max(backoff)
+            .min(u64::from(u32::MAX)),
+        _ => backoff,
+    };
+    std::time::Duration::from_secs(seconds)
+}
+
+fn language_negative_reason(reason: UnresolvedReason) -> &'static str {
+    match reason {
+        UnresolvedReason::NoMatch => "no_match",
+        UnresolvedReason::AmbiguousMatch => "ambiguous_match",
+        UnresolvedReason::NoLyrics => "no_lyrics",
+        UnresolvedReason::LowConfidence => "low_confidence",
+    }
+}
 
 fn needs_pool_refill(state: &DiveState, pool_size: usize, threshold: usize) -> bool {
     matches!(state, DiveState::Degraded) || pool_size < threshold
@@ -449,19 +500,16 @@ pub(crate) struct DiveInner {
     /// consumed synchronously during ranking. Unknown popularity is neutral.
     pub(crate) popularity_cache: HashMap<String, (u64, i64)>,
     pub(crate) language_cache: HashMap<String, (LanguageHint, i64)>,
+    language_negative_keys: HashMap<String, String>,
     language_inflight: HashSet<String>,
     // The set counts queued and running keys once. Context changes cancel
     // waiters, but retain the running key until its recording result arrives.
     language_running: Option<String>,
     language_epoch: tokio::sync::watch::Sender<u64>,
-    language_failures: HashMap<String, i64>,
-    language_attempted: HashSet<String>,
+    language_failures: HashMap<String, LanguageRetry>,
+    language_rate_limited_until: Option<tokio::time::Instant>,
     /// Definitive language outcome of the Session Anchor lookup.
     anchor_language_state: AnchorLanguageState,
-    /// Bounded retry count for anchor network errors.
-    anchor_retry_count: u32,
-    /// Epoch seconds of the last anchor retry attempt (for backoff).
-    anchor_last_retry_at: Option<i64>,
     /// At most one candidate may be reserved for a transactional append.
     reservation: Option<DiveReservation>,
     last_finalized_reservation: Option<DiveReservation>,
@@ -728,14 +776,13 @@ impl DiveController {
                 last_playback_id: None,
                 popularity_cache: HashMap::new(),
                 language_cache,
+                language_negative_keys: HashMap::new(),
                 language_inflight: HashSet::new(),
                 language_running: None,
                 language_epoch: tokio::sync::watch::channel(0).0,
                 language_failures: HashMap::new(),
-                language_attempted: HashSet::new(),
+                language_rate_limited_until: None,
                 anchor_language_state: AnchorLanguageState::Pending,
-                anchor_retry_count: 0,
-                anchor_last_retry_at: None,
                 reservation: None,
                 last_finalized_reservation: None,
                 next_reservation_id: 0,
@@ -788,7 +835,7 @@ impl DiveController {
             return true;
         }
         let hint = |key: &str| g.language_cache.get(key)
-            .filter(|(_, at)| now.saturating_sub(*at) < LANGUAGE_CACHE_TTL_SECS)
+            .filter(|(hint, at)| now.saturating_sub(*at) < language_hint_ttl(hint))
             .map(|(hint, _)| hint);
         let anchor = g.seed.track.as_ref()
             .and_then(|track| language_track_key(&track.provider_track_id)).and_then(|key| hint(&key));
@@ -1284,21 +1331,17 @@ impl DiveController {
         g.anchor_language_state = g.seed.track.as_ref()
             .and_then(|track| language_track_key(&track.provider_track_id))
             .and_then(|key| g.language_cache.get(&key))
-            .filter(|(_, ts)| now.saturating_sub(*ts) < LANGUAGE_CACHE_TTL_SECS)
+            .filter(|(hint, ts)| now.saturating_sub(*ts) < language_hint_ttl(hint))
             .map(|(hint, _)| match hint.status {
                 LanguageStatus::Known => AnchorLanguageState::Known,
                 LanguageStatus::Instrumental => AnchorLanguageState::Instrumental,
                 LanguageStatus::Unknown => AnchorLanguageState::Unknown,
             }).unwrap_or(AnchorLanguageState::Pending);
-        g.anchor_retry_count = 0;
-        g.anchor_last_retry_at = None;
         Self::cancel_queued_language(g);
     }
 
     fn cancel_queued_language(g: &mut DiveInner) {
         g.language_inflight.retain(|key| Some(key) == g.language_running.as_ref());
-        g.language_failures.clear();
-        g.language_attempted.clear();
         g.language_epoch.send_modify(|epoch| *epoch = epoch.wrapping_add(1));
     }
 
@@ -2429,7 +2472,6 @@ impl DiveController {
         tracing::info!(target: "dive", novel_count = out.novel_count, returned = out.pool.items.len(), "[REFILL] candidate novelty");
         let blocked = snap.explicit_dislikes.clone();
         g.pool = CandidateEngine::refresh_pool_incremental(g.pool.clone(), out.pool, &blocked);
-        g.language_attempted.clear();
         let keys: Vec<_> = g
             .pool
             .items
@@ -2607,6 +2649,7 @@ impl DiveController {
     /// Validates future occurrences before spending slots on the base-eligible pool.
     /// Unresolved language does not exclude candidates at this stage.
     fn collect_candidate_language_requests(
+        &self,
         g: &DiveInner,
         anchor_key: &str,
         now: i64,
@@ -2628,20 +2671,25 @@ impl DiveController {
             if key == anchor_key
                 || !seen.insert(key.clone())
                 || g.language_inflight.contains(&key)
-                || g.language_failures.get(&key).is_some_and(|until| *until > now)
             {
                 return;
             }
-            if g.language_cache.contains_key(&key) {
+            if g.language_cache.get(&key).is_some_and(|(hint, ts)|
+                hint.status != LanguageStatus::Unknown && now.saturating_sub(*ts) < language_hint_ttl(hint)) {
                 cached += 1;
-                return;
-            }
-            if g.language_attempted.contains(&key) {
                 return;
             }
             let Some(request) = language_request_from_track(track) else {
                 return;
             };
+            let lookup_key = language_lookup_key(&request);
+            if g.language_failures.get(&key).is_some_and(|retry| retry.blocks(&lookup_key)) {
+                return;
+            }
+            if self.language_negative_suppresses(g, &key, &lookup_key) {
+                cached += 1;
+                return;
+            }
             if pending.len() < budget {
                 pending.push((key, request));
             } else {
@@ -2701,13 +2749,12 @@ impl DiveController {
         dislikes: Option<&HashSet<String>>,
         playback: Option<&crate::queue::PlaybackState>,
     ) {
-        let pending = Self::collect_candidate_language_requests(g, anchor_key, now, dislikes, playback);
+        let pending = self.collect_candidate_language_requests(g, anchor_key, now, dislikes, playback);
         if pending.is_empty() {
             return;
         }
         for (key, _) in &pending {
             g.language_inflight.insert(key.clone());
-            g.language_attempted.insert(key.clone());
         }
         self.spawn_language_lookups_locked(
             pending,
@@ -2742,11 +2789,11 @@ impl DiveController {
         {
             return;
         }
-        g.language_failures.retain(|_, until| *until > now);
         let cache_len_before = g.language_cache.len();
         g.language_cache
-            .retain(|_, (_, ts)| now.saturating_sub(*ts) < LANGUAGE_CACHE_TTL_SECS);
+            .retain(|_, (hint, ts)| now.saturating_sub(*ts) < language_hint_ttl(hint));
         if g.language_cache.len() != cache_len_before {
+            g.language_negative_keys.retain(|key, _| g.language_cache.contains_key(key));
             Self::invalidate_reservation_locked(g, "language_changed");
         }
 
@@ -2781,21 +2828,33 @@ impl DiveController {
                 AnchorLanguageState::Known | AnchorLanguageState::Instrumental
             );
             if !anchor_resolved {
-                if matches!(g.anchor_language_state, AnchorLanguageState::Unknown)
-                    || (g.anchor_language_state == AnchorLanguageState::Error && g.anchor_retry_count >= 3)
-                {
+                let lookup_key = language_lookup_key(&request);
+                if self.language_negative_suppresses(g, &anchor_key, &lookup_key) {
+                    if g.anchor_language_state != AnchorLanguageState::Unknown {
+                        g.anchor_language_state = AnchorLanguageState::Unknown;
+                        Self::invalidate_reservation_locked(g, "language_changed");
+                    }
+                    return;
+                }
+                if g.language_cache.get(&anchor_key).is_some_and(|(hint, _)| hint.status == LanguageStatus::Unknown) {
+                    g.language_cache.remove(&anchor_key);
+                    g.language_negative_keys.remove(&anchor_key);
+                }
+                if g.language_failures.get(&anchor_key).is_some_and(|retry| retry.blocks(&lookup_key)) {
+                    if g.anchor_language_state != AnchorLanguageState::Error {
+                        g.anchor_language_state = AnchorLanguageState::Error;
+                        Self::invalidate_reservation_locked(g, "language_changed");
+                    }
                     return;
                 }
                 if g.language_inflight.len() < MAX_LANGUAGE_OUTSTANDING
                     && g.language_inflight.insert(anchor_key.clone()) {
-                    g.anchor_language_state = AnchorLanguageState::Pending;
+                    if g.anchor_language_state != AnchorLanguageState::Error {
+                        g.anchor_language_state = AnchorLanguageState::Pending;
+                        tracing::info!(target: "dive", revision = g.anchor_revision,
+                            "[LANGUAGE_GATE] state=pending revision={}", g.anchor_revision);
+                    }
                     Self::invalidate_reservation_locked(g, "language_changed");
-                    tracing::info!(
-                        target: "dive",
-                        revision = g.anchor_revision,
-                        "[LANGUAGE_GATE] state=pending revision={}",
-                        g.anchor_revision
-                    );
                     self.spawn_language_lookups_locked(
                         vec![(anchor_key.clone(), request)],
                         Some(anchor_key),
@@ -2818,6 +2877,15 @@ impl DiveController {
             return;
         }
         self.schedule_candidate_language_requests_locked(g, provider, &anchor_key, now, dislikes, playback);
+    }
+
+    fn language_negative_suppresses(&self, g: &DiveInner, key: &str, lookup_key: &str) -> bool {
+        g.language_negative_keys.get(key).is_some_and(|seen| seen == lookup_key)
+            || self.db.track_language_retry_suppressed("yandex", key, lookup_key)
+            .unwrap_or_else(|error| {
+                tracing::debug!(%error, "Failed to read language retry marker");
+                false
+            })
     }
 
     fn language_playback_snapshot(&self) -> Option<crate::queue::PlaybackState> {
@@ -2879,6 +2947,14 @@ impl DiveController {
                         }
                     },
                 };
+                let cooldown = inner.lock().ok().and_then(|g| g.language_rate_limited_until);
+                if let Some(until) = cooldown {
+                    tokio::select! {
+                        biased;
+                        _ = cancellation.changed() => return,
+                        _ = tokio::time::sleep_until(until) => {},
+                    }
+                }
                 {
                     let Ok(mut g) = inner.lock() else { return };
                     if *g.language_epoch.borrow() != request_epoch {
@@ -2895,9 +2971,11 @@ impl DiveController {
                     g.language_running = Some(task_key.clone());
                 }
                 tracing::debug!(target: "dive", revision, "LANGUAGE_REQUEST_STARTED");
+                let lookup_key = language_lookup_key(&request);
                 let result = lookup.lookup(&request).await;
                 let outcome = match &result {
-                    Ok(hint) => hint.status.as_str(),
+                    Ok(LookupOutcome::Resolved(hint)) => hint.status.as_str(),
+                    Ok(LookupOutcome::Unresolved(reason)) => language_negative_reason(*reason),
                     Err(_) => "error",
                 };
                 tracing::debug!(target: "dive", revision, outcome, "LANGUAGE_REQUEST_COMPLETED");
@@ -2906,8 +2984,7 @@ impl DiveController {
                 let mut anchor_instrumental = false;
                 let mut anchor_resolved = false;
                 let mut candidate_resolved = false;
-                let mut schedule_retry = false;
-                let mut retry_delay_secs = 0u64;
+                let mut retry_at = None;
                 let _transaction = controller
                     .transaction_guard
                     .lock()
@@ -2922,7 +2999,13 @@ impl DiveController {
                     let previous_anchor_state = g.anchor_language_state;
                     let mut reservation_inputs_changed = false;
                     g.language_inflight.remove(&task_key);
-                    if let Ok(hint) = &result {
+                    if let Ok(outcome) = &result {
+                        g.language_failures.remove(&task_key);
+                        let (hint, negative) = match outcome {
+                            LookupOutcome::Resolved(hint) => (hint.clone(), None),
+                            LookupOutcome::Unresolved(reason) => (LanguageHint::unknown(),
+                                Some((language_negative_reason(*reason), lookup_key.as_str()))),
+                        };
                         let cached_at = crate::db::now_epoch();
                         let previous_hint = g
                             .language_cache
@@ -2930,8 +3013,13 @@ impl DiveController {
                             .map(|(hint, _)| hint.clone());
                         g.language_cache
                             .insert(task_key.clone(), (hint.clone(), cached_at));
+                        if negative.is_some() {
+                            g.language_negative_keys.insert(task_key.clone(), lookup_key.clone());
+                        } else {
+                            g.language_negative_keys.remove(&task_key);
+                        }
                         Self::bound_language_cache(&mut g, playback.as_ref(), &task_key);
-                        if previous_hint.as_ref() != Some(hint) {
+                        if previous_hint.as_ref() != Some(&hint) {
                             reservation_inputs_changed = true;
                         }
                         let entry = crate::db::TrackLanguageEntry {
@@ -2941,9 +3029,9 @@ impl DiveController {
                             language: hint.language.clone(),
                             confidence: hint.confidence,
                             updated_at: cached_at,
-                            expires_at: cached_at + LANGUAGE_CACHE_TTL_SECS,
+                            expires_at: cached_at + language_hint_ttl(&hint),
                         };
-                        if let Err(error) = controller.db.upsert_track_language(&entry) {
+                        if let Err(error) = controller.db.store_track_language(&entry, negative) {
                             tracing::debug!(%error, "[LANGUAGE] Failed to persist lookup");
                         }
                         tracing::debug!(target: "dive", revision, current, "LANGUAGE_CACHE_PUBLISHED");
@@ -2991,8 +3079,27 @@ impl DiveController {
                         } else {
                             candidate_resolved = true;
                         }
-                    } else if current {
+                    } else if let Err(failure) = result {
                         // Lookup error — never cache as Unknown.
+                        let failures = g.language_failures.get(&task_key)
+                            .filter(|retry| retry.lookup_key == lookup_key)
+                            .map_or(1, |retry| retry.failures.saturating_add(1));
+                        let not_before = tokio::time::Instant::now() + language_retry_delay(&failure, failures);
+                        if matches!(failure, LookupFailure::RateLimited { .. }) {
+                            g.language_rate_limited_until = Some(not_before);
+                        }
+                        g.language_failures.insert(task_key.clone(), LanguageRetry {
+                            lookup_key, failures: if matches!(failure, LookupFailure::Malformed) {
+                                LANGUAGE_MAX_RETRIES + 1
+                            } else { failures }, not_before,
+                        });
+                        if !current {
+                            return;
+                        }
+                        if failures <= LANGUAGE_MAX_RETRIES && !matches!(failure, LookupFailure::Malformed) {
+                            retry_at = Some(not_before);
+                        }
+                        tracing::debug!(target: "dive", revision, ?failure, failures, "LANGUAGE_REQUEST_FAILED");
                         if is_anchor {
                             g.anchor_language_state = AnchorLanguageState::Error;
                             tracing::warn!(
@@ -3001,29 +3108,7 @@ impl DiveController {
                                 "[LANGUAGE_GATE] state=error revision={}",
                                 g.anchor_revision
                             );
-                            // Bounded retry with backoff.
-                            if g.anchor_retry_count < 3 {
-                                let now = crate::db::now_epoch();
-                                let backoff = 2u64.pow(g.anchor_retry_count);
-                                    g.anchor_retry_count += 1;
-                                    g.anchor_last_retry_at = Some(now);
-                                    schedule_retry = true;
-                                    retry_delay_secs = backoff;
-                                    tracing::warn!(
-                                        target: "dive",
-                                        retry = g.anchor_retry_count,
-                                        delay_secs = backoff,
-                                        revision = g.anchor_revision,
-                                        "[LANGUAGE] Anchor lookup failed, retry {}/3 in {}s",
-                                        g.anchor_retry_count,
-                                        backoff
-                                    );
-                            }
-                        } else {
-                            g.language_failures.insert(task_key.clone(), crate::db::now_epoch() + 30);
                         }
-                    } else {
-                        return;
                     }
                     if g.anchor_language_state != previous_anchor_state {
                         reservation_inputs_changed = true;
@@ -3034,21 +3119,16 @@ impl DiveController {
                 }
                 drop(_transaction);
                 drop(_permit);
-                if schedule_retry {
-                    tokio::time::sleep(std::time::Duration::from_secs(retry_delay_secs)).await;
-                    let Ok(mut g) = inner.lock() else { return };
-                    if *g.language_epoch.borrow() == request_epoch && g.anchor_revision == revision
-                        && !matches!(g.state, DiveState::Disabled)
-                        && g.config.language_affinity_preset != LanguageAffinityPreset::Flexible
-                        && g.language_inflight.len() < MAX_LANGUAGE_OUTSTANDING
-                        && g.language_inflight.insert(task_key.clone()) {
-                        controller.spawn_language_lookups_locked(vec![(task_key, request)], anchor_key,
-                            revision, &g.language_epoch, provider);
-                    }
-                    return;
-                }
                 if let Some(provider) = provider.as_ref() {
                     controller.schedule_current_language(provider, Some((revision, request_epoch)));
+                    if let Some(until) = retry_at {
+                        tokio::select! {
+                            biased;
+                            _ = cancellation.changed() => return,
+                            _ = tokio::time::sleep_until(until) => {},
+                        }
+                        controller.schedule_current_language(provider, Some((revision, request_epoch)));
+                    }
                 }
                 if anchor_updated || anchor_instrumental {
                     controller.rebuild_future_after_anchor_language(revision, Some(request_epoch));
@@ -3143,7 +3223,7 @@ impl DiveController {
             .and_then(|key| {
                 g.language_cache
                     .get(key)
-                    .filter(|(_, ts)| now.saturating_sub(*ts) < LANGUAGE_CACHE_TTL_SECS)
+                    .filter(|(hint, ts)| now.saturating_sub(*ts) < language_hint_ttl(hint))
                     .map(|(hint, _)| hint.clone())
             });
         let Some(anchor_hint) = anchor_hint else {
@@ -3162,8 +3242,8 @@ impl DiveController {
                 }
                 let hint = entry.track.provider_track_id("yandex")
                     .and_then(language_track_key)
-                    .and_then(|key| g.language_cache.get(&key)).filter(|(_, ts)| {
-                    now.saturating_sub(*ts) < LANGUAGE_CACHE_TTL_SECS
+                    .and_then(|key| g.language_cache.get(&key)).filter(|(hint, ts)| {
+                    now.saturating_sub(*ts) < language_hint_ttl(hint)
                 }).map(|(hint, _)| hint.clone());
                 Some((entry.entry_id.clone(), hint))
             })
@@ -3212,7 +3292,7 @@ impl DiveController {
             .provider_track_id("yandex")
             .and_then(language_track_key)
             .and_then(|key| g.language_cache.get(&key))
-            .filter(|(_, ts)| now.saturating_sub(*ts) < LANGUAGE_CACHE_TTL_SECS)
+            .filter(|(hint, ts)| now.saturating_sub(*ts) < language_hint_ttl(hint))
             .and_then(|(hint, _)| hint.known_language());
         match (anchor_language, language) {
             (Some(anchor), Some(candidate)) if anchor == candidate => 0,
@@ -3238,7 +3318,7 @@ impl DiveController {
         let get_hint = |key: &str| {
             g.language_cache
                 .get(key)
-                .filter(|(_, ts)| now.saturating_sub(*ts) < LANGUAGE_CACHE_TTL_SECS)
+                .filter(|(hint, ts)| now.saturating_sub(*ts) < language_hint_ttl(hint))
                 .map(|(hint, _)| hint)
         };
         let get_language = |key: &str| get_hint(key).and_then(|hint| hint.known_language());
@@ -3700,6 +3780,7 @@ impl DiveController {
         let to_remove = g.language_cache.len() - MAX_LANGUAGE_CACHE_ENTRIES;
         for (key, _) in ordered.iter().take(to_remove) {
             g.language_cache.remove(key);
+            g.language_negative_keys.remove(key);
         }
     }
 
@@ -3707,7 +3788,7 @@ impl DiveController {
         let cached = g.seed.track.as_ref()
             .and_then(|track| language_track_key(&track.provider_track_id))
             .and_then(|key| g.language_cache.get(&key))
-            .filter(|(_, at)| now.saturating_sub(*at) < LANGUAGE_CACHE_TTL_SECS)
+            .filter(|(hint, at)| now.saturating_sub(*at) < language_hint_ttl(hint))
             .map(|(hint, _)| match hint.status {
                 LanguageStatus::Known => AnchorLanguageState::Known,
                 LanguageStatus::Instrumental => AnchorLanguageState::Instrumental,
@@ -3715,7 +3796,7 @@ impl DiveController {
             });
         if let Some(state) = cached {
             g.anchor_language_state = state;
-        } else if matches!(g.anchor_language_state, AnchorLanguageState::Known | AnchorLanguageState::Instrumental | AnchorLanguageState::Unknown) {
+        } else if matches!(g.anchor_language_state, AnchorLanguageState::Known | AnchorLanguageState::Instrumental) {
             g.anchor_language_state = AnchorLanguageState::Pending;
         }
     }
@@ -3838,7 +3919,7 @@ impl DiveController {
                 .filter(|id| id.starts_with("ym:"))
                 .and_then(language_track_key)
                 .and_then(|key| g.language_cache.get(&key))
-                .filter(|(_, ts)| now.saturating_sub(*ts) < LANGUAGE_CACHE_TTL_SECS)
+                .filter(|(hint, ts)| now.saturating_sub(*ts) < language_hint_ttl(hint))
                 .and_then(|(hint, _)| hint.known_language().map(str::to_string))
         } else {
             None
@@ -4034,7 +4115,7 @@ impl DiveController {
             let lookup = |id: &str| {
                 language_track_key(id)
                     .and_then(|key| g.language_cache.get(&key))
-                    .filter(|(_, ts)| now.saturating_sub(*ts) < LANGUAGE_CACHE_TTL_SECS)
+                    .filter(|(hint, ts)| now.saturating_sub(*ts) < language_hint_ttl(hint))
                     .and_then(|(hint, _)| hint.known_language())
             };
             let anchor_language = g
@@ -4975,7 +5056,6 @@ impl DiveController {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::AppError;
     use crate::recommendations::candidates::pool::PooledCandidate;
     use crate::recommendations::dive::LanguageAffinityPreset;
     use crate::recommendations::dive::state::TrackLifecycleStage;
@@ -6599,7 +6679,6 @@ mod tests {
 
     #[tokio::test]
     async fn language_enrichment_is_background_and_coalesces_requests() {
-        use crate::error::AppError;
         use crate::recommendations::language::{
             LanguageHint, LanguageLookup, LanguageRequest,
         };
@@ -6611,10 +6690,10 @@ mod tests {
         }
         #[async_trait::async_trait]
         impl LanguageLookup for SlowLookup {
-            async fn lookup(&self, _: &LanguageRequest) -> Result<LanguageHint, AppError> {
+            async fn lookup(&self, _: &LanguageRequest) -> Result<LookupOutcome, LookupFailure> {
                 self.started.notify_one();
                 self.release.notified().await;
-                Ok(LanguageHint::known("rus", 0.95))
+                Ok(LookupOutcome::Resolved(LanguageHint::known("rus", 0.95)))
             }
         }
 
@@ -6657,7 +6736,6 @@ mod tests {
 
     #[tokio::test]
     async fn strict_language_revalidates_buffered_future_after_candidate_enrichment() {
-        use crate::error::AppError;
         use crate::recommendations::dive::LanguageAffinityPreset;
         use crate::recommendations::language::{
             LanguageHint, LanguageLookup, LanguageRequest,
@@ -6670,10 +6748,10 @@ mod tests {
         }
         #[async_trait::async_trait]
         impl LanguageLookup for ForeignLookup {
-            async fn lookup(&self, _: &LanguageRequest) -> Result<LanguageHint, AppError> {
+            async fn lookup(&self, _: &LanguageRequest) -> Result<LookupOutcome, LookupFailure> {
                 self.started.notify_one();
                 self.release.notified().await;
-                Ok(LanguageHint::known("eng", 0.95))
+                Ok(LookupOutcome::Resolved(LanguageHint::known("eng", 0.95)))
             }
         }
 
@@ -6803,7 +6881,6 @@ mod tests {
 
     #[tokio::test]
     async fn anchor_language_completion_enriches_candidates_and_revalidates_buffer() {
-        use crate::error::AppError;
         use crate::recommendations::dive::LanguageAffinityPreset;
         use crate::recommendations::language::{LanguageHint, LanguageLookup, LanguageRequest};
         use crate::recommendations::providers::mock::MockMusicProvider;
@@ -6813,14 +6890,14 @@ mod tests {
         }
         #[async_trait::async_trait]
         impl LanguageLookup for RecordingLookup {
-            async fn lookup(&self, request: &LanguageRequest) -> Result<LanguageHint, AppError> {
+            async fn lookup(&self, request: &LanguageRequest) -> Result<LookupOutcome, LookupFailure> {
                 self.requests.lock().unwrap().push(request.title.clone());
                 let language = if request.title.contains("Foreign") {
                     "eng"
                 } else {
                     "rus"
                 };
-                Ok(LanguageHint::known(language, 0.95))
+                Ok(LookupOutcome::Resolved(LanguageHint::known(language, 0.95)))
             }
         }
 
@@ -6989,7 +7066,6 @@ mod tests {
 
     #[tokio::test]
     async fn source_language_defers_buffer_until_anchor_resolved() {
-        use crate::error::AppError;
         use crate::recommendations::dive::LanguageAffinityPreset;
         use crate::recommendations::language::{
             LanguageHint, LanguageLookup, LanguageRequest, LanguageStatus,
@@ -7002,10 +7078,10 @@ mod tests {
         }
         #[async_trait::async_trait]
         impl LanguageLookup for DelayedAnchorLookup {
-            async fn lookup(&self, _: &LanguageRequest) -> Result<LanguageHint, AppError> {
+            async fn lookup(&self, _: &LanguageRequest) -> Result<LookupOutcome, LookupFailure> {
                 self.started.notify_one();
                 self.release.notified().await;
-                Ok(LanguageHint::known("rus", 0.95))
+                Ok(LookupOutcome::Resolved(LanguageHint::known("rus", 0.95)))
             }
         }
 
@@ -8953,20 +9029,21 @@ mod tests {
 
     #[async_trait::async_trait]
     impl LanguageLookup for ControlledLookup {
-        async fn lookup(&self, request: &LanguageRequest) -> Result<LanguageHint, AppError> {
+        async fn lookup(&self, request: &LanguageRequest) -> Result<LookupOutcome, LookupFailure> {
             self.call_count.fetch_add(1, Ordering::SeqCst);
             self.started.notify_one();
             self.release.notified().await;
             let key = format!("{}:{}", request.artist, request.title);
             if self.errors.lock().unwrap().contains(&key) {
-                return Err(AppError::Source("network error".into()));
+                return Err(LookupFailure::Temporary);
             }
             Ok(self.results
                 .lock()
                 .unwrap()
                 .get(&key)
                 .cloned()
-                .unwrap_or(LanguageHint::unknown()))
+                .filter(|hint| hint.status != LanguageStatus::Unknown)
+                .map_or(LookupOutcome::Unresolved(UnresolvedReason::NoMatch), LookupOutcome::Resolved))
         }
     }
 
@@ -9148,7 +9225,11 @@ mod tests {
 
         // Strict mode must not be disabled — no candidates published.
         {
-            let g = dive.inner.lock().unwrap();
+            let mut g = dive.inner.lock().unwrap();
+            let expired_at = g.language_cache["ym:100"].1 + LANGUAGE_NEGATIVE_TTL_SECS;
+            dive.schedule_language_enrichment_locked(&mut g, &provider, expired_at);
+            assert!(!g.language_cache.contains_key("ym:100"));
+            assert!(g.language_inflight.is_empty());
             assert_eq!(g.anchor_language_state, AnchorLanguageState::Unknown);
             assert_eq!(g.queue.future_dive_count(), 0);
             // Current track preserved.
@@ -9266,10 +9347,26 @@ mod tests {
         {
             let g = dive.inner.lock().unwrap();
             assert_eq!(g.anchor_language_state, AnchorLanguageState::Error);
-            assert!(g.anchor_retry_count > 0, "retry count should be > 0");
+            assert!(g.language_failures["ym:100"].failures > 0);
+            assert!(dive.db.get_track_language("yandex", "ym:100", now).unwrap().is_none());
             // No candidates published while anchor is in error state.
             assert_eq!(g.queue.future_dive_count(), 0);
         }
+    }
+
+    #[test]
+    fn language_retry_is_bounded_and_honors_retry_after() {
+        let now = tokio::time::Instant::now();
+        let mut retry = LanguageRetry { lookup_key: "recording".into(), failures: 1,
+            not_before: now + std::time::Duration::from_secs(60) };
+        assert!(retry.blocks("recording"));
+        assert!(!retry.blocks("corrected recording"));
+        retry.not_before = now;
+        assert!(!retry.blocks("recording"));
+        retry.failures = LANGUAGE_MAX_RETRIES + 1;
+        assert!(retry.blocks("recording"));
+        assert_eq!(language_retry_delay(&LookupFailure::Timeout, 3).as_secs(), 4);
+        assert_eq!(language_retry_delay(&LookupFailure::RateLimited { retry_after_secs: Some(60) }, 1).as_secs(), 60);
     }
 
     #[tokio::test]
@@ -9389,11 +9486,11 @@ mod tests {
         for id in 20_000..20_000 + MAX_LANGUAGE_OUTSTANDING - 1 {
             g.language_inflight.insert(format!("ym:{id}"));
         }
-        let batch = DiveController::collect_candidate_language_requests(&g, "ym:100", now, Some(&disliked), None);
+        let batch = dive.collect_candidate_language_requests(&g, "ym:100", now, Some(&disliked), None);
         assert_eq!(batch.len(), 1);
         assert_eq!(batch[0].0, "ym:202");
         g.language_inflight.insert(batch[0].0.clone());
-        assert!(DiveController::collect_candidate_language_requests(&g, "ym:100", now, Some(&disliked), None).is_empty());
+        assert!(dive.collect_candidate_language_requests(&g, "ym:100", now, Some(&disliked), None).is_empty());
     }
 
     #[tokio::test]

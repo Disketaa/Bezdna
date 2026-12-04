@@ -15,6 +15,25 @@ for (const fields of lines) {
   groups.get(key).push(row);
 }
 
+// The audit records outcomes, not retrieval subtypes such as NoMatch versus
+// AmbiguousMatch. Preserve only labels directly present in its source_result;
+// do not infer missing distinctions from HTTP status or gate rejection.
+const auditRows = lines.map((fields) => Object.fromEntries(header.map((key, index) => [key, fields[index]])));
+const outcomeCounts = Object.fromEntries(
+  [...new Set(auditRows.map((row) => row.source_result))]
+    .sort()
+    .map((outcome) => [outcome, auditRows.filter((row) => row.source_result === outcome).length]),
+);
+console.log(JSON.stringify({
+  evidence: "source CSV labels only; not retrieval scenario classification",
+  audit_rows: auditRows.length,
+  distinct_tracks: new Set(auditRows.map((row) => row.canonical_key)).size,
+  source_result_counts: outcomeCounts,
+  unsupported_scenario_counts: ["NoMatch", "AmbiguousMatch", "NoLyrics", "LowConfidence", "TemporaryError"]
+    .filter((name) => !(name in outcomeCounts)),
+  alternative_lookup: "not measured: CSV has no alternative-query identity evidence or outcome",
+}));
+
 const retention = 512;
 const budget = 3; // Identical per-group replay quota; not the production outstanding limit.
 function replay(rows, warm, revised) {

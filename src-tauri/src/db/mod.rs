@@ -8,7 +8,7 @@ use rusqlite::Connection;
 
 use crate::error::AppError;
 
-pub const SCHEMA_VERSION: i64 = 8;
+pub const SCHEMA_VERSION: i64 = 9;
 
 #[derive(Clone)]
 pub struct Database {
@@ -87,7 +87,17 @@ impl Database {
         }
         if version < 8 {
             apply_v8_migration(&conn)?;
-            conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            conn.pragma_update(None, "user_version", 8i64)?;
+        }
+        if version < 9 {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(
+                "ALTER TABLE track_language_cache ADD COLUMN unresolved_reason TEXT;
+                 ALTER TABLE track_language_cache ADD COLUMN lookup_key TEXT;
+                 DELETE FROM track_language_cache WHERE status = 'unknown';",
+            )?;
+            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            tx.commit()?;
         }
         Ok(())
     }
@@ -644,19 +654,47 @@ impl Database {
         })
     }
 
-    pub fn upsert_track_language(&self, entry: &TrackLanguageEntry) -> Result<(), AppError> {
+    pub fn track_language_retry_suppressed(
+        &self,
+        provider: &str,
+        track_id: &str,
+        lookup_key: &str,
+    ) -> Result<bool, AppError> {
+        self.with_conn(|conn| {
+            Ok(conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM track_language_cache
+                  WHERE provider = ?1 AND track_id = ?2 AND lookup_key = ?3
+                    AND unresolved_reason IS NOT NULL)",
+                rusqlite::params![provider, track_id, lookup_key],
+                |row| row.get(0),
+            )?)
+        })
+    }
+
+    pub fn store_track_language(
+        &self,
+        entry: &TrackLanguageEntry,
+        negative: Option<(&str, &str)>,
+    ) -> Result<(), AppError> {
+        let (reason, lookup_key) = negative.unzip();
         self.with_conn(|conn| {
             conn.execute(
                 "INSERT INTO track_language_cache
-                    (provider, track_id, status, language, confidence, updated_at, expires_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                    (provider, track_id, status, language, confidence, updated_at, expires_at,
+                     unresolved_reason, lookup_key)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
                  ON CONFLICT(provider, track_id) DO UPDATE SET
                     status = excluded.status,
                     language = excluded.language,
                     confidence = excluded.confidence,
                     updated_at = excluded.updated_at,
-                    expires_at = excluded.expires_at
-                 WHERE excluded.updated_at > track_language_cache.updated_at",
+                    expires_at = excluded.expires_at,
+                    unresolved_reason = excluded.unresolved_reason,
+                    lookup_key = excluded.lookup_key
+                 WHERE excluded.updated_at > track_language_cache.updated_at
+                    OR (excluded.updated_at = track_language_cache.updated_at
+                        AND track_language_cache.lookup_key IS NOT NULL
+                        AND excluded.lookup_key IS NOT track_language_cache.lookup_key)",
                 rusqlite::params![
                     entry.provider,
                     entry.track_id,
@@ -665,6 +703,8 @@ impl Database {
                     entry.confidence,
                     entry.updated_at,
                     entry.expires_at,
+                    reason,
+                    lookup_key,
                 ],
             )?;
             Ok(())
@@ -677,9 +717,9 @@ impl Database {
         limit: usize,
     ) -> Result<Vec<TrackLanguageEntry>, AppError> {
         self.with_conn(|conn| {
-            // Retain provider recordings until expiration; prune only expired rows.
+            // Typed negatives keep their retry marker after the hint expires.
             conn.execute(
-                "DELETE FROM track_language_cache WHERE expires_at <= ?1",
+                "DELETE FROM track_language_cache WHERE expires_at <= ?1 AND lookup_key IS NULL",
                 rusqlite::params![now],
             )?;
             let mut stmt = conn.prepare(
@@ -787,7 +827,7 @@ mod tests {
             updated_at: now,
             expires_at: now + 60,
         };
-        db.upsert_track_language(&entry).expect("upsert");
+        db.store_track_language(&entry, None).expect("upsert");
         let loaded = db
             .get_track_language("yandex", "ym:123", now)
             .expect("get")
@@ -825,8 +865,8 @@ mod tests {
             updated_at: 20,
             expires_at: 200,
         };
-        db.upsert_track_language(&expired).expect("insert expired");
-        db.upsert_track_language(&fresh).expect("insert fresh");
+        db.store_track_language(&expired, None).expect("insert expired");
+        db.store_track_language(&fresh, None).expect("insert fresh");
 
         let stale_update = TrackLanguageEntry {
             status: "not_found".to_string(),
@@ -836,7 +876,7 @@ mod tests {
             expires_at: 300,
             ..fresh.clone()
         };
-        db.upsert_track_language(&stale_update)
+        db.store_track_language(&stale_update, None)
             .expect("ignore stale update");
         let kept = db
             .get_track_language("yandex", "fresh", 10)
@@ -859,6 +899,34 @@ mod tests {
             })
             .expect("count expired");
         assert_eq!(expired_count, 0);
+    }
+
+    #[test]
+    fn v9_rechecks_only_legacy_unknown_and_keeps_versioned_retry_markers() {
+        let conn = Connection::open_in_memory().unwrap();
+        apply_v8_migration(&conn).unwrap();
+        conn.pragma_update(None, "user_version", 8i64).unwrap();
+        conn.execute_batch(
+            "INSERT INTO track_language_cache VALUES
+               ('yandex', 'legacy', 'unknown', NULL, NULL, 1, 100),
+               ('yandex', 'known', 'known', 'eng', 1, 1, 100),
+               ('yandex', 'instrumental', 'instrumental', NULL, NULL, 1, 100);",
+        ).unwrap();
+        let db = Database { conn: Arc::new(Mutex::new(conn)) };
+        db.configure_and_migrate(false).unwrap();
+        assert!(db.get_track_language("yandex", "legacy", 2).unwrap().is_none());
+        assert_eq!(db.load_track_languages(2, 10).unwrap().len(), 2);
+
+        db.store_track_language(&TrackLanguageEntry {
+            provider: "yandex".into(), track_id: "legacy".into(), status: "unknown".into(),
+            language: None, confidence: None, updated_at: 2, expires_at: 12,
+        }, Some(("no_match", "v2:recording"))).unwrap();
+        db.configure_and_migrate(false).unwrap();
+        assert!(db.get_track_language("yandex", "legacy", 11).unwrap().is_some());
+        assert!(db.load_track_languages(12, 10).unwrap().iter().all(|row| row.track_id != "legacy"));
+        assert!(db.track_language_retry_suppressed("yandex", "legacy", "v2:recording").unwrap());
+        assert!(!db.track_language_retry_suppressed("yandex", "legacy", "v3:recording").unwrap());
+        assert!(!db.track_language_retry_suppressed("yandex", "legacy", "v2:updated metadata").unwrap());
     }
 
     #[test]

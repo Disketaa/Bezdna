@@ -10,7 +10,6 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde::Deserialize;
 
-use crate::error::AppError;
 use crate::recommendations::models::TrackVersionKind;
 use crate::recommendations::types::{
     jaccard_tokens, normalize_artist, normalize_title, token_set, VersionFlags,
@@ -61,6 +60,28 @@ pub struct LanguageHint {
     pub status: LanguageStatus,
     pub language: Option<String>,
     pub confidence: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnresolvedReason {
+    NoMatch,
+    AmbiguousMatch,
+    NoLyrics,
+    LowConfidence,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum LookupOutcome {
+    Resolved(LanguageHint),
+    Unresolved(UnresolvedReason),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LookupFailure {
+    RateLimited { retry_after_secs: Option<u64> },
+    Timeout,
+    Temporary,
+    Malformed,
 }
 
 impl LanguageHint {
@@ -138,7 +159,7 @@ impl LanguageRequest {
 /// Testable boundary around the LRCLIB request.
 #[async_trait]
 pub trait LanguageLookup: Send + Sync {
-    async fn lookup(&self, request: &LanguageRequest) -> Result<LanguageHint, AppError>;
+    async fn lookup(&self, request: &LanguageRequest) -> Result<LookupOutcome, LookupFailure>;
 }
 
 #[derive(Clone)]
@@ -166,7 +187,7 @@ impl Default for LrclibClient {
 
 #[async_trait]
 impl LanguageLookup for LrclibClient {
-    async fn lookup(&self, request: &LanguageRequest) -> Result<LanguageHint, AppError> {
+    async fn lookup(&self, request: &LanguageRequest) -> Result<LookupOutcome, LookupFailure> {
         let response = self
             .http
             .get(LRCLIB_SEARCH_URL)
@@ -176,28 +197,43 @@ impl LanguageLookup for LrclibClient {
             ])
             .send()
             .await
-            .map_err(|error| AppError::Source(format!("LRCLIB request failed: {error}")))?;
+            .map_err(|error| {
+                if error.is_timeout() {
+                    LookupFailure::Timeout
+                } else {
+                    LookupFailure::Temporary
+                }
+            })?;
 
         let status = response.status();
         if status.as_u16() == 404 {
-            return Ok(LanguageHint::unknown());
+            return Ok(LookupOutcome::Unresolved(UnresolvedReason::NoMatch));
+        }
+        if status.as_u16() == 429 {
+            let retry_after_secs = response
+                .headers()
+                .get(reqwest::header::RETRY_AFTER)
+                .and_then(|value| value.to_str().ok())
+                .and_then(parse_retry_after);
+            return Err(LookupFailure::RateLimited { retry_after_secs });
         }
         if !status.is_success() {
-            return Err(AppError::Source(format!(
-                "LRCLIB returned HTTP {status}"
-            )));
+            return Err(LookupFailure::Temporary);
         }
-        let body = response
-            .text()
-            .await
-            .map_err(|error| AppError::Source(format!("LRCLIB read failed: {error}")))?;
-        let tracks: Vec<LrclibTrack> = serde_json::from_str(&body)
-            .map_err(|error| AppError::Source(format!("invalid LRCLIB response: {error}")))?;
+        let body = response.text().await.map_err(|error| {
+            if error.is_timeout() {
+                LookupFailure::Timeout
+            } else {
+                LookupFailure::Temporary
+            }
+        })?;
+        let tracks: Vec<LrclibTrack> =
+            serde_json::from_str(&body).map_err(|_| LookupFailure::Malformed)?;
         Ok(classify_search_response(request, &tracks))
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct LrclibTrack {
     #[serde(rename = "trackName")]
     track_name: String,
@@ -212,36 +248,143 @@ struct LrclibTrack {
     synced_lyrics: Option<String>,
 }
 
-fn classify_search_response(request: &LanguageRequest, tracks: &[LrclibTrack]) -> LanguageHint {
-    let Some(best) = select_best_match(request, tracks) else {
-        return LanguageHint::unknown();
-    };
-    if best.instrumental {
-        return LanguageHint::instrumental();
-    }
-    let Some(text) = best
-        .plain_lyrics
-        .as_deref()
-        .filter(|text| !text.trim().is_empty())
-        .or_else(|| best.synced_lyrics.as_deref().filter(|text| !text.trim().is_empty()))
-    else {
-        return LanguageHint::unknown();
-    };
-    match detect_language(text) {
-        Ok((language, confidence)) => LanguageHint::known(language, confidence),
-        Err(_) => LanguageHint::unknown(),
-    }
-}
-
-fn select_best_match<'a>(
-    request: &LanguageRequest,
-    tracks: &'a [LrclibTrack],
-) -> Option<&'a LrclibTrack> {
-    tracks
+fn classify_search_response(request: &LanguageRequest, tracks: &[LrclibTrack]) -> LookupOutcome {
+    let matching: Vec<_> = tracks
         .iter()
         .filter_map(|track| match_score(request, track).map(|score| (score, track)))
-        .max_by_key(|(score, _)| *score)
-        .map(|(_, track)| track)
+        .collect();
+    let Some(best_score) = matching.iter().map(|(score, _)| *score).max() else {
+        return LookupOutcome::Unresolved(UnresolvedReason::NoMatch);
+    };
+    // Recording-type conflicts remain material even when duration gives one
+    // candidate a slightly better score. Do not rank away instrumental/vocal.
+    if matching
+        .iter()
+        .any(|(_, track)| track.instrumental != matching[0].1.instrumental)
+    {
+        return LookupOutcome::Unresolved(UnresolvedReason::AmbiguousMatch);
+    }
+    let best: Vec<_> = matching
+        .iter()
+        .filter(|(score, _)| *score == best_score)
+        .map(|(_, track)| *track)
+        .collect();
+    // Same-language duplicates are harmless. Only reject a tied set when its
+    // recording identity or vocal/instrumental status conflicts.
+    if best
+        .iter()
+        .any(|track| track.instrumental != best[0].instrumental)
+        || best.iter().any(|track| {
+            track.track_name != best[0].track_name
+                || track.artist_name != best[0].artist_name
+                || track.duration != best[0].duration
+        })
+    {
+        return LookupOutcome::Unresolved(UnresolvedReason::AmbiguousMatch);
+    }
+    if !best[0].instrumental {
+        let detected: Vec<_> = best
+            .iter()
+            .filter_map(|track| {
+                let plain = track
+                    .plain_lyrics
+                    .as_deref()
+                    .filter(|text| !text.trim().is_empty());
+                let synced = track
+                    .synced_lyrics
+                    .as_deref()
+                    .filter(|text| !text.trim().is_empty());
+                plain
+                    .and_then(|text| detect_language(text).ok())
+                    .or_else(|| synced.and_then(|text| detect_language(text).ok()))
+            })
+            .collect();
+        if detected.windows(2).any(|pair| pair[0].0 != pair[1].0) {
+            return LookupOutcome::Unresolved(UnresolvedReason::AmbiguousMatch);
+        }
+    }
+    let best = best[0];
+    if best.instrumental {
+        return LookupOutcome::Resolved(LanguageHint::instrumental());
+    }
+    let plain = best
+        .plain_lyrics
+        .as_deref()
+        .filter(|text| !text.trim().is_empty());
+    let synced = best
+        .synced_lyrics
+        .as_deref()
+        .filter(|text| !text.trim().is_empty());
+    if let Some(text) = plain {
+        if let Ok((language, confidence)) = detect_language(text) {
+            return LookupOutcome::Resolved(LanguageHint::known(language, confidence));
+        }
+    }
+    if let Some(text) = synced {
+        if let Ok((language, confidence)) = detect_language(text) {
+            return LookupOutcome::Resolved(LanguageHint::known(language, confidence));
+        }
+    }
+    LookupOutcome::Unresolved(if plain.is_none() && synced.is_none() {
+        UnresolvedReason::NoLyrics
+    } else {
+        UnresolvedReason::LowConfidence
+    })
+}
+
+fn parse_retry_after(value: &str) -> Option<u64> {
+    if let Ok(seconds) = value.trim().parse::<u64>() {
+        return Some(seconds);
+    }
+    let (weekday, rest) = value.trim().split_once(", ")?;
+    if !["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].contains(&weekday) {
+        return None;
+    }
+    let mut parts = rest.split_whitespace();
+    let day = parts.next()?.parse::<u32>().ok()?;
+    let month = match parts.next()? {
+        "Jan" => 1,
+        "Feb" => 2,
+        "Mar" => 3,
+        "Apr" => 4,
+        "May" => 5,
+        "Jun" => 6,
+        "Jul" => 7,
+        "Aug" => 8,
+        "Sep" => 9,
+        "Oct" => 10,
+        "Nov" => 11,
+        "Dec" => 12,
+        _ => return None,
+    };
+    let year = parts.next()?.parse::<i32>().ok()?;
+    let mut time = parts.next()?.split(':');
+    if parts.next()? != "GMT" || parts.next().is_some() {
+        return None;
+    }
+    let (h, m, s) = (
+        time.next()?.parse::<u64>().ok()?,
+        time.next()?.parse::<u64>().ok()?,
+        time.next()?.parse::<u64>().ok()?,
+    );
+    if time.next().is_some() || h > 23 || m > 59 || s > 60 || day == 0 || day > 31 {
+        return None;
+    }
+    let y = year - i32::from(month <= 2);
+    let era = y.div_euclid(400);
+    let yoe = (y - era * 400) as u32;
+    let mp = month as i32 + if month > 2 { -3 } else { 9 };
+    let doy = (153 * mp as u32 + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let target = (era as i64 * 146097 + doe as i64 - 719468)
+        .checked_mul(86400)?
+        .checked_add((h * 3600 + m * 60 + s) as i64)?
+        .max(0) as u64;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    Some(target.saturating_sub(now))
 }
 
 /// Returns a positive match score when the LRCLIB record describes the same
@@ -256,7 +399,9 @@ fn match_score(request: &LanguageRequest, track: &LrclibTrack) -> Option<i64> {
     let response_flags = VersionFlags::from_text(&track.track_name);
     let response_kind = TrackVersionKind::from_flags(&response_flags, &track.track_name);
     let version_matches = if request.version_kind == TrackVersionKind::Instrumental {
-        track.instrumental || response_kind == TrackVersionKind::Instrumental
+        track.instrumental
+            && (response_kind == TrackVersionKind::Instrumental
+                || response_kind == TrackVersionKind::Original)
     } else {
         response_kind == request.version_kind
     };
@@ -264,18 +409,15 @@ fn match_score(request: &LanguageRequest, track: &LrclibTrack) -> Option<i64> {
         return None;
     }
 
-    let mut score = 0i64;
-    // Prefer the vocal record when both a vocal and an instrumental match exist,
-    // but keep the instrumental record usable when it is the only match.
-    if track.instrumental && request.version_kind != TrackVersionKind::Instrumental {
-        score -= 10;
+    let exact = normalize_artist(&request.artist) == normalize_artist(&track.artist_name)
+        && normalize_title(&request.title) == normalize_title(&track.track_name);
+    if request.duration_ms.is_none() && !exact {
+        return None;
     }
-    if normalize_artist(&request.artist) == normalize_artist(&track.artist_name) {
-        score += 20;
+    if request.duration_ms.is_some() && track.duration.is_none() && !exact {
+        return None;
     }
-    if normalize_title(&request.title) == normalize_title(&track.track_name) {
-        score += 20;
-    }
+    let mut score = if exact { 40 } else { 0 };
     if let (Some(requested), Some(found)) = (request.duration_ms, track.duration) {
         if !found.is_finite() || found < 0.0 {
             return None;
@@ -285,7 +427,7 @@ fn match_score(request: &LanguageRequest, track: &LrclibTrack) -> Option<i64> {
         if delta > MAX_DURATION_DELTA_MS {
             return None;
         }
-        score -= (delta / 1000) as i64;
+        score += 20 - (delta / 1000) as i64;
     }
     Some(score)
 }
@@ -389,7 +531,8 @@ mod tests {
         }
     }
 
-    const ENGLISH: &str = "There was a time when every road seemed open before us, and all the small \
+    const ENGLISH: &str =
+        "There was a time when every road seemed open before us, and all the small \
         adventures of the world were waiting beyond the quiet streets of our old town. \
         We followed the river through the fields and watched the birds return at sunset.";
 
@@ -423,11 +566,17 @@ mod tests {
             track("Artist", "Song", 200.0, true, Some(ENGLISH)),
             track("Artist", "Song", 201.0, false, Some(ENGLISH)),
         ];
-        let best = select_best_match(&request, &tracks).unwrap();
-        assert_eq!(best.artist_name, "Artist");
-        assert_eq!(best.track_name, "Song");
-        assert!(!best.instrumental);
-        assert_eq!(best.duration, Some(201.0));
+        assert_eq!(
+            classify_search_response(&request, &tracks),
+            LookupOutcome::Unresolved(UnresolvedReason::AmbiguousMatch)
+        );
+        assert!(matches!(
+            classify_search_response(&request, &tracks[4..]),
+            LookupOutcome::Resolved(_)
+        ));
+        assert!(tracks[..3]
+            .iter()
+            .all(|track| match_score(&request, track).is_none()));
     }
 
     #[test]
@@ -438,14 +587,10 @@ mod tests {
             track("Artist", "Song", 200.0, false, Some(ENGLISH)),
             track("Artist", "Song (Remix)", 200.0, false, Some(ENGLISH)),
         ];
-        assert_eq!(
-            select_best_match(&original, &tracks).unwrap().track_name,
-            "Song"
-        );
-        assert_eq!(
-            select_best_match(&remix, &tracks).unwrap().track_name,
-            "Song (Remix)"
-        );
+        assert!(match_score(&original, &tracks[0]).is_some());
+        assert!(match_score(&original, &tracks[1]).is_none());
+        assert!(match_score(&remix, &tracks[0]).is_none());
+        assert!(match_score(&remix, &tracks[1]).is_some());
     }
 
     #[test]
@@ -453,20 +598,84 @@ mod tests {
         let request = LanguageRequest::new("Artist", "Song", Some(200_000));
         let tracks = vec![track("Artist", "Song", 200.0, true, None)];
         assert_eq!(
-            classify_search_response(&request, &tracks).status,
-            LanguageStatus::Instrumental
+            classify_search_response(&request, &tracks),
+            LookupOutcome::Resolved(LanguageHint::instrumental())
         );
 
         let no_lyrics = vec![track("Artist", "Song", 200.0, false, None)];
         assert_eq!(
-            classify_search_response(&request, &no_lyrics).status,
-            LanguageStatus::Unknown
+            classify_search_response(&request, &no_lyrics),
+            LookupOutcome::Unresolved(UnresolvedReason::NoLyrics)
+        );
+    }
+
+    #[test]
+    fn retry_after_accepts_seconds_and_http_date() {
+        assert_eq!(parse_retry_after("42"), Some(42));
+        assert!(parse_retry_after("Wed, 21 Oct 2015 07:28:00 GMT").is_some());
+        assert_eq!(parse_retry_after("bad value"), None);
+    }
+
+    #[test]
+    fn plain_failure_falls_back_to_synced_and_low_confidence_is_explicit() {
+        let request = LanguageRequest::new("Artist", "Song", Some(200_000));
+        let mut candidate = track("Artist", "Song", 200.0, false, Some("hello"));
+        candidate.synced_lyrics = Some(ENGLISH.to_string());
+        assert!(matches!(
+            classify_search_response(&request, &[candidate]),
+            LookupOutcome::Resolved(_)
+        ));
+        let low = vec![track("Artist", "Song", 200.0, false, Some("hello"))];
+        assert_eq!(
+            classify_search_response(&request, &low),
+            LookupOutcome::Unresolved(UnresolvedReason::LowConfidence)
+        );
+    }
+
+    #[test]
+    fn tied_vocal_and_instrumental_records_are_ambiguous_but_exact_duplicates_are_not() {
+        let request = LanguageRequest::new("Artist", "Song", Some(200_000));
+        let vocal = track("Artist", "Song", 200.0, false, Some(ENGLISH));
+        let instrumental = track("Artist", "Song", 200.0, true, None);
+        assert_eq!(
+            classify_search_response(&request, &[vocal.clone(), instrumental]),
+            LookupOutcome::Unresolved(UnresolvedReason::AmbiguousMatch)
+        );
+        assert!(matches!(
+            classify_search_response(&request, &[vocal.clone(), vocal.clone()]),
+            LookupOutcome::Resolved(_)
+        ));
+    }
+
+    #[test]
+    fn vocal_instrumental_conflict_is_not_hidden_by_duration_score() {
+        let request = LanguageRequest::new("Artist", "Song", Some(200_000));
+        let vocal = track("Artist", "Song", 200.0, false, Some(ENGLISH));
+        let instrumental = track("Artist", "Song", 202.0, true, None);
+        assert_eq!(
+            classify_search_response(&request, &[vocal, instrumental]),
+            LookupOutcome::Unresolved(UnresolvedReason::AmbiguousMatch)
+        );
+    }
+
+    #[test]
+    fn tied_conflicting_detected_languages_are_ambiguous() {
+        let request = LanguageRequest::new("Artist", "Song", Some(200_000));
+        let english = track("Artist", "Song", 200.0, false, Some(ENGLISH));
+        let russian_text = "Это была долгая дорога через тихие поля и старые дома, где вечерний ветер приносил воспоминания о друзьях и теплых летних днях. Мы шли вдоль реки и слушали птиц.";
+        let russian = track("Artist", "Song", 200.0, false, Some(russian_text));
+        assert_eq!(
+            classify_search_response(&request, &[english, russian]),
+            LookupOutcome::Unresolved(UnresolvedReason::AmbiguousMatch)
         );
     }
 
     #[test]
     fn known_language_requires_a_confirmed_status() {
-        assert_eq!(LanguageHint::known("rus", 0.9).known_language(), Some("rus"));
+        assert_eq!(
+            LanguageHint::known("rus", 0.9).known_language(),
+            Some("rus")
+        );
         assert_eq!(LanguageHint::instrumental().known_language(), None);
         assert_eq!(LanguageHint::unknown().known_language(), None);
     }
