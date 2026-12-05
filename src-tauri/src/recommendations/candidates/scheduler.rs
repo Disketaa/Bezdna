@@ -1,5 +1,5 @@
-//! Budgeted async scheduler with concurrency limits, timeouts,
-//! quota redistribution, single-flight deduplication, and cancellation.
+/*! Budgeted async scheduler with concurrency limits, timeouts,
+quota redistribution, single-flight deduplication, and cancellation. */
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -38,8 +38,8 @@ impl Default for SchedulerConfig {
     }
 }
 
-/// Tracks in-flight cache keys so identical concurrent requests wait instead
-/// of issuing duplicate provider calls.
+/** Tracks in-flight cache keys so identical concurrent requests wait instead
+of issuing duplicate provider calls. */
 #[derive(Default)]
 pub struct SingleFlight {
     in_flight: Mutex<HashMap<String, Weak<AsyncMutex<()>>>>,
@@ -143,8 +143,8 @@ pub async fn run_strategies_scheduled(
         return (Vec::new(), Vec::new(), false);
     }
 
-    // Redistribute quotas across supported strategies so unavailable sources
-    // transfer their share to available strategies.
+    /* Redistribute quotas across supported strategies so unavailable sources
+    transfer their share to available strategies. */
     let share_sum: f64 = supported
         .iter()
         .map(|s| s.default_share().max(0.0))

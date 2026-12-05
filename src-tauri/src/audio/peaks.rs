@@ -119,7 +119,7 @@ impl PeakAnalyzer {
         self.packed
     }
 
-    /// Process a batch of interleaved `f32` PCM samples in-place with zero allocations.
+    /** Process a batch of interleaved `f32` PCM samples in-place with zero allocations. */
     pub fn process_interleaved(&mut self, samples: &[f32], channels: usize, sample_rate: u32) {
         let ch = channels.max(1);
         let frames = samples.len() / ch;

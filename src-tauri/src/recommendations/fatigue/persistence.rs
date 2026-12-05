@@ -1,4 +1,4 @@
-//! SQLite persistence and history rebuild for Fatigue Engine.
+/*! SQLite persistence and history rebuild for Fatigue Engine. */
 
 use serde::{Deserialize, Serialize};
 

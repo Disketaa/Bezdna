@@ -20,26 +20,26 @@ pub struct Config {
     pub audio: AudioConfig,
 }
 
-/// Playback/seek tuning. Defaults are conservative and match the values the
-/// engine used before these knobs were configurable.
+/** Playback/seek tuning. Defaults are conservative and match the values the
+engine used before these knobs were configurable. */
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AudioConfig {
-    /// Extra MP3 frames (1152 samples each) decoded before a seek target and
-    /// then discarded, so the decoder always starts on a clean frame.
+    /** Extra MP3 frames (1152 samples each) decoded before a seek target and
+    then discarded, so the decoder always starts on a clean frame. */
     pub seek_preroll_frames: u8,
-    /// Fade-in length applied by the output source after a seek, in milliseconds.
+    /** Fade-in length applied by the output source after a seek, in milliseconds. */
     pub seek_fade_in_ms: u32,
-    /// Extra bytes requested before a progressive seek target so the demuxer can
-    /// resynchronise on a frame boundary.
+    /** Extra bytes requested before a progressive seek target so the demuxer can
+    resynchronise on a frame boundary. */
     pub seek_range_margin_bytes: u64,
-    /// Number of 512 KiB blocks read ahead of playback.
+    /** Number of 512 KiB blocks read ahead of playback. */
     pub prefetch_blocks: usize,
-    /// PCM ring capacity in seconds.
+    /** PCM ring capacity in seconds. */
     pub ring_seconds: u32,
-    /// Output waits for this much buffered audio after a seek.
+    /** Output waits for this much buffered audio after a seek. */
     pub seek_fill_ms: u32,
-    /// Output waits for this much buffered audio at track start.
+    /** Output waits for this much buffered audio at track start. */
     pub start_fill_ms: u32,
 }
 
@@ -84,11 +84,11 @@ pub struct GeneralConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SourcesConfig {
-    /// Enable Yandex Music as catalog, recommendation, and playback source.
+    /** Enable Yandex Music as catalog, recommendation, and playback source. */
     pub yandex_enabled: bool,
-    /// Enable SoundCloud in search, recommendations, playback, and fallback.
+    /** Enable SoundCloud in search, recommendations, playback, and fallback. */
     pub soundcloud_enabled: bool,
-    /// Enable external ListenBrainz recommendation provider.
+    /** Enable external ListenBrainz recommendation provider. */
     pub listenbrainz_enabled: bool,
 }
 
@@ -116,8 +116,8 @@ impl SourcesConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ListenBrainzConfig {
-    /// Optional ListenBrainz user token (only needed for /1/explore/lb-radio and /1/metadata/lookup).
-    /// Core discovery works without any account or token.
+    /** Optional ListenBrainz user token (only needed for /1/explore/lb-radio and /1/metadata/lookup).
+    Core discovery works without any account or token. */
     pub user_token: Option<String>,
     pub api_url: String,
     pub labs_url: String,
@@ -179,17 +179,17 @@ pub struct RadioConfig {
     pub prefetch_ahead: usize,
     pub match_concurrency: usize,
     pub min_match_confidence: f64,
-    /// Minimum genre relevance (0..1) a candidate must show to the active
-    /// genre before it is allowed into the queue. Prevents unrelated tracks
-    /// from leaking across radio sessions. Only enforced when a genre context
-    /// exists (GenreRadio / DeepDiscovery).
+    /** Minimum genre relevance (0..1) a candidate must show to the active
+    genre before it is allowed into the queue. Prevents unrelated tracks
+    from leaking across radio sessions. Only enforced when a genre context
+    exists (GenreRadio / DeepDiscovery). */
     pub min_genre_relevance: f64,
-    /// Softmax temperature for stochastic weighted sampling during ranking.
-    /// 0.0 = deterministic (pure MMR argmax); higher = more exploration.
+    /** Softmax temperature for stochastic weighted sampling during ranking.
+    0.0 = deterministic (pure MMR argmax); higher = more exploration. */
     pub ranking_temperature: f64,
-    /// Target fraction of new recordings vs the previous generation (0..1).
+    /** Target fraction of new recordings vs the previous generation (0..1). */
     pub regeneration_new_ratio: f64,
-    /// Enable stochastic weighted sampling (weighted without replacement).
+    /** Enable stochastic weighted sampling (weighted without replacement). */
     pub stochastic_sampling: bool,
 }
 

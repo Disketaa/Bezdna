@@ -1,4 +1,4 @@
-//! Symphonia-based decoder source implementing rodio's `Source` and `try_seek`.
+/*! Symphonia-based decoder source implementing rodio's `Source` and `try_seek`. */
 
 use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::Arc;
@@ -19,11 +19,11 @@ use symphonia::default::{get_codecs, get_probe};
 
 use crate::error::AppError;
 
-/// Default pre-roll used when no explicit configuration is supplied.
+/** Default pre-roll used when no explicit configuration is supplied. */
 pub const DEFAULT_SEEK_PREROLL_FRAMES: u32 = 2;
-/// Nominal MP3 frame size in samples (MPEG-1 Layer III granule pair).
+/** Nominal MP3 frame size in samples (MPEG-1 Layer III granule pair). */
 const MP3_FRAME_SAMPLES: u64 = 1152;
-/// Bounded retries for a recoverable read/network error before giving up.
+/** Bounded retries for a recoverable read/network error before giving up. */
 const MAX_READ_RETRIES: u32 = 3;
 const READ_RETRY_SLEEP: Duration = Duration::from_millis(100);
 
@@ -56,8 +56,8 @@ impl SymphoniaSource {
         Self::try_new_with_options(reader, mime_hint, DEFAULT_SEEK_PREROLL_FRAMES)
     }
 
-    /// `seek_preroll_frames` extra MP3 frames are decoded before the seek target
-    /// and discarded, so the first emitted sample is a clean frame boundary.
+    /** `seek_preroll_frames` extra MP3 frames are decoded before the seek target
+    and discarded, so the first emitted sample is a clean frame boundary. */
     pub fn try_new_with_options(
         reader: Box<dyn symphonia::core::io::MediaSource>,
         mime_hint: Option<&str>,
@@ -121,7 +121,7 @@ impl SymphoniaSource {
         Ok(source)
     }
 
-    /// Decode the next audio packet into `self.current` and return a slice of interleaved samples.
+    /** Decode the next audio packet into `self.current` and return a slice of interleaved samples. */
     pub fn next_packet_samples(&mut self) -> Option<&[f32]> {
         if self.cursor < self.current.len() {
             let start = self.cursor;
@@ -151,8 +151,8 @@ impl SymphoniaSource {
         self.position
     }
 
-    /// Re-open the stream at the current position after a transport error. Returns
-    /// `false` when the position is unknown or the demuxer refuses to seek.
+    /** Re-open the stream at the current position after a transport error. Returns
+    `false` when the position is unknown or the demuxer refuses to seek. */
     fn reconnect(&mut self) -> bool {
         if self.time_base.is_none() {
             return false;
@@ -188,8 +188,8 @@ impl SymphoniaSource {
                     return false;
                 }
                 Err(err) => {
-                    // Network/read failure or demux error: retry with a bounded
-                    // reconnect instead of silently ending the track.
+                    /* Network/read failure or demux error: retry with a bounded
+                    reconnect instead of silently ending the track. */
                     self.read_errors += 1;
                     let kind = match &err {
                         SymphoniaError::IoError(io) => format!("io:{:?}", io.kind()),
@@ -285,8 +285,8 @@ impl Source for SymphoniaSource {
             "symphonia seek"
         );
 
-        // Start decoding a little before the target so the first emitted sample is
-        // a clean frame boundary rather than a mid-frame fragment.
+        /* Start decoding a little before the target so the first emitted sample is
+        a clean frame boundary rather than a mid-frame fragment. */
         let sample_rate = self.sample_rate.get().max(1) as u64;
         let preroll = Duration::from_secs_f64(
             (self.seek_preroll_frames as u64 * MP3_FRAME_SAMPLES) as f64 / sample_rate as f64,
@@ -320,8 +320,8 @@ impl Source for SymphoniaSource {
         self.current.clear();
         self.cursor = 0;
 
-        // Discard everything decoded before the requested target, regardless of
-        // whether the seek was coarse or accurate.
+        /* Discard everything decoded before the requested target, regardless of
+        whether the seek was coarse or accurate. */
         if let Some(tb) = self.decoder.codec_params().time_base {
             let target_ts = tb.calc_timestamp(target.into());
             let delta = Duration::from(tb.calc_time(target_ts.saturating_sub(seeked.actual_ts)));

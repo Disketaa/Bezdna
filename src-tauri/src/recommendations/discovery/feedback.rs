@@ -51,8 +51,8 @@ impl ProgressiveArtistDiscovery {
         false
     }
 
-    /// Priority boost for secondary tracks of a newly liked artist (capped so
-    /// we never dump their entire discography at once).
+    /** Priority boost for secondary tracks of a newly liked artist (capped so
+    we never dump their entire discography at once). */
     pub fn progressive_boost(&self, artist_id: &str) -> f64 {
         let Some(st) = self.states.get(artist_id) else {
             return 0.0;

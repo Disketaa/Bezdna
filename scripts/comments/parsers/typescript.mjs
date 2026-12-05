@@ -69,17 +69,17 @@ function isLineTerminator(ch) {
   return ch === CR || ch === LF;
 }
 
-// Determine if a `/` at position i starts a regex literal.
-// A regex can follow: (, =, :, ,, [, !, &, |, ^, ~, %, ?, :, return, throw, yield, await, keyword, etc.
+/* Determine if a `/` at position i starts a regex literal.
+A regex can follow: (, =, :, ,, [, !, &, |, ^, ~, %, ?, :, return, throw, yield, await, keyword, etc. */
 const REGEX_PRECEDING_KEYWORDS = new Set([
   "return", "typeof", "instanceof", "in", "of", "new", "delete", "void",
   "throw", "case", "do", "else", "yield", "await",
 ]);
 
 function canFollowRegex(source, i, comments = []) {
-  // Look backwards for the previous non-whitespace code token, skipping any
-  // comment that has already been recorded. Without this, a trailing comment
-  // makes the following line's leading `/regex/` look like division.
+  /* Look backwards for the previous non-whitespace code token, skipping any
+  comment that has already been recorded. Without this, a trailing comment
+  makes the following line's leading `/regex/` look like division. */
   let j = i - 1;
   for (;;) {
     while (j >= 0 && isWhitespace(source.charCodeAt(j))) j--;
@@ -131,8 +131,8 @@ function parseCommentsLexical(source) {
   let lineCommentText = "";
   let lineCommentDoc = false;
   let blockDoc = false;
-  // Stack of `${ ... }` expressions. Each entry tracks nested braces inside the
-  // interpolation so `}` only returns to template state at the right depth.
+  /* Stack of `${ ... }` expressions. Each entry tracks nested braces inside the
+  interpolation so `}` only returns to template state at the right depth. */
   const interpolationStack = [];
   let regexPossible = true; // at start of file, / could be regex
   let i = 0;
@@ -207,9 +207,9 @@ function parseCommentsLexical(source) {
         continue;
       }
       if (ch === BACKTICK) {
-        // A template always opens from code (top level or interpolation code),
-        // so closing it returns to code. Any enclosing interpolation remains
-        // on the stack until its own closing brace is reached.
+        /* A template always opens from code (top level or interpolation code),
+        so closing it returns to code. Any enclosing interpolation remains
+        on the stack until its own closing brace is reached. */
         state = STATE_CODE;
         regexPossible = false;
       } else if (ch === DOLLAR && next === LBRACE) {
@@ -292,8 +292,8 @@ function parseCommentsLexical(source) {
       continue;
     }
     if (ch === SLASH && next === SLASH) {
-      // Line comment. A third "/" or "!" makes it a documentation/directive
-      // comment (/// or //!), and that marker is not part of the text.
+      /* Line comment. A third "/" or "!" makes it a documentation/directive
+      comment (/// or //!), and that marker is not part of the text. */
       const third = i + 2 < source.length ? source.charCodeAt(i + 2) : -1;
       lineCommentDoc = third === SLASH || third === 33;
       lineCommentStart = i;
@@ -303,8 +303,8 @@ function parseCommentsLexical(source) {
       continue;
     }
     if (ch === SLASH && next === ASTERISK) {
-      // Block comment. "/**" and "/*!" are documentation comments; keep the
-      // extra marker in the text ("*" or "!") so doc detection is structural.
+      /* Block comment. "/**" and "/*!" are documentation comments; keep the
+      extra marker in the text ("*" or "!") so doc detection is structural. */
       const third = i + 2 < source.length ? source.charCodeAt(i + 2) : -1;
       blockDoc = third === ASTERISK || third === 33;
       blockStart = i;
@@ -314,8 +314,8 @@ function parseCommentsLexical(source) {
       continue;
     }
     if (ch === SLASH) {
-      // Could be division or regex start. Token context decides; the coarse
-      // `regexPossible` flag alone misclassifies `return /regex/`.
+      /* Could be division or regex start. Token context decides; the coarse
+      `regexPossible` flag alone misclassifies `return /regex/`. */
       if (canFollowRegex(source, i, comments)) {
         // Try to parse as regex
         const regexStart = i + 1;
@@ -405,10 +405,10 @@ function parseCommentsLexical(source) {
   return comments;
 }
 
-// Primary TS/JS extraction. The lexical state machine is used because the
-// TypeScript AST does not expose trivia inside empty blocks, and the raw
-// compiler scanner misclassifies `//` inside JSX text, regex literals and
-// template chunks. Compiler ranges are still used as an independent check.
+/* Primary TS/JS extraction. The lexical state machine is used because the
+TypeScript AST does not expose trivia inside empty blocks, and the raw
+compiler scanner misclassifies `//` inside JSX text, regex literals and
+template chunks. Compiler ranges are still used as an independent check. */
 export function parseComments(source) {
   return parseCommentsLexical(source);
 }
@@ -440,8 +440,8 @@ function compilerCommentRanges(source, filePath) {
       const firstSlash = text.search(/\/\//);
       const leading = firstSlash >= 0 ? text.slice(0, firstSlash) : "";
       if (firstSlash >= 0 && leading.trim() === "") {
-        // TypeScript merges consecutive line comments into one range. Split
-        // them so validation compares the same logical units as the parser.
+        /* TypeScript merges consecutive line comments into one range. Split
+        them so validation compares the same logical units as the parser. */
         let p = range.pos + firstSlash;
         while (p < range.end) {
           let nl = source.indexOf("\n", p);
@@ -496,10 +496,10 @@ function opaqueLiteralRanges(source, filePath) {
   return ranges;
 }
 
-// Validate the lexical extractor against compiler-aware data:
-// - every comment range the AST can see must also be present lexically;
-// - every lexical comment the AST cannot see must not sit inside an opaque
-//   string/regex/JSX-text range (AST blind spots inside empty blocks are valid).
+/* Validate the lexical extractor against compiler-aware data:
+- every comment range the AST can see must also be present lexically;
+- every lexical comment the AST cannot see must not sit inside an opaque
+string/regex/JSX-text range (AST blind spots inside empty blocks are valid). */
 export function validateCompilerComments(source, comments, filePath) {
   let compilerRanges;
   let opaque;

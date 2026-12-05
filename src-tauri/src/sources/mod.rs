@@ -10,7 +10,7 @@ pub mod yandex;
 
 use crate::error::AppError;
 
-/// Classification of why a track cannot be streamed.
+/** Classification of why a track cannot be streamed. */
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StreamFailureKind {
@@ -49,7 +49,7 @@ fn is_true(v: &bool) -> bool {
     *v
 }
 
-/// A source artist credit, in billing order.
+/** A source artist credit, in billing order. */
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ArtistCredit {
     pub name: String,
@@ -57,7 +57,7 @@ pub struct ArtistCredit {
     pub id: Option<String>,
 }
 
-/// Entity whose metadata supplied the track's genre.
+/** Entity whose metadata supplied the track's genre. */
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GenreSourceLevel {
@@ -90,7 +90,7 @@ pub struct Track {
     pub thumbnail_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub avatar_url: Option<String>,
-    /// Source-specific primary artist id, used to resolve the artist avatar.
+    /** Source-specific primary artist id, used to resolve the artist avatar. */
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artist_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -101,22 +101,22 @@ pub struct Track {
     pub unavailable_kind: Option<StreamFailureKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unavailable_reason: Option<String>,
-    /// Resolved track genres (e.g. `["Breakcore"]`). Empty when unknown.
+    /** Resolved track genres (e.g. `["Breakcore"]`). Empty when unknown. */
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub genres: Vec<String>,
-    /// Raw uploader/community tags (may include non-genre descriptors).
+    /** Raw uploader/community tags (may include non-genre descriptors). */
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
-    /// Where the genres came from: `soundcloud`, `listenbrainz`, `musicbrainz`,
-    /// or `unknown`.
+    /** Where the genres came from: `soundcloud`, `listenbrainz`, `musicbrainz`,
+    or `unknown`. */
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub genre_source: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub genre_source_level: Option<GenreSourceLevel>,
-    /// Confidence in the resolved genres, `0.0..1.0`.
+    /** Confidence in the resolved genres, `0.0..1.0`. */
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub genre_confidence: Option<f64>,
-    /// MusicBrainz recording id when known.
+    /** MusicBrainz recording id when known. */
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recording_mbid: Option<String>,
 }
@@ -156,18 +156,18 @@ pub struct CatalogSearch {
 }
 
 impl Track {
-    /// Source label used when no genre information is available.
+    /** Source label used when no genre information is available. */
     pub const UNKNOWN_GENRE_SOURCE: &'static str = "unknown";
 }
 
-/// A resolved, directly playable stream.
+/** A resolved, directly playable stream. */
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct StreamInfo {
     pub url: String,
     pub mime: String,
 }
 
-/// A searchable, resolvable music source.
+/** A searchable, resolvable music source. */
 #[async_trait::async_trait]
 pub trait MusicSource: Send + Sync {
     async fn search(&self, query: &str, limit: usize) -> Result<Vec<Track>, AppError>;
@@ -179,7 +179,7 @@ pub trait MusicSource: Send + Sync {
         Err(AppError::Source("artist tracks unsupported".into()))
     }
 
-    /// Resolve the artist avatar image URL by source-specific artist id.
+    /** Resolve the artist avatar image URL by source-specific artist id. */
     async fn artist_avatar(&self, _id: &str) -> Result<Option<String>, AppError> {
         Ok(None)
     }
@@ -195,15 +195,15 @@ pub trait MusicSource: Send + Sync {
     async fn resolve(&self, track_id: &str) -> Result<StreamInfo, AppError>;
     fn invalidate_stream(&self, _track_id: &str) {}
 
-    /// Discover tracks related to an existing catalog track. Used as a
-    /// progressive-fallback stage when external recording recommendations
-    /// cannot be matched. Default: unsupported (empty).
+    /** Discover tracks related to an existing catalog track. Used as a
+    progressive-fallback stage when external recording recommendations
+    cannot be matched. Default: unsupported (empty). */
     async fn related_tracks(&self, _track_id: &str, _limit: usize) -> Result<Vec<Track>, AppError> {
         Ok(Vec::new())
     }
 
-    /// Browse a playback-catalog artist's tracks (artist-level discovery).
-    /// Default: unsupported (empty).
+    /** Browse a playback-catalog artist's tracks (artist-level discovery).
+    Default: unsupported (empty). */
     async fn artist_catalog(
         &self,
         _artist_query: &str,
@@ -212,8 +212,8 @@ pub trait MusicSource: Send + Sync {
         Ok(Vec::new())
     }
 
-    /// Discover tracks by genre/tag within the playback catalog.
-    /// Default: unsupported (empty).
+    /** Discover tracks by genre/tag within the playback catalog.
+    Default: unsupported (empty). */
     async fn tag_catalog(&self, _tag: &str, _limit: usize) -> Result<Vec<Track>, AppError> {
         Ok(Vec::new())
     }

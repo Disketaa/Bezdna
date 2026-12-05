@@ -1,4 +1,4 @@
-//! Authenticated Yandex Music search and direct MP3 stream resolution.
+/*! Authenticated Yandex Music search and direct MP3 stream resolution. */
 
 use std::time::Duration;
 
@@ -23,13 +23,13 @@ pub struct YandexSource {
     test_endpoint: Option<String>,
 }
 
-/// A numeric Yandex track or artist anchor for a Russian-language Rotor session.
+/** A numeric Yandex track or artist anchor for a Russian-language Rotor session. */
 pub enum RotorSeed<'a> {
     Track(&'a str),
     Artist(&'a str),
 }
 
-/// One Rotor response. `raw_count` includes entries discarded by track parsing.
+/** One Rotor response. `raw_count` includes entries discarded by track parsing. */
 pub struct RotorSessionPage {
     pub session_id: String,
     pub accepted_seeds: Option<Vec<Value>>,
@@ -39,7 +39,7 @@ pub struct RotorSessionPage {
 }
 
 impl YandexSource {
-    /// Construct an independent direct client. The current token is read on each request.
+    /** Construct an independent direct client. The current token is read on each request. */
     pub fn new() -> Result<Self, AppError> {
         let http = Client::builder()
             .no_proxy()
@@ -541,9 +541,9 @@ fn best_download(entries: &[Value]) -> Option<&Value> {
 }
 
 impl YandexSource {
-    /// Creates an experimental incognito Russian-constrained session. At most one
-    /// HTTP request is sent, including on failure. Incognito does not guarantee
-    /// isolation or that the language constraint affects recommendations.
+    /** Creates an experimental incognito Russian-constrained session. At most one
+    HTTP request is sent, including on failure. Incognito does not guarantee
+    isolation or that the language constraint affects recommendations. */
     pub async fn rotor_session_new(
         &self,
         seed: RotorSeed<'_>,
@@ -553,8 +553,8 @@ impl YandexSource {
         parse_rotor_page(&response, None, Some(&seeds))
     }
 
-    /// Explicitly fetches one more page, sending at most one HTTP request. Queue
-    /// entries are numeric Yandex track IDs, optionally prefixed with `ym:`.
+    /** Explicitly fetches one more page, sending at most one HTTP request. Queue
+    entries are numeric Yandex track IDs, optionally prefixed with `ym:`. */
     pub async fn rotor_session_continue(
         &self,
         session_id: &str,
@@ -586,8 +586,8 @@ impl YandexSource {
         parse_rotor_page(&response, Some(session_id), None)
     }
 
-    /// Fetches tracks from a Yandex Music Rotor station (e.g. `user:onyourwave`,
-    /// `track:{id}`, `artist:{id}`, `genre:{genre}`).
+    /** Fetches tracks from a Yandex Music Rotor station (e.g. `user:onyourwave`,
+    `track:{id}`, `artist:{id}`, `genre:{genre}`). */
     pub async fn rotor_station_tracks(&self, station_id: &str) -> Result<Vec<Track>, AppError> {
         let station = station_id.trim();
         if station.is_empty() {
@@ -608,7 +608,7 @@ impl YandexSource {
             .collect())
     }
 
-    /// Fetches similar artists from `/artists/{id}/brief-info`.
+    /** Fetches similar artists from `/artists/{id}/brief-info`. */
     pub async fn similar_artists(&self, id: &str) -> Result<Vec<SearchArtist>, AppError> {
         if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
             return Err(AppError::Source("invalid artist ID".into()));
@@ -624,8 +624,8 @@ impl YandexSource {
             .collect())
     }
 
-    /// Returns the raw `/artists/{id}/brief-info` response for diagnostics.
-    /// Does not alter any production logic — read-only accessor.
+    /** Returns the raw `/artists/{id}/brief-info` response for diagnostics.
+    Does not alter any production logic — read-only accessor. */
     pub async fn brief_info_raw(&self, id: &str) -> Result<Value, AppError> {
         if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
             return Err(AppError::Source("invalid artist ID".into()));
@@ -634,8 +634,8 @@ impl YandexSource {
             .await
     }
 
-    /// Fetches `stats.lastMonthListeners` from `/artists/{id}/brief-info`.
-    /// Returns `None` when the field is missing or the artist ID is invalid.
+    /** Fetches `stats.lastMonthListeners` from `/artists/{id}/brief-info`.
+    Returns `None` when the field is missing or the artist ID is invalid. */
     pub async fn artist_monthly_listeners(&self, id: &str) -> Result<Option<u64>, AppError> {
         if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
             return Ok(None);
@@ -649,7 +649,7 @@ impl YandexSource {
         Ok(listeners)
     }
 
-    /// Fetches tracks from Yandex Music `/landing3/new-releases`.
+    /** Fetches tracks from Yandex Music `/landing3/new-releases`. */
     pub async fn new_releases(&self, limit: usize) -> Result<Vec<Track>, AppError> {
         if limit == 0 {
             return Ok(Vec::new());
@@ -709,7 +709,7 @@ impl YandexSource {
         Ok(tracks)
     }
 
-    /// Fetches metadata for a single Yandex Music track by numeric or `ym:` ID.
+    /** Fetches metadata for a single Yandex Music track by numeric or `ym:` ID. */
     pub async fn track_metadata(&self, id: &str) -> Result<Option<Track>, AppError> {
         let raw_id = track_id(id).unwrap_or(id);
         if raw_id.is_empty() || !raw_id.bytes().all(|b| b.is_ascii_digit()) {

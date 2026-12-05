@@ -1,5 +1,5 @@
-//! Genre Intelligence: broad vs microgenre hierarchy, alias normalization,
-//! multi-genre & artist-genre support, and missing-genre tolerance.
+/*! Genre Intelligence: broad vs microgenre hierarchy, alias normalization,
+multi-genre & artist-genre support, and missing-genre tolerance. */
 
 use std::collections::HashMap;
 
@@ -24,8 +24,8 @@ pub struct ClassifiedGenre {
     pub parent_broad: Option<String>,
 }
 
-/// Maps known microgenres to their broad parent genre without inventing
-/// microgenres when only broad metadata is present.
+/** Maps known microgenres to their broad parent genre without inventing
+microgenres when only broad metadata is present. */
 pub fn parent_broad_genre(canonical_genre: &str) -> Option<&'static str> {
     match canonical_genre.to_lowercase().as_str() {
         "breakcore" | "idm" | "drum and bass" | "drum & bass" | "jungle" | "glitch" | "house"
@@ -75,7 +75,7 @@ pub fn is_broad_genre(canonical_genre: &str) -> bool {
     )
 }
 
-/// Classifies taxonomy evidence. Unverified labels stay in raw metadata.
+/** Classifies taxonomy evidence. Unverified labels stay in raw metadata. */
 pub fn classify_genre(raw: &str) -> Option<ClassifiedGenre> {
     let normalized = normalize_genre(raw)?;
     if let Some(parent) = parent_broad_genre(&normalized) {
@@ -117,8 +117,8 @@ pub fn verified_genre_labels(raw: &[String]) -> Vec<String> {
     )
 }
 
-/// Extracts normalized genre keys for a track (plus optional artist genres).
-/// Returns `(micro_or_direct_genres, broad_genres)`.
+/** Extracts normalized genre keys for a track (plus optional artist genres).
+Returns `(micro_or_direct_genres, broad_genres)`. */
 pub fn extract_track_genres(
     track: &TrackIdentity,
     artist_genres: &[String],
@@ -187,7 +187,7 @@ impl GenreProfileSnapshot {
     }
 }
 
-/// Extension point for future external metadata enrichment (disabled in ).
+/** Extension point for future external metadata enrichment (disabled in ). */
 pub trait GenreEnrichmentHook: Send + Sync {
     fn enrich_offline(&self, _track: &TrackIdentity) -> Vec<String> {
         Vec::new()

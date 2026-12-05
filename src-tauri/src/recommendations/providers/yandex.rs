@@ -1,5 +1,5 @@
-//! Yandex Music adapter for CatalogProvider, RecommendationCandidateProvider,
-//! and TrackResolver over the existing `YandexSource`.
+/*! Yandex Music adapter for CatalogProvider, RecommendationCandidateProvider,
+and TrackResolver over the existing `YandexSource`. */
 
 use std::sync::Arc;
 

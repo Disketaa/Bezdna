@@ -31,8 +31,8 @@ impl CandidateScorer for LongTermScorer {
             };
         }
 
-        // Unknown artist with confirmed similar-artist proof gets a mild positive prior
-        // without penalizing genuinely new artists without proof.
+        /* Unknown artist with confirmed similar-artist proof gets a mild positive prior
+        without penalizing genuinely new artists without proof. */
         if f.similar_artist_proof_affinity > 0.0 {
             let norm = normalize_signed_affinity(f.similar_artist_proof_affinity * 0.5, 12.0);
             return ScorerOutput {

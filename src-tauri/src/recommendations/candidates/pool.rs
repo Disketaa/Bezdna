@@ -1,4 +1,4 @@
-//! Candidate Pool data structures for Candidate Engine.
+/*! Candidate Pool data structures for Candidate Engine. */
 
 use serde::{Deserialize, Serialize};
 

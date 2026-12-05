@@ -1,5 +1,5 @@
-//! Integration tests and 500+ recommendation evaluation across
-//! Breakcore, House, Ambient, Industrial Ambient, IDM, Drum and Bass, Dark Ambient, and Jungle.
+/*! Integration tests and 500+ recommendation evaluation across
+Breakcore, House, Ambient, Industrial Ambient, IDM, Drum and Bass, Dark Ambient, and Jungle. */
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -984,16 +984,16 @@ fn handles_api_outage_via_cached_fallback_and_rapid_context_switching() {
     });
 }
 
-/// Validation: five consecutive recommendation batches per genre, measuring
-/// consecutive-batch overlap (Jaccard + direct recording overlap), cross-genre
-/// overlap, unique recording/artist counts, genre relevance and playable rate.
+/** Validation: five consecutive recommendation batches per genre, measuring
+consecutive-batch overlap (Jaccard + direct recording overlap), cross-genre
+overlap, unique recording/artist counts, genre relevance and playable rate. */
 #[test]
 fn validation_five_batches_per_genre() {
     let genres = ["Breakcore", "House", "Ambient", "Industrial Ambient", "IDM"];
     let pool = HttpPool::new().unwrap();
 
-    // One shared DB/engine across all genres so candidate + exposure caches are
-    // shared — this is what makes cross-genre leak prevention meaningful.
+    /* One shared DB/engine across all genres so candidate + exposure caches are
+    shared — this is what makes cross-genre leak prevention meaningful. */
     let db = Database::open_in_memory().unwrap();
     let provider = Arc::new(MockListenBrainzWorld::new());
     let source = Arc::new(MockSoundCloudSource::from_world(&provider));

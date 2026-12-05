@@ -1,4 +1,4 @@
-//! Offline experiment. A prior is not a language observation or a gate decision.
+/*! Offline experiment. A prior is not a language observation or a gate decision. */
 use std::collections::{BTreeMap, HashMap};
 
 use super::language::LanguageHint;
@@ -19,9 +19,9 @@ struct CatalogTrack<'a> {
     hint: &'a LanguageHint,
 }
 
-// Short names, mixed alphabets and transliterations are deliberately neutral.
-// Script alone is never mapped to a language, and detector confidence is not
-// interpreted as the probability of the recording's vocal language.
+/* Short names, mixed alphabets and transliterations are deliberately neutral.
+Script alone is never mapped to a language, and detector confidence is not
+interpreted as the probability of the recording's vocal language. */
 fn text_prior(text: &str) -> LanguagePrior {
     let letters: Vec<_> = text.chars().filter(|c| c.is_alphabetic()).collect();
     let latin = letters.iter().any(|c| c.is_ascii_alphabetic());
@@ -41,8 +41,8 @@ fn text_prior(text: &str) -> LanguagePrior {
     }
 }
 
-// A conservative title-family key excludes known alternate versions, including
-// those for which the shared normalizer intentionally retains the version tag.
+/* A conservative title-family key excludes known alternate versions, including
+those for which the shared normalizer intentionally retains the version tag. */
 fn family(title: &str) -> String {
     let lower = title.to_lowercase();
     let mut end = lower.len();

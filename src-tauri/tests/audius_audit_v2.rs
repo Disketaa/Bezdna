@@ -22,9 +22,9 @@ use serde::Deserialize;
 const AUDIUS_API: &str = "https://api.audius.co/v1";
 const LRCLIB_API: &str = "https://lrclib.net/api/search";
 
-/// 10 genre directions with Audius search queries and Yandex control queries.
-/// Keywords are matched against genre/tags fields only — NOT title — to avoid
-/// false positives from keyword-in-title matches.
+/** 10 genre directions with Audius search queries and Yandex control queries.
+Keywords are matched against genre/tags fields only — NOT title — to avoid
+false positives from keyword-in-title matches. */
 const GENRES: &[(&str, &[&str], &str)] = &[
     (
         "Breakcore / Angelcore",

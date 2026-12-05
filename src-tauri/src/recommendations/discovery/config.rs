@@ -1,36 +1,36 @@
-//! Configuration for Discovery Engine.
+/*! Configuration for Discovery Engine. */
 
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DiscoveryConfig {
-    /// Soft target proportions over a sufficiently long window.
+    /** Soft target proportions over a sufficiently long window. */
     pub share_familiar_track: f64,
     pub share_new_track_familiar_artist: f64,
     pub share_related_new_artist: f64,
     pub share_adjacent_genre: f64,
     pub share_experimental: f64,
 
-    /// Minimum relevance floor for experimental / unexplored discoveries.
+    /** Minimum relevance floor for experimental / unexplored discoveries. */
     pub min_experimental_relevance: f64,
-    /// Minimum relevance floor for any discovery candidate.
+    /** Minimum relevance floor for any discovery candidate. */
     pub min_discovery_relevance: f64,
 
-    /// Minimum context compatibility for automatic selection when context evidence exists.
+    /** Minimum context compatibility for automatic selection when context evidence exists. */
     pub min_context_compatibility: f64,
-    /// Candidates at or above this score are preferred over merely adjacent candidates.
+    /** Candidates at or above this score are preferred over merely adjacent candidates. */
     pub preferred_context_compatibility: f64,
-    /// Context evidence below this confidence is treated as uninformative.
+    /** Context evidence below this confidence is treated as uninformative. */
     pub min_context_confidence_for_gate: f64,
 
-    /// Adaptive exploration bounds (fraction of non-familiar-track recommendations).
+    /** Adaptive exploration bounds (fraction of non-familiar-track recommendations). */
     pub min_exploration_ratio: f64,
     pub max_exploration_ratio: f64,
     pub base_exploration_ratio: f64,
 
-    /// Progressive Artist Discovery: positive reactions needed before graduating
-    /// an artist from NewArtist to FamiliarArtist.
+    /** Progressive Artist Discovery: positive reactions needed before graduating
+    an artist from NewArtist to FamiliarArtist. */
     pub artist_adoption_threshold: u32,
     pub artist_graph_max_depth: u8,
     pub artist_graph_cache_cap: usize,

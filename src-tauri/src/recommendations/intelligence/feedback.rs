@@ -1,4 +1,4 @@
-//! Feedback Engine: converts user actions into weighted taste signals.
+/*! Feedback Engine: converts user actions into weighted taste signals. */
 
 use serde::{Deserialize, Serialize};
 
@@ -47,8 +47,8 @@ impl FeedbackEngineV2 {
         &self.weights
     }
 
-    /// Evaluates a `RichListeningEvent` into a single mutually exclusive
-    /// `FeedbackSignal` with repeat dampening for repeated plays.
+    /** Evaluates a `RichListeningEvent` into a single mutually exclusive
+    `FeedbackSignal` with repeat dampening for repeated plays. */
     pub fn evaluate(
         &self,
         event: &RichListeningEvent,

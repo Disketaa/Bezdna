@@ -1,5 +1,5 @@
-//! Track & Recording Fatigue tracking (24h/7d/30d windows, skips, replays,
-//! and version-aware recording similarity).
+/*! Track & Recording Fatigue tracking (24h/7d/30d windows, skips, replays,
+and version-aware recording similarity). */
 
 use std::collections::{HashMap, VecDeque};
 
@@ -69,8 +69,8 @@ impl TrackPlayRecord {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct TrackFatigueStore {
     pub tracks: HashMap<String, TrackPlayRecord>,
-    /// Base recording key (`canonical_track_key(artist, title)` without version suffix)
-    /// used to share partial fatigue between originals, reissues, and remixes.
+    /** Base recording key (`canonical_track_key(artist, title)` without version suffix)
+    used to share partial fatigue between originals, reissues, and remixes. */
     pub base_recordings: HashMap<String, TrackPlayRecord>,
     #[serde(default)]
     pub recording_groups: HashMap<String, TrackPlayRecord>,
@@ -86,8 +86,8 @@ impl TrackFatigueStore {
     fn recording_group_key(track: &TrackIdentity) -> String {
         let title = track.title.trim();
         let all_flags = VersionFlags::from_text(title);
-        // These labels do not establish authorship of the underlying work.
-        // Keep them out of the family inferred from a title and primary artist.
+        /* These labels do not establish authorship of the underlying work.
+        Keep them out of the family inferred from a title and primary artist. */
         if all_flags.cover
             || all_flags.instrumental
             || all_flags.mashup

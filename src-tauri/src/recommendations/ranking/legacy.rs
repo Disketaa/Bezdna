@@ -17,9 +17,9 @@ pub struct RankedCandidate {
     pub popularity_tier: Option<PopularityTier>,
     pub was_unheard: bool,
     pub explanation: RecommendationExplanation,
-    /// Number of times this track has been displayed to the user (all-time).
+    /** Number of times this track has been displayed to the user (all-time). */
     pub exposure_count: u32,
-    /// Which pipeline stage produced this candidate (primary vs catalog fallback).
+    /** Which pipeline stage produced this candidate (primary vs catalog fallback). */
     pub fallback_stage: String,
 }
 
@@ -104,9 +104,9 @@ impl Ranker {
 
         let mut out = Vec::new();
         for cand in candidates {
-            // Cross-generation diversity: exclude the previous generation's
-            // displayed keys (except as a last-resort relaxation) so
-            // regeneration does not replay the same batch.
+            /* Cross-generation diversity: exclude the previous generation's
+            displayed keys (except as a last-resort relaxation) so
+            regeneration does not replay the same batch. */
             if exclude_keys.contains(&cand.canonical_key)
                 && stage != RelaxationStage::RelaxCooldownTo1Day
             {
@@ -182,9 +182,9 @@ impl Ranker {
             }
 
             let genre_relevance = compute_genre_relevance(cand, target_genre.as_deref());
-            // Genre isolation gate: when a genre context is active, reject
-            // candidates without sufficient evidence of relevance. Popularity
-            // and availability cannot override this — it runs before scoring.
+            /* Genre isolation gate: when a genre context is active, reject
+            candidates without sufficient evidence of relevance. Popularity
+            and availability cannot override this — it runs before scoring. */
             if target_genre.is_some() {
                 let ok = genre_relevance.is_some_and(|g| g >= config.min_genre_relevance);
                 if !ok {
@@ -205,8 +205,8 @@ impl Ranker {
                 }
             }
 
-            // Strong penalty for globally overexposed recordings (displayed many
-            // times across generations), so the same track stops dominating.
+            /* Strong penalty for globally overexposed recordings (displayed many
+            times across generations), so the same track stops dominating. */
             let exposure_count = exposure.as_ref().map_or(0, |e| e.recommended_count);
             let overexposure_penalty = (exposure_count as f64 * 0.05).min(0.60);
 
@@ -297,8 +297,8 @@ fn compute_genre_relevance(
         {
             return Some(0.60);
         }
-        // A candidate that merely has *some* tags but none matching the target
-        // is not relevant enough — return a low value so the gate rejects it.
+        /* A candidate that merely has *some* tags but none matching the target
+        is not relevant enough — return a low value so the gate rejects it. */
         if !cand.tags.is_empty() {
             return Some(0.20);
         }

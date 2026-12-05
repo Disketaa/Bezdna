@@ -1,4 +1,4 @@
-//! Modular Candidate Strategies for Candidate Engine.
+/*! Modular Candidate Strategies for Candidate Engine. */
 
 pub mod artist_catalog;
 pub mod artist_radio;
@@ -62,7 +62,7 @@ enum RadioSeed<'a> {
     Artist(&'a str),
 }
 
-/// Each attempt is a separate trait call so the recovery budget admits it independently.
+/** Each attempt is a separate trait call so the recovery budget admits it independently. */
 async fn constrained_radio_with_fallback(
     provider: &dyn RecommendationCandidateProvider,
     seed: RadioSeed<'_>,

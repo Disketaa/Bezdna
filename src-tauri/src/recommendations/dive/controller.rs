@@ -1,5 +1,5 @@
-//! Infinite Dive Controller: coordinates Listening Intelligence, Candidate Engine,
-//! Ranking Engine, Fatigue Engine, Discovery Engine, and UnifiedQueue.
+/*! Infinite Dive Controller: coordinates Listening Intelligence, Candidate Engine,
+Ranking Engine, Fatigue Engine, Discovery Engine, and UnifiedQueue. */
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::AtomicBool;
@@ -42,17 +42,17 @@ use crate::recommendations::trace::{
 };
 use crate::recommendations::types::{canonical_track_key, RecommendationProvider};
 
-/// Small amount of genre affinity granted when metadata enrichment discovers
-/// genres for the current anchor. Deliberately weaker than a real listen so a
-/// lookup cannot outweigh playback behaviour.
+/** Small amount of genre affinity granted when metadata enrichment discovers
+genres for the current anchor. Deliberately weaker than a real listen so a
+lookup cannot outweigh playback behaviour. */
 const ENRICHMENT_GENRE_WEIGHT: f64 = 0.25;
 const MAX_CANDIDATE_GENRE_LOOKUPS: usize = 5;
 const CANDIDATE_GENRE_LOOKUP_CONCURRENCY: usize = 2;
-/// Upper bound for language lookups kept in memory. Candidate enrichment is
-/// scheduled in bounded waves and never retries the same key in a wave.
+/** Upper bound for language lookups kept in memory. Candidate enrichment is
+scheduled in bounded waves and never retries the same key in a wave. */
 const MAX_LANGUAGE_CACHE_ENTRIES: usize = 512;
-/// Maximum candidate lookups considered in one scheduling pass. The effective
-/// budget is reduced by the number of already-outstanding keys.
+/** Maximum candidate lookups considered in one scheduling pass. The effective
+budget is reduced by the number of already-outstanding keys. */
 const MAX_LANGUAGE_OUTSTANDING: usize = 512;
 
 const MAX_LANGUAGE_CONCURRENT_REQUESTS: usize = 1;
@@ -125,9 +125,9 @@ fn retrieval_budget(total: usize, enrichment_available: bool) -> usize {
 fn needs_pool_refill(state: &DiveState, pool_size: usize, threshold: usize) -> bool {
     matches!(state, DiveState::Degraded) || pool_size < threshold
 }
-/// Settings that change which candidates are eligible or how they are ordered.
-/// Refill timing, pool sizing and other operational knobs are deliberately not
-/// part of this comparison.
+/** Settings that change which candidates are eligible or how they are ordered.
+Refill timing, pool sizing and other operational knobs are deliberately not
+part of this comparison. */
 fn selection_policy_changed(previous: &DiveConfig, next: &DiveConfig) -> bool {
     previous.popularity_preset != next.popularity_preset
         || previous.genre_affinity_preset != next.genre_affinity_preset
@@ -178,15 +178,15 @@ fn decision_reason_label(reason: CandidateDecisionReason) -> &'static str {
 /// failed lookup leaves the anchor unresolved until a cached outcome exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AnchorLanguageState {
-    /// Lookup has not started or is in flight.
+    /** Lookup has not started or is in flight. */
     Pending,
-    /// Anchor resolved to a confirmed language.
+    /** Anchor resolved to a confirmed language. */
     Known,
-    /// Anchor resolved as instrumental — no language restriction.
+    /** Anchor resolved as instrumental — no language restriction. */
     Instrumental,
-    /// Anchor resolved as unknown (no reliable lyrics).
+    /** Anchor resolved as unknown (no reliable lyrics). */
     Unknown,
-    /// Lookup failed with a network error; bounded retries may apply.
+    /** Lookup failed with a network error; bounded retries may apply. */
     Error,
 }
 
@@ -353,7 +353,7 @@ pub struct EnrichmentContext {
     pub revision: Option<u64>,
 }
 
-/// What an enrichment result was allowed to change.
+/** What an enrichment result was allowed to change. */
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
 pub struct EnrichmentApplyResult {
     pub stale: bool,
@@ -363,7 +363,7 @@ pub struct EnrichmentApplyResult {
     pub buffer_replaced: bool,
 }
 
-/// Writes resolved metadata onto a track without dropping existing tags.
+/** Writes resolved metadata onto a track without dropping existing tags. */
 fn apply_resolved_metadata(
     track: &mut crate::recommendations::models::TrackIdentity,
     resolved: &ResolvedGenre,
@@ -440,9 +440,9 @@ fn ranking_context_for_seed(seed: &DiveSeedContext) -> RankingContext {
     }
 }
 
-/// A candidate from the unified Dive buffer that has been claimed for a future
-/// transactional append. The buffer entry itself is never removed while the
-/// reservation is active, so cancellation needs no rollback.
+/** A candidate from the unified Dive buffer that has been claimed for a future
+transactional append. The buffer entry itself is never removed while the
+reservation is active, so cancellation needs no rollback. */
 #[derive(Debug, Clone)]
 #[allow(dead_code)] // Wired into the transactional append in the next stage.
 pub(crate) struct DiveReservation {
@@ -479,20 +479,20 @@ pub(crate) enum ReservationError {
     CandidateMissing,
     CandidateIneligible,
     IdExhausted,
-    /// Mutex lock was poisoned by a panic in a previous holder. This is an
-    /// internal system failure, not a normal "Dive is disabled" state.
+    /** Mutex lock was poisoned by a panic in a previous holder. This is an
+    internal system failure, not a normal "Dive is disabled" state. */
     LockPoisoned,
 }
 
-/// Reason a reservation could not be committed. `AlreadyCommitted` carries the
-/// durable queue state so callers stop retrying instead of re-appending.
+/** Reason a reservation could not be committed. `AlreadyCommitted` carries the
+durable queue state so callers stop retrying instead of re-appending. */
 #[derive(Debug, Clone)]
 #[allow(dead_code)] // Not wired into a production command yet.
 pub(crate) enum DiveCommitError {
     Reservation(ReservationError),
     Queue(crate::queue::PlaybackQueueError),
-    /// A durable queue write succeeded but its occurrence is no longer present.
-    /// This must be reconciled, never retried or re-appended.
+    /** A durable queue write succeeded but its occurrence is no longer present.
+    This must be reconciled, never retried or re-appended. */
     DurableEntryMissing {
         reservation_id: u64,
         playback_entry_id: String,
@@ -566,31 +566,31 @@ pub(crate) struct DiveInner {
     pub(crate) trace_session_id: SessionId,
     pub(crate) trace_generation: Option<GenerationId>,
     pub(crate) trace_ordinals: HashMap<String, u32>,
-    /// Incremented only when the explicit anchor changes. Used to discard
-    /// asynchronous results that belong to an older context.
+    /** Incremented only when the explicit anchor changes. Used to discard
+    asynchronous results that belong to an older context. */
     pub(crate) anchor_revision: u64,
     pub(crate) session_anchor: Option<SessionAnchor>,
-    /// Playback that last reported a `PlaybackStart` event.
+    /** Playback that last reported a `PlaybackStart` event. */
     pub(crate) last_playback_id: Option<String>,
-    /// TODO: persist or reconstruct accepted playback occurrences across restart.
-    /// The bounded in-memory log cannot recover repeated plays after restart;
-    /// authoritative queue entry IDs alone do not identify playback occurrences.
+    /** TODO: persist or reconstruct accepted playback occurrences across restart.
+    The bounded in-memory log cannot recover repeated plays after restart;
+    authoritative queue entry IDs alone do not identify playback occurrences. */
     playback_occurrences: std::collections::VecDeque<PlaybackOccurrence>,
-    /// Artist monthly listeners cache (24h TTL). Populated during async refill,
-    /// consumed synchronously during ranking. Unknown popularity is neutral.
+    /** Artist monthly listeners cache (24h TTL). Populated during async refill,
+    consumed synchronously during ranking. Unknown popularity is neutral. */
     pub(crate) popularity_cache: HashMap<String, (u64, i64)>,
     pub(crate) language_cache: HashMap<String, (LanguageHint, i64)>,
     language_negative_keys: HashMap<String, String>,
     language_inflight: HashSet<String>,
-    // The set counts queued and running keys once. Context changes cancel
-    // waiters, but retain the running key until its recording result arrives.
+    /* The set counts queued and running keys once. Context changes cancel
+    waiters, but retain the running key until its recording result arrives. */
     language_running: Option<String>,
     language_epoch: tokio::sync::watch::Sender<u64>,
     language_failures: HashMap<String, LanguageRetry>,
     language_rate_limited_until: Option<tokio::time::Instant>,
-    /// Definitive language outcome of the Session Anchor lookup.
+    /** Definitive language outcome of the Session Anchor lookup. */
     anchor_language_state: AnchorLanguageState,
-    /// At most one candidate may be reserved for a transactional append.
+    /** At most one candidate may be reserved for a transactional append. */
     reservation: Option<DiveReservation>,
     last_finalized_reservation: Option<DiveReservation>,
     next_reservation_id: u64,
@@ -610,9 +610,9 @@ pub struct DiveController {
     trace: Arc<Mutex<crate::recommendations::trace::RecommendationTrace>>,
     refill_gate: Arc<tokio::sync::Mutex<()>>,
     append_gate: Arc<tokio::sync::Mutex<()>>,
-    /// Serializes reservation creation/cancellation with future transactional
-    /// commits. Lock order: async gate -> transaction_guard -> intelligence ->
-    /// DiveInner (or -> PlaybackQueue). Never acquired under DiveInner.
+    /** Serializes reservation creation/cancellation with future transactional
+    commits. Lock order: async gate -> transaction_guard -> intelligence ->
+    DiveInner (or -> PlaybackQueue). Never acquired under DiveInner. */
     transaction_guard: Arc<Mutex<()>>,
     language_gate: Arc<tokio::sync::Semaphore>,
     language_lookup: Arc<dyn LanguageLookup>,
@@ -667,8 +667,8 @@ fn track_matches_exclusions(
         })
 }
 
-/// Builds the same exclusion keys the production append path derives from the
-/// authoritative playback queue: canonical identity plus provider identity.
+/** Builds the same exclusion keys the production append path derives from the
+authoritative playback queue: canonical identity plus provider identity. */
 fn playback_entry_exclusions(entries: &[crate::queue::PlaybackEntry]) -> HashSet<String> {
     entries
         .iter()
@@ -687,8 +687,8 @@ fn playback_entry_exclusions(entries: &[crate::queue::PlaybackEntry]) -> HashSet
         .collect()
 }
 
-/// Only current and future entries are scheduled; earlier projected occurrences
-/// are governed by the timestamped fatigue store, not an indefinite queue ban.
+/** Only current and future entries are scheduled; earlier projected occurrences
+are governed by the timestamped fatigue store, not an indefinite queue ban. */
 fn composition_scheduled(
     track: &crate::recommendations::models::TrackIdentity,
     playback: &crate::queue::PlaybackState,
@@ -740,8 +740,8 @@ fn projected_playback(
             .iter()
             .filter_map(|occurrence| occurrence.entry_id.as_deref())
             .collect();
-        // Preserve the pre-existing queue prefix only when no observed
-        // occurrence has superseded that queue item.
+        /* Preserve the pre-existing queue prefix only when no observed
+        occurrence has superseded that queue item. */
         if let Some(state) = playback {
             let current = state.current_index.unwrap_or(0);
             for entry in state.entries.iter().take(current) {
@@ -885,10 +885,10 @@ fn projected_playback(
     tracks
 }
 
-/// Shared queue/cooldown exclusion predicate used by the buffer builder and
-/// the language scheduler. Returns whether the candidate is excluded by queue
-/// membership or cooldown, and an optional trace reason. Queue exclusions do
-/// not participate in cooldown accounting.
+/** Shared queue/cooldown exclusion predicate used by the buffer builder and
+the language scheduler. Returns whether the candidate is excluded by queue
+membership or cooldown, and an optional trace reason. Queue exclusions do
+not participate in cooldown accounting. */
 fn candidate_queue_or_cooldown_exclusion(
     candidate: &crate::recommendations::candidates::pool::PooledCandidate,
     g: &DiveInner,
@@ -1182,8 +1182,8 @@ impl DiveController {
         publish: impl FnOnce() -> T,
     ) -> Result<Option<T>, crate::queue::PlaybackQueueError> {
         use crate::queue::PlaybackQueueError as Q;
-        // Manual and pinned entries have no Dive policy. Check and publish under
-        // the authoritative queue lock without acquiring recommendation locks.
+        /* Manual and pinned entries have no Dive policy. Check and publish under
+        the authoritative queue lock without acquiring recommendation locks. */
         let mut publish = Some(publish);
         if let Some(result) =
             queue.with_playback_target(target, entry_id, track_id, false, || {
@@ -1624,8 +1624,8 @@ impl DiveController {
         self.inner.lock().expect("wave lock").seed.clone()
     }
 
-    /// Current anchor revision. Callers capture this before an asynchronous
-    /// lookup and pass it back so stale results can be ignored.
+    /** Current anchor revision. Callers capture this before an asynchronous
+    lookup and pass it back so stale results can be ignored. */
     pub fn anchor_revision(&self) -> u64 {
         self.inner
             .lock()
@@ -1668,8 +1668,8 @@ impl DiveController {
         exporter.export()
     }
 
-    /// Drops the active reservation without touching the buffer, the pool or the
-    /// authoritative queue. The monotonically increasing reservation id is kept.
+    /** Drops the active reservation without touching the buffer, the pool or the
+    authoritative queue. The monotonically increasing reservation id is kept. */
     fn invalidate_reservation_locked(inner: &mut DiveInner, reason: &'static str) {
         if inner
             .reservation
@@ -1705,11 +1705,11 @@ impl DiveController {
         g.last_refill_attempt_at = None;
         g.last_refill_yield = 0;
         let before = g.queue.items.clone();
-        // Drop every Dive-sourced entry so candidates from a previous anchor
-        // revision cannot leak into the new context. Manual/Playlist/Album entries
-        // and the played history are preserved. The current track is dropped too
-        // when it is a Dive item from the old context; otherwise a subsequent
-        // `next`/`take_buffered_track` would resurrect a stale candidate.
+        /* Drop every Dive-sourced entry so candidates from a previous anchor
+        revision cannot leak into the new context. Manual/Playlist/Album entries
+        and the played history are preserved. The current track is dropped too
+        when it is a Dive item from the old context; otherwise a subsequent
+        `next`/`take_buffered_track` would resurrect a stale candidate. */
         g.queue
             .items
             .retain(|item| item.origin != QueueItemOrigin::Dive);
@@ -1766,7 +1766,7 @@ impl DiveController {
             .send_modify(|epoch| *epoch = epoch.wrapping_add(1));
     }
 
-    /// Cancel pending work and remove only unpinned future Dive items.
+    /** Cancel pending work and remove only unpinned future Dive items. */
     pub fn invalidate(&self) {
         let _transaction = self.transaction_guard.lock().expect("transaction guard");
         let mut g = self.inner.lock().expect("wave lock");
@@ -1929,7 +1929,7 @@ impl DiveController {
             .await
     }
 
-    /// Select a context and start a fresh Dive generation, even if it is unchanged.
+    /** Select a context and start a fresh Dive generation, even if it is unchanged. */
     pub async fn enable_with_seed(&self, mut seed: DiveSeedContext, now: i64) -> DiveState {
         self.apply_cached_seed_genres(&mut seed);
         let (gen_id, cancel, cfg, seed) = {
@@ -1983,9 +1983,9 @@ impl DiveController {
         &self.append_gate
     }
 
-    /// Picks the first unpinned future Dive buffer entry that is not present in
-    /// the authoritative playback queue. Excluded entries stay buffered and are
-    /// simply skipped.
+    /** Picks the first unpinned future Dive buffer entry that is not present in
+    the authoritative playback queue. Excluded entries stay buffered and are
+    simply skipped. */
     fn reservation_candidate_locked(
         inner: &DiveInner,
         excluded_keys: &HashSet<String>,
@@ -2018,12 +2018,12 @@ impl DiveController {
             .cloned()
     }
 
-    /// Reserves one buffered candidate against an immutable authoritative queue
-    /// snapshot. The candidate stays in the buffer; only the reservation slot is
-    /// populated. At most one reservation may be active. When no eligible
-    /// candidate is already buffered, the pool is synchronously refreshed into
-    /// the buffer (no network, no await) so a pooled candidate can be reserved
-    /// without triggering the asynchronous refill path.
+    /** Reserves one buffered candidate against an immutable authoritative queue
+    snapshot. The candidate stays in the buffer; only the reservation slot is
+    populated. At most one reservation may be active. When no eligible
+    candidate is already buffered, the pool is synchronously refreshed into
+    the buffer (no network, no await) so a pooled candidate can be reserved
+    without triggering the asynchronous refill path. */
     #[allow(dead_code)] // Wired into the transactional append in the next stage.
     pub(crate) fn prepare_reservation(
         &self,
@@ -2126,12 +2126,12 @@ impl DiveController {
         Ok(Some(reservation))
     }
 
-    /// Validates structural reservation freshness while the caller already holds
-    /// the Dive lock. Ranking, Fatigue, Language and Discovery eligibility are
-    /// deliberately not duplicated here. Full eligibility protection and
-    /// reservation invalidation on context changes land in B2. The authoritative
-    /// playback queue is not locked here either; its revision is checked by the
-    /// conditional commit in B2.
+    /** Validates structural reservation freshness while the caller already holds
+    the Dive lock. Ranking, Fatigue, Language and Discovery eligibility are
+    deliberately not duplicated here. Full eligibility protection and
+    reservation invalidation on context changes land in B2. The authoritative
+    playback queue is not locked here either; its revision is checked by the
+    conditional commit in B2. */
     #[allow(dead_code)] // Wired into the transactional append in the next stage.
     fn validate_reservation_locked(
         inner: &DiveInner,
@@ -2178,10 +2178,10 @@ impl DiveController {
         Ok(())
     }
 
-    /// Cancels the active reservation if it matches. Idempotent and safe to call
-    /// for a different/older id; the buffered candidate is never removed. A
-    /// finalized reservation is never cancelled so a durable commit cannot be
-    /// dropped and re-appended; finalization owns its release instead.
+    /** Cancels the active reservation if it matches. Idempotent and safe to call
+    for a different/older id; the buffered candidate is never removed. A
+    finalized reservation is never cancelled so a durable commit cannot be
+    dropped and re-appended; finalization owns its release instead. */
     fn cancel_reservation_locked(inner: &mut DiveInner, reservation_id: u64) -> bool {
         let Some(reservation) = inner.reservation.as_ref() else {
             return false;
@@ -2239,9 +2239,9 @@ impl DiveController {
         );
     }
 
-    /// Records an ordinary precommit failure. The reservation slot is already
-    /// cleared and the buffer candidate is untouched, so no pool or queue
-    /// rollback is needed. `candidate_preserved` reports buffer retention.
+    /** Records an ordinary precommit failure. The reservation slot is already
+    cleared and the buffer candidate is untouched, so no pool or queue
+    rollback is needed. `candidate_preserved` reports buffer retention. */
     fn trace_reservation_failed(
         reservation: &DiveReservation,
         inner_generation: u64,
@@ -2274,9 +2274,9 @@ impl DiveController {
         );
     }
 
-    /// Converts the reserved identity to a playback `Track` with the same
-    /// conversion the buffer consumption path uses, then verifies it maps back to
-    /// the reserved canonical identity. Returns `None` on an identity mismatch.
+    /** Converts the reserved identity to a playback `Track` with the same
+    conversion the buffer consumption path uses, then verifies it maps back to
+    the reserved canonical identity. Returns `None` on an identity mismatch. */
     fn reservation_track(reservation: &DiveReservation) -> Option<crate::sources::Track> {
         let identity = &reservation.track;
         let external = identity.external_refs.first();
@@ -2681,9 +2681,9 @@ impl DiveController {
         );
     }
 
-    /// Resolve outstanding work before validating the cursor of a new append.
-    /// A leftover precommit reservation belongs to an older request; cancel it
-    /// rather than using its cursor or select intent for the new request.
+    /** Resolve outstanding work before validating the cursor of a new append.
+    A leftover precommit reservation belongs to an older request; cancel it
+    rather than using its cursor or select intent for the new request. */
     pub(crate) fn outstanding_append(&self) -> Result<Option<DiveReservation>, ReservationError> {
         let _transaction = self
             .transaction_guard
@@ -3003,8 +3003,8 @@ impl DiveController {
             .latency_ms
             .saturating_add(enrichment_started.elapsed().as_millis() as u64);
 
-        // Fetch artist popularity asynchronously (non-blocking, cached 24h).
-        // Skip when Balanced — popularity adjustment is a no-op, so no need to load stats.
+        /* Fetch artist popularity asynchronously (non-blocking, cached 24h).
+        Skip when Balanced — popularity adjustment is a no-op, so no need to load stats. */
         if cfg.popularity_preset != PopularityPreset::Balanced {
             self.fetch_popularity_for_pool(&mut out.pool, &provider, &cancel, now)
                 .await;
@@ -3067,8 +3067,8 @@ impl DiveController {
             g.lifecycle.record_stale_discarded();
             return;
         }
-        // Pool and buffer publication replaces the inputs a reservation was made
-        // against, including reservations created while this refill was running.
+        /* Pool and buffer publication replaces the inputs a reservation was made
+        against, including reservations created while this refill was running. */
         Self::invalidate_reservation_locked(&mut g, "generation_changed");
 
         if let Ok(mut trace) = self.trace.lock() {
@@ -3221,9 +3221,9 @@ impl DiveController {
                 None,
             ) {
                 apply_resolved_metadata(&mut item.track, &resolved);
-                // Only a cached result that is already specific enough should
-                // suppress the network lookup. A cached broad/weak result still
-                // leaves the candidate eligible for refinement.
+                /* Only a cached result that is already specific enough should
+                suppress the network lookup. A cached broad/weak result still
+                leaves the candidate eligible for refinement. */
                 if !needs_enrichment(&item.track) {
                     cached_keys.insert(key);
                 }
@@ -3308,8 +3308,8 @@ impl DiveController {
         request_count
     }
 
-    /// Validates future occurrences before spending slots on the base-eligible pool.
-    /// Unresolved language does not exclude candidates at this stage.
+    /** Validates future occurrences before spending slots on the base-eligible pool.
+    Unresolved language does not exclude candidates at this stage. */
     fn collect_candidate_language_requests(
         &self,
         g: &DiveInner,
@@ -3379,9 +3379,9 @@ impl DiveController {
             }
         }
         let after_current = g.queue.current_index.map(|index| index + 1).unwrap_or(0);
-        // Keep already-buffered future Dive occurrences ahead of pool entries;
-        // their occurrence identity is authoritative even when pool metadata
-        // would otherwise fail eligibility checks.
+        /* Keep already-buffered future Dive occurrences ahead of pool entries;
+        their occurrence identity is authoritative even when pool metadata
+        would otherwise fail eligibility checks. */
         for entry in g.queue.items.iter().skip(after_current) {
             if entry.origin == QueueItemOrigin::Dive && !entry.pinned {
                 consider(&entry.track);
@@ -3494,9 +3494,9 @@ impl DiveController {
                 LanguageRequest::new(track.artist.clone(), track.title.clone(), track.duration_ms)
             });
 
-        // The Session Anchor is resolved first. Candidates are only scheduled
-        // once the anchor has a definitive cached outcome (known or
-        // instrumental). Unknown and error states block publication.
+        /* The Session Anchor is resolved first. Candidates are only scheduled
+        once the anchor has a definitive cached outcome (known or
+        instrumental). Unknown and error states block publication. */
         if let Some(request) = anchor_request {
             let anchor_resolved = matches!(
                 g.anchor_language_state,
@@ -3549,10 +3549,10 @@ impl DiveController {
             }
         }
 
-        // Strict instrumental anchor is neutral: every candidate is eligible,
-        // so candidate lookups are unnecessary and are skipped. Non-strict
-        // presets (Flexible/Balanced) are handled by `apply_language_adjustment`
-        // and still enrich candidates for scoring.
+        /* Strict instrumental anchor is neutral: every candidate is eligible,
+        so candidate lookups are unnecessary and are skipped. Non-strict
+        presets (Flexible/Balanced) are handled by `apply_language_adjustment`
+        and still enrich candidates for scoring. */
         if g.anchor_language_state == AnchorLanguageState::Instrumental
             && g.config.language_affinity_preset == LanguageAffinityPreset::SourceLanguage
         {
@@ -3902,9 +3902,9 @@ impl DiveController {
                     && controller.get_config().language_affinity_preset
                         == LanguageAffinityPreset::SourceLanguage
                 {
-                    // This runs in the background lookup task, never on
-                    // the playback path. A depleted strict-language
-                    // buffer may need a wider candidate search.
+                    /* This runs in the background lookup task, never on
+                    the playback path. A depleted strict-language
+                    buffer may need a wider candidate search. */
                     controller
                         .refill_if_needed(None, None, crate::db::now_epoch())
                         .await;
@@ -3916,8 +3916,8 @@ impl DiveController {
         }
     }
 
-    /// Replaces only unpinned future Dive entries after the Session Anchor
-    /// language becomes known. The current track and manual queue are untouched.
+    /** Replaces only unpinned future Dive entries after the Session Anchor
+    language becomes known. The current track and manual queue are untouched. */
     fn rebuild_future_after_anchor_language(&self, revision: u64, epoch: Option<u64>) {
         use crate::recommendations::dive::LanguageAffinityPreset;
         let _transaction = self.transaction_guard.lock().expect("transaction guard");
@@ -3952,10 +3952,10 @@ impl DiveController {
         );
     }
 
-    /// Re-checks already buffered future Dive entries after a candidate
-    /// language becomes known. Under strict affinity, confirmed mismatches are
-    /// removed and the buffer is refilled. The current track, played history
-    /// and manual queue are never touched.
+    /** Re-checks already buffered future Dive entries after a candidate
+    language becomes known. Under strict affinity, confirmed mismatches are
+    removed and the buffer is refilled. The current track, played history
+    and manual queue are never touched. */
     fn revalidate_future_after_candidate_language(&self, revision: u64, epoch: Option<u64>) {
         use crate::recommendations::dive::LanguageAffinityPreset;
         let _transaction = self.transaction_guard.lock().expect("transaction guard");
@@ -3993,8 +3993,8 @@ impl DiveController {
             .known_language()
             .unwrap_or("unknown")
             .to_string();
-        // Collect candidate hints into a local map to avoid borrowing g during
-        // the mutable queue operations below.
+        /* Collect candidate hints into a local map to avoid borrowing g during
+        the mutable queue operations below. */
         let candidate_hints: HashMap<String, Option<LanguageHint>> = g
             .queue
             .items
@@ -4042,9 +4042,9 @@ impl DiveController {
         );
     }
 
-    /// Strict-affinity ordering tier: confirmed same-language candidates come
-    /// before unknown/instrumental ones. Confirmed mismatches are already
-    /// filtered out by `apply_language_adjustment`.
+    /** Strict-affinity ordering tier: confirmed same-language candidates come
+    before unknown/instrumental ones. Confirmed mismatches are already
+    filtered out by `apply_language_adjustment`. */
     fn strict_language_tier(
         item: &crate::recommendations::ranking::RankedPoolItem,
         g: &DiveInner,
@@ -4096,10 +4096,10 @@ impl DiveController {
         let anchor_hint = anchor.as_deref().and_then(get_hint);
         let anchor_language = anchor_hint.and_then(|h| h.known_language());
 
-        // SourceLanguage: apply the centralized eligibility predicate.
-        // Unknown / Pending / Error anchor blocks all candidates.
-        // Instrumental anchor is neutral (all eligible).
-        // Known anchor admits only matching-language or instrumental candidates.
+        /* SourceLanguage: apply the centralized eligibility predicate.
+        Unknown / Pending / Error anchor blocks all candidates.
+        Instrumental anchor is neutral (all eligible).
+        Known anchor admits only matching-language or instrumental candidates. */
         let mut rejected_unknown = 0usize;
         let mut rejected_mismatch = 0usize;
         if g.config.language_affinity_preset == LanguageAffinityPreset::SourceLanguage {
@@ -4164,9 +4164,9 @@ impl DiveController {
             rejected_unknown, rejected_mismatch);
     }
 
-    /// Fetches `lastMonthListeners` for unique artists in the candidate pool
-    /// and stores the result in `g.popularity_cache` (24h TTL).
-    /// Non-blocking: failures are silently ignored, unknown popularity is neutral.
+    /** Fetches `lastMonthListeners` for unique artists in the candidate pool
+    and stores the result in `g.popularity_cache` (24h TTL).
+    Non-blocking: failures are silently ignored, unknown popularity is neutral. */
     async fn fetch_popularity_for_pool(
         &self,
         pool: &mut CandidatePool,
@@ -4301,9 +4301,9 @@ impl DiveController {
         }
     }
 
-    // ---------------------------------------------------------------------------
+    
     // Diagnostic: popularity distribution at each pipeline stage
-    // ---------------------------------------------------------------------------
+    
 
     fn popularity_distribution_of_items(
         items: &[crate::recommendations::candidates::pool::PooledCandidate],
@@ -4637,12 +4637,12 @@ impl DiveController {
             g.eligibility = EligibilityDiagnostics::default();
             return;
         }
-        // In SourceLanguage mode, do not publish unverified automatic
-        // recommendations while the anchor language is not definitively
-        // resolved (Pending, Unknown, or Error). The buffer is populated
-        // once the anchor resolves to Known or Instrumental
-        // (rebuild_future_after_anchor_language / revalidate_future_after_candidate_language).
-        // Current playback and manual queue are never touched.
+        /* In SourceLanguage mode, do not publish unverified automatic
+        recommendations while the anchor language is not definitively
+        resolved (Pending, Unknown, or Error). The buffer is populated
+        once the anchor resolves to Known or Instrumental
+        (rebuild_future_after_anchor_language / revalidate_future_after_candidate_language).
+        Current playback and manual queue are never touched. */
         if g.config.language_affinity_preset == LanguageAffinityPreset::SourceLanguage {
             Self::sync_anchor_language_from_cache(g, now);
             let anchor_blocked = matches!(
@@ -4694,9 +4694,9 @@ impl DiveController {
             }
         }
 
-        // Rank against the current anchor genres. This is the existing
-        // `GenreScorer`, fed with the freshly enriched seed context; no second
-        // genre ranker is introduced here.
+        /* Rank against the current anchor genres. This is the existing
+        `GenreScorer`, fed with the freshly enriched seed context; no second
+        genre ranker is introduced here. */
         let mut ranking_ctx = ranking_context_for_seed(&g.seed);
         let pool_size = g.pool.items.len();
         let mut rankable_pool = g.pool.clone();
@@ -4781,9 +4781,9 @@ impl DiveController {
         } else {
             None
         };
-        // Under strict affinity, confirmed same-language candidates are placed
-        // ahead of unknown/instrumental ones; scores order candidates within a
-        // tier. Weights themselves are unchanged.
+        /* Under strict affinity, confirmed same-language candidates are placed
+        ahead of unknown/instrumental ones; scores order candidates within a
+        tier. Weights themselves are unchanged. */
         ranked.sort_by(|a, b| {
             let language_order = if strict_language {
                 Self::strict_language_tier(a, g, now, anchor_language.as_deref()).cmp(
@@ -4856,8 +4856,8 @@ impl DiveController {
                 }
             }
         }
-        // Discovery may reject candidates by context, so fatigue must not truncate
-        // the pool before those alternatives reach the gate.
+        /* Discovery may reject candidates by context, so fatigue must not truncate
+        the pool before those alternatives reach the gate. */
         let fatigue_candidate_limit = ranked.len();
         let mut fat_res = g.fatigue.apply_strict(
             ranked,
@@ -4951,9 +4951,9 @@ impl DiveController {
         }
         let genre_preset = g.config.genre_affinity_preset;
         let discovery_preset = g.config.discovery_preset;
-        // A reservation refill chooses an item to append to the authoritative
-        // queue *before* all still-uncommitted buffer entries. Those alternatives
-        // must not be treated as predecessors of the candidate being reserved.
+        /* A reservation refill chooses an item to append to the authoritative
+        queue *before* all still-uncommitted buffer entries. Those alternatives
+        must not be treated as predecessors of the candidate being reserved. */
         let projected = projected_playback(g, playback, excluded_keys.is_none());
         let dres = g.discovery.select_with_projected_artists(
             fat_res,
@@ -5189,9 +5189,9 @@ impl DiveController {
         let mut result = EnrichmentApplyResult::default();
         let canonical_key = canonical_track_key(artist, title);
         let requested_track_id = ctx.track_id.as_deref();
-        // Prefer the provider id so remixes/versions (whose canonical key has a
-        // `::version` suffix) are still matched. Fall back to the canonical key
-        // when the caller did not supply an id.
+        /* Prefer the provider id so remixes/versions (whose canonical key has a
+        `::version` suffix) are still matched. Fall back to the canonical key
+        when the caller did not supply an id. */
         let matches_requested_track =
             |track: &crate::recommendations::models::TrackIdentity| match requested_track_id {
                 Some(id) => track
@@ -5214,8 +5214,8 @@ impl DiveController {
             .is_some_and(|revision| revision == g.anchor_revision);
         let playback_fresh = match (&ctx.playback_id, &g.last_playback_id) {
             (Some(requested), Some(current)) => requested == current,
-            // If playback start was never recorded we fall back to the anchor
-            // revision check rather than rejecting a legitimate result.
+            /* If playback start was never recorded we fall back to the anchor
+            revision check rather than rejecting a legitimate result. */
             _ => true,
         };
         if !revision_fresh || !playback_fresh {
@@ -5321,8 +5321,8 @@ impl DiveController {
             result.queue_updated += 1;
         }
 
-        // Language/genre metadata of a reserved candidate may have changed even
-        // when the anchor seed itself is untouched.
+        /* Language/genre metadata of a reserved candidate may have changed even
+        when the anchor seed itself is untouched. */
         if !result.seed_updated && metadata_changed {
             Self::invalidate_reservation_locked(&mut g, "metadata_changed");
         }
@@ -5805,8 +5805,8 @@ impl DiveController {
                     g.playback_occurrences.push_back(occurrence);
                 }
             }
-            // Fatigue, profile and dislike inputs changed; a reservation created
-            // before this event can no longer be trusted.
+            /* Fatigue, profile and dislike inputs changed; a reservation created
+            before this event can no longer be trusted. */
             Self::invalidate_reservation_locked(&mut g, "playback_feedback_changed");
             if !manual_selection && !matches!(g.state, DiveState::Disabled) {
                 let snap = intel_guard.snapshot();
@@ -6125,8 +6125,8 @@ mod tests {
         TrackIdentity::from_source_track(&track(id, artist, title, genres), "test")
     }
 
-    // Language fixtures exercise independently eligible tracks; retaining the
-    // shared display name keeps their lookup assertions unchanged.
+    /* Language fixtures exercise independently eligible tracks; retaining the
+    shared display name keeps their lookup assertions unchanged. */
     fn distinct_yandex_artist(id: &str, title: &str, genres: &[&str]) -> TrackIdentity {
         let mut source = track(id, "Artist", title, genres);
         source.artist_id = Some(format!("artist-{id}"));
@@ -6774,8 +6774,8 @@ mod tests {
     #[test]
     fn reservation_selects_next_nonexcluded_candidate() {
         let dive = controller_with_reservable_buffer();
-        // Same provider identity as the first buffer entry but a different
-        // canonical identity: only the provider exclusion key can match.
+        /* Same provider identity as the first buffer entry but a different
+        canonical identity: only the provider exclusion key can match. */
         let snapshot = reservation_snapshot_with_tracks(
             12,
             vec![track(
@@ -6973,8 +6973,8 @@ mod tests {
             .unwrap()
             .unwrap();
 
-        // The controller starts with the default (empty) seed; re-applying the
-        // identical context must not bump the anchor or cancel anything.
+        /* The controller starts with the default (empty) seed; re-applying the
+        identical context must not bump the anchor or cancel anything. */
         dive.set_seed_context(DiveSeedContext::default());
 
         let g = dive.inner.lock().unwrap();
@@ -7076,8 +7076,8 @@ mod tests {
             .iter()
             .any(|entry| entry.origin == QueueItemOrigin::Manual));
 
-        // A second reservation proves that a buffer rebuild invalidates too and
-        // that the old snapshot is not restored.
+        /* A second reservation proves that a buffer rebuild invalidates too and
+        that the old snapshot is not restored. */
         let second = dive
             .prepare_reservation(&reservation_snapshot(32))
             .unwrap()
@@ -7106,8 +7106,8 @@ mod tests {
 
         assert_reservation_gone(&dive, reservation.reservation_id);
 
-        // The dedicated preset setter must invalidate as well. The buffer was
-        // not cleared, so the same candidates can be reserved again.
+        /* The dedicated preset setter must invalidate as well. The buffer was
+        not cleared, so the same candidates can be reserved again. */
         let second = dive
             .prepare_reservation(&reservation_snapshot(34))
             .unwrap()
@@ -7558,8 +7558,8 @@ mod tests {
     async fn stale_append_retries_are_bounded_and_do_not_refill() {
         use crate::queue::PlaybackQueueError;
         let (dive, queue, _) = commit_controller();
-        // The buffer occurrence is structurally valid but no longer round-trips
-        // to its canonical identity, so each reserved commit is rejected.
+        /* The buffer occurrence is structurally valid but no longer round-trips
+        to its canonical identity, so each reserved commit is rejected. */
         dive.inner.lock().unwrap().queue.items[0]
             .track
             .canonical_key = "stale-identity".into();
@@ -7639,8 +7639,8 @@ mod tests {
     #[test]
     fn reservation_commit_consumes_exact_buffer_entry() {
         let (dive, queue, _db) = commit_controller();
-        // An earlier manual item makes it the current track; the three Dive
-        // candidates follow it.
+        /* An earlier manual item makes it the current track; the three Dive
+        candidates follow it. */
         dive.push_user_tracks(
             vec![identity("test:manual-current", "Manual", "Current", &[])],
             QueueItemOrigin::Manual,
@@ -7783,9 +7783,9 @@ mod tests {
         let reservation = dive.prepare_reservation(&queue.state()).unwrap().unwrap();
         assert_eq!(reservation.expected_current_id.as_deref(), Some("current"));
 
-        // A concurrent write moves the current entry without changing the
-        // revision the reservation was made against, so only the current-id guard
-        // can reject it.
+        /* A concurrent write moves the current entry without changing the
+        revision the reservation was made against, so only the current-id guard
+        can reject it. */
         queue.set_current_for_test(Some("moved"));
 
         let result = dive.commit_reservation(&queue, reservation.reservation_id, false);
@@ -8836,8 +8836,8 @@ mod tests {
         {
             let mut g = dive.inner.lock().unwrap();
             dive.schedule_language_enrichment_locked(&mut g, &provider, now);
-            // Anchor-first: candidates are not scheduled until the anchor
-            // lookup reaches a definitive outcome.
+            /* Anchor-first: candidates are not scheduled until the anchor
+            lookup reaches a definitive outcome. */
             assert!(g.language_inflight.contains("ym:100"));
             assert!(!g.language_inflight.contains("ym:201"));
         }
@@ -10251,8 +10251,8 @@ mod tests {
         }
     }
 
-    /// Test B: the buffer is formed before enrichment; a late seed genre
-    /// updates the anchor and replaces only unpinned future Dive items.
+    /** Test B: the buffer is formed before enrichment; a late seed genre
+    updates the anchor and replaces only unpinned future Dive items. */
     #[test]
     fn enrichment_updates_seed_and_replaces_future_buffer() {
         let dive = controller();
@@ -10322,8 +10322,8 @@ mod tests {
         assert!(queue.future_dive_count() > 0);
     }
 
-    /// Test: metadata that arrives after the initial buffer was ranked must
-    /// update the candidate and cause the future buffer to be re-ranked.
+    /** Test: metadata that arrives after the initial buffer was ranked must
+    update the candidate and cause the future buffer to be re-ranked. */
     #[test]
     fn late_candidate_genre_updates_future_buffer() {
         let dive = controller();
@@ -10350,8 +10350,8 @@ mod tests {
             g.pool
                 .items
                 .push(candidate("test:late", "Late Track", &["house"]));
-            // The candidate exists before its genre is resolved, so the future
-            // buffer cannot choose it yet.
+            /* The candidate exists before its genre is resolved, so the future
+            buffer cannot choose it yet. */
             assert_eq!(g.queue.future_dive_count(), 0);
         }
 
@@ -10378,8 +10378,8 @@ mod tests {
         }));
     }
 
-    /// A failed ListenBrainz lookup yields an empty `ResolvedGenre`. Applying
-    /// it must be a no-op and must not interrupt playback.
+    /** A failed ListenBrainz lookup yields an empty `ResolvedGenre`. Applying
+    it must be a no-op and must not interrupt playback. */
     #[test]
     fn listenbrainz_enrichment_failure_does_not_stop_playback() {
         let dive = controller();
@@ -10436,8 +10436,8 @@ mod tests {
         assert!(!result.seed_updated);
     }
 
-    /// Test C: switching from Breakcore to Ambient before the lookup finishes
-    /// must not let the late Breakcore/Jungle result rewrite the new anchor.
+    /** Test C: switching from Breakcore to Ambient before the lookup finishes
+    must not let the late Breakcore/Jungle result rewrite the new anchor. */
     #[test]
     fn stale_enrichment_does_not_rewrite_new_anchor() {
         let dive = controller();
@@ -10619,9 +10619,9 @@ mod tests {
         assert!(dive.seed_context().genres.is_empty());
     }
 
-    /// Test G: an automatic recommendation preserves the Breakcore anchor;
-    /// explicitly switching to Ambient cancels the old generation and replaces
-    /// its buffered tracks with candidates from the new direction.
+    /** Test G: an automatic recommendation preserves the Breakcore anchor;
+    explicitly switching to Ambient cancels the old generation and replaces
+    its buffered tracks with candidates from the new direction. */
     #[test]
     fn manual_genre_switch_updates_anchor_and_replaces_stale_buffer() {
         let dive = controller();
@@ -10708,10 +10708,10 @@ mod tests {
         }
     }
 
-    /// Regression test: clearing the queue and starting a new track via search
-    /// must remove ALL Dive items from the buffer (including the current track
-    /// when it is a Dive item from the previous anchor), so that pressing Next
-    /// cannot resurrect a candidate from the old anchor revision.
+    /** Regression test: clearing the queue and starting a new track via search
+    must remove ALL Dive items from the buffer (including the current track
+    when it is a Dive item from the previous anchor), so that pressing Next
+    cannot resurrect a candidate from the old anchor revision. */
     #[test]
     fn context_switch_removes_all_dive_items_including_current() {
         let dive = controller();
@@ -10724,8 +10724,8 @@ mod tests {
         dive.set_seed_context(DiveSeedContext::from_track(Some(&anchor)));
         let first_revision = dive.anchor_revision();
 
-        // Simulate the old context: the current track is a Dive item from the
-        // previous anchor, with another Dive item queued after it.
+        /* Simulate the old context: the current track is a Dive item from the
+        previous anchor, with another Dive item queued after it. */
         {
             let mut g = dive.inner.lock().unwrap();
             g.state = DiveState::Active;
@@ -11014,7 +11014,7 @@ mod tests {
                 .insert("bzd:artist:mock:popular-artist".into(), (5_000_000, now));
         }
 
-        // --- Popular preset: more popular candidate should rank higher ---
+        // Popular preset: more popular candidate should rank higher
         {
             let mut g = ctrl.inner.lock().unwrap();
             g.config.popularity_preset = PopularityPreset::Popular;
@@ -11031,7 +11031,7 @@ mod tests {
             );
         }
 
-        // --- Niche preset: less popular candidate should rank higher ---
+        // Niche preset: less popular candidate should rank higher
         {
             let mut g = ctrl.inner.lock().unwrap();
             g.config.popularity_preset = PopularityPreset::Niche;
@@ -11048,7 +11048,7 @@ mod tests {
             );
         }
 
-        // --- Balanced preset: order should be preserved ---
+        // Balanced preset: order should be preserved
         {
             let mut g = ctrl.inner.lock().unwrap();
             g.config.popularity_preset = PopularityPreset::Balanced;
@@ -11068,7 +11068,7 @@ mod tests {
             );
         }
 
-        // --- Unknown popularity is neutral ---
+        // Unknown popularity is neutral
         {
             let mut g = ctrl.inner.lock().unwrap();
             g.config.popularity_preset = PopularityPreset::Popular;
@@ -11084,12 +11084,12 @@ mod tests {
         }
     }
 
-    // --- SourceLanguage gate regression tests ---
+    // SourceLanguage gate regression tests
 
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// Mock language lookup that can be controlled per test.
+    /** Mock language lookup that can be controlled per test. */
     struct ControlledLookup {
         results: Arc<Mutex<HashMap<String, LanguageHint>>>,
         errors: Arc<Mutex<HashSet<String>>>,

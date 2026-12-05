@@ -818,9 +818,9 @@ pub fn track_explicit_state(state: State<'_, AppState>, artist: String, title: S
         .to_string()
 }
 
-/// Asynchronously resolve genre metadata for a single track (current or
-/// upcoming). Playback never waits on this; the frontend applies the returned
-/// genres when they arrive. Results are cached in SQLite.
+/** Asynchronously resolve genre metadata for a single track (current or
+upcoming). Playback never waits on this; the frontend applies the returned
+genres when they arrive. Results are cached in SQLite. */
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn enrich_track_genre(
@@ -857,16 +857,16 @@ pub async fn enrich_track_genre(
     })
 }
 
-/// Anchor revision captured by the frontend before an asynchronous genre
-/// lookup. Passing it back lets the backend reject results for an old context.
+/** Anchor revision captured by the frontend before an asynchronous genre
+lookup. Passing it back lets the backend reject results for an old context. */
 #[tauri::command]
 pub fn dive_anchor_revision(state: State<'_, AppState>) -> u64 {
     state.recommendations.dive().anchor_revision()
 }
 
-/// Whether a Session Anchor currently exists. The frontend uses this to decide
-/// whether clearing the queue must preserve the musical context or fall back
-/// to the current track / personal profile.
+/** Whether a Session Anchor currently exists. The frontend uses this to decide
+whether clearing the queue must preserve the musical context or fall back
+to the current track / personal profile. */
 #[tauri::command]
 pub fn dive_session_anchor_exists(state: State<'_, AppState>) -> bool {
     state.recommendations.dive().session_anchor().is_some()
@@ -1142,11 +1142,11 @@ pub struct DiveAppendReceipt {
     pub playback_entry_id: String,
 }
 
-/// Records the buffered-track exposure for a committed reservation and returns
-/// the committed snapshot. The exposure is keyed by the exact committed
-/// occurrence id, not by the queue tail, so replay (AlreadyCommitted /
-/// reconciliation) does not double-count. The exposure write takes a separate
-/// transaction guard after the append has finalized.
+/** Records the buffered-track exposure for a committed reservation and returns
+the committed snapshot. The exposure is keyed by the exact committed
+occurrence id, not by the queue tail, so replay (AlreadyCommitted /
+reconciliation) does not double-count. The exposure write takes a separate
+transaction guard after the append has finalized. */
 fn record_commit_exposure(
     dive: &crate::recommendations::dive::DiveController,
     state: crate::queue::PlaybackState,
@@ -1535,7 +1535,7 @@ mod tests {
         assert!(!is_allowed_image_host("evil-sndcdn.com"));
     }
 
-    // --- C2.1 regression: map_reservation_error ---
+    // C2.1 regression: map_reservation_error
 
     #[test]
     fn map_reservation_error_disabled_returns_none() {
@@ -1570,7 +1570,7 @@ mod tests {
         );
     }
 
-    // --- C2.1 regression: record_commit_exposure keys on playback_entry_id ---
+    // C2.1 regression: record_commit_exposure keys on playback_entry_id
 
     fn test_dive_controller() -> crate::recommendations::dive::DiveController {
         use crate::recommendations::dive::LanguageAffinityPreset;
@@ -1657,7 +1657,7 @@ mod tests {
         assert!(!g.shown_keys.contains("nonexistent-id"));
     }
 
-    // --- C2.1 regression: append_dive_with_refill happy path ---
+    // C2.1 regression: append_dive_with_refill happy path
 
     fn push_buffered_candidate(dive: &crate::recommendations::dive::DiveController) {
         use crate::recommendations::dive::buffer::QueueEntry;
@@ -1759,7 +1759,7 @@ mod tests {
         );
     }
 
-    // --- C2.1 regression: map_reservation_error explicit classification ---
+    // C2.1 regression: map_reservation_error explicit classification
 
     #[test]
     fn map_reservation_error_lock_poisoned_returns_error() {

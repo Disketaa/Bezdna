@@ -48,7 +48,7 @@ impl Rect {
     }
 }
 
-/// Returns whether the opaque `occluders` fully cover `target`.
+/** Returns whether the opaque `occluders` fully cover `target`. */
 pub fn is_fully_covered(target: Rect, occluders: &[Rect]) -> bool {
     if target.is_empty() {
         return false;

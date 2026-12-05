@@ -16,10 +16,10 @@ use crate::http_pool::HttpPool;
 
 const CHUNK: u64 = 512 * 1024;
 const MAX_RETRIES: usize = 3;
-/// Default number of 512 KiB blocks kept ready ahead of playback.
+/** Default number of 512 KiB blocks kept ready ahead of playback. */
 pub const DEFAULT_PREFETCH_BLOCKS: usize = 2;
 
-/// Produces a fresh stream URL when the current one expires (401/403).
+/** Produces a fresh stream URL when the current one expires (401/403). */
 pub type UrlRefresher = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 
 pub struct HttpRangeReader {
@@ -40,8 +40,8 @@ impl HttpRangeReader {
         Self::new_with_margin(url, pool, 0)
     }
 
-    /// `seek_margin` extra bytes are requested before a forward seek target so the
-    /// demuxer can resynchronise on a frame boundary instead of starting mid-frame.
+    /** `seek_margin` extra bytes are requested before a forward seek target so the
+    demuxer can resynchronise on a frame boundary instead of starting mid-frame. */
     pub fn new_with_margin(
         url: String,
         pool: HttpPool,
@@ -50,8 +50,8 @@ impl HttpRangeReader {
         Self::new_with_options(url, pool, seek_margin, None, 0)
     }
 
-    /// `prefetch_blocks` blocks are read ahead of the current position, and
-    /// `refresher` is consulted when the server answers 401/403.
+    /** `prefetch_blocks` blocks are read ahead of the current position, and
+    `refresher` is consulted when the server answers 401/403. */
     pub fn new_with_options(
         url: String,
         pool: HttpPool,
@@ -206,8 +206,8 @@ impl Seek for HttpRangeReader {
             }
             SeekFrom::Current(offset) => add_signed(self.pos, offset)?,
         };
-        // Only pull the start of a forward seek back by the margin; sequential and
-        // relative seeks must keep their exact position.
+        /* Only pull the start of a forward seek back by the margin; sequential and
+        relative seeks must keep their exact position. */
         let target = match position {
             SeekFrom::Start(offset) if offset > 0 => offset.saturating_sub(self.seek_margin),
             _ => requested,
@@ -347,8 +347,8 @@ mod tests {
         assert_eq!(bytes, [2, 3]);
     }
 
-    /// Minimal HTTP/1.1 range server. `/expired` answers 401 on the first request
-    /// and 206 afterwards; `/ok` aborts the first body mid-way to exercise retry.
+    /** Minimal HTTP/1.1 range server. `/expired` answers 401 on the first request
+    and 206 afterwards; `/ok` aborts the first body mid-way to exercise retry. */
     fn spawn_server(abort_first: bool) -> (String, Arc<AtomicBool>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();

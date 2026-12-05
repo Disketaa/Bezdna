@@ -34,8 +34,8 @@ pub struct UnifiedQueue {
     pub items: Vec<QueueEntry>,
     pub current_index: Option<usize>,
     pub played_history: Vec<QueueEntry>,
-    /// Occurrence IDs for history created by queue navigation. Legacy entries
-    /// have no occurrence ID; queue-entry IDs remain unchanged.
+    /** Occurrence IDs for history created by queue navigation. Legacy entries
+    have no occurrence ID; queue-entry IDs remain unchanged. */
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) played_occurrence_ids: Vec<Option<String>>,
     pub repeat_mode: RepeatMode,
@@ -89,7 +89,7 @@ impl UnifiedQueue {
         }
     }
 
-    /// Index where unpinned future `Dive` items begin (strictly after current & manual items).
+    /** Index where unpinned future `Dive` items begin (strictly after current & manual items). */
     fn future_dive_start_index(&self) -> usize {
         let after_current = self.current_index.map(|i| i + 1).unwrap_or(0);
         let mut idx = after_current.min(self.items.len());
@@ -147,8 +147,8 @@ impl UnifiedQueue {
             .count()
     }
 
-    /// Appends Dive buffer items up to `target_buffer` without touching Manual/Playlist/Album
-    /// items or the currently playing track.
+    /** Appends Dive buffer items up to `target_buffer` without touching Manual/Playlist/Album
+    items or the currently playing track. */
     pub fn fill_dive_buffer(&mut self, decisions: Vec<DiscoveryDecision>, target_buffer: usize) {
         self.fill_dive_buffer_with_limit(decisions, target_buffer.clamp(3, 5));
     }
@@ -185,7 +185,7 @@ impl UnifiedQueue {
         }
     }
 
-    /// Replaces only unpinned future Dive items when profile shifts significantly.
+    /** Replaces only unpinned future Dive items when profile shifts significantly. */
     pub fn replace_future_dive_buffer(
         &mut self,
         decisions: Vec<DiscoveryDecision>,
@@ -195,13 +195,13 @@ impl UnifiedQueue {
         self.fill_dive_buffer(decisions, target_buffer);
     }
 
-    /// Removes ONLY unpinned future Dive items (called on `dive_disable`).
+    /** Removes ONLY unpinned future Dive items (called on `dive_disable`). */
     pub fn remove_future_dive_items(&mut self) {
         self.remove_future_dive_items_where(|_| true);
     }
 
-    /// Removes selected unpinned future Dive items without touching the current
-    /// track, played history, manual entries or pinned items.
+    /** Removes selected unpinned future Dive items without touching the current
+    track, played history, manual entries or pinned items. */
     pub fn remove_future_dive_items_where(
         &mut self,
         mut predicate: impl FnMut(&QueueEntry) -> bool,
@@ -220,7 +220,7 @@ impl UnifiedQueue {
         self.items = kept;
     }
 
-    /// Pin/move a Dive item when the user manually moves or pins it.
+    /** Pin/move a Dive item when the user manually moves or pins it. */
     pub fn pin_entry(&mut self, entry_id: &str) -> bool {
         if let Some(entry) = self.items.iter_mut().find(|e| e.entry_id == entry_id) {
             entry.pinned = true;
@@ -230,7 +230,7 @@ impl UnifiedQueue {
         }
     }
 
-    /// Advances playback respecting `RepeatTrack` and `RepeatQueue`.
+    /** Advances playback respecting `RepeatTrack` and `RepeatQueue`. */
     pub fn advance_next(&mut self) -> Option<&QueueEntry> {
         let curr = self.current_index?;
         if let Some(played) = self.items.get(curr).cloned() {
@@ -254,7 +254,7 @@ impl UnifiedQueue {
         }
     }
 
-    /// Moves to previous track using played history without generating new recommendations.
+    /** Moves to previous track using played history without generating new recommendations. */
     pub fn go_previous(&mut self) -> Option<&QueueEntry> {
         if let Some(curr) = self.current_index {
             if curr > 0 {

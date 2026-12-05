@@ -1,4 +1,4 @@
-//! SQLite migrations and data access (WAL).
+/*! SQLite migrations and data access (WAL). */
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};

@@ -54,8 +54,8 @@ impl FeedbackProcessor {
         }
     }
 
-    /// Classifies playback completion using actual listened milliseconds
-    /// (excluding seek jumps), never recording negative feedback on technical failures.
+    /** Classifies playback completion using actual listened milliseconds
+    (excluding seek jumps), never recording negative feedback on technical failures. */
     pub fn classify_listen(
         actual_listened_ms: u64,
         duration_ms: u64,

@@ -95,9 +95,9 @@ impl ResponseCache {
         })
     }
 
-    /// Stores generated candidates locally so offline/outage fallback has
-    /// candidates ready, keyed by `(canonical_key, context)` so a track cached
-    /// in one genre session cannot leak into another genre's fallback pool.
+    /** Stores generated candidates locally so offline/outage fallback has
+    candidates ready, keyed by `(canonical_key, context)` so a track cached
+    in one genre session cannot leak into another genre's fallback pool. */
     pub fn store_candidates(
         &self,
         candidates: &[RecommendationCandidate],
@@ -146,9 +146,9 @@ impl ResponseCache {
     ) -> Result<Vec<RecommendationCandidate>, AppError> {
         let filter_lower = tag_filter.map(|s| s.trim().to_lowercase());
         self.db.with_conn(|conn| {
-            // When a context is given, only load candidates cached for that
-            // exact context (strict genre isolation). Without a context, load
-            // the most recent across all contexts.
+            /* When a context is given, only load candidates cached for that
+            exact context (strict genre isolation). Without a context, load
+            the most recent across all contexts. */
             let (sql, params): (&str, Vec<String>) = match filter_lower {
                 Some(ref f) => (
                     "SELECT candidate_json FROM cached_candidates WHERE context = ?1 ORDER BY updated_at DESC LIMIT ?2",

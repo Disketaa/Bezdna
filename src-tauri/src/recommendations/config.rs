@@ -1,10 +1,10 @@
-//! Recommendation engine configuration & centralized provider toggles.
+/*! Recommendation engine configuration & centralized provider toggles. */
 
 use serde::{Deserialize, Serialize};
 
 use crate::config::{Config, RadioConfig, SourcesConfig};
 
-/// Preliminary feedback weights (tunable via simulations).
+/** Preliminary feedback weights (tunable via simulations). */
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FeedbackWeightsV2Config {
@@ -20,7 +20,7 @@ pub struct FeedbackWeightsV2Config {
     pub explicit_dislike: f64,
     pub artist_page_visit: f64,
     pub recommendation_select: f64,
-    /// Dampening factor for repeated plays of the same track.
+    /** Dampening factor for repeated plays of the same track. */
     pub repeat_dampening: f64,
 }
 

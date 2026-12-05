@@ -1,4 +1,4 @@
-//! Offline Candidate Engine Benchmark Suite (12 scenarios).
+/*! Offline Candidate Engine Benchmark Suite (12 scenarios). */
 
 use std::collections::HashSet;
 use std::sync::atomic::AtomicBool;

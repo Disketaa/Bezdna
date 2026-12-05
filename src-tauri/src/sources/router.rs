@@ -1,4 +1,4 @@
-//! Route persistent source-prefixed IDs and prefer Yandex Music for searches.
+/*! Route persistent source-prefixed IDs and prefer Yandex Music for searches. */
 
 use std::sync::Arc;
 

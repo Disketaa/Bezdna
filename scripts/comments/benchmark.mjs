@@ -1,6 +1,6 @@
-// Performance benchmark for the comment toolchain (read-only, no caching).
-// Reports median, P95 and maximum for each phase and complete CLI command,
-// plus peak RSS observed during in-process phases.
+/* Performance benchmark for the comment toolchain (read-only, no caching).
+Reports median, P95 and maximum for each phase and complete CLI command,
+plus peak RSS observed during in-process phases. */
 
 import { spawnSync } from "node:child_process";
 import { performance } from "node:perf_hooks";

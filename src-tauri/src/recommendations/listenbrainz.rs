@@ -1001,8 +1001,8 @@ impl RecommendationProvider for ListenBrainzClient {
         duration_ms: Option<u64>,
         cancel: &Arc<AtomicBool>,
     ) -> Result<Option<ProviderGenreMeta>, AppError> {
-        // Resolve through ListenBrainz when available, but verify the recording
-        // against MusicBrainz before accepting tags for a duration-qualified track.
+        /* Resolve through ListenBrainz when available, but verify the recording
+        against MusicBrainz before accepting tags for a duration-qualified track. */
         let mut known_mbid: Option<String> = None;
         let mut lb_tags = Vec::new();
         let mut lb_source = "listenbrainz";
@@ -1135,8 +1135,8 @@ impl RecommendationProvider for ListenBrainzClient {
             }
         }
 
-        // Only use weakly-attributed ListenBrainz artist tags when neither the
-        // recording nor the MusicBrainz artist supplied anything better.
+        /* Only use weakly-attributed ListenBrainz artist tags when neither the
+        recording nor the MusicBrainz artist supplied anything better. */
         if !has_verified_genre_tags(&tags) && !lb_tags.is_empty() {
             crate::genre::merge_raw_tags(&mut tags, &lb_tags);
             source = lb_source;
@@ -1201,7 +1201,7 @@ fn push_unique(list: &mut Vec<String>, value: &str) {
     }
 }
 
-// --- Typed response models ---
+// Typed response models
 
 #[derive(Debug, Deserialize)]
 struct LbTagRadioRow {

@@ -1,4 +1,4 @@
-//! TTL metadata & strategy response cache with single-flight support.
+/*! TTL metadata & strategy response cache with single-flight support. */
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};

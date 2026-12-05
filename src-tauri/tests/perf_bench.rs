@@ -135,8 +135,8 @@ fn optimized_10_tracks_validation() {
         if tested >= 10 {
             break;
         }
-        // Cold resolve (invalidate meta/stream cache to force true cold resolve on first pass?
-        // Actually search already populated meta_cache like real app; test both cold URL resolve and playback!)
+        /* Cold resolve (invalidate meta/stream cache to force true cold resolve on first pass?
+        Actually search already populated meta_cache like real app; test both cold URL resolve and playback!) */
         let t_all = Instant::now();
         let t_res = Instant::now();
         let info = pool.runtime().block_on(source.resolve(&track.id));

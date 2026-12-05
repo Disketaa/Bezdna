@@ -25,7 +25,7 @@ use serde_json::Value;
 const MAX_TRACKS: usize = 30;
 const MAX_ARTISTS: usize = 20;
 
-/// Load up to `limit` distinct Yandex track IDs from the local SQLite listening history.
+/** Load up to `limit` distinct Yandex track IDs from the local SQLite listening history. */
 fn load_yandex_track_ids(db: &Database, limit: usize) -> Result<Vec<String>, AppError> {
     let rows = db.with_conn(|conn| {
         let mut stmt = conn.prepare(

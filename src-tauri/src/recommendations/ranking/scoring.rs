@@ -1,4 +1,4 @@
-//! ScoreBreakdown, EffectiveWeights, and RankingContext for .
+/*! ScoreBreakdown, EffectiveWeights, and RankingContext for . */
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;

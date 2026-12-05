@@ -406,8 +406,8 @@ export class GradientCanvas extends Component {
       gradient.addColorStop(0.5, rgbToRgba(orbColor, orbAlpha * 0.44));
       gradient.addColorStop(1, rgbToRgba(orbColor, 0));
       ctx.fillStyle = gradient;
-      // Outside the radius the transparent source is a no-op for screen blending.
-      // Round outward to avoid clipping pixels at a fractional gradient boundary.
+      /* Outside the radius the transparent source is a no-op for screen blending.
+      Round outward to avoid clipping pixels at a fractional gradient boundary. */
       const left = Math.max(0, Math.floor(cx - radius));
       const top = Math.max(0, Math.floor(cy - radius));
       const right = Math.min(width, Math.ceil(cx + radius));

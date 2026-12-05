@@ -109,7 +109,7 @@ fn is_drm_method_or_keyformat(method: &str, key_format: Option<&str>) -> bool {
     false
 }
 
-/// A parsed, unencrypted VOD playlist with per-segment durations.
+/** A parsed, unencrypted VOD playlist with per-segment durations. */
 pub struct Playlist {
     pub segments: Vec<SegmentMeta>,
     pub has_init: bool,
@@ -267,7 +267,7 @@ impl Playlist {
         })
     }
 
-    /// Map a playback timestamp in ms to `(segment_index, offset_within_segment_ms)`.
+    /** Map a playback timestamp in ms to `(segment_index, offset_within_segment_ms)`. */
     pub fn locate_time(&self, target_ms: u64) -> (usize, u64) {
         let first_media = usize::from(self.has_init);
         if first_media >= self.segments.len() {
@@ -368,7 +368,7 @@ impl HlsSession {
         Ok(session)
     }
 
-    /// Promote a prefetched session to active playback (expands background buffer to 30-60s).
+    /** Promote a prefetched session to active playback (expands background buffer to 30-60s). */
     pub fn promote_to_active(&self) {
         self.active.store(true, Ordering::Release);
         self.wake.notify_one();
@@ -388,7 +388,7 @@ impl HlsSession {
         self.store.lock().expect("hls store").buffer_target_ms
     }
 
-    /// Wait until startup segments (init + >= 2.5s audio) are buffered in memory.
+    /** Wait until startup segments (init + >= 2.5s audio) are buffered in memory. */
     pub fn wait_for_startup(&self) -> Result<(), AppError> {
         let mut needed = Vec::new();
         if self.playlist.has_init {
@@ -410,7 +410,7 @@ impl HlsSession {
         Ok(())
     }
 
-    /// Reposition prefetch/streaming cursor for a seek, returning `(segment_index, intra_offset_ms)`.
+    /** Reposition prefetch/streaming cursor for a seek, returning `(segment_index, intra_offset_ms)`. */
     pub fn seek_to_ms(&self, target_ms: u64) -> (usize, u64) {
         let (seg_idx, offset_ms) = self.playlist.locate_time(target_ms);
         self.generation.fetch_add(1, Ordering::AcqRel);
@@ -632,7 +632,7 @@ impl Drop for HlsSession {
     }
 }
 
-/// Non-seekable ordered `MediaSource` backed by an [`HlsSession`].
+/** Non-seekable ordered `MediaSource` backed by an [`HlsSession`]. */
 pub struct HlsStreamReader {
     session: Arc<HlsSession>,
     order: Vec<usize>,

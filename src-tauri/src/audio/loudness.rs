@@ -72,7 +72,7 @@ impl AudioSettings {
     }
 }
 
-/// Lock-free atomic mirror of [`AudioSettings`] shared with the audio output thread.
+/** Lock-free atomic mirror of [`AudioSettings`] shared with the audio output thread. */
 pub struct AtomicLoudnessSettings {
     normalization_enabled: AtomicBool,
     target_lufs_bits: AtomicU32,
@@ -200,7 +200,7 @@ pub struct LoudnessSnapshot {
     pub is_complete: bool,
 }
 
-/// Streaming ITU-R BS.1770 / EBU R128 analyzer (decoder/prefetch thread only).
+/** Streaming ITU-R BS.1770 / EBU R128 analyzer (decoder/prefetch thread only). */
 pub struct LoudnessAnalyzer {
     ebur: EbuR128,
     sample_rate: u32,
@@ -259,7 +259,7 @@ impl LoudnessAnalyzer {
         self.active_frames as f64 / self.sample_rate as f64
     }
 
-    /// Feed interleaved `f32` PCM samples.
+    /** Feed interleaved `f32` PCM samples. */
     pub fn push_interleaved(&mut self, samples: &[f32]) {
         let ch = self.channels as usize;
         if ch == 0 || samples.len() < ch {
@@ -370,7 +370,7 @@ impl StaticGainProcessor {
         self.current_gain = db_to_linear(initial_gain_db);
     }
 
-    /// Process interleaved PCM samples in-place. Zero heap allocations, zero latency.
+    /** Process interleaved PCM samples in-place. Zero heap allocations, zero latency. */
     pub fn process_interleaved(&mut self, samples: &mut [f32], target_gain_db: f32) {
         let ch = self.channels;
         if ch == 0 {
@@ -421,8 +421,8 @@ mod tests {
 
     #[test]
     fn static_gain_caps_by_true_peak_headroom_without_compression() {
-        // Full-strength normalization so the assertions below describe the raw
-        // gain policy rather than the default 0.25 strength.
+        /* Full-strength normalization so the assertions below describe the raw
+        gain policy rather than the default 0.25 strength. */
         let settings = AudioSettings {
             normalization_strength: 1.0,
             ..AudioSettings::default()

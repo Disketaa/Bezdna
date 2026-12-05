@@ -1,5 +1,5 @@
-// Shared configuration for the Bezdna comment toolchain.
-// All tools (scanner, linter, formatter, audit) read from here.
+/* Shared configuration for the Bezdna comment toolchain.
+All tools (scanner, linter, formatter, audit) read from here. */
 
 import { join } from "node:path";
 
@@ -58,12 +58,12 @@ export const IGNORED_FILES = new Set([]);
 // Cyrillic character range (C001).
 export const CYRILLIC_RE = /[а-яА-ЯёЁ]/;
 
-// Unresolved work markers. The look-around avoids matching inventory labels
-// such as "TODO/FIXME/XXX" that merely list the markers.
+/* Unresolved work markers. The look-around avoids matching inventory labels
+such as "TODO/FIXME/XXX" that merely list the markers. */
 export const UNRESOLVED_RE = /(?:^|[\s(\[#])(?:TODO|FIXME|XXX)(?=[\s:(!\[])/;
 
-// Encoding corruption: mojibake / double-encoded UTF-8 signals (C002).
-// Confident patterns: replacement char, common double-encoded sequences.
+/* Encoding corruption: mojibake / double-encoded UTF-8 signals (C002).
+Confident patterns: replacement char, common double-encoded sequences. */
 export const ENCODING_CORRUPTION_CONFIDENT = [
   /\ufffd/, // Unicode replacement character
   /Ã©|Ã¨|Ã¨|Ã¦|Ã¸|Ã¹|Ã»|Ã¼|Ã¿|Ã‚|Ãƒ|Ã„|Ã…|Ã†|Ã‡|Ãˆ|Ã‰|ÃŠ|Ã‹|ÃŒ|Ã|ÃŽ|Ã|Ã|Ã‘|Ã’|Ã“|Ã”|Ã•|Ã–|Ã—|Ã˜|Ã™|Ãš|Ã›|Ãœ|Ã|ÃŸ|Ã€|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã/i,
@@ -143,17 +143,17 @@ export const PROTECT_PATTERNS = [
 export const OVERLAP_HIGH = 0.6;
 export const OVERLAP_MEDIUM = 0.4;
 
-// Decorative comment patterns (C008): separators, banners, dividers without
-// informational content. These are safe to remove when unequivocally decorative.
+/* Decorative comment patterns (C008): separators, banners, dividers without
+informational content. These are safe to remove when unequivocally decorative. */
 export const DECORATIVE_RE = [
-  /^-{3,}\s*$/,           // -----
-  /^={3,}\s*$/,           // =====
+  /^-{3,}\s*$/,           
+  /^={3,}\s*$/,           
   /^\*{3,}\s*$/,          // *****
   /^~{3,}\s*$/,           // ~~~~~
-  /^_{3,}\s*$/,           // _____
-  /^#{3,}\s*$/,           // ####
-  /^---\s+Phase\s+\d+/,   // --- Phase 4.2 regression ---
-  /^={3,}\s+.+\s+={3,}\s*$/, // ===== Heading =====
+  /^_{3,}\s*$/,           
+  /^#{3,}\s*$/,           
+  /^---\s+Phase\s+\d+/,   // Phase 4.2 regression
+  /^={3,}\s+.+\s+={3,}\s*$/, // Heading
   /^\*+\s+.+\s*\*+\s*$/,   // ***** Heading *****
 ];
 
@@ -170,10 +170,10 @@ export const COMPACT_STYLE_RE = {
   consecutiveLineComments: /^\s*\/\/[^/]/,
 };
 
-// Build a source-offset index for a file. Handles LF, CRLF and lone CR so that
-// offsets and line/column numbers stay correct for every supported line ending.
-// Returns { lineStarts, lineEnds, lines } where line offsets are UTF-16 code
-// unit offsets into the original source string (the same units the parsers use).
+/* Build a source-offset index for a file. Handles LF, CRLF and lone CR so that
+offsets and line/column numbers stay correct for every supported line ending.
+Returns { lineStarts, lineEnds, lines } where line offsets are UTF-16 code
+unit offsets into the original source string (the same units the parsers use). */
 export function buildLineIndex(source) {
   const lineStarts = [0];
   const lineEnds = [];
@@ -247,9 +247,9 @@ export function looseWords(text) {
   return found;
 }
 
-// Group consecutive compatible comments into logical comment blocks. A block
-// keeps every original comment (and therefore its exact source spans); grouping
-// only adds logical metadata used by budget and split-comment rules.
+/* Group consecutive compatible comments into logical comment blocks. A block
+keeps every original comment (and therefore its exact source spans); grouping
+only adds logical metadata used by budget and split-comment rules. */
 export function groupComments(comments) {
   const sorted = [...comments].sort((a, b) => {
     if (a.file !== b.file) return a.file.localeCompare(b.file);

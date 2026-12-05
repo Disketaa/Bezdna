@@ -28,8 +28,8 @@ const NUMERIC_RE = /\b\d+(\.\d+)?\s*(px|rem|em|ms|sec|secs|seconds|minutes|hours
 const FORMULA_RE = /[\(\)\*\/\+\-]=?\s*\d|\b(log|sin|cos|tan|pow|sqrt|exp|min|max|abs|round|floor|ceil)\b/i;
 const CONTRACT_RE = /\b(must|shall|never|always|invariant|precondition|postcondition|guarantee|contract)\b/i;
 
-// Audit finding shape:
-// { category, severity, file, line, column, message, text, overlap, matching, confidence }
+/* Audit finding shape:
+{ category, severity, file, line, column, message, text, overlap, matching, confidence } */
 
 function makeFinding(category, severity, file, line, column, message, text, overlap, matching, confidence) {
   return {
@@ -162,8 +162,8 @@ function auditComment(comment, followingCode) {
   return findings;
 }
 
-// Build per-file sorted comment lists so each comment is compared only with the
-// code that follows it, never with its own text or unrelated later comments.
+/* Build per-file sorted comment lists so each comment is compared only with the
+code that follows it, never with its own text or unrelated later comments. */
 function followingCodeFor(comment, source, commentsInFile) {
   if (!source) return "";
   const start = comment.end ?? comment.start ?? 0;

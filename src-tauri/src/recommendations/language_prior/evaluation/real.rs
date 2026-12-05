@@ -1,4 +1,4 @@
-//! Offline replay of collected Deezer metadata and production LRCLIB outcomes.
+/*! Offline replay of collected Deezer metadata and production LRCLIB outcomes. */
 use super::*;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -22,8 +22,8 @@ fn real_holdout_replay() {
     let candidates = data["candidates"].as_array().unwrap();
     let mut training = HashSet::new();
     let mut per_artist = HashMap::<u64, usize>::new();
-    // Frozen global holdout: reserve up to two distinct confirmed tracks per
-    // artist, before replay. Training tracks are never evaluated in any anchor.
+    /* Frozen global holdout: reserve up to two distinct confirmed tracks per
+    artist, before replay. Training tracks are never evaluated in any anchor. */
     for row in candidates {
         let id = row["track_id"].as_u64().unwrap();
         let artist = row["primary_artist_id"].as_u64().unwrap();
@@ -115,8 +115,8 @@ fn real_holdout_replay() {
         }
     }
     println!("real holdout signal coverage title={} artist={} catalog={} / {total}; script_vs_lookup={script_labels:?}", coverage[0], coverage[1], coverage[2]);
-    // Mode 4 is a separate weak script-overlap experiment, not a language
-    // classification: only promote a script shared with the anchor name.
+    /* Mode 4 is a separate weak script-overlap experiment, not a language
+    classification: only promote a script shared with the anchor name. */
     for mode in 0..5 {
         for budget in [3usize, 5, 10] {
             let (mut requests, mut hits, mut missing, mut displaced) = (0, 0, 0, 0);

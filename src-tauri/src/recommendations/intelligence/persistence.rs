@@ -1,4 +1,4 @@
-//! Persistence & SQLite history rebuild for Listening Intelligence.
+/*! Persistence & SQLite history rebuild for Listening Intelligence. */
 
 use std::collections::{HashMap, HashSet};
 
@@ -35,7 +35,7 @@ pub struct UserTasteSnapshot {
     pub favorites_seed: Option<YandexFavoritesSeed>,
     #[serde(default)]
     pub liked_tracks: HashMap<String, LikeRecord>,
-    /// None denotes a legacy snapshot whose preexisting history is not replayable.
+    /** None denotes a legacy snapshot whose preexisting history is not replayable. */
     #[serde(default)]
     pub events: Option<Vec<RichListeningEvent>>,
     #[serde(default)]
@@ -47,8 +47,8 @@ pub struct UserTasteSnapshot {
 pub struct ProfilePersistence;
 
 impl ProfilePersistence {
-    /// Enrich individual journal entries only. Aggregates cannot establish which
-    /// events contributed to them, so they must not be replayed or reassigned.
+    /** Enrich individual journal entries only. Aggregates cannot establish which
+    events contributed to them, so they must not be replayed or reassigned. */
     pub fn recover_event_metadata(
         db: &Database,
         events: &mut [RichListeningEvent],
@@ -235,7 +235,7 @@ impl ProfilePersistence {
         }
     }
 
-    /// Only a complete, explicitly counted journal can replace damaged aggregates.
+    /** Only a complete, explicitly counted journal can replace damaged aggregates. */
     pub fn load_recovery_journal(
         db: &Database,
     ) -> Result<Option<RecoveryJournal>, RecommendationError> {
@@ -273,8 +273,8 @@ impl ProfilePersistence {
         Ok(Some((events, favorites)))
     }
 
-    /// Reconstructs `RichListeningEvent` items from SQLite `listening_history`
-    /// and `feedback_events` for offline profile rebuilds.
+    /** Reconstructs `RichListeningEvent` items from SQLite `listening_history`
+    and `feedback_events` for offline profile rebuilds. */
     pub fn load_history_events(
         db: &Database,
         config: &RecommendationEngineConfig,

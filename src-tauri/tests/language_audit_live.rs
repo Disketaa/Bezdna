@@ -205,8 +205,8 @@ async fn fetch_yandex_durations(
     let mut requests = 0;
     let started = Instant::now();
 
-    // Try the public batch endpoint first, then individually fetch only IDs
-    // absent from a successful/partial response.
+    /* Try the public batch endpoint first, then individually fetch only IDs
+    absent from a successful/partial response. */
     let batch_url = format!("https://api.music.yandex.net/tracks/{}", ids.join(","));
     requests += 1;
     let remaining = YANDEX_BUDGET.saturating_sub(started.elapsed());
@@ -291,8 +291,8 @@ async fn exact_alternative_get(artist: &str, title: &str, duration_ms: u64) -> (
             let found_duration = body["duration"]
                 .as_f64()
                 .map(|seconds| (seconds * 1000.0).round() as u64);
-            // Conservative metadata identity check only; no language is inferred
-            // and this deliberately does not claim to invoke the private matcher.
+            /* Conservative metadata identity check only; no language is inferred
+            and this deliberately does not claim to invoke the private matcher. */
             let verified = normalized(found_artist) == normalized(artist)
                 && normalized(found_title) == normalized(title)
                 && found_duration.is_some_and(|found| found.abs_diff(duration_ms) <= 5_000);
@@ -326,8 +326,8 @@ fn record_typed_scenario(counts: &mut Counts, detail: &str) {
 }
 
 fn add_outcome(counts: &mut Counts, outcome: &LookupOutcome, baseline: Baseline) {
-    // Keep typed result names as their Debug representation in the report,
-    // rather than inferring NoMatch/AmbiguousMatch from HTTP status or text.
+    /* Keep typed result names as their Debug representation in the report,
+    rather than inferring NoMatch/AmbiguousMatch from HTTP status or text. */
     let detail = format!("{outcome:?}");
     record_typed_scenario(counts, &detail);
     *counts.outcome_details.entry(detail).or_default() += 1;

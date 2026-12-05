@@ -1,7 +1,7 @@
-// Comment formatter CLI for the Bezdna comment toolchain.
-// Usage:
-//   node scripts/format-comments.mjs --check    # check-only (default)
-//   node scripts/format-comments.mjs --write    # apply formatting
+/* Comment formatter CLI for the Bezdna comment toolchain.
+Usage:
+node scripts/format-comments.mjs --check    # check-only (default)
+node scripts/format-comments.mjs --write    # apply formatting */
 
 import { scanFiles } from "./comments/scanner.mjs";
 import { applyProtection } from "./comments/protection.mjs";

@@ -1,5 +1,5 @@
-// Read-only source coverage inventory for the comment toolchain.
-// Prints scanned and excluded files with explicit exclusion reasons.
+/* Read-only source coverage inventory for the comment toolchain.
+Prints scanned and excluded files with explicit exclusion reasons. */
 
 import { discoverRepository, parseFile, summary } from "./scanner.mjs";
 import { applyProtection } from "./protection.mjs";

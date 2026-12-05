@@ -1,6 +1,6 @@
-//! Discovery Benchmark: compares Ranking+Fatigue without Discovery,
-//! with Random Exploration, and with Adaptive Discovery across 11 scenarios
-//! using an independent simulated user profile.
+/*! Discovery Benchmark: compares Ranking+Fatigue without Discovery,
+with Random Exploration, and with Adaptive Discovery across 11 scenarios
+using an independent simulated user profile. */
 
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
@@ -58,7 +58,7 @@ pub struct DiscoveryBenchmarkReport {
     pub sample_sequence_20: Vec<DiscoveryExample>,
 }
 
-/// Independent simulated user taste (NOT derived from tested algorithm scores).
+/** Independent simulated user taste (NOT derived from tested algorithm scores). */
 struct SimulatedUser {
     liked_genres: Vec<&'static str>,
     disliked_genres: Vec<&'static str>,

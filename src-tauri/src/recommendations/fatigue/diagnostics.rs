@@ -1,4 +1,4 @@
-//! Diagnostics for Fatigue Engine.
+/*! Diagnostics for Fatigue Engine. */
 
 use serde::{Deserialize, Serialize};
 

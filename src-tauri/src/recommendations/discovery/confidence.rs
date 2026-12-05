@@ -1,4 +1,4 @@
-//! Discovery Confidence evaluation: novelty alone never overrides relevance.
+/*! Discovery Confidence evaluation: novelty alone never overrides relevance. */
 
 use crate::recommendations::discovery::artist_graph::DiscoveryArtistGraph;
 use crate::recommendations::discovery::config::DiscoveryConfig;

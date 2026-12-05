@@ -251,10 +251,10 @@ impl MultiTimescaleProfile {
         );
     }
 
-    /// Applies genre evidence discovered asynchronously (for example by
-    /// metadata enrichment) without creating a listening event. Only the
-    /// genre timescales are touched: track and artist affinity stay driven by
-    /// real playback, so enrichment cannot double-count a listen.
+    /** Applies genre evidence discovered asynchronously (for example by
+    metadata enrichment) without creating a listening event. Only the
+    genre timescales are touched: track and artist affinity stay driven by
+    real playback, so enrichment cannot double-count a listen. */
     pub fn apply_genre_evidence(&mut self, genres: &[String], weight: f64, now: i64) {
         if genres.is_empty() || weight <= 0.0 {
             return;

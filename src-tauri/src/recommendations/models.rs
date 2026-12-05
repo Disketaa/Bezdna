@@ -14,19 +14,19 @@ use crate::recommendations::types::{
 };
 use crate::sources::Track;
 
-/// Internal Bezdna track identifier (never tied to a single external provider).
+/** Internal Bezdna track identifier (never tied to a single external provider). */
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct BezdnaTrackId(pub String);
 
-/// Internal Bezdna artist identifier.
+/** Internal Bezdna artist identifier. */
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct BezdnaArtistId(pub String);
 
-/// Internal Bezdna album identifier.
+/** Internal Bezdna album identifier. */
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct BezdnaAlbumId(pub String);
 
-/// Reference to an entity in an external music provider (e.g. `yandex`, `mock`).
+/** Reference to an entity in an external music provider (e.g. `yandex`, `mock`). */
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ExternalRef {
     pub provider: String,
@@ -45,8 +45,8 @@ impl ExternalRef {
     }
 }
 
-/// Recording version classification used to keep originals distinct from
-/// remixes, live recordings, covers, and audio edits during deduplication.
+/** Recording version classification used to keep originals distinct from
+remixes, live recordings, covers, and audio edits during deduplication. */
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum TrackVersionKind {
@@ -100,10 +100,10 @@ impl TrackVersionKind {
     }
 }
 
-/// Unified artist identity. Never uses artist display name alone as a unique ID:
-/// `id` is scoped by provider external ID when known, or a deterministic
-/// fallback namespace when no external ID is available, and `external_refs`
-/// links identities across providers.
+/** Unified artist identity. Never uses artist display name alone as a unique ID:
+`id` is scoped by provider external ID when known, or a deterministic
+fallback namespace when no external ID is available, and `external_refs`
+links identities across providers. */
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArtistIdentity {
     pub id: BezdnaArtistId,
@@ -138,7 +138,7 @@ impl ArtistIdentity {
         }
     }
 
-    /// Link another provider's external reference to this artist identity.
+    /** Link another provider's external reference to this artist identity. */
     pub fn link_external_ref(&mut self, ext: ExternalRef) {
         if !self
             .external_refs
@@ -150,7 +150,7 @@ impl ArtistIdentity {
     }
 }
 
-/// Unified album identity.
+/** Unified album identity. */
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AlbumIdentity {
     pub id: BezdnaAlbumId,
@@ -163,16 +163,16 @@ pub struct AlbumIdentity {
     pub external_refs: Vec<ExternalRef>,
 }
 
-/// Unified track identity supporting multiple artists, missing metadata,
-/// cross-provider references, and version-aware deduplication.
+/** Unified track identity supporting multiple artists, missing metadata,
+cross-provider references, and version-aware deduplication. */
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TrackIdentity {
     pub id: BezdnaTrackId,
-    /// Version-aware deduplication key: keeps originals separate from remixes/live/covers.
+    /** Version-aware deduplication key: keeps originals separate from remixes/live/covers. */
     pub canonical_key: String,
     pub title: String,
     pub normalized_title: String,
-    /// Multiple artists supported in order of billing.
+    /** Multiple artists supported in order of billing. */
     pub artists: Vec<ArtistIdentity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub album: Option<AlbumIdentity>,
@@ -199,8 +199,8 @@ pub struct TrackIdentity {
     pub version_flags: VersionFlags,
     #[serde(default)]
     pub external_refs: Vec<ExternalRef>,
-    /// Monthly listeners from Yandex Music `/artists/{id}/brief-info` stats.
-    /// `None` when popularity is unknown — treated as neutral in ranking.
+    /** Monthly listeners from Yandex Music `/artists/{id}/brief-info` stats.
+    `None` when popularity is unknown — treated as neutral in ranking. */
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub monthly_listeners: Option<u64>,
 }
@@ -258,7 +258,7 @@ mod version_flags_serde {
 }
 
 impl TrackIdentity {
-    /// Builds a `TrackIdentity` from a playback `sources::Track`.
+    /** Builds a `TrackIdentity` from a playback `sources::Track`. */
     pub fn from_source_track(track: &Track, provider: &str) -> Self {
         let flags = VersionFlags::from_text(&track.title);
         let version_kind = TrackVersionKind::from_flags(&flags, &track.title);
@@ -365,7 +365,7 @@ pub fn external_track_id(track_id: &str) -> &str {
         .unwrap_or(track_id)
 }
 
-/// Split common multi-artist display strings while preserving single names.
+/** Split common multi-artist display strings while preserving single names. */
 fn split_artist_names(raw: &str) -> Vec<String> {
     let parts: Vec<String> = raw
         .split(',')
@@ -380,7 +380,7 @@ fn split_artist_names(raw: &str) -> Vec<String> {
     }
 }
 
-/// Origin channel where a recommendation candidate was obtained.
+/** Origin channel where a recommendation candidate was obtained. */
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CandidateSourceKind {
@@ -417,7 +417,7 @@ pub struct CandidateOrigin {
     pub requested_language_constraint: Option<RetrievalLanguageConstraint>,
 }
 
-/// Provider-agnostic recommendation candidate.
+/** Provider-agnostic recommendation candidate. */
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecommendationCandidate {
     pub track: TrackIdentity,
@@ -430,8 +430,8 @@ pub struct RecommendationCandidate {
 }
 
 impl RecommendationCandidate {
-    /// Deduplicates candidates by version-aware `canonical_key`, merging
-    /// multiple origins and external references onto the surviving candidate.
+    /** Deduplicates candidates by version-aware `canonical_key`, merging
+    multiple origins and external references onto the surviving candidate. */
     pub fn deduplicate(candidates: Vec<Self>) -> Vec<Self> {
         let mut by_key: HashMap<String, usize> = HashMap::new();
         let mut out: Vec<Self> = Vec::with_capacity(candidates.len());

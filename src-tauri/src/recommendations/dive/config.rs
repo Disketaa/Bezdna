@@ -1,4 +1,4 @@
-//! Configuration for Infinite Dive Controller.
+/*! Configuration for Infinite Dive Controller. */
 
 use serde::{Deserialize, Serialize};
 
@@ -48,26 +48,26 @@ pub enum LanguageAffinityPreset {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DiveConfig {
-    /// Feature flag: when true, DiveController manages adaptive Dive playback;
-    /// when false, legacy RecommendationEngine remains active.
+    /** Feature flag: when true, DiveController manages adaptive Dive playback;
+    when false, legacy RecommendationEngine remains active. */
     pub use_infinite_dive: bool,
-    /// Experimental Russian Rotor retrieval, which may change the account's last wave.
+    /** Experimental Russian Rotor retrieval, which may change the account's last wave. */
     pub experimental_russian_rotor: bool,
-    /// Target candidate pool size (100-300).
+    /** Target candidate pool size (100-300). */
     pub target_pool_size: usize,
-    /// Number of upcoming Dive tracks maintained in the queue buffer (3-5).
+    /** Number of upcoming Dive tracks maintained in the queue buffer (3-5). */
     pub buffer_size: usize,
-    /// Async pool refill threshold when viable candidates drop below this count.
+    /** Async pool refill threshold when viable candidates drop below this count. */
     pub refill_threshold: usize,
-    /// Minimum seconds between automatic background refills to prevent API storms.
+    /** Minimum seconds between automatic background refills to prevent API storms. */
     pub min_refill_cooldown_secs: i64,
-    /// Maximum retries on transient refill failures.
+    /** Maximum retries on transient refill failures. */
     pub max_retries: u32,
-    /// Base exponential backoff in milliseconds.
+    /** Base exponential backoff in milliseconds. */
     pub base_backoff_ms: u64,
-    /// Per-request timeout in milliseconds.
+    /** Per-request timeout in milliseconds. */
     pub request_timeout_ms: u64,
-    /// User-facing popularity preference for Dive recommendations.
+    /** User-facing popularity preference for Dive recommendations. */
     pub popularity_preset: PopularityPreset,
     pub genre_affinity_preset: GenreAffinityPreset,
     pub discovery_preset: DiscoveryPreset,

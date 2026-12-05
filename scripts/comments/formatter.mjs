@@ -1,4 +1,4 @@
-// Comment formatter for the Bezdna comment toolchain — Phase 2.4 Compact Style.
+// Comment formatter for the Bezdna comment toolchain — Phase 3.1 Compact Style.
 //
 // Implements the Compact Comment Style:
 // - Single-line ordinary comments: `// Preserve the queue revision.`
@@ -56,7 +56,11 @@
 import { readFileSync, writeFileSync } from "node:fs";
 
 import { isSyntaxProtected } from "./protection.mjs";
-import { groupComments } from "./config.mjs";
+import {
+  groupComments,
+  buildLineIndex,
+  lineColFromOffset,
+} from "./config.mjs";
 import { parseComments as parseTS, validateCompilerComments } from "./parsers/typescript.mjs";
 import { parseComments as parseRust } from "./parsers/rust.mjs";
 import { parseComments as parseCSS } from "./parsers/css.mjs";
@@ -107,24 +111,23 @@ function isProtectedComment(comment) {
   return isSyntaxProtected(comment);
 }
 
-// True when a block comment shares its line with code before or after it.
-// Such inline comments must never be auto-removed: deleting them would fuse
-// adjacent tokens (e.g. `return/* --- */value;` -> `returnvalue;`).
+// True when a block comment shares its line with code before (start line) or
+// after (end line) it. Such inline comments must never be auto-removed:
+// deleting them would fuse adjacent tokens (e.g. `return/* --- */value;`
+// -> `returnvalue;`). Uses buildLineIndex so CRLF/LF offsets stay correct.
 function isInlineBlockComment(comment, source) {
   if (comment.kind !== "block") return false;
-  const lines = source.split(/\r\n|\r|\n/);
-  const line = lines[comment.startLine - 1] ?? "";
-  const before = line.slice(0, comment.start - lineStartOffset(source, comment.startLine - 1));
-  const after = line.slice(comment.end - lineStartOffset(source, comment.startLine - 1));
-  return /\S/.test(before) || /\S/.test(after);
-}
+  const index = buildLineIndex(source);
+  const { lineStarts, lineEnds } = index;
 
-// Line start offset for a 0-based line index.
-function lineStartOffset(source, lineIndex) {
-  const lines = source.split(/\r\n|\r|\n/);
-  let offset = 0;
-  for (let i = 0; i < lineIndex; i++) offset += lines[i].length + 1;
-  return offset;
+  // Text before the comment on its starting line.
+  const startLine = comment.startLine;
+  const startBefore = source.slice(lineStarts[startLine - 1], comment.start);
+  // Text after the comment on its ending line.
+  const endLine = comment.endLine;
+  const endAfter = source.slice(comment.end, lineEnds[endLine - 1]);
+
+  return /\S/.test(startBefore) || /\S/.test(endAfter);
 }
 
 // Strip leading whitespace after the parser has already removed the `//` /
@@ -183,11 +186,11 @@ function hasEmbeddedDelimiterHazard(text, language) {
   return false;
 }
 
-// Canonicalize one block comment's delimiter alignment.
-// Returns replacement text or null.
-// The replacement does NOT include leading indentation: the existing
-// indentation before comment.start is preserved because it is outside the
-// replacement span.
+/* Canonicalize one block comment's delimiter alignment.
+Returns replacement text or null.
+The replacement does NOT include leading indentation: the existing
+indentation before comment.start is preserved because it is outside the
+replacement span. */
 function canonicalizeBlock(comment) {
   if (isProtectedComment(comment) || isDocComment(comment)) return null;
   if (comment.trailing) return null;
@@ -201,9 +204,9 @@ function canonicalizeBlock(comment) {
     return `/* ${inner} */`;
   }
 
-  // Multi-line comment: strip gutter stars, remove empty leading/trailing lines,
-  // and align delimiters with content. Preserve line breaks and internal
-  // whitespace.
+  /* Multi-line comment: strip gutter stars, remove empty leading/trailing lines,
+  and align delimiters with content. Preserve line breaks and internal
+  whitespace. */
   const newline = text.includes("\r\n") ? "\r\n" : text.includes("\r") ? "\r" : "\n";
   const lines = text.split(/\r\n|\r|\n/);
 
@@ -308,10 +311,10 @@ function convertRustInnerDocToBlock(ordinary, source, baseIndent, newline) {
   return result.join(newline);
 }
 
-// Merge consecutive ordinary line comments into a compact multiline block.
-// Preserves line breaks — never concatenates content onto one line.
-// The replacement does NOT include leading indentation on the first line
-// (preserved outside the span); continuation lines get the base indent.
+/* Merge consecutive ordinary line comments into a compact multiline block.
+Preserves line breaks — never concatenates content onto one line.
+The replacement does NOT include leading indentation on the first line
+(preserved outside the span); continuation lines get the base indent. */
 function mergeLineCommentsToBlock(ordinary, source, baseIndent, newline, language) {
   if (ordinary.length < 2) return null;
 
@@ -350,9 +353,9 @@ export function hasOverlappingEdits(changes) {
   return false;
 }
 
-// Build change spans from comments, sorted by start offset descending.
-// Each comment span may belong to at most one transformation. Returns
-// { changes, skipped } where skipped entries carry file, line, type and reason.
+/* Build change spans from comments, sorted by start offset descending.
+Each comment span may belong to at most one transformation. Returns
+{ changes, skipped } where skipped entries carry file, line, type and reason. */
 function buildChanges(source, comments, blocks, language, file) {
   const changes = [];
   const skipped = [];
@@ -381,7 +384,8 @@ function buildChanges(source, comments, blocks, language, file) {
         !isRustOuterDoc(c, source) &&
         !isRustInnerDoc(c, source) &&
         !isUsed(c) &&
-        extractDecorativeHeading(c.text) === null
+        extractDecorativeHeading(c.text) === null &&
+        !isPurelyDecorative(c.text)
     );
     if (ordinary.length < 2) continue;
 
@@ -506,11 +510,15 @@ function buildChanges(source, comments, blocks, language, file) {
 
     const heading = extractDecorativeHeading(comment.text);
     if (heading !== null) {
+      /* Never convert CSS comments into // comments: CSS only has block
+      comments. Keep the block form and just strip the decoration. */
+      const replacement =
+        language === "css" ? `/* ${heading} */` : `// ${heading}`;
       markUsed(comment);
       changes.push({
         start: comment.start,
         end: comment.end,
-        replacement: `// ${heading}`,
+        replacement,
         type: "decorative-heading-strip",
       });
       continue;
@@ -542,12 +550,12 @@ function applyChanges(source, changes) {
 }
 
 // Parser-aware safety validation.
-// Re-parses the output and verifies:
-// - Output parses without errors.
-// - Non-comment source segments (from actual parser spans) are preserved.
-// - No triple-slash directive was converted.
-// - Only purely decorative comments were deleted.
-// - Balanced block comment delimiters.
+/* Re-parses the output and verifies:
+- Output parses without errors.
+- Non-comment source segments (from actual parser spans) are preserved.
+- No triple-slash directive was converted.
+- Only purely decorative comments were deleted.
+- Balanced block comment delimiters. */
 export function verifySafety(original, output, language, originalComments, changes) {
   const parser = PARSERS[language];
   if (!parser) return { safe: false, reason: "No parser for language" };
@@ -565,8 +573,8 @@ export function verifySafety(original, output, language, originalComments, chang
     return { safe: false, reason: "Output failed to re-parse" };
   }
 
-  // Match every parsed output span to an unchanged comment or a proposed edit.
-  // Everything outside the edit spans must remain byte-for-byte identical.
+  /* Match every parsed output span to an unchanged comment or a proposed edit.
+  Everything outside the edit spans must remain byte-for-byte identical. */
   const edits = [...changes].sort((a, b) => a.start - b.start);
   let inputOffset = 0;
   let outputOffset = 0;

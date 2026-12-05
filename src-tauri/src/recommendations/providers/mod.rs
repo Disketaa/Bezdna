@@ -19,8 +19,8 @@ use crate::recommendations::models::{
 };
 use crate::sources::StreamInfo;
 
-/// Capability flags advertised by a provider so the engine knows which
-/// candidate & catalog operations are supported at runtime.
+/** Capability flags advertised by a provider so the engine knows which
+candidate & catalog operations are supported at runtime. */
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct ProviderCapabilities {
     pub personal_wave: bool,
@@ -52,7 +52,7 @@ impl ProviderCapabilities {
     }
 }
 
-/// A provider may opt into paginated artist catalog retrieval.
+/** A provider may opt into paginated artist catalog retrieval. */
 #[derive(Debug)]
 pub enum CatalogPage<T> {
     Unsupported,
@@ -62,7 +62,7 @@ pub enum CatalogPage<T> {
     },
 }
 
-/// Search and metadata lookup in a music catalog.
+/** Search and metadata lookup in a music catalog. */
 #[async_trait]
 pub trait CatalogProvider: Send + Sync {
     fn provider_id(&self) -> &'static str;
@@ -89,11 +89,11 @@ pub trait CatalogProvider: Send + Sync {
         external_artist_id: &str,
     ) -> Result<Vec<TrackIdentity>, RecommendationError>;
 
-    /// Fetch at most `limit` discography tracks. `None` starts a traversal;
-    /// subsequent cursors are opaque and valid only for the same provider and artist.
-    /// Ordering and cursor stability across catalog mutations are provider-defined.
-    /// A missing next cursor means exhaustion, even when the page is full or empty.
-    /// `limit` must be positive. Provider failures are returned as errors.
+    /** Fetch at most `limit` discography tracks. `None` starts a traversal;
+    subsequent cursors are opaque and valid only for the same provider and artist.
+    Ordering and cursor stability across catalog mutations are provider-defined.
+    A missing next cursor means exhaustion, even when the page is full or empty.
+    `limit` must be positive. Provider failures are returned as errors. */
     async fn get_artist_discography_page(
         &self,
         _external_artist_id: &str,
@@ -113,8 +113,8 @@ pub trait CatalogProvider: Send + Sync {
         limit: usize,
     ) -> Result<Vec<TrackIdentity>, RecommendationError>;
 
-    /// Monthly listeners for an artist from the provider's stats endpoint.
-    /// Returns `None` when popularity is unknown — treated as neutral in ranking.
+    /** Monthly listeners for an artist from the provider's stats endpoint.
+    Returns `None` when popularity is unknown — treated as neutral in ranking. */
     async fn artist_monthly_listeners(
         &self,
         external_artist_id: &str,
@@ -124,7 +124,7 @@ pub trait CatalogProvider: Send + Sync {
     }
 }
 
-/// Candidate generation from recommendation feeds, stations, and waves.
+/** Candidate generation from recommendation feeds, stations, and waves. */
 #[async_trait]
 pub trait RecommendationCandidateProvider: Send + Sync {
     fn provider_id(&self) -> &'static str;
@@ -134,12 +134,12 @@ pub trait RecommendationCandidateProvider: Send + Sync {
         None
     }
 
-    /// Constrained calls must issue at most one HTTP request and never fall back.
+    /** Constrained calls must issue at most one HTTP request and never fall back. */
     fn supports_russian_radio(&self) -> bool {
         false
     }
 
-    /// True when delegated calls are counted by the recovery budget wrapper.
+    /** True when delegated calls are counted by the recovery budget wrapper. */
     fn call_budget_instrumented(&self) -> bool {
         false
     }
@@ -188,7 +188,7 @@ pub trait RecommendationCandidateProvider: Send + Sync {
     ) -> Result<Vec<RecommendationCandidate>, RecommendationError>;
 }
 
-/// Resolves a provider track identifier into a playable stream URL.
+/** Resolves a provider track identifier into a playable stream URL. */
 #[async_trait]
 pub trait TrackResolver: Send + Sync {
     fn provider_id(&self) -> &'static str;
@@ -199,8 +199,8 @@ pub trait TrackResolver: Send + Sync {
     ) -> Result<StreamInfo, RecommendationError>;
 }
 
-/// Combined bundle for a registered provider so the engine can wire catalog,
-/// candidate generation, and playback resolution uniformly.
+/** Combined bundle for a registered provider so the engine can wire catalog,
+candidate generation, and playback resolution uniformly. */
 #[derive(Clone)]
 pub struct RegisteredProvider {
     pub id: &'static str,

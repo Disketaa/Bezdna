@@ -1,5 +1,5 @@
-//! Adaptive Exploration: dynamically adjusts exploration intensity based on
-//! user reactions to discoveries, direction switches, and graph confidence.
+/*! Adaptive Exploration: dynamically adjusts exploration intensity based on
+user reactions to discoveries, direction switches, and graph confidence. */
 
 use serde::{Deserialize, Serialize};
 
@@ -86,8 +86,8 @@ impl AdaptiveExplorationState {
         };
     }
 
-    /// Computes soft target shares scaled by current exploration intensity,
-    /// always keeping non-zero room for discovery even in Conservative mode.
+    /** Computes soft target shares scaled by current exploration intensity,
+    always keeping non-zero room for discovery even in Conservative mode. */
     pub fn effective_shares(&self, cfg: &DiscoveryConfig) -> (f64, f64, f64, f64, f64) {
         let new_artist_total = self
             .current_ratio

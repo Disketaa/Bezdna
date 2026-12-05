@@ -85,8 +85,8 @@ fn classify_pair(candidate: &ClassifiedGenre, target: &ClassifiedGenre) -> Genre
         return GenreMatch::BroadMatch;
     }
 
-    // Broad overlap for dance labeling and for electropop's secondary family.
-    // House and electropop still have different specific musical identities.
+    /* Broad overlap for dance labeling and for electropop's secondary family.
+    House and electropop still have different specific musical identities. */
     let a = candidate.name.to_ascii_lowercase();
     let b = target.name.to_ascii_lowercase();
     if matches!(
@@ -198,8 +198,8 @@ impl GenreScorer {
                 if evidence_strength <= 0.0 || !evidence_strength.is_finite() {
                     continue;
                 }
-                // Compare provenance before specificity. An equally sourced
-                // compatible tag can explain the track despite other genres.
+                /* Compare provenance before specificity. An equally sourced
+                compatible tag can explain the track despite other genres. */
                 let comparison_strength = if pair == GenreMatch::Thematic {
                     evidence_strength
                 } else {
@@ -258,8 +258,8 @@ impl CandidateScorer for GenreScorer {
         ctx: &RankingContext,
         _snap: &UserTasteSnapshot,
     ) -> ScorerOutput {
-        // Use precomputed targets when available to avoid repeating genre
-        // normalization across every candidate in the pool.
+        /* Use precomputed targets when available to avoid repeating genre
+        normalization across every candidate in the pool. */
         self.evaluate_context(&f.direct_genres, ctx)
     }
 }

@@ -26,7 +26,7 @@ use super::loudness::{
 };
 use super::peaks::PeakAnalyzer;
 
-/// Batch size popped from the ring under one mutex lock (~5.8 ms at 44.1 kHz stereo).
+/** Batch size popped from the ring under one mutex lock (~5.8 ms at 44.1 kHz stereo). */
 const OUTPUT_BATCH: usize = 512;
 const MAX_TAPE_CHANNELS: usize = 8;
 const TAPE_STOP_SECS: f32 = 0.21;
@@ -153,8 +153,8 @@ impl PcmRing {
         (gain_db, settings)
     }
 
-    /// Push interleaved samples from the decoder thread, blocking while full unless closed.
-    /// Returns `false` when the ring has been closed/cancelled.
+    /** Push interleaved samples from the decoder thread, blocking while full unless closed.
+    Returns `false` when the ring has been closed/cancelled. */
     pub fn push(&self, samples: &[f32]) -> bool {
         let mut offset = 0;
         let mut guard = self.state.lock().expect("pcm ring lock");
@@ -175,7 +175,7 @@ impl PcmRing {
         true
     }
 
-    /// Wait until at least `target_samples` are buffered, EOF is reached, or closed.
+    /** Wait until at least `target_samples` are buffered, EOF is reached, or closed. */
     pub fn wait_for_startup(&self, target_samples: usize) {
         let mut guard = self.state.lock().expect("pcm ring lock");
         while !guard.closed && !guard.eof && guard.buf.len() < target_samples {
@@ -183,15 +183,15 @@ impl PcmRing {
         }
     }
 
-    /// Flush buffered samples (used on seek) and set the new playback sample cursor.
+    /** Flush buffered samples (used on seek) and set the new playback sample cursor. */
     pub fn flush(&self, new_sample_pos: u64) {
         self.flush_with_fade(new_sample_pos, 0);
         // A plain flush is a track start, not a seek: do not gate output.
         self.prebuffer_ms.store(0, Ordering::Release);
     }
 
-    /// Flush buffered samples and request a short fade-in on the output source so a
-    /// seek does not start with a hard step.
+    /** Flush buffered samples and request a short fade-in on the output source so a
+    seek does not start with a hard step. */
     pub fn flush_with_fade(&self, new_sample_pos: u64, fade_in_ms: u32) {
         let mut guard = self.state.lock().expect("pcm ring lock");
         guard.buf.clear();
@@ -209,7 +209,7 @@ impl PcmRing {
         self.space_cv.notify_all();
     }
 
-    /// Configure how much audio the output waits for after a seek.
+    /** Configure how much audio the output waits for after a seek. */
     pub fn set_seek_fill_ms(&self, ms: u32) {
         self.seek_fill_ms.store(ms, Ordering::Release);
     }
@@ -305,7 +305,7 @@ impl PcmRing {
     }
 }
 
-/// Non-blocking Rodio `Source` backed by a [`PcmRing`].
+/** Non-blocking Rodio `Source` backed by a [`PcmRing`]. */
 pub struct RingOutputSource {
     ring: Arc<PcmRing>,
     local: Vec<f32>,

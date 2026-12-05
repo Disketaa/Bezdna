@@ -292,7 +292,7 @@ impl SoundCloudSource {
         })
     }
 
-    /// Resolve a transcoding endpoint into a validated CDN URL with explicit error reporting.
+    /** Resolve a transcoding endpoint into a validated CDN URL with explicit error reporting. */
     async fn resolve_cdn_detailed(
         &self,
         endpoint: &str,
@@ -523,8 +523,8 @@ impl MusicSource for SoundCloudSource {
 }
 
 impl SoundCloudSource {
-    /// Parse a SoundCloud `collection` array into tracks, caching raw metadata
-    /// for later stream resolution. Shared by search and catalog discovery.
+    /** Parse a SoundCloud `collection` array into tracks, caching raw metadata
+    for later stream resolution. Shared by search and catalog discovery. */
     fn tracks_from_collection(&self, value: &Value) -> Vec<Track> {
         let mut tracks = Vec::new();
         let now = Instant::now();
@@ -1061,9 +1061,9 @@ fn analyze_transcodings(
     (entries, diagnostics, candidates, flags)
 }
 
-/// Rank authorized non-DRM streams similarly to `yt-dlp` SoundcloudIE:
-/// standard anonymous-accessible streams before Go+/HQ-only streams, then
-/// higher quality (`abr`), AAC >= MP3, progressive HTTP >= HLS when tied.
+/** Rank authorized non-DRM streams similarly to `yt-dlp` SoundcloudIE:
+standard anonymous-accessible streams before Go+/HQ-only streams, then
+higher quality (`abr`), AAC >= MP3, progressive HTTP >= HLS when tied. */
 fn sort_candidates(candidate_indices: &mut [usize], entries: &[TranscodingEntry]) {
     candidate_indices.sort_by(|&a, &b| {
         let ea = &entries[a];
@@ -1183,7 +1183,7 @@ fn log_diagnostics(
     }
 }
 
-/// Assess search-time track availability without extra per-track HTTP calls.
+/** Assess search-time track availability without extra per-track HTTP calls. */
 fn assess_track_availability(value: &Value) -> (bool, Option<StreamFailureKind>, Option<String>) {
     let meta = TrackMetadataFields::from_value(value, None);
     if let Some((kind, reason)) = classify_metadata_block(&meta) {
@@ -1273,7 +1273,7 @@ fn is_preview_stream_url(raw: &str, duration_ms: u64) -> bool {
     }
 }
 
-/// Accept only full-length SoundCloud CDN hosts; reject preview and untrusted URLs.
+/** Accept only full-length SoundCloud CDN hosts; reject preview and untrusted URLs. */
 fn validate_audio_url(raw: &str) -> bool {
     let Ok(url) = url::Url::parse(raw) else {
         return false;
@@ -1303,9 +1303,9 @@ fn parse_track(value: &Value) -> Option<Track> {
     let artwork = text(value, "artwork_url").or_else(|| avatar.clone());
     let permalink_url = text(value, "permalink_url").or_else(|| text(value, "permalink"));
 
-    // Extract uploader-provided genre and tag_list. These are real metadata that
-    // the previous implementation discarded. They are independent of any radio
-    // station genre and are normalized/filtered before use.
+    /* Extract uploader-provided genre and tag_list. These are real metadata that
+    the previous implementation discarded. They are independent of any radio
+    station genre and are normalized/filtered before use. */
     let mut tags = text(value, "tag_list")
         .map(|tl| crate::genre::split_tag_list(&tl))
         .unwrap_or_default();
@@ -1356,7 +1356,7 @@ fn text(value: &Value, key: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// Extract the anonymous 32-char `client_id` from the SoundCloud homepage.
+/** Extract the anonymous 32-char `client_id` from the SoundCloud homepage. */
 fn extract_client_id(html: &str) -> Option<String> {
     let doc = scraper::Html::parse_document(html);
     let selector = scraper::Selector::parse("script[hydratable='apiClient']").ok()?;

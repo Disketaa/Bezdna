@@ -1,5 +1,5 @@
-//! Exposure tracking: distinguishes Candidate Pool inclusion (0 exposure)
-//! from shown, buffered, and actually listened tracks, with normalized decay.
+/*! Exposure tracking: distinguishes Candidate Pool inclusion (0 exposure)
+from shown, buffered, and actually listened tracks, with normalized decay. */
 
 use std::collections::HashMap;
 
@@ -30,7 +30,7 @@ pub struct ExposureTracker {
 }
 
 impl ExposureTracker {
-    /// Records an exposure event. Candidate Pool generation must NOT call this.
+    /** Records an exposure event. Candidate Pool generation must NOT call this. */
     pub fn record(
         &mut self,
         canonical_key: &str,

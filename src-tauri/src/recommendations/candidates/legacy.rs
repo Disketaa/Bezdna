@@ -94,8 +94,8 @@ impl CandidateGenerator {
         generation: u64,
         cancel: Arc<AtomicBool>,
     ) -> Result<(Vec<RecommendationCandidate>, GenerationStats), AppError> {
-        // Mix the generation counter into the RNG so successive regenerations
-        // explore different pages/seeds instead of replaying the same top-N.
+        /* Mix the generation counter into the RNG so successive regenerations
+        explore different pages/seeds instead of replaying the same top-N. */
         let seed_rng = seed_rng ^ generation.wrapping_mul(0x9E37_79B9_7F4A_7C15);
         let budget = ApiBudget::new(budget_limit, generation, Arc::clone(&cancel));
         let mut pool: HashMap<String, RecommendationCandidate> = HashMap::new();
@@ -416,8 +416,8 @@ impl CandidateGenerator {
                 .tag_radio_recordings(&[genre.to_string()], pop_begin, pop_end, 40, cancel)
                 .await
             {
-                // Rotate by generation so successive regenerations surface
-                // different pages instead of replaying the same top-N.
+                /* Rotate by generation so successive regenerations surface
+                different pages instead of replaying the same top-N. */
                 if !rows.is_empty() && budget.generation > 0 {
                     let shift = (budget.generation as usize * 7) % rows.len();
                     rows.rotate_left(shift);
@@ -943,8 +943,8 @@ impl CandidateGenerator {
     }
 }
 
-/// The genre/context label used to isolate candidate caches and exposure
-/// records for a given radio mode.
+/** The genre/context label used to isolate candidate caches and exposure
+records for a given radio mode. */
 pub fn candidate_context(mode: &RadioMode) -> String {
     match mode {
         RadioMode::GenreRadio { genre } => normalize_tag(genre),

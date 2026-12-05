@@ -1,4 +1,4 @@
-//! Diagnostics for Infinite Dive Controller.
+/*! Diagnostics for Infinite Dive Controller. */
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

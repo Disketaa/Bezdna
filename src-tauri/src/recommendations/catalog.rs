@@ -24,9 +24,9 @@ use crate::recommendations::types::{
 };
 use crate::sources::{MusicSource, Track};
 
-/// Seed material for catalog discovery, derived from the radio mode and taste
-/// profile. Genres preserve the user's selected genre; artists enable
-/// artist-level discovery when exact recording matching fails.
+/** Seed material for catalog discovery, derived from the radio mode and taste
+profile. Genres preserve the user's selected genre; artists enable
+artist-level discovery when exact recording matching fails. */
 #[derive(Debug, Clone, Default)]
 pub struct CatalogSeed {
     pub genres: Vec<String>,

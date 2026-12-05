@@ -1,7 +1,7 @@
-//! Exponential fatigue recovery over elapsed time (hours, days, weeks, months).
+/*! Exponential fatigue recovery over elapsed time (hours, days, weeks, months). */
 
-/// Applies exponential decay `load * 0.5^(elapsed / half_life)` so fatigue
-/// smoothly recovers over time without accumulating infinite historical penalties.
+/** Applies exponential decay `load * 0.5^(elapsed / half_life)` so fatigue
+smoothly recovers over time without accumulating infinite historical penalties. */
 pub fn recover_load(load: f64, last_ts: i64, now: i64, half_life_secs: f64) -> f64 {
     if load <= 0.0 || last_ts <= 0 {
         return 0.0;
@@ -18,7 +18,7 @@ pub fn recover_load(load: f64, last_ts: i64, now: i64, half_life_secs: f64) -> f
     }
 }
 
-/// Maps an unbounded recovered load into `[0.0, 1.0]` saturation via `1 - exp(-load / scale)`.
+/** Maps an unbounded recovered load into `[0.0, 1.0]` saturation via `1 - exp(-load / scale)`. */
 pub fn saturate_load(load: f64, scale: f64) -> f64 {
     if load <= 0.0 || scale <= 0.0 {
         0.0

@@ -198,7 +198,7 @@ impl DiversityReranker {
     }
 }
 
-/// SplitMix64 step returning a value in [0, 1).
+/** SplitMix64 step returning a value in [0, 1). */
 fn next_unit(state: &mut u64) -> f64 {
     *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
     let mut z = *state;

@@ -1,6 +1,6 @@
-//! Opt in with `cargo test --test language_rotor_live -- --ignored --nocapture`.
-//! Creating sessions may change the account's last wave. No settings or feedback
-//! are sent, and neither credentials nor lyrics are written or printed.
+/*! Opt in with `cargo test --test language_rotor_live -- --ignored --nocapture`.
+Creating sessions may change the account's last wave. No settings or feedback
+are sent, and neither credentials nor lyrics are written or printed. */
 use bezdna_lib::recommendations::language::{
     LanguageLookup, LanguageRequest, LanguageStatus, LookupFailure, LookupOutcome, LrclibClient,
 };

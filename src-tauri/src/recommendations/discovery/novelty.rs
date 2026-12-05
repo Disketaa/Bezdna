@@ -1,9 +1,9 @@
-//! User novelty scoring (independent of track release year).
+/*! User novelty scoring (independent of track release year). */
 
 use crate::recommendations::discovery::familiarity::FamiliarityCategory;
 
-/// Computes user-centric novelty in `[0.0, 1.0]`. Never penalizes older
-/// release years when a track/artist is genuinely new to the user.
+/** Computes user-centric novelty in `[0.0, 1.0]`. Never penalizes older
+release years when a track/artist is genuinely new to the user. */
 pub fn user_novelty_score(category: FamiliarityCategory) -> f64 {
     match category {
         FamiliarityCategory::FamiliarTrack => 0.05,

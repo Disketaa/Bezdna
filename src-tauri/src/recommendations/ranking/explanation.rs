@@ -1,4 +1,4 @@
-//! Deterministic explainability builder strictly backed by observed features.
+/*! Deterministic explainability builder strictly backed by observed features. */
 
 use crate::recommendations::ranking::features::CandidateFeatures;
 

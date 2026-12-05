@@ -43,10 +43,10 @@ impl HistoryStore {
         })
     }
 
-    /// Records that candidates were displayed to the user. `context` is the
-    /// active genre/mode label and `generation_id` the batch counter, so
-    /// regeneration can reason about previously displayed (not just played)
-    /// tracks.
+    /** Records that candidates were displayed to the user. `context` is the
+    active genre/mode label and `generation_id` the batch counter, so
+    regeneration can reason about previously displayed (not just played)
+    tracks. */
     pub fn record_exposure_batch_ctx(
         &self,
         items: &[(String, String)],
@@ -84,8 +84,8 @@ impl HistoryStore {
         })
     }
 
-    /// Keys from the single most recent generation for a context (the batch
-    /// that should be excluded from the next regeneration).
+    /** Keys from the single most recent generation for a context (the batch
+    that should be excluded from the next regeneration). */
     pub fn previous_generation_keys(&self, context: &str) -> Result<Vec<String>, AppError> {
         self.db.with_conn(|conn| {
             let max_gen: Option<i64> = conn

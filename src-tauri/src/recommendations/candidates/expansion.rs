@@ -1,6 +1,6 @@
-//! Artist Expansion: graph traversal over provider-returned artist relations
-//! with cycle prevention, depth control (default 1, configurable 2), and
-//! request budgeting. Never uses artist names as unique IDs.
+/*! Artist Expansion: graph traversal over provider-returned artist relations
+with cycle prevention, depth control (default 1, configurable 2), and
+request budgeting. Never uses artist names as unique IDs. */
 
 use std::collections::{HashSet, VecDeque};
 
@@ -54,8 +54,8 @@ impl Default for ArtistExpansionConfig {
 pub struct ArtistExpander;
 
 impl ArtistExpander {
-    /// Expands seed artists via `CatalogProvider::get_similar_artists`,
-    /// preventing cycles, duplicate requests, and unbounded graph growth.
+    /** Expands seed artists via `CatalogProvider::get_similar_artists`,
+    preventing cycles, duplicate requests, and unbounded graph growth. */
     pub async fn expand(
         catalog: &dyn CatalogProvider,
         seeds: Vec<(ArtistIdentity, ArtistNodeRole, f64)>,

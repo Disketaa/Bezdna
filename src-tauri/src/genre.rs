@@ -6,7 +6,7 @@
 //! capitalization, filters out non-genre noise, and preserves specific
 //! subgenres (Breakcore, Dark Ambient, Industrial Ambient, IDM, Jungle, Glitch).
 
-/// Canonical display names for common aliases (key is lowercase).
+/** Canonical display names for common aliases (key is lowercase). */
 fn alias_map() -> &'static [(&'static str, &'static str)] {
     &[
         ("dnb", "Drum & Bass"),
@@ -35,9 +35,9 @@ fn alias_map() -> &'static [(&'static str, &'static str)] {
         ("russian rap", "Russian Rap"),
         ("foreignrap", "Rap"),
         ("foreign rap", "Rap"),
-        // Thematic categories. These contain the noise word "video"/"game",
-        // so they must be resolved as whole compound tags before token
-        // filtering (see `normalize_genre`).
+        /* Thematic categories. These contain the noise word "video"/"game",
+        so they must be resolved as whole compound tags before token
+        filtering (see `normalize_genre`). */
         ("video game", "Video Game"),
         ("videogame", "Video Game"),
         ("video game music", "Video Game"),
@@ -113,9 +113,9 @@ fn alias_map() -> &'static [(&'static str, &'static str)] {
     ]
 }
 
-/// Words that describe moods, uploads or generic descriptors rather than a
-/// musical genre. Matched as whole tokens (lowercased) or as substrings for a
-/// few multi-word phrases.
+/** Words that describe moods, uploads or generic descriptors rather than a
+musical genre. Matched as whole tokens (lowercased) or as substrings for a
+few multi-word phrases. */
 fn noise_tokens() -> &'static [&'static str] {
     &[
         "official",
@@ -231,12 +231,12 @@ fn find_alias(lower: &str) -> Option<&'static str> {
         .map(|(_, v)| *v)
 }
 
-/// Collapse all whitespace runs into single spaces.
+/** Collapse all whitespace runs into single spaces. */
 fn collapse_whitespace(input: &str) -> String {
     input.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Returns true when the lowercased tag contains a noise word or phrase.
+/** Returns true when the lowercased tag contains a noise word or phrase. */
 fn is_noise_lower(lower: &str) -> bool {
     // Reject anything containing a noise phrase (e.g. "free download").
     for noise in noise_tokens() {
@@ -244,8 +244,8 @@ fn is_noise_lower(lower: &str) -> bool {
             return true;
         }
     }
-    // Reject when any whitespace-separated token is a noise word. Known aliases
-    // are resolved before this check, so real genres like "Big Beat" survive.
+    /* Reject when any whitespace-separated token is a noise word. Known aliases
+    are resolved before this check, so real genres like "Big Beat" survive. */
     lower.split_whitespace().any(|token| {
         noise_tokens()
             .iter()
@@ -310,8 +310,8 @@ fn is_catalog_descriptor(tag: &str) -> bool {
         )
 }
 
-/// Returns true when `tag` looks like a musical genre rather than a mood,
-/// descriptive word or arbitrary uploader tag.
+/** Returns true when `tag` looks like a musical genre rather than a mood,
+descriptive word or arbitrary uploader tag. */
 pub fn is_genre_like(tag: &str) -> bool {
     let lower = collapse_whitespace(&tag.to_lowercase());
     is_genre_like_lower(&lower)
@@ -343,8 +343,8 @@ pub fn normalize_genre(raw: &str) -> Option<String> {
     Some(title_case(&lower))
 }
 
-/// Normalize an iterator of raw genre/tag strings into a de-duplicated,
-/// case-insensitively unique list of canonical genre names, preserving order.
+/** Normalize an iterator of raw genre/tag strings into a de-duplicated,
+case-insensitively unique list of canonical genre names, preserving order. */
 pub fn normalize_genres<I>(raw: I) -> Vec<String>
 where
     I: IntoIterator<Item = String>,
@@ -370,7 +370,7 @@ pub(crate) fn merge_raw_tags(tags: &mut Vec<String>, incoming: &[String]) {
     }
 }
 
-/// Split a SoundCloud `tag_list` (space-, comma-, or double-quote-delimited) into raw tags.
+/** Split a SoundCloud `tag_list` (space-, comma-, or double-quote-delimited) into raw tags. */
 pub fn split_tag_list(tag_list: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut buf = String::new();
@@ -460,8 +460,8 @@ mod tests {
         }
     }
 
-    /// Test A — compound thematic tags survive noise filtering, while
-    /// uploader noise such as "official music video" is still rejected.
+    /** Test A — compound thematic tags survive noise filtering, while
+    uploader noise such as "official music video" is still rejected. */
     #[test]
     fn recognizes_compound_tags_before_noise_filtering() {
         assert_eq!(normalize_genre("video game").as_deref(), Some("Video Game"));

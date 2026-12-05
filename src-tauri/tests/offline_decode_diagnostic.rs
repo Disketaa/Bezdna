@@ -1,5 +1,5 @@
-//! Opt-in local-only diagnostic. Set OFFLINE_AUDIO_FILES to an OS path-list of
-//! temporary audio files and run this ignored test with --nocapture.
+/*! Opt-in local-only diagnostic. Set OFFLINE_AUDIO_FILES to an OS path-list of
+temporary audio files and run this ignored test with --nocapture. */
 use std::{
     env,
     fs::File,

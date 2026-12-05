@@ -10,10 +10,10 @@ use crate::recommendations::providers::{CatalogPage, ProviderCapabilities, Regis
 pub struct ArtistCatalogStrategy;
 
 impl ArtistCatalogStrategy {
-    /// Fetch one recovery page without changing the normal strategy execution.
-    /// The caller owns traversal, stopping, deduplication, and cursor persistence.
-    /// Candidate source ranks are relative to each page; `api_requests` counts
-    /// provider method calls, not the provider's internal network requests.
+    /** Fetch one recovery page without changing the normal strategy execution.
+    The caller owns traversal, stopping, deduplication, and cursor persistence.
+    Candidate source ranks are relative to each page; `api_requests` counts
+    provider method calls, not the provider's internal network requests. */
     pub async fn execute_recovery_page(
         &self,
         provider: &RegisteredProvider,

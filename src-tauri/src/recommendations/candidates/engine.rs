@@ -335,8 +335,8 @@ impl CandidateEngine {
             );
         }
 
-        // A wider retrieval window can expose the tail of a provider response
-        // before known candidates are removed. It does not alter ranking weights.
+        /* A wider retrieval window can expose the tail of a provider response
+        before known candidates are removed. It does not alter ranking weights. */
         let mut scheduler = self.scheduler.clone();
         if recovery {
             scheduler.target_pool_size = scheduler.target_pool_size.saturating_mul(2);
@@ -356,8 +356,8 @@ impl CandidateEngine {
         )
         .await;
 
-        // Providers may opt into opaque artist-catalog cursors. The traversal is
-        // deliberately bounded; unsupported providers retain their normal path.
+        /* Providers may opt into opaque artist-catalog cursors. The traversal is
+        deliberately bounded; unsupported providers retain their normal path. */
         let scope = ctx.seed_artists.first().and_then(|(artist, _)| {
             artist
                 .external_refs
@@ -518,8 +518,8 @@ impl CandidateEngine {
         (pool, diag)
     }
 
-    /// Incrementally merges newly fetched candidates into an existing pool
-    /// without full regeneration.
+    /** Incrementally merges newly fetched candidates into an existing pool
+    without full regeneration. */
     pub fn refresh_pool_incremental(
         existing: CandidatePool,
         incoming: CandidatePool,

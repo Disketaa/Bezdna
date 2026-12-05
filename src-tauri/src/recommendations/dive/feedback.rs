@@ -1,4 +1,4 @@
-//! Dive feedback bridge updating Listening Intelligence, Fatigue, and Discovery.
+/*! Dive feedback bridge updating Listening Intelligence, Fatigue, and Discovery. */
 
 use crate::recommendations::discovery::{DiscoveryEngine, FamiliarityCategory};
 use crate::recommendations::fatigue::FatigueEngine;

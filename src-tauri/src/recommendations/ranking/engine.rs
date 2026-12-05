@@ -1,4 +1,4 @@
-//! Bezdna Ranking Engine (provider-independent, zero network I/O).
+/*! Bezdna Ranking Engine (provider-independent, zero network I/O). */
 
 use std::collections::HashMap;
 
@@ -67,8 +67,8 @@ impl BezdnaRankingEngine {
         }
     }
 
-    /// Ranks `pool` deterministically with zero network requests and without
-    /// modifying or regenerating the underlying `CandidatePool`.
+    /** Ranks `pool` deterministically with zero network requests and without
+    modifying or regenerating the underlying `CandidatePool`. */
     pub fn rank(
         &self,
         pool: &CandidatePool,

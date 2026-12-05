@@ -258,7 +258,7 @@ fn update_session_map(
     entry.updated_at = now;
 }
 
-/// Converts raw signed affinity + interaction count + time decay into `[0.0, 1.0]`.
+/** Converts raw signed affinity + interaction count + time decay into `[0.0, 1.0]`. */
 pub fn decayed_affinity(
     raw_score: f64,
     interaction_count: f64,

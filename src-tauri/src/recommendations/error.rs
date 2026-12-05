@@ -1,4 +1,4 @@
-//! Typed error model for the Bezdna Recommendation Engine.
+/*! Typed error model for the Bezdna Recommendation Engine. */
 
 use thiserror::Error;
 

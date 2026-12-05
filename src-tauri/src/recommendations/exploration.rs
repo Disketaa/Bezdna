@@ -102,7 +102,7 @@ const ANCHORS: [(u8, TierDistribution); 5] = [
     ),
 ];
 
-/// Piecewise-linear interpolation across the 5 Discovery Depth presets (0..=100).
+/** Piecewise-linear interpolation across the 5 Discovery Depth presets (0..=100). */
 pub fn interpolate_discovery_depth(depth: u8) -> TierDistribution {
     let d = depth.min(100);
     for pair in ANCHORS.windows(2) {
@@ -141,8 +141,8 @@ impl PopularityPreference {
 pub struct ExplorationEngine;
 
 impl ExplorationEngine {
-    /// Computes exploration tier probabilities from `discovery_depth` and
-    /// gently adapts using Beta posterior success rates from local feedback.
+    /** Computes exploration tier probabilities from `discovery_depth` and
+    gently adapts using Beta posterior success rates from local feedback. */
     pub fn tier_distribution(depth: u8, profile: &TasteProfileStore) -> TierDistribution {
         let base = interpolate_discovery_depth(depth);
         let stats = profile.get_beta_stats("tier:").unwrap_or_default();
@@ -177,14 +177,14 @@ impl ExplorationEngine {
         .normalized()
     }
 
-    /// Computes MMR lambda based on Discovery Depth (higher depth -> more diversity).
+    /** Computes MMR lambda based on Discovery Depth (higher depth -> more diversity). */
     pub fn effective_mmr_lambda(base_lambda: f64, depth: u8) -> f64 {
         let d = depth.min(100) as f64 / 100.0;
         // Depth 0 -> base + 0.12 (more relevance), Depth 100 -> base - 0.15 (more diversity)
         (base_lambda + 0.12 - d * 0.27).clamp(0.40, 0.85)
     }
 
-    /// Learns user preference across Mainstream / Moderate / Underground artists.
+    /** Learns user preference across Mainstream / Moderate / Underground artists. */
     pub fn popularity_preference(profile: &TasteProfileStore) -> PopularityPreference {
         let stats = profile.get_beta_stats("pop:").unwrap_or_default();
         let rate = |key: &str| -> f64 {
@@ -198,7 +198,7 @@ impl ExplorationEngine {
         }
     }
 
-    /// Assigns discovery tier from provenance hop distance, channel, and catalog depth.
+    /** Assigns discovery tier from provenance hop distance, channel, and catalog depth. */
     pub fn classify_tier(
         hop_distance: u8,
         is_adjacent_genre: bool,

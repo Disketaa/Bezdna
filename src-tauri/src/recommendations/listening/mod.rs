@@ -53,8 +53,8 @@ pub enum InterruptionReason {
 }
 
 impl InterruptionReason {
-    /// Pauses, seeks, network errors, and app closes must never produce
-    /// negative taste signals.
+    /** Pauses, seeks, network errors, and app closes must never produce
+    negative taste signals. */
     pub fn is_non_negative_interruption(self) -> bool {
         !matches!(self, Self::None)
     }
@@ -62,7 +62,7 @@ impl InterruptionReason {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RichListeningEvent {
-    /// Unique identifier of a single playback instance to prevent double-counting.
+    /** Unique identifier of a single playback instance to prevent double-counting. */
     pub playback_id: Option<String>,
     pub event_id: String,
     pub kind: ListeningEventKind,
@@ -107,8 +107,8 @@ pub enum EventAcceptResult {
     IgnoredNonNegativeInterruption,
 }
 
-/// Stateful pipeline that deduplicates playback events, assigns session IDs
-/// using a 30-minute inactivity gap, and filters non-negative interruptions.
+/** Stateful pipeline that deduplicates playback events, assigns session IDs
+using a 30-minute inactivity gap, and filters non-negative interruptions. */
 pub struct ListeningEventPipeline {
     session_gap_secs: i64,
     current_session_id: Option<String>,
@@ -134,7 +134,7 @@ impl ListeningEventPipeline {
         self.current_session_id.as_deref()
     }
 
-    /// Validates, deduplicates, and assigns a session ID to an incoming event.
+    /** Validates, deduplicates, and assigns a session ID to an incoming event. */
     pub fn ingest(&mut self, event: &mut RichListeningEvent) -> EventAcceptResult {
         if event.interruption.is_non_negative_interruption()
             && matches!(
@@ -145,10 +145,10 @@ impl ListeningEventPipeline {
             return EventAcceptResult::IgnoredNonNegativeInterruption;
         }
 
-        // Deduplicate repeated reports of the same event kind within a playback
-        // (while allowing distinct event kinds like PlaybackStart, Like, and
-        // PlaybackEnd on the same playback_id). PlaybackEnd and Skip share a
-        // completion slot so one playback cannot record both.
+        /* Deduplicate repeated reports of the same event kind within a playback
+        (while allowing distinct event kinds like PlaybackStart, Like, and
+        PlaybackEnd on the same playback_id). PlaybackEnd and Skip share a
+        completion slot so one playback cannot record both. */
         let is_playback_event = matches!(
             event.kind,
             ListeningEventKind::PlaybackStart

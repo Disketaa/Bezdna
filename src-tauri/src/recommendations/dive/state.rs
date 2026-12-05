@@ -1,8 +1,8 @@
-//! Dive state machine & playback compatibility modes.
+/*! Dive state machine & playback compatibility modes. */
 
 use serde::{Deserialize, Serialize};
 
-/// Provider-specific track ID and its display label, not a canonical track ID.
+/** Provider-specific track ID and its display label, not a canonical track ID. */
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiveSeedTrack {
     pub provider_track_id: String,

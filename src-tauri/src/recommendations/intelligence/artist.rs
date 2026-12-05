@@ -1,5 +1,5 @@
-//! Artist Intelligence: per-artist behavioral metrics, multi-artist weight
-//! splitting, single-skip protection, and dynamic artist onboarding.
+/*! Artist Intelligence: per-artist behavioral metrics, multi-artist weight
+splitting, single-skip protection, and dynamic artist onboarding. */
 
 use std::collections::{HashMap, HashSet};
 
@@ -72,8 +72,8 @@ impl ArtistIntelligence {
         }
     }
 
-    /// Single-skip protection: a single skip of one track never marks the
-    /// artist as disliked.
+    /** Single-skip protection: a single skip of one track never marks the
+    artist as disliked. */
     pub fn is_disliked(&self) -> bool {
         self.play_count >= 3 && self.skip_rate() > 0.75 && self.long_term_affinity < -2.0
     }
@@ -85,8 +85,8 @@ pub struct ArtistIntelligenceStore {
 }
 
 impl ArtistIntelligenceStore {
-    /// Splits event weight evenly across all credited artists on the track
-    /// so multi-artist collaborations never double-count total weight.
+    /** Splits event weight evenly across all credited artists on the track
+    so multi-artist collaborations never double-count total weight. */
     pub fn artist_shares(artists: &[ArtistIdentity]) -> Vec<(String, f64)> {
         if artists.is_empty() {
             return Vec::new();

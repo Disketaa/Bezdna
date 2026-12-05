@@ -212,8 +212,8 @@ export function parseComments(source) {
 
     // STATE_CODE
     if (ch === SINGLE_QUOTE) {
-      // Character literal vs lifetime. A lifetime is a quote followed by an
-      // identifier with no closing quote immediately after that identifier.
+      /* Character literal vs lifetime. A lifetime is a quote followed by an
+      identifier with no closing quote immediately after that identifier. */
       let j = i + 1;
       if (j < source.length && isIdentStart(source.charCodeAt(j))) {
         j++;
@@ -275,8 +275,8 @@ export function parseComments(source) {
     }
 
     if (ch === SLASH && next === SLASH) {
-      // Line comment. /// and //! are doc comments; the third marker is not
-      // part of the normalized text.
+      /* Line comment. /// and //! are doc comments; the third marker is not
+      part of the normalized text. */
       const third = i + 2 < source.length ? source.charCodeAt(i + 2) : -1;
       lineCommentDoc = third === SLASH || third === 33;
       lineCommentStart = i;

@@ -1,4 +1,4 @@
-//! Candidate generation modules, including the legacy radio pipeline.
+/*! Candidate generation modules, including the legacy radio pipeline. */
 
 pub mod budget;
 pub mod cache;

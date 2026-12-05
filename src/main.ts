@@ -694,9 +694,9 @@ if (app) {
         })
         .then(async (resolved) => {
           if (!resolved || !isCurrentGenreRequest()) return;
-          // The backend applies the result to the Dive context only when the
-          // anchor revision and playback still match. Here we only refresh the
-          // local track used for display and future listening events.
+          /* The backend applies the result to the Dive context only when the
+          anchor revision and playback still match. Here we only refresh the
+          local track used for display and future listening events. */
           const usableGenres = resolved.genres.filter((genre) => genre.trim());
           if (usableGenres.length > 0) {
             track.genres = usableGenres;
@@ -1712,9 +1712,9 @@ if (app) {
         applyConfirmedState(confirmed);
         const kept = currentTrack;
         currentTrack = null;
-        // Preserve the Session Anchor if one exists: do not touch the seed or
-        // change the anchor revision. Otherwise fall back to the current track
-        // (if playing) or the personal profile (null).
+        /* Preserve the Session Anchor if one exists: do not touch the seed or
+        change the anchor revision. Otherwise fall back to the current track
+        (if playing) or the personal profile (null). */
         const anchorExists = await player.diveSessionAnchorExists();
         if (!anchorExists) {
           setManualDiveSeed(kept, false);

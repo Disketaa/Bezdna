@@ -37,9 +37,9 @@ use crate::recommendations::ranking::engine::BezdnaRankingEngine;
 use crate::recommendations::ranking::scoring::RankingContext;
 use crate::sources::Track;
 
-// ---------------------------------------------------------------------------
+
 // Deterministic PRNG (SplitMix64)
-// ---------------------------------------------------------------------------
+
 
 #[derive(Debug, Clone)]
 struct SeededRng {
@@ -72,9 +72,9 @@ impl SeededRng {
     }
 }
 
-// ---------------------------------------------------------------------------
+
 // Personas & Baselines
-// ---------------------------------------------------------------------------
+
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -159,9 +159,9 @@ impl SimulationHorizon {
     }
 }
 
-// ---------------------------------------------------------------------------
+
 // Ground-Truth Taste & Catalog
-// ---------------------------------------------------------------------------
+
 
 #[derive(Debug, Clone)]
 struct PersonaTaste {
@@ -346,12 +346,12 @@ fn build_simulation_catalog(num_artists: usize, tracks_per_artist: usize) -> Vec
                 recording_mbid: None,
             };
             catalog.push(TrackIdentity::from_source_track(&raw, MOCK_PROVIDER_ID));
-            // Realistic non-uniform monthly audience distribution with clean tier separation:
-            // - Unknown (None): 12 artists
-            // - Niche: 1k-50k listeners
-            // - Mid: 50k-500k listeners
-            // - Popular: 500k-5M listeners
-            // - Default mid: 50k listeners
+            /* Realistic non-uniform monthly audience distribution with clean tier separation:
+            - Unknown (None): 12 artists
+            - Niche: 1k-50k listeners
+            - Mid: 50k-500k listeners
+            - Popular: 500k-5M listeners
+            - Default mid: 50k listeners */
             let last = catalog.last_mut().unwrap();
             let tier = a % 5;
             last.monthly_listeners = match tier {
@@ -438,9 +438,9 @@ fn evaluate_ground_truth_utility(
     (utility, primary_match || secondary_match, is_new_artist)
 }
 
-// ---------------------------------------------------------------------------
+
 // Report Structs
-// ---------------------------------------------------------------------------
+
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SimulationMetricsRow {
@@ -531,9 +531,9 @@ pub struct SimulationReport {
     pub robustness: RobustnessReport,
 }
 
-// ---------------------------------------------------------------------------
+
 // Core Fair Simulator
-// ---------------------------------------------------------------------------
+
 
 fn sim_origin() -> CandidateOrigin {
     CandidateOrigin {
@@ -662,8 +662,8 @@ fn simulate_single_run_with_snapshot_mode(
     let mut step_times_us: Vec<u128> = Vec::with_capacity(total_plays);
 
     for step in 0..total_plays {
-        // Every 4th step is a manual play (10 manual + 30 auto per 40-play day),
-        // except ColdStart starts with empty history for first 3 steps.
+        /* Every 4th step is a manual play (10 manual + 30 auto per 40-play day),
+        except ColdStart starts with empty history for first 3 steps. */
         let is_manual = step % 4 == 0 && !(persona == UserPersona::ColdStart && step < 3);
 
         if active_pool.len() < 30 {
@@ -1005,9 +1005,9 @@ fn simulate_single_run_with_snapshot_mode(
     }
 }
 
-// ---------------------------------------------------------------------------
+
 // Specialized Evaluations (Genre vs Artist, Calibration, Scaling, Robustness)
-// ---------------------------------------------------------------------------
+
 
 fn run_genre_vs_artist_eval(catalog: &[TrackIdentity]) -> GenreVsArtistReport {
     let r_genre = simulate_single_run(
@@ -1304,9 +1304,9 @@ async fn run_robustness_suite(catalog: &[TrackIdentity]) -> RobustnessReport {
     }
 }
 
-// ---------------------------------------------------------------------------
+
 // Full Suite & Report Writers
-// ---------------------------------------------------------------------------
+
 
 fn report_simulation_progress(completed: usize, total: usize, detail: &str) {
     let percent = completed.saturating_mul(100) / total.max(1);
@@ -1567,9 +1567,9 @@ pub async fn run_quick_evaluation_suite() -> SimulationReport {
     run_simulation_suite(&[SimulationHorizon::Day1], &[101u64], quick_dir, true).await
 }
 
-// ---------------------------------------------------------------------------
+
 // Dive popularity preset evaluation (reuses existing catalog/seed/profile)
-// ---------------------------------------------------------------------------
+
 
 #[derive(Debug, Clone)]
 pub struct DivePopularityPresetMetrics {
@@ -2137,7 +2137,7 @@ mod tests {
         }
         println!("Reports written to: {}", quick_dir.display());
 
-        // ---- Dive popularity preset evaluation (Niche / Balanced / Popular) ----
+        // Dive popularity preset evaluation (Niche / Balanced / Popular)
         let catalog = build_simulation_catalog(60, 10);
 
         // Catalog popularity distribution (before any gates).

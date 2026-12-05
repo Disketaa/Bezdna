@@ -327,7 +327,7 @@ pub struct DecoderSession {
 }
 
 impl DecoderSession {
-    /// Request a seek; the decoder thread performs it asynchronously.
+    /** Request a seek; the decoder thread performs it asynchronously. */
     pub fn seek(&self, position_ms: u64) {
         let _ = self.cmd_tx.send(DecoderCmd::Seek(position_ms));
     }
@@ -852,8 +852,8 @@ fn extract_stream_version(url: &str, is_hls: bool) -> String {
     kind.to_string()
 }
 
-/// Analyze already-buffered startup HLS segments during prefetch (non-blocking for playback)
-/// and store a preliminary loudness estimate in SQLite if no complete entry exists.
+/** Analyze already-buffered startup HLS segments during prefetch (non-blocking for playback)
+and store a preliminary loudness estimate in SQLite if no complete entry exists. */
 pub fn analyze_prefetched_hls(db: &Database, track_id: &str, url: &str, hls: &Arc<HlsSession>) {
     let (provider, tid, stream_version) = parse_track_identity(track_id, url, true);
     if let Ok(Some(existing)) =
@@ -1306,8 +1306,8 @@ fn run_decoder_loop(
     }
 }
 
-/// An HLS manifest is served as a playlist (`.m3u8`, `/playlist/`, or an
-/// `-hls-` CDN host). Everything else is treated as a plain range-readable file.
+/** An HLS manifest is served as a playlist (`.m3u8`, `/playlist/`, or an
+`-hls-` CDN host). Everything else is treated as a plain range-readable file. */
 pub fn is_hls_url(url: &str) -> bool {
     if let Ok(parsed) = url::Url::parse(url) {
         let path = parsed.path();

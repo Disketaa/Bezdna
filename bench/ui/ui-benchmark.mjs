@@ -1,8 +1,8 @@
-// Opt-in: with the Tauri WebView already running and CDP on localhost:9222,
-// run `node bench/ui/ui-benchmark.mjs`. Writes one JSON report to stdout.
-// Exercises baseline, an artist-queue playback with real Next skips and real range seeks;
-// it changes the current track and search history and may toggle artist shuffle off,
-// but it does not change volume or network settings.
+/* Opt-in: with the Tauri WebView already running and CDP on localhost:9222,
+run `node bench/ui/ui-benchmark.mjs`. Writes one JSON report to stdout.
+Exercises baseline, an artist-queue playback with real Next skips and real range seeks;
+it changes the current track and search history and may toggle artist shuffle off,
+but it does not change volume or network settings. */
 
 const report = { timestamp: new Date().toISOString(), status: "error", periods: [], errors: [] };
 const sockets = new Set();

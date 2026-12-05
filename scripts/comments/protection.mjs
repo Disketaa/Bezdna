@@ -1,6 +1,6 @@
-// Protection logic for the Bezdna comment toolchain.
-// Determines which comments are protected from linting and formatting.
-// Protection does NOT depend exclusively on explicit uppercase markers.
+/* Protection logic for the Bezdna comment toolchain.
+Determines which comments are protected from linting and formatting.
+Protection does NOT depend exclusively on explicit uppercase markers. */
 
 import { PROTECT_PATTERNS } from "./config.mjs";
 
@@ -37,10 +37,10 @@ const DOMAIN_RE =
 const WORKAROUND_RE = /(workaround|fallback|compatibility|provider|quirk|due to .* bug)/i;
 const EXAMPLE_RE = /(```|~~~|https?:\/\/|@example|for example|e\.g\.)/i;
 
-// `syntax` means the formatter must not alter the comment. `semantic` means the
-// contents are meaningful enough that audit redundancy rules should skip them.
-// Documentation syntax is protected but is NOT automatically semantically
-// useful: redundant docs may still be reported for review.
+/* `syntax` means the formatter must not alter the comment. `semantic` means the
+contents are meaningful enough that audit redundancy rules should skip them.
+Documentation syntax is protected but is NOT automatically semantically
+useful: redundant docs may still be reported for review. */
 export const PROTECTION_CATEGORIES = [
   {
     name: "doc",
@@ -67,8 +67,8 @@ export const PROTECTION_CATEGORIES = [
   { name: "example", syntax: true, semantic: true, test: (text) => EXAMPLE_RE.test(text) },
 ];
 
-// Additional config-based patterns preserve legacy protection and are treated
-// as both syntax- and semantics-relevant.
+/* Additional config-based patterns preserve legacy protection and are treated
+as both syntax- and semantics-relevant. */
 const CONFIG_PROTECT_RE = new RegExp(PROTECT_PATTERNS.map((p) => p.source).join("|"), "i");
 
 export function isProtectedComment(text, comment) {

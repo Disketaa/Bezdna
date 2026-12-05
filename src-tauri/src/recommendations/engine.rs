@@ -438,8 +438,8 @@ impl RecommendationEngine {
         }
 
         // Progressive catalog-aware fallback: if external recording candidates
-        // could not be matched to the playback catalog, expand the pool via
-        // artist/related/genre discovery instead of terminating.
+        /* could not be matched to the playback catalog, expand the pool via
+        artist/related/genre discovery instead of terminating. */
         let mut pending = tail.to_vec();
         if resolved.len() < INITIAL_QUEUE_TARGET {
             let need = INITIAL_QUEUE_TARGET - resolved.len();
@@ -624,9 +624,9 @@ impl RecommendationEngine {
         Ok(Some(self.snapshot()))
     }
 
-    /// Build catalog-discovery seed material from the radio mode and taste
-    /// profile. The selected genre is always preserved; artist hints enable
-    /// artist-level discovery when exact recording matching fails.
+    /** Build catalog-discovery seed material from the radio mode and taste
+    profile. The selected genre is always preserved; artist hints enable
+    artist-level discovery when exact recording matching fails. */
     fn build_catalog_seed(&self, mode: &RadioMode) -> CatalogSeed {
         let now = now_epoch();
         let mut artists: Vec<String> = self
@@ -674,11 +674,11 @@ impl RecommendationEngine {
         CatalogSeed { genres, artists }
     }
 
-    /// Resolve additional queue items from catalog-aware fallback candidates
-    /// (native playback-catalog tracks) when external matching under-fills the
-    /// queue. Existing ranked `tail` candidates are preserved and re-ranked
-    /// together with native candidates using the same personalization, novelty,
-    /// MMR and anti-repetition pipeline.
+    /** Resolve additional queue items from catalog-aware fallback candidates
+    (native playback-catalog tracks) when external matching under-fills the
+    queue. Existing ranked `tail` candidates are preserved and re-ranked
+    together with native candidates using the same personalization, novelty,
+    MMR and anti-repetition pipeline. */
     async fn catalog_fallback_resolve(
         &self,
         mode: &RadioMode,

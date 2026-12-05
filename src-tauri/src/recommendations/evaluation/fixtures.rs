@@ -1,4 +1,4 @@
-//! Offline deterministic fixtures for the Benchmark Framework.
+/*! Offline deterministic fixtures for the Benchmark Framework. */
 
 use crate::recommendations::models::{
     ArtistIdentity, BezdnaTrackId, ListeningEvent, TrackIdentity, UserFeedback,

@@ -1,4 +1,4 @@
-//! Opt-in, best-effort diagnostic events. Never call from the audio output source.
+/*! Opt-in, best-effort diagnostic events. Never call from the audio output source. */
 use std::io::Write;
 use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::OnceLock;

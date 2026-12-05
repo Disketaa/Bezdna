@@ -1,4 +1,4 @@
-//! Offline deterministic mock provider for unit tests and benchmarks.
+/*! Offline deterministic mock provider for unit tests and benchmarks. */
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 

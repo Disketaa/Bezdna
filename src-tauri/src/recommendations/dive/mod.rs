@@ -1,4 +1,4 @@
-//! Infinite Dive orchestration subsystem.
+/*! Infinite Dive orchestration subsystem. */
 
 pub(crate) mod artist_diversity;
 pub mod buffer;

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-// Controlled replay, not an invocation of the production scheduler. Each
-// run/anchor has its own cache and one request worker. CSV timings are inputs.
+/* Controlled replay, not an invocation of the production scheduler. Each
+run/anchor has its own cache and one request worker. CSV timings are inputs. */
 const [header, ...lines] = readFileSync(new URL("language-audit-candidates-2026-12-04.csv", import.meta.url), "utf8")
   .trim().split(/\r?\n/).map((line) => line.split(";"));
 const groups = new Map();
@@ -15,9 +15,9 @@ for (const fields of lines) {
   groups.get(key).push(row);
 }
 
-// The audit records outcomes, not retrieval subtypes such as NoMatch versus
-// AmbiguousMatch. Preserve only labels directly present in its source_result;
-// do not infer missing distinctions from HTTP status or gate rejection.
+/* The audit records outcomes, not retrieval subtypes such as NoMatch versus
+AmbiguousMatch. Preserve only labels directly present in its source_result;
+do not infer missing distinctions from HTTP status or gate rejection. */
 const auditRows = lines.map((fields) => Object.fromEntries(header.map((key, index) => [key, fields[index]])));
 const outcomeCounts = Object.fromEntries(
   [...new Set(auditRows.map((row) => row.source_result))]

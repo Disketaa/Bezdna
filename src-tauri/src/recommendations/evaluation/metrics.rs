@@ -25,8 +25,8 @@ pub struct BenchmarkMetrics {
     pub ram_bytes: Option<u64>,
 }
 
-/// Computes strictly observable structural & operational metrics from a
-/// candidate batch, without fabricating behavioral/taste scores.
+/** Computes strictly observable structural & operational metrics from a
+candidate batch, without fabricating behavioral/taste scores. */
 pub fn observe_structural_metrics(
     candidates: &[RecommendationCandidate],
     latency_ms: u64,

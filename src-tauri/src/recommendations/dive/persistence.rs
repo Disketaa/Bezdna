@@ -1,4 +1,4 @@
-//! SQLite persistence for DiveController state & config.
+/*! SQLite persistence for DiveController state & config. */
 
 use serde::{Deserialize, Serialize};
 

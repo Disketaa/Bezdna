@@ -1,11 +1,11 @@
-// Comment lint entry point.
-// Preserves the original Cyrillic error message/exit behavior (C001) while
-// also running the deterministic rule set C001-C007. Only errors make the
-// process exit nonzero; warnings and informational findings are summarized.
-//
-// Usage:
-//   node scripts/check-comments.mjs            # errors + summary
-//   node scripts/check-comments.mjs --verbose  # every finding
+/* Comment lint entry point.
+Preserves the original Cyrillic error message/exit behavior (C001) while
+also running the deterministic rule set C001-C007. Only errors make the
+process exit nonzero; warnings and informational findings are summarized.
+
+Usage:
+node scripts/check-comments.mjs            # errors + summary
+node scripts/check-comments.mjs --verbose  # every finding */
 
 import { relative } from "node:path";
 

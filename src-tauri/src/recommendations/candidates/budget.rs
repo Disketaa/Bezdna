@@ -23,8 +23,8 @@ tokio::task_local! {
     static HTTP_BUDGET: (Arc<ProviderCallBudget>, AtomicBool);
 }
 
-/// A provider call reserves its first attempt; every further HTTP request
-/// consumes another slot from the same recovery budget.
+/** A provider call reserves its first attempt; every further HTTP request
+consumes another slot from the same recovery budget. */
 pub(crate) fn admit_http_attempt() -> Result<bool, RecommendationError> {
     match HTTP_BUDGET.try_with(|(budget, first)| {
         if first.swap(false, Ordering::AcqRel) {
@@ -48,7 +48,7 @@ pub async fn count_strategy_calls<F: std::future::Future>(
     STRATEGY_CALLS.scope(counter, future).await
 }
 
-/// Shared count of admitted calls and additional HTTP attempts, including failures.
+/** Shared count of admitted calls and additional HTTP attempts, including failures. */
 pub struct ProviderCallBudget {
     used: AtomicUsize,
     limit: usize,

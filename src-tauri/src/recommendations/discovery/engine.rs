@@ -1,5 +1,5 @@
-//! Discovery Engine: controlled exploration over Fatigue-adjusted
-//! recommendations without mutating user taste profiles or bypassing Fatigue.
+/*! Discovery Engine: controlled exploration over Fatigue-adjusted
+recommendations without mutating user taste profiles or bypassing Fatigue. */
 
 use std::collections::{HashMap, VecDeque};
 
@@ -560,8 +560,8 @@ impl DiscoveryEngine {
                     if is_new_art && has_familiar_left && would_exceed_budget {
                         return false;
                     }
-                    // Progressive Artist Discovery: do not dump multiple tracks of an
-                    // unadopted new artist in a single batch.
+                    /* Progressive Artist Discovery: do not dump multiple tracks of an
+                    unadopted new artist in a single batch. */
                     if is_new_art {
                         if let Some(aid) = c.item.item.candidate.track.primary_artist_id() {
                             if !self.progressive.adopted_artists.contains(&aid.0)

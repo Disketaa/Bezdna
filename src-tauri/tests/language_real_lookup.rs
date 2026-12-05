@@ -1,4 +1,4 @@
-//! Opt-in bounded collection: no lyrics are persisted, stop on rate limiting.
+/*! Opt-in bounded collection: no lyrics are persisted, stop on rate limiting. */
 use bezdna_lib::recommendations::language::{
     LanguageLookup, LanguageRequest, LookupFailure, LookupOutcome, LrclibClient,
 };

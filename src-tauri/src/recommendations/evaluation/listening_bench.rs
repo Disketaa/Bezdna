@@ -1,7 +1,7 @@
-//! Offline Benchmark Suite: 10 behavioral & resilience scenarios
-//! measuring profile update latency, session adaptation, long-term stability,
-//! single-skip impact, deduplication resilience, time-decay accuracy, and
-//! SQLite rebuild time.
+/*! Offline Benchmark Suite: 10 behavioral & resilience scenarios
+measuring profile update latency, session adaptation, long-term stability,
+single-skip impact, deduplication resilience, time-decay accuracy, and
+SQLite rebuild time. */
 
 use std::time::Instant;
 

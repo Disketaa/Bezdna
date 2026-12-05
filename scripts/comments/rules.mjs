@@ -1,5 +1,5 @@
-// Lint rules for the Bezdna comment toolchain (C001-C007).
-// Only errors (C001, C002 confirmed) cause a nonzero exit code.
+/* Lint rules for the Bezdna comment toolchain (C001-C007).
+Only errors (C001, C002 confirmed) cause a nonzero exit code. */
 
 import {
   CYRILLIC_RE,
@@ -19,8 +19,8 @@ import {
 
 const CYRILLIC_GLOBAL_RE = new RegExp(CYRILLIC_RE.source, "g");
 
-// Rule result shape:
-// { ruleId, ruleName, severity, file, line, column, message, text }
+/* Rule result shape:
+{ ruleId, ruleName, severity, file, line, column, message, text } */
 
 function makeFinding(ruleId, severity, file, line, column, message, text) {
   return {
@@ -88,8 +88,8 @@ function ruleC002(comment) {
   return findings;
 }
 
-// C003: noncanonical comment shape — warning
-// Block comments with delimiters on their own lines, or padded gutter lines.
+/* C003: noncanonical comment shape — warning
+Block comments with delimiters on their own lines, or padded gutter lines. */
 function ruleC003(comment) {
   if (comment.kind !== "block" || isSyntaxProtected(comment)) return [];
   const findings = [];
@@ -134,10 +134,10 @@ function ruleC004(comment) {
   )];
 }
 
-// C005: logical comment block length budget — warning.
-// Consecutive compatible line comments are one block. Meaningful contracts and
-// other semantically protected blocks are excluded; documentation syntax alone
-// is not an exemption, so verbose docs can still be flagged.
+/* C005: logical comment block length budget — warning.
+Consecutive compatible line comments are one block. Meaningful contracts and
+other semantically protected blocks are excluded; documentation syntax alone
+is not an exemption, so verbose docs can still be flagged. */
 function ruleC005(block, budgetByLanguage) {
   if (block.comments.some((comment) => isSemanticProtected(comment))) return [];
   const budget = budgetByLanguage[block.language] ?? 3;
@@ -150,8 +150,8 @@ function ruleC005(block, budgetByLanguage) {
   )];
 }
 
-// C006: split logical comment blocks — informational.
-// Two line-comment blocks separated by exactly one blank line.
+/* C006: split logical comment blocks — informational.
+Two line-comment blocks separated by exactly one blank line. */
 function ruleC006(block, nextBlock) {
   if (!nextBlock) return [];
   if (block.file !== nextBlock.file) return [];
@@ -182,8 +182,8 @@ function ruleC007(comment) {
   return findings;
 }
 
-// C008: decorative comments — warning.
-// Detects separators, banners, dividers without informational content.
+/* C008: decorative comments — warning.
+Detects separators, banners, dividers without informational content. */
 function ruleC008(comment) {
   const findings = [];
   const lines = comment.text.split(/\r?\n/);
@@ -210,8 +210,8 @@ function ruleC008(comment) {
   return findings;
 }
 
-// C009: noncanonical comment syntax — warning.
-// Detects consecutive ordinary line comments and noncanonical documentation
+/* C009: noncanonical comment syntax — warning.
+Detects consecutive ordinary line comments and noncanonical documentation */
 // forms where compact conversion is supported.
 function ruleC009(comment, block) {
   const findings = [];

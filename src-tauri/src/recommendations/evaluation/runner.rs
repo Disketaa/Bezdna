@@ -1,4 +1,4 @@
-//! Offline benchmark runner over `MockMusicProvider` and scenarios.
+/*! Offline benchmark runner over `MockMusicProvider` and scenarios. */
 
 use std::time::Instant;
 

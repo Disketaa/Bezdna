@@ -21,20 +21,20 @@ const MIN_LANGUAGE_LETTERS: usize = 80;
 const MIN_DISTINCT_WORDS: usize = 12;
 const MIN_LANGUAGE_CONFIDENCE: f64 = 0.8;
 const MAX_DURATION_DELTA_MS: u64 = 5_000;
-// Duration alone cannot disambiguate vocal and instrumental versions: the
-// score can differ by up to five points within the accepted duration window.
+/* Duration alone cannot disambiguate vocal and instrumental versions: the
+score can differ by up to five points within the accepted duration window. */
 const PLAUSIBLE_SCORE_GAP: i64 = 5;
 
-/// Lifetime of a persisted language observation.
+/** Lifetime of a persisted language observation. */
 pub const LANGUAGE_CACHE_TTL_SECS: i64 = 24 * 60 * 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LanguageStatus {
-    /// A reliable language was detected.
+    /** A reliable language was detected. */
     Known,
-    /// LRCLIB reports the track as instrumental.
+    /** LRCLIB reports the track as instrumental. */
     Instrumental,
-    /// No reliable language (missing or low-confidence lyrics).
+    /** No reliable language (missing or low-confidence lyrics). */
     Unknown,
 }
 
@@ -57,7 +57,7 @@ impl LanguageStatus {
     }
 }
 
-/// Result of a language lookup. `language` is only set for `Known` status.
+/** Result of a language lookup. `language` is only set for `Known` status. */
 #[derive(Debug, Clone, PartialEq)]
 pub struct LanguageHint {
     pub status: LanguageStatus,
@@ -124,8 +124,8 @@ impl LanguageHint {
         }
     }
 
-    /// Confirmed language usable by affinity ranking. Instrumental and unknown
-    /// tracks stay neutral.
+    /** Confirmed language usable by affinity ranking. Instrumental and unknown
+    tracks stay neutral. */
     pub fn known_language(&self) -> Option<&str> {
         (self.status == LanguageStatus::Known)
             .then_some(self.language.as_deref())
@@ -133,7 +133,7 @@ impl LanguageHint {
     }
 }
 
-/// Metadata used to find the matching LRCLIB record.
+/** Metadata used to find the matching LRCLIB record. */
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LanguageRequest {
     pub artist: String,
@@ -159,7 +159,7 @@ impl LanguageRequest {
     }
 }
 
-/// Testable boundary around the LRCLIB request.
+/** Testable boundary around the LRCLIB request. */
 #[async_trait]
 pub trait LanguageLookup: Send + Sync {
     async fn lookup(&self, request: &LanguageRequest) -> Result<LookupOutcome, LookupFailure>;
@@ -265,8 +265,8 @@ fn classify_search_response(request: &LanguageRequest, tracks: &[LrclibTrack]) -
         .unwrap()
         .1
         .instrumental;
-    // A weak metadata match must not veto an exact recording, but a small
-    // duration advantage alone cannot resolve a vocal/instrumental conflict.
+    /* A weak metadata match must not veto an exact recording, but a small
+    duration advantage alone cannot resolve a vocal/instrumental conflict. */
     if matching
         .iter()
         .filter(|(score, _)| best_score - score <= PLAUSIBLE_SCORE_GAP)
@@ -279,8 +279,8 @@ fn classify_search_response(request: &LanguageRequest, tracks: &[LrclibTrack]) -
         .filter(|(score, _)| *score == best_score)
         .map(|(_, track)| *track)
         .collect();
-    // Same-language duplicates are harmless. Only reject a tied set when its
-    // recording identity or vocal/instrumental status conflicts.
+    /* Same-language duplicates are harmless. Only reject a tied set when its
+    recording identity or vocal/instrumental status conflicts. */
     if best
         .iter()
         .any(|track| track.instrumental != best[0].instrumental)
@@ -414,11 +414,11 @@ fn parse_retry_after(value: &str) -> Option<u64> {
     Some(target.saturating_sub(now))
 }
 
-/// Returns a positive match score when the LRCLIB record describes the same
-/// recording. Version and duration mismatches are rejected outright.
+/** Returns a positive match score when the LRCLIB record describes the same
+recording. Version and duration mismatches are rejected outright. */
 fn match_score(request: &LanguageRequest, track: &LrclibTrack) -> Option<i64> {
-    // Shared title normalization removes radio-edit tags, but an explicitly
-    // edited recording cannot be identified as the unmarked version by duration.
+    /* Shared title normalization removes radio-edit tags, but an explicitly
+    edited recording cannot be identified as the unmarked version by duration. */
     let requested_title = request.title.to_lowercase();
     let found_title = track.track_name.to_lowercase();
     if ["radio edit", "re-edit"]
@@ -501,8 +501,8 @@ fn text_matches(requested: &str, found: &str, min_jaccard: f64) -> bool {
     jaccard_tokens(&requested_tokens, &found_tokens) >= min_jaccard
 }
 
-/// Detects a language with the same reliability thresholds used by the former
-/// Yandex lyrics path. Short, repetitive or low-confidence text stays unknown.
+/** Detects a language with the same reliability thresholds used by the former
+Yandex lyrics path. Short, repetitive or low-confidence text stays unknown. */
 pub fn detect_language(text: &str) -> Result<(String, f64), &'static str> {
     let text = strip_synced_tags(text);
     let letters = text.chars().filter(|c| c.is_alphabetic()).count();

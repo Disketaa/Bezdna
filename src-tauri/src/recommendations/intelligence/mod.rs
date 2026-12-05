@@ -124,7 +124,7 @@ impl ListeningIntelligenceEngine {
         }
     }
 
-    /// Creates an in-memory-only instance after a failed load, preserving the stored snapshot.
+    /** Creates an in-memory-only instance after a failed load, preserving the stored snapshot. */
     pub fn new_without_persistence(config: RecommendationEngineConfig) -> Self {
         let mut engine = Self::new(config);
         engine.persistence_enabled = false;
@@ -236,8 +236,8 @@ impl ListeningIntelligenceEngine {
         engine
     }
 
-    /// Incrementally processes one listening/feedback event with deduplication.
-    /// Never performs network I/O.
+    /** Incrementally processes one listening/feedback event with deduplication.
+    Never performs network I/O. */
     pub fn ingest_event(&mut self, mut event: RichListeningEvent, now: i64) -> EventAcceptResult {
         let key = Self::dedup_key(&event);
         let event_key = (!event.event_id.is_empty()).then(|| format!("event:{}", event.event_id));
@@ -402,8 +402,8 @@ impl ListeningIntelligenceEngine {
         accept
     }
 
-    /// Applies genre evidence from asynchronous metadata enrichment without
-    /// creating a listening event or touching track/artist affinity.
+    /** Applies genre evidence from asynchronous metadata enrichment without
+    creating a listening event or touching track/artist affinity. */
     pub fn apply_genre_evidence(&mut self, genres: &[String], weight: f64, now: i64) {
         self.timescales.apply_genre_evidence(genres, weight, now);
     }
@@ -441,8 +441,8 @@ impl ListeningIntelligenceEngine {
         self.snapshot_with_journal(true)
     }
 
-    // Ranking and discovery do not use recovery journal entries. This snapshot
-    // is only for the in-memory simulation, never persistence or recovery.
+    /* Ranking and discovery do not use recovery journal entries. This snapshot
+    is only for the in-memory simulation, never persistence or recovery. */
     pub(crate) fn simulation_snapshot(&self) -> UserTasteSnapshot {
         self.snapshot_with_journal(false)
     }
@@ -478,8 +478,8 @@ impl ListeningIntelligenceEngine {
         self.persistence_enabled
     }
 
-    /// Ingest a complete caller-supplied event and persist the resulting snapshot.
-    /// On a save error the in-memory event remains accepted; retry `save_to_db`.
+    /** Ingest a complete caller-supplied event and persist the resulting snapshot.
+    On a save error the in-memory event remains accepted; retry `save_to_db`. */
     pub fn ingest_event_and_save(
         &mut self,
         db: &Database,
@@ -887,8 +887,8 @@ mod tests {
             make_event("fallback", 0, ListeningEventKind::PlaybackEnd, 1000, 0.95),
         );
 
-        // A single event whose JSON array is exactly at the byte limit must survive;
-        // one additional byte must remove it.
+        /* A single event whose JSON array is exactly at the byte limit must survive;
+        one additional byte must remove it. */
         for extra in [0, 1] {
             let mut engine =
                 ListeningIntelligenceEngine::new(RecommendationEngineConfig::default());

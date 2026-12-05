@@ -144,8 +144,8 @@ fn yandex_streaming_diagnostic() {
     );
 }
 
-// This is a network/constant-bitrate model, not audio-device playback. A single
-// demand-paced trace is replayed against different initial buffer thresholds.
+/* This is a network/constant-bitrate model, not audio-device playback. A single
+demand-paced trace is replayed against different initial buffer thresholds. */
 #[test]
 #[ignore = "live real-time diagnostic; takes approximately the duration of three tracks"]
 fn yandex_realtime_diagnostic() {

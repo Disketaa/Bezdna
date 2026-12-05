@@ -1,4 +1,4 @@
-//! Equal-budget offline replay. CSV labels are historical gate outcomes, not truth.
+/*! Equal-budget offline replay. CSV labels are historical gate outcomes, not truth. */
 use super::*;
 
 mod real;
@@ -99,8 +99,8 @@ fn replay(name: &str, groups: &[Vec<Row>]) {
                     })
                     .collect();
                 scored.sort_by_key(|(i, _, rank)| (-rank, *i as i32));
-                // A compatible observation moved behind an originally later,
-                // non-compatible observation is a proxy, not a measured error.
+                /* A compatible observation moved behind an originally later,
+                non-compatible observation is a proxy, not a measured error. */
                 displaced += scored
                     .iter()
                     .enumerate()
@@ -173,8 +173,8 @@ fn equal_budget_offline_replay() {
         &groups.into_values().collect::<Vec<_>>(),
     );
 
-    // Expanded, deliberately synthetic data: held-out target and separate
-    // catalog tracks. Results measure mechanics, not real-world effectiveness.
+    /* Expanded, deliberately synthetic data: held-out target and separate
+    catalog tracks. Results measure mechanics, not real-world effectiveness. */
     let mut synthetic = Vec::new();
     for group in 0..4 {
         let anchor = if group % 2 == 0 { "rus" } else { "eng" };

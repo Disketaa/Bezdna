@@ -1,4 +1,4 @@
-//! Feature extraction from `PooledCandidate` + `UserTasteSnapshot` (zero network I/O).
+/*! Feature extraction from `PooledCandidate` + `UserTasteSnapshot` (zero network I/O). */
 
 use std::collections::HashSet;
 

@@ -1,6 +1,6 @@
-//! Fatigue Benchmark: compares Ranking without Fatigue,
-//! Ranking with Fixed Cooldown, and Ranking with Adaptive Fatigue Engine
-//! across 13 scenarios.
+/*! Fatigue Benchmark: compares Ranking without Fatigue,
+Ranking with Fixed Cooldown, and Ranking with Adaptive Fatigue Engine
+across 13 scenarios. */
 
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;

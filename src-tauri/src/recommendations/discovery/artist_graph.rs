@@ -1,6 +1,6 @@
-//! Discovery Artist Graph: tracks direct and indirect artist relations
-//! from SimilarArtists, ArtistRadio, TrackRadio, GenreRadio, source overlaps,
-//! and positive user interactions, with bounded cache & cycle prevention.
+/*! Discovery Artist Graph: tracks direct and indirect artist relations
+from SimilarArtists, ArtistRadio, TrackRadio, GenreRadio, source overlaps,
+and positive user interactions, with bounded cache & cycle prevention. */
 
 use std::collections::{HashMap, VecDeque};
 

@@ -27,7 +27,7 @@ const CACHE_VERSION: &str = "genre-v5";
 
 type InflightMap = Arc<Mutex<HashMap<String, Arc<AsyncMutex<()>>>>>;
 
-/// Resolved genre metadata for a single track, returned to the frontend.
+/** Resolved genre metadata for a single track, returned to the frontend. */
 #[derive(Debug, Clone, Serialize)]
 pub struct ResolvedGenre {
     pub genres: Vec<String>,
@@ -81,8 +81,8 @@ pub fn genres_need_enrichment(
     genre_source_confidence(source_level, source, confidence) < 0.5
 }
 
-/// Candidate-level helper used by the Dive controller before selecting tracks
-/// for asynchronous metadata refinement.
+/** Candidate-level helper used by the Dive controller before selecting tracks
+for asynchronous metadata refinement. */
 pub fn needs_enrichment(track: &TrackIdentity) -> bool {
     genres_need_enrichment(
         &track.genres,
@@ -119,8 +119,8 @@ impl GenreEnricher {
         self.get_cached(&key)
     }
 
-    /// Resolve genre metadata for a track. Never blocks playback: callers should
-    /// invoke this in a spawned task and apply the result when it arrives.
+    /** Resolve genre metadata for a track. Never blocks playback: callers should
+    invoke this in a spawned task and apply the result when it arrives. */
     #[allow(clippy::too_many_arguments)]
     pub async fn resolve(
         &self,
@@ -154,8 +154,8 @@ impl GenreEnricher {
             return cached;
         }
 
-        // De-duplicate concurrent lookups for the same track: the second caller
-        // waits on the per-key lock, then re-reads the cache the first filled.
+        /* De-duplicate concurrent lookups for the same track: the second caller
+        waits on the per-key lock, then re-reads the cache the first filled. */
         let Some(inflight_guard) = InflightGuard::acquire(&self.inflight, &key) else {
             return self.fallback(
                 existing_genres,
@@ -279,10 +279,10 @@ impl GenreEnricher {
         if let Some((meta_mbid, meta_tags, meta_source)) = provider_meta {
             let normalized = verified_genre_labels(&meta_tags);
             if !normalized.is_empty() {
-                // Never trade an exact microgenre for a broad category. A
-                // provider may only return "Electronic" for a track we already
-                // know is Breakcore; keeping the specific genre is strictly
-                // more useful for contextual ranking.
+                /* Never trade an exact microgenre for a broad category. A
+                provider may only return "Electronic" for a track we already
+                know is Breakcore; keeping the specific genre is strictly
+                more useful for contextual ranking. */
                 let downgrade = has_microgenre(&genres) && !has_microgenre(&normalized);
                 if !downgrade {
                     genres = normalized;

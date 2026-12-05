@@ -100,9 +100,9 @@ pub trait RecommendationProvider: Send + Sync {
         cancel: &Arc<AtomicBool>,
     ) -> Result<Vec<ProviderRecordingMeta>, AppError>;
 
-    /// Resolve recording-level genre/tag metadata for a track identified by
-    /// artist + title. Implementations should prefer recording-level genres over
-    /// release/artist-level estimates. Default: no metadata.
+    /** Resolve recording-level genre/tag metadata for a track identified by
+    artist + title. Implementations should prefer recording-level genres over
+    release/artist-level estimates. Default: no metadata. */
     async fn genre_metadata(
         &self,
         artist: &str,
@@ -282,12 +282,12 @@ pub enum CandidateChannel {
     RecordingDiscovery,
     GraphExploration,
     CachedFallback,
-    /// Track discovered directly in the playback catalog (SoundCloud) via
-    /// related-track expansion. Already native, so no recording match is needed.
+    /** Track discovered directly in the playback catalog (SoundCloud) via
+    related-track expansion. Already native, so no recording match is needed. */
     SoundCloudRelated,
-    /// Track discovered by browsing a SoundCloud artist's catalog.
+    /** Track discovered by browsing a SoundCloud artist's catalog. */
     SoundCloudArtistCatalog,
-    /// Track discovered via SoundCloud genre/tag search.
+    /** Track discovered via SoundCloud genre/tag search. */
     SoundCloudTagDiscovery,
 }
 
@@ -318,10 +318,10 @@ pub struct RecommendationCandidate {
     pub related_recordings: Vec<String>,
     pub provenances: Vec<CandidateProvenance>,
     pub tier: DiscoveryTier,
-    /// When set, this candidate is already a native playback-catalog track
-    /// (e.g. discovered via SoundCloud catalog/related/tag browsing) and does
-    /// not require external recording matching. The stream is still verified
-    /// for availability/DRM before it enters the queue.
+    /** When set, this candidate is already a native playback-catalog track
+    (e.g. discovered via SoundCloud catalog/related/tag browsing) and does
+    not require external recording matching. The stream is still verified
+    for availability/DRM before it enters the queue. */
     #[serde(skip_serializing_if = "Option::is_none")]
     pub native_track: Option<Track>,
 }
@@ -477,13 +477,13 @@ pub struct RadioTrackItem {
     pub popularity_tier: Option<PopularityTier>,
     pub explanation: RecommendationExplanation,
     pub was_unheard: bool,
-    /// Per-candidate diagnostics (provider, channel, relevance, affinity,
-    /// novelty, exposure count, final score, fallback stage).
+    /** Per-candidate diagnostics (provider, channel, relevance, affinity,
+    novelty, exposure count, final score, fallback stage). */
     #[serde(skip_serializing_if = "Option::is_none")]
     pub debug: Option<CandidateDebug>,
 }
 
-/// Debug/diagnostic metadata exposed for every recommended candidate.
+/** Debug/diagnostic metadata exposed for every recommended candidate. */
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CandidateDebug {
     pub provider: String,

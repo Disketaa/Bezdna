@@ -103,8 +103,8 @@ impl TrackMatcher {
         Ok(None)
     }
 
-    /// Resolves up to `target_count` verified playable tracks from ranked candidates
-    /// using bounded concurrency, skipping unavailable recordings without interrupting playback.
+    /** Resolves up to `target_count` verified playable tracks from ranked candidates
+    using bounded concurrency, skipping unavailable recordings without interrupting playback. */
     pub async fn resolve_batch_bounded(
         &self,
         source: Arc<dyn MusicSource>,
@@ -140,9 +140,9 @@ impl TrackMatcher {
                     if cancel_flag.load(Ordering::Acquire) {
                         return None;
                     }
-                    // Native catalog candidates skip external recording matching:
-                    // they already exist in the playback catalog. The stream is
-                    // still verified below for availability/DRM.
+                    /* Native catalog candidates skip external recording matching:
+                    they already exist in the playback catalog. The stream is
+                    still verified below for availability/DRM. */
                     let track = if let Some(native) = item.candidate.native_track.clone() {
                         if !native.playable {
                             tracing::info!(
@@ -218,8 +218,8 @@ impl TrackMatcher {
                         final_score: item.explanation.scores.final_score,
                     };
                     let mut track = track;
-                    // Candidate tags lack per-tag provenance, so do not promote them
-                    // into playback-track genres or tags.
+                    /* Candidate tags lack per-tag provenance, so do not promote them
+                    into playback-track genres or tags. */
                     if track.recording_mbid.is_none() {
                         track.recording_mbid = item.candidate.recording_mbid.clone();
                     }

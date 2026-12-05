@@ -24,11 +24,11 @@ const JSONL_MAX_FILES: usize = 5;
 const JSONL_MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
 static JSONL_QUEUE_WARNED: AtomicBool = AtomicBool::new(false);
 
-/// Hard limits apply even when larger values are requested.
+/** Hard limits apply even when larger values are requested. */
 #[derive(Debug, Clone, Copy)]
 pub struct TraceLimits {
     pub max_events: usize,
-    /// Maximum sum of compact JSON sizes of retained events, excluding the export envelope.
+    /** Maximum sum of compact JSON sizes of retained events, excluding the export envelope. */
     pub max_bytes: usize,
     pub max_age: Duration,
 }
@@ -43,7 +43,7 @@ impl Default for TraceLimits {
     }
 }
 
-/// Fixed vocabulary; never add variants containing external or user-provided strings.
+/** Fixed vocabulary; never add variants containing external or user-provided strings. */
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TraceStage {
@@ -64,7 +64,7 @@ pub enum TraceOutcome {
     Failed,
 }
 
-/// A locally generated correlation ID, not an account, provider, or credential ID.
+/** A locally generated correlation ID, not an account, provider, or credential ID. */
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
 pub struct GenerationId([u8; 16]);
@@ -97,7 +97,7 @@ impl Default for SessionId {
     }
 }
 
-/// A locally generated playback correlation ID.
+/** A locally generated playback correlation ID. */
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
 pub struct PlaybackId([u8; 16]);
@@ -143,7 +143,7 @@ pub enum CandidateOrigin {
     Other,
 }
 
-/// Summary of the supplied seed context.
+/** Summary of the supplied seed context. */
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct SeedContext {
     pub kind: SeedKind,
@@ -158,7 +158,7 @@ pub struct ProfileSummary {
     pub listening_events: u32,
 }
 
-/// Scores are signed fixed-point thousandths, including penalties and final score.
+/** Scores are signed fixed-point thousandths, including penalties and final score. */
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct ScoreBreakdown {
     pub affinity_milli: i32,
@@ -214,7 +214,7 @@ pub enum RefillState {
     Failed,
 }
 
-/// Candidate ordinals are local to the generation; ranks and positions are zero-based.
+/** Candidate ordinals are local to the generation; ranks and positions are zero-based. */
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TraceDetail {
@@ -395,7 +395,7 @@ pub struct DiscoveryData {
     pub exploration_mode: crate::recommendations::discovery::exploration::ExplorationMode,
 }
 
-/// Only short single-line music metadata is admitted; URLs and credential-like values are dropped.
+/** Only short single-line music metadata is admitted; URLs and credential-like values are dropped. */
 pub fn safe_text(value: &str) -> Option<String> {
     let value = value.trim();
     let lower = value.to_ascii_lowercase();
@@ -431,7 +431,7 @@ pub fn safe_text(value: &str) -> Option<String> {
     }
 }
 
-/// Counts and durations must not encode identifiers or secrets.
+/** Counts and durations must not encode identifiers or secrets. */
 #[derive(Debug, Clone, Serialize)]
 pub struct TraceEvent {
     pub session_id: SessionId,
@@ -498,7 +498,7 @@ struct Entry {
     event: RecordedEvent,
 }
 
-/// Bounded in-memory trace with an optional asynchronous JSONL sink.
+/** Bounded in-memory trace with an optional asynchronous JSONL sink. */
 pub struct RecommendationTrace {
     limits: TraceLimits,
     events: VecDeque<Entry>,
@@ -507,7 +507,7 @@ pub struct RecommendationTrace {
 }
 
 impl RecommendationTrace {
-    /// Zero limits disable retention. Values above the hard caps are clamped.
+    /** Zero limits disable retention. Values above the hard caps are clamped. */
     pub fn new(limits: TraceLimits) -> Self {
         Self {
             limits: TraceLimits {
@@ -548,7 +548,7 @@ impl RecommendationTrace {
         Ok(())
     }
 
-    /// Returns false if the event cannot be retained under the configured limits.
+    /** Returns false if the event cannot be retained under the configured limits. */
     pub fn record(&mut self, event: TraceEvent) -> bool {
         let now = Instant::now();
         let timestamp_ms = SystemTime::now()
@@ -603,8 +603,8 @@ impl RecommendationTrace {
         true
     }
 
-    /// Export a versioned JSON snapshot, oldest first, after removing expired events.
-    /// The envelope and array punctuation are not counted against `max_bytes`.
+    /** Export a versioned JSON snapshot, oldest first, after removing expired events.
+    The envelope and array punctuation are not counted against `max_bytes`. */
     pub fn export_json(&mut self) -> Result<String, serde_json::Error> {
         self.prune(Instant::now());
         #[derive(Serialize)]
@@ -618,7 +618,7 @@ impl RecommendationTrace {
         })
     }
 
-    /// Flush and export the current and rotated JSONL files oldest first.
+    /** Flush and export the current and rotated JSONL files oldest first. */
     pub fn export_jsonl(&self) -> io::Result<String> {
         self.jsonl_exporter()?.export()
     }
@@ -635,7 +635,7 @@ impl RecommendationTrace {
         })
     }
 
-    /// Drop all retained events.
+    /** Drop all retained events. */
     pub fn clear(&mut self) {
         self.events.clear();
         self.bytes = 0;

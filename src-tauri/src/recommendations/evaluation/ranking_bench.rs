@@ -1,5 +1,5 @@
-//! Ranking Benchmark: compares 4 ranking algorithms on 150-candidate pools
-//! across 11 scenarios + ablation tests + P50/P95/P99 latency measurements.
+/*! Ranking Benchmark: compares 4 ranking algorithms on 150-candidate pools
+across 11 scenarios + ablation tests + P50/P95/P99 latency measurements. */
 
 use std::collections::HashSet;
 use std::time::Instant;
@@ -171,8 +171,8 @@ fn ev(
     }
 }
 
-/// Independent ground-truth relevance function based on scenario intent,
-/// NOT derived from the ranking formulas.
+/** Independent ground-truth relevance function based on scenario intent,
+NOT derived from the ranking formulas. */
 fn ground_truth_rel(
     cand: &PooledCandidate,
     target_artist_ids: &[&str],

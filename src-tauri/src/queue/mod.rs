@@ -1,4 +1,4 @@
-//! Replenishable radio playback queue with cancellation and prefetch support.
+/*! Replenishable radio playback queue with cancellation and prefetch support. */
 
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,7 +22,7 @@ pub enum QueueOrigin {
     Pinned,
 }
 
-/// A playback occurrence, not a track identity. Duplicate tracks need distinct IDs.
+/** A playback occurrence, not a track identity. Duplicate tracks need distinct IDs. */
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlaybackEntry {
     pub id: String,
@@ -31,7 +31,7 @@ pub struct PlaybackEntry {
 }
 
 impl PlaybackEntry {
-    /// Generates a playback occurrence ID using the project-wide UUID source.
+    /** Generates a playback occurrence ID using the project-wide UUID source. */
     pub(crate) fn new_entry_id() -> String {
         Uuid::new_v4().to_string()
     }
@@ -45,7 +45,7 @@ impl PlaybackEntry {
     }
 }
 
-/// The complete replacement payload. Exclusions are opaque caller-defined keys.
+/** The complete replacement payload. Exclusions are opaque caller-defined keys. */
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlaybackReplacement {
     pub entries: Vec<PlaybackEntry>,
@@ -100,9 +100,9 @@ pub enum PlaybackQueueError {
     ReservationIdExhausted,
     ReservationBusy,
     LanguageRevalidationPending,
-    /// Durable queue write succeeded but the reservation could not be finalized.
-    /// The occurrence is present in the durable queue; do not retry append.
-    /// Reconcile using the reservation and playback entry IDs.
+    /** Durable queue write succeeded but the reservation could not be finalized.
+    The occurrence is present in the durable queue; do not retry append.
+    Reconcile using the reservation and playback entry IDs. */
     DurableEntryNeedsReconciliation {
         reservation_id: u64,
         playback_entry_id: String,
@@ -115,7 +115,7 @@ pub(crate) enum PlaybackTarget<'a> {
     PrefetchFrom(&'a str),
 }
 
-/// An independent store. It is not automatically synchronized with RadioQueue.
+/** An independent store. It is not automatically synchronized with RadioQueue. */
 #[derive(Clone)]
 pub struct PlaybackQueue {
     inner: Arc<Mutex<PlaybackState>>,
@@ -200,7 +200,7 @@ impl PlaybackQueue {
             .clone())
     }
 
-    /// Validate and publish under the same queue lock. `publish` must not do I/O.
+    /** Validate and publish under the same queue lock. `publish` must not do I/O. */
     pub(crate) fn with_playback_target<T>(
         &self,
         target: PlaybackTarget<'_>,
@@ -247,8 +247,8 @@ impl PlaybackQueue {
         Ok(Some(publish()))
     }
 
-    /// Test-only: rewrites entries and the cursor without bumping the revision so
-    /// the stale-current guard can be exercised independently of the revision CAS.
+    /** Test-only: rewrites entries and the cursor without bumping the revision so
+    the stale-current guard can be exercised independently of the revision CAS. */
     #[cfg(test)]
     pub(crate) fn set_current_for_test(&self, current_id: Option<&str>) {
         let mut state = self.inner.lock().expect("playback queue lock");
@@ -268,7 +268,7 @@ impl PlaybackQueue {
             current_id.and_then(|id| state.entries.iter().position(|e| e.id == id));
     }
 
-    /// Removes only exact future Dive occurrences from the validated snapshot.
+    /** Removes only exact future Dive occurrences from the validated snapshot. */
     pub(crate) fn remove_future_dive_if_revision(
         &self,
         snapshot: &PlaybackState,
@@ -355,8 +355,8 @@ impl PlaybackQueue {
             .validate_dive_current(current_id)
     }
 
-    /// Commits a preselected occurrence only if the playback snapshot is current.
-    /// Selection and Dive state validation must happen outside the queue lock.
+    /** Commits a preselected occurrence only if the playback snapshot is current.
+    Selection and Dive state validation must happen outside the queue lock. */
     #[allow(dead_code)] // Used by the transactional Dive integration in the next stage.
     pub(crate) fn append_dive_if_revision(
         &self,
@@ -406,7 +406,7 @@ impl PlaybackQueue {
         Ok(next)
     }
 
-    /// Runs selection and durable insertion while excluding concurrent queue mutations.
+    /** Runs selection and durable insertion while excluding concurrent queue mutations. */
     #[cfg(test)]
     pub fn append_dive_with<F>(
         &self,
@@ -454,8 +454,8 @@ impl PlaybackQueue {
         Ok(committed)
     }
 
-    /// Commits the entire supplied state if its revision is current. IDs are
-    /// supplied by the caller and are never inferred from Track IDs.
+    /** Commits the entire supplied state if its revision is current. IDs are
+    supplied by the caller and are never inferred from Track IDs. */
     pub fn replace(
         &self,
         expected: u64,
@@ -1208,12 +1208,12 @@ impl RadioQueue {
         }
     }
 
-    /// Returns entries, cursor and exclusions from one lock acquisition.
+    /** Returns entries, cursor and exclusions from one lock acquisition. */
     pub fn state(&self) -> QueueState {
         self.inner.lock().expect("radio queue lock").state()
     }
 
-    /// Mutations require the revision observed by the caller and return the new state.
+    /** Mutations require the revision observed by the caller and return the new state. */
     pub fn insert(
         &self,
         expected: u64,
@@ -1236,7 +1236,7 @@ impl RadioQueue {
         Ok(guard.state())
     }
 
-    /// `index` is the destination in the final list, in 0..len.
+    /** `index` is the destination in the final list, in 0..len. */
     pub fn move_entry(
         &self,
         expected: u64,
@@ -1292,7 +1292,7 @@ impl RadioQueue {
         Ok(guard.state())
     }
 
-    /// Exclusions are canonical keys; they prevent future automatic insertions only.
+    /** Exclusions are canonical keys; they prevent future automatic insertions only. */
     pub fn set_excluded(
         &self,
         expected: u64,
@@ -1312,8 +1312,8 @@ impl RadioQueue {
         Ok(guard.state())
     }
 
-    /// Cancels any in-flight generation and starts a new radio session.
-    /// Returns `(new_session_id, new_cancel_token)`.
+    /** Cancels any in-flight generation and starts a new radio session.
+    Returns `(new_session_id, new_cancel_token)`. */
     pub fn begin_session(&self, mode: RadioMode, discovery_depth: u8) -> (u64, Arc<AtomicBool>) {
         let mut guard = self.inner.lock().expect("radio queue lock");
         guard.cancel_token.store(true, Ordering::Release);
@@ -1519,8 +1519,8 @@ impl RadioQueue {
         }
     }
 
-    /// Synchronizes future unplayed items from `DiveController` into the existing
-    /// playback queue without interrupting the currently playing track.
+    /** Synchronizes future unplayed items from `DiveController` into the existing
+    playback queue without interrupting the currently playing track. */
     pub fn sync_dive_items(&self, dive_items: Vec<RadioTrackItem>) {
         let mut guard = self.inner.lock().expect("radio queue lock");
         let current_id = guard.current_index.map(|i| guard.items[i].id.clone());
@@ -1562,7 +1562,7 @@ impl RadioQueue {
         guard.changed();
     }
 
-    /// Removes future unplayed Dive items when Dive is disabled.
+    /** Removes future unplayed Dive items when Dive is disabled. */
     pub fn clear_future_dive_items(&self) {
         let mut guard = self.inner.lock().expect("radio queue lock");
         let old_len = guard.items.len();

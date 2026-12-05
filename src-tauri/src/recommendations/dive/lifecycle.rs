@@ -1,4 +1,4 @@
-//! Generation ID & cancellation lifecycle guard for Dive tasks.
+/*! Generation ID & cancellation lifecycle guard for Dive tasks. */
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;

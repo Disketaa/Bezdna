@@ -1,6 +1,6 @@
-// Unified comment scanner for the Bezdna comment toolchain.
-// Discovers source files, routes to language-specific parsers, and returns
-// normalized comment representations.
+/* Unified comment scanner for the Bezdna comment toolchain.
+Discovers source files, routes to language-specific parsers, and returns
+normalized comment representations. */
 
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -73,8 +73,8 @@ function gitFiles() {
   return output.split("\0").filter(Boolean);
 }
 
-// Repository-wide, Git-based discovery. Tracked and non-ignored untracked files
-// are considered; generated/vendored dependency/build directories are excluded.
+/* Repository-wide, Git-based discovery. Tracked and non-ignored untracked files
+are considered; generated/vendored dependency/build directories are excluded. */
 export function discoverRepository() {
   let candidates;
   let mode;
@@ -163,8 +163,8 @@ export function parseFile(filePath, language) {
     };
   }
 
-  // Normalize comment representation. Offsets are UTF-16 code-unit offsets
-  // into the decoded source; lines are 1-based, columns 0-based.
+  /* Normalize comment representation. Offsets are UTF-16 code-unit offsets
+  into the decoded source; lines are 1-based, columns 0-based. */
   const index = buildLineIndex(source);
   const normalized = comments.map((c) => ({
     file: filePath,

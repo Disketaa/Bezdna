@@ -49,15 +49,15 @@ fn keys(artist: &ArtistIdentity) -> Vec<String> {
 }
 
 impl ArtistDiversityPolicy {
-    /// `previous` contains playback occurrences in playback order, already
-    /// deduplicated by occurrence ID. A candidate is counted once per artist.
+    /** `previous` contains playback occurrences in playback order, already
+    deduplicated by occurrence ID. A candidate is counted once per artist. */
     pub(crate) fn check(
         &self,
         previous: &[TrackIdentity],
         candidate: &TrackIdentity,
     ) -> Result<(), ArtistDiversityRejection> {
-        // Build connected identity components from verified links, including
-        // links present only on an intermediate occurrence.
+        /* Build connected identity components from verified links, including
+        links present only on an intermediate occurrence. */
         let tracks: Vec<&TrackIdentity> =
             previous.iter().chain(std::iter::once(candidate)).collect();
         let mut parent: HashMap<String, String> = HashMap::new();

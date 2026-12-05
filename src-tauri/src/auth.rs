@@ -1,4 +1,4 @@
-//! Yandex Device Flow. OAuth tokens never leave the backend or enter configuration.
+/*! Yandex Device Flow. OAuth tokens never leave the backend or enter configuration. */
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -48,7 +48,7 @@ fn entry() -> Result<keyring::Entry, String> {
     keyring::Entry::new(SERVICE, ACCOUNT).map_err(|_| "Credential storage unavailable".into())
 }
 
-/// Backend-only access for the Yandex source. Never expose this through IPC or logs.
+/** Backend-only access for the Yandex source. Never expose this through IPC or logs. */
 pub fn yandex_token() -> Result<Option<String>, String> {
     match entry()?.get_password() {
         Ok(token) => Ok(Some(token)),

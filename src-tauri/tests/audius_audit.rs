@@ -15,10 +15,10 @@ use serde::Deserialize;
 const AUDIUS_API: &str = "https://api.audius.co/v1";
 const LRCLIB_API: &str = "https://lrclib.net/api/search";
 
-/// Known Audius user IDs with diverse catalogs (from live API responses).
+/** Known Audius user IDs with diverse catalogs (from live API responses). */
 const AUDIUS_USERS: &[&str] = &["7eP5n", "n6aEQ", "eJr7o", "eJ5Qz"];
 
-/// 10 genre directions for categorization.
+/** 10 genre directions for categorization. */
 const GENRE_QUERIES: &[(&str, &[&str])] = &[
     ("Breakcore / Angelcore", &["breakcore", "angelcore"]),
     ("Jungle / Drum & Bass", &["jungle", "drum & bass", "dnb"]),

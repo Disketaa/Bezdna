@@ -1,5 +1,5 @@
-//! Artist Fatigue tracking: concentration across last 5, last 20, session,
-//! 24h, and 7d, with fractional weight for guest/featured artists.
+/*! Artist Fatigue tracking: concentration across last 5, last 20, session,
+24h, and 7d, with fractional weight for guest/featured artists. */
 
 use std::collections::{HashMap, HashSet, VecDeque};
 

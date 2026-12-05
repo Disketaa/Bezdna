@@ -1,4 +1,4 @@
-//! Async pool refill with bounded retries, exponential backoff, and cancellation.
+/*! Async pool refill with bounded retries, exponential backoff, and cancellation. */
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};

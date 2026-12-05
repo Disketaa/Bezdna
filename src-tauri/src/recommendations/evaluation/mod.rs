@@ -1,4 +1,4 @@
-//! Offline Benchmark Framework for the Bezdna Recommendation Engine.
+/*! Offline Benchmark Framework for the Bezdna Recommendation Engine. */
 
 pub mod candidate_bench;
 pub mod discovery_bench;

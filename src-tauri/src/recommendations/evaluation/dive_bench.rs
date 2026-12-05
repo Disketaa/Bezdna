@@ -1,4 +1,4 @@
-//! Infinite Dive Integration Benchmark (15 offline scenarios + live Yandex smoke test).
+/*! Infinite Dive Integration Benchmark (15 offline scenarios + live Yandex smoke test). */
 
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
