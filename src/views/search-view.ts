@@ -3,7 +3,14 @@ import playUrl from "../assets/icons/play.svg?url";
 import pauseUrl from "../assets/icons/pause.svg?url";
 import { Component } from "../core/component";
 import { t } from "../core/i18n";
-import { listenSearch, player, type AudioPeaks, type SearchArtist, type SearchItem, type Track } from "../core/ipc";
+import {
+  listenSearch,
+  player,
+  type AudioPeaks,
+  type SearchArtist,
+  type SearchItem,
+  type Track,
+} from "../core/ipc";
 import { GlowEnvelopeLoop } from "../core/peaks-envelope";
 import { syncScrollFade } from "../core/scroll-fade";
 import { PauseSpectrum } from "../components/pause-spectrum";
@@ -43,7 +50,11 @@ const SEARCH_HISTORY_KEY = "search-recent-queries";
 function loadSearchHistory(): string[] {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(SEARCH_HISTORY_KEY) ?? "[]");
-    return Array.isArray(saved) ? saved.filter((item): item is string => typeof item === "string" && !!item.trim()).slice(0, 3) : [];
+    return Array.isArray(saved)
+      ? saved
+          .filter((item): item is string => typeof item === "string" && !!item.trim())
+          .slice(0, 3)
+      : [];
   } catch {
     return [];
   }
@@ -51,17 +62,24 @@ function loadSearchHistory(): string[] {
 
 function sameTrack(left: Track, right: Track): boolean {
   if (left.id === right.id) return true;
-  const normalize = (value: string): string => value.normalize("NFKC").toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ").trim();
-  return left.duration_ms > 0 && right.duration_ms > 0
-    && Math.abs(left.duration_ms - right.duration_ms) <= 2000
-    && normalize(left.title) === normalize(right.title)
-    && normalize(left.artist) === normalize(right.artist);
+  const normalize = (value: string): string =>
+    value.normalize("NFKC").toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ").trim();
+  return (
+    left.duration_ms > 0 &&
+    right.duration_ms > 0 &&
+    Math.abs(left.duration_ms - right.duration_ms) <= 2000 &&
+    normalize(left.title) === normalize(right.title) &&
+    normalize(left.artist) === normalize(right.artist)
+  );
 }
 
 function loadArtistPreferences(): { mode: "popular" | "recent"; shuffle: boolean } {
   try {
     const stored = JSON.parse(localStorage.getItem(ARTIST_PREFERENCES_KEY) ?? "null");
-    return { mode: stored?.mode === "recent" ? "recent" : "popular", shuffle: stored?.shuffle === true };
+    return {
+      mode: stored?.mode === "recent" ? "recent" : "popular",
+      shuffle: stored?.shuffle === true,
+    };
   } catch {
     return { mode: "popular", shuffle: false };
   }
@@ -170,14 +188,23 @@ export class SearchView extends Component {
       });
 
       this.addEventListener("keydown", (event) => {
-        if (this.open && this.viewEl?.classList.contains("search-view--history") && this.inputEl?.contains(event.target as Node)
-          && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+        if (
+          this.open &&
+          this.viewEl?.classList.contains("search-view--history") &&
+          this.inputEl?.contains(event.target as Node) &&
+          (event.key === "ArrowDown" || event.key === "ArrowUp")
+        ) {
           event.preventDefault();
           const direction = event.key === "ArrowDown" ? 1 : -1;
           const index = this.historyIndex === -1 && direction === -1 ? 0 : this.historyIndex;
           this.selectHistory((index + direction + this.history.length) % this.history.length);
-        } else if (this.open && event.key === "Enter" && this.inputEl?.contains(event.target as Node)
-          && this.viewEl?.classList.contains("search-view--history") && this.historyIndex >= 0) {
+        } else if (
+          this.open &&
+          event.key === "Enter" &&
+          this.inputEl?.contains(event.target as Node) &&
+          this.viewEl?.classList.contains("search-view--history") &&
+          this.historyIndex >= 0
+        ) {
           event.preventDefault();
           this.inputEl.setQuery(this.history[this.historyIndex]!);
         } else if (event.key === "Escape") {
@@ -194,7 +221,9 @@ export class SearchView extends Component {
           const track = this.best?.type === "track" ? this.best.value : undefined;
           if (track && track.playable !== false) {
             event.preventDefault();
-            this.dispatchEvent(new CustomEvent("track-select", { detail: { track }, bubbles: true }));
+            this.dispatchEvent(
+              new CustomEvent("track-select", { detail: { track }, bubbles: true }),
+            );
           }
         }
       });
@@ -206,7 +235,9 @@ export class SearchView extends Component {
         });
         this.resizeObserver.observe(this.resultsEl);
       }
-      this.resultsEl?.addEventListener("scroll", () => this.syncScrollbarRadius(), { passive: true });
+      this.resultsEl?.addEventListener("scroll", () => this.syncScrollbarRadius(), {
+        passive: true,
+      });
     }
     document.addEventListener("pointerdown", this.onDocumentPointerDown);
   }
@@ -239,7 +270,9 @@ export class SearchView extends Component {
   }
 
   private artistQueue(): Track[] {
-    return (this.artistTrackMode === "popular" ? this.popular : this.recent).filter((track) => track.playable !== false);
+    return (this.artistTrackMode === "popular" ? this.popular : this.recent).filter(
+      (track) => track.playable !== false,
+    );
   }
 
   setActiveTrackId(trackId: string | null): void {
@@ -257,21 +290,45 @@ export class SearchView extends Component {
 
   setPeaks(peaks: AudioPeaks): void {
     if (this.open && this.artistPlaying && this.heroArtist?.id === this.activeArtistId) {
-      this.artistGlow.setPeaks(peaks.map((peak) => Math.sqrt(Math.max(0, Math.min(255, peak)) / 255) * 255) as AudioPeaks);
-      this.querySelector<PauseSpectrum>(".search-view__artist-play pause-spectrum")?.setPeaks(peaks);
+      this.artistGlow.setPeaks(
+        peaks.map((peak) => Math.sqrt(Math.max(0, Math.min(255, peak)) / 255) * 255) as AudioPeaks,
+      );
+      this.querySelector<PauseSpectrum>(".search-view__artist-play pause-spectrum")?.setPeaks(
+        peaks,
+      );
     }
   }
 
   private syncArtistPlayback(): void {
     const hero = this.querySelector<HTMLElement>(".search-view__artist-hero");
     const button = hero?.querySelector<HTMLElement>(".search-view__artist-play");
-    const playing = !!this.heroArtist && this.heroArtist.id === this.activeArtistId && this.artistPlaying;
+    const playing =
+      !!this.heroArtist && this.heroArtist.id === this.activeArtistId && this.artistPlaying;
     this.artistGlow.setPlaying(playing && this.open);
-    hero?.classList.toggle("search-view__artist-hero--playing", !!this.heroArtist && this.heroArtist.id === this.activeArtistId && (playing || this.artistPlaybackLoading));
-    hero?.querySelector(".reactive-outline")?.classList.toggle("reactive-outline--playing", playing || this.artistPlaybackLoading && !!this.heroArtist && this.heroArtist.id === this.activeArtistId);
-    hero?.setAttribute("aria-label", `${t(playing ? "pause" : "playTracks")}: ${this.heroArtist?.name ?? ""}`);
+    hero?.classList.toggle(
+      "search-view__artist-hero--playing",
+      !!this.heroArtist &&
+        this.heroArtist.id === this.activeArtistId &&
+        (playing || this.artistPlaybackLoading),
+    );
+    hero
+      ?.querySelector(".reactive-outline")
+      ?.classList.toggle(
+        "reactive-outline--playing",
+        playing ||
+          (this.artistPlaybackLoading &&
+            !!this.heroArtist &&
+            this.heroArtist.id === this.activeArtistId),
+      );
+    hero?.setAttribute(
+      "aria-label",
+      `${t(playing ? "pause" : "playTracks")}: ${this.heroArtist?.name ?? ""}`,
+    );
     button?.setAttribute("icon", playing ? pauseUrl : playUrl);
-    button?.setAttribute("label", `${t(playing ? "pause" : "play")}: ${this.heroArtist?.name ?? ""}`);
+    button?.setAttribute(
+      "label",
+      `${t(playing ? "pause" : "play")}: ${this.heroArtist?.name ?? ""}`,
+    );
     button?.toggleAttribute("toggled", playing);
     const nativeButton = button?.querySelector<HTMLButtonElement>(".icon-button");
     const spectrum = nativeButton?.querySelector<PauseSpectrum>("pause-spectrum");
@@ -301,7 +358,9 @@ export class SearchView extends Component {
 
   private setOpen(open: boolean): void {
     this.open = open;
-    this.artistGlow.setPlaying(open && !!this.heroArtist && this.heroArtist.id === this.activeArtistId && this.artistPlaying);
+    this.artistGlow.setPlaying(
+      open && !!this.heroArtist && this.heroArtist.id === this.activeArtistId && this.artistPlaying,
+    );
     if (!open) this.selectHistory(-1);
     this.viewEl?.classList.toggle("search-view--open", this.open);
     this.inputEl?.toggleAttribute("open", this.open);
@@ -312,7 +371,8 @@ export class SearchView extends Component {
   }
 
   private syncScrollbarRadius(): void {
-    if (this.resultsEl) syncScrollFade(this.resultsEl, Boolean(this.popupEl && !this.popupEl.hidden));
+    if (this.resultsEl)
+      syncScrollFade(this.resultsEl, Boolean(this.popupEl && !this.popupEl.hidden));
   }
 
   private async runSearch(query: string): Promise<void> {
@@ -354,34 +414,50 @@ export class SearchView extends Component {
           this.rememberSearch(query);
           this.best = update.best;
           const bestTrack = update.best?.type === "track" ? update.best.value : null;
-          this.heroArtist = update.best?.type === "artist" ? update.best.value
-            : bestTrack?.artist_id ? update.artists.find((artist) => artist.id === bestTrack.artist_id) ?? {
-              id: bestTrack.artist_id, name: bestTrack.artist.split(",")[0]?.trim() || bestTrack.artist,
-              image_url: bestTrack.avatar_url ?? null,
-            } : null;
+          this.heroArtist =
+            update.best?.type === "artist"
+              ? update.best.value
+              : bestTrack?.artist_id
+                ? (update.artists.find((artist) => artist.id === bestTrack.artist_id) ?? {
+                    id: bestTrack.artist_id,
+                    name: bestTrack.artist.split(",")[0]?.trim() || bestTrack.artist,
+                    image_url: bestTrack.avatar_url ?? null,
+                  })
+                : null;
           if (this.heroArtist) {
             this.artistLoading = { popular: true, recent: true };
-            void player.searchArtistPopular(this.heroArtist.id).then((tracks) => {
-              if (requestId !== this.requestId) return;
-              this.popular = tracks;
-            }).catch(() => {}).finally(() => {
-              if (requestId !== this.requestId) return;
-              this.artistLoading.popular = false;
-              if (this.artistTrackMode === "popular") this.renderResults();
-            });
-            void player.searchArtistRecent(this.heroArtist.id).then((tracks) => {
-              if (requestId !== this.requestId) return;
-              this.recent = tracks;
-            }).catch(() => {}).finally(() => {
-              if (requestId !== this.requestId) return;
-              this.artistLoading.recent = false;
-              if (this.artistTrackMode === "recent") this.renderResults();
-            });
+            void player
+              .searchArtistPopular(this.heroArtist.id)
+              .then((tracks) => {
+                if (requestId !== this.requestId) return;
+                this.popular = tracks;
+              })
+              .catch(() => {})
+              .finally(() => {
+                if (requestId !== this.requestId) return;
+                this.artistLoading.popular = false;
+                if (this.artistTrackMode === "popular") this.renderResults();
+              });
+            void player
+              .searchArtistRecent(this.heroArtist.id)
+              .then((tracks) => {
+                if (requestId !== this.requestId) return;
+                this.recent = tracks;
+              })
+              .catch(() => {})
+              .finally(() => {
+                if (requestId !== this.requestId) return;
+                this.artistLoading.recent = false;
+                if (this.artistTrackMode === "recent") this.renderResults();
+              });
           }
         }
         this.completed += 1;
         if (!this.yandexResolved) return;
-        const incoming = [...(this.sourceTracks.yandex ?? []), ...(this.sourceTracks.soundcloud ?? [])];
+        const incoming = [
+          ...(this.sourceTracks.yandex ?? []),
+          ...(this.sourceTracks.soundcloud ?? []),
+        ];
         const byId = new Map(incoming.map((track) => [track.id, track]));
         const previous = this.tracks.flatMap((track) => {
           const current = byId.get(track.id);
@@ -393,7 +469,10 @@ export class SearchView extends Component {
         const hasResults = this.tracks.length > 0 || this.heroArtist !== null;
         this.setStatus(hasResults ? "" : t(this.completed < 2 ? "loading" : "notFound"));
       });
-      if (requestId !== this.requestId) { unlisten(); return; }
+      if (requestId !== this.requestId) {
+        unlisten();
+        return;
+      }
       this.unlisten = unlisten;
       await player.searchStream(query, String(requestId));
     } catch (error) {
@@ -416,12 +495,17 @@ export class SearchView extends Component {
     const trimmed = query.trim().replace(/\s+/g, " ");
     if (!trimmed) return;
     const key = trimmed.toLocaleLowerCase();
-    this.history = [trimmed, ...this.history.filter((item) => item.toLocaleLowerCase() !== key)].slice(0, 3);
+    this.history = [
+      trimmed,
+      ...this.history.filter((item) => item.toLocaleLowerCase() !== key),
+    ].slice(0, 3);
     this.saveHistory();
   }
 
   private saveHistory(): void {
-    try { localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(this.history)); } catch {
+    try {
+      localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(this.history));
+    } catch {
       // Keep history for this session if persistence fails.
     }
   }
@@ -447,7 +531,8 @@ export class SearchView extends Component {
       const removeLabel = t("removeQuery", { name: query });
       remove.setAttribute("aria-label", removeLabel);
       remove.dataset.tooltip = t("removeQueryTooltip");
-      remove.innerHTML = '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>';
+      remove.innerHTML =
+        '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>';
       remove.addEventListener("click", () => {
         this.history = this.history.filter((item) => item !== query);
         this.saveHistory();
@@ -470,7 +555,8 @@ export class SearchView extends Component {
   }
 
   private syncLoading(): void {
-    const loading = this.searchLoading || (!!this.heroArtist && this.artistLoading[this.artistTrackMode]);
+    const loading =
+      this.searchLoading || (!!this.heroArtist && this.artistLoading[this.artistTrackMode]);
     this.viewEl?.classList.toggle("search-view--loading", loading);
     this.viewEl?.setAttribute("aria-busy", String(loading));
   }
@@ -481,7 +567,8 @@ export class SearchView extends Component {
     this.syncLoading();
     this.bestTrackList?.setTracks(bestTrack ? [bestTrack] : []);
     const artistTracks = (this.heroArtist ? this.artistQueue() : this.popular)
-      .filter((track) => !bestTrack || !sameTrack(track, bestTrack)).slice(0, 10);
+      .filter((track) => !bestTrack || !sameTrack(track, bestTrack))
+      .slice(0, 10);
     const visibleTracks: Track[] = [];
     for (const track of this.tracks) {
       if (bestTrack && sameTrack(track, bestTrack)) continue;
@@ -496,9 +583,13 @@ export class SearchView extends Component {
       this.popularList.setTracks(artistTracks);
     }
     const heading = this.querySelector<HTMLElement>(".search-view__track-heading");
-    if (heading) heading.textContent = !loadingArtist && visibleTracks.length && this.heroArtist ? t("byTitle") : "";
+    if (heading)
+      heading.textContent =
+        !loadingArtist && visibleTracks.length && this.heroArtist ? t("byTitle") : "";
     this.renderBest();
-    const enqueueButton = this.querySelector<HTMLButtonElement>(".search-view__artist-enqueue .icon-button");
+    const enqueueButton = this.querySelector<HTMLButtonElement>(
+      ".search-view__artist-enqueue .icon-button",
+    );
     if (enqueueButton) enqueueButton.disabled = loadingArtist || this.artistQueue().length === 0;
     requestAnimationFrame(() => this.syncScrollbarRadius());
   }
@@ -506,7 +597,9 @@ export class SearchView extends Component {
   private renderBest(): void {
     const best = this.querySelector<HTMLElement>(".search-view__best");
     if (!best) return;
-    const key = this.heroArtist ? `${this.heroArtist.id}:${this.artistTrackMode}:${this.artistShuffle}` : "";
+    const key = this.heroArtist
+      ? `${this.heroArtist.id}:${this.artistTrackMode}:${this.artistShuffle}`
+      : "";
     if (key === this.renderedHeroKey && (key === "" || best.firstElementChild)) return;
     this.renderedHeroKey = key;
     best.replaceChildren();
@@ -599,7 +692,10 @@ export class SearchView extends Component {
   private playArtistQueue(shuffle: boolean): void {
     const queue = this.selectedArtistQueue(shuffle);
     const track = queue[0];
-    if (track) this.dispatchEvent(new CustomEvent("track-select", { detail: { track, queue }, bubbles: true }));
+    if (track)
+      this.dispatchEvent(
+        new CustomEvent("track-select", { detail: { track, queue }, bubbles: true }),
+      );
   }
 
   private selectedArtistQueue(shuffle: boolean): Track[] {
@@ -618,7 +714,9 @@ export class SearchView extends Component {
   private syncArtistModeLabels(): void {
     const hero = this.querySelector<HTMLElement>(".search-view__artist-hero");
     if (!hero) return;
-    const buttons = Array.from(hero.querySelectorAll<HTMLButtonElement>(".search-view__artist-modes .search-view__filter"));
+    const buttons = Array.from(
+      hero.querySelectorAll<HTMLButtonElement>(".search-view__artist-modes .search-view__filter"),
+    );
     if (buttons.length < 2) return;
     for (const button of buttons) {
       if (button.dataset.fullText) button.textContent = button.dataset.fullText;
@@ -639,15 +737,26 @@ export class SearchView extends Component {
     if (this.artistLoading[this.artistTrackMode]) return;
     const tracks = this.artistQueue();
     if (!tracks.length) return;
-    const added = this.dispatchEvent(new CustomEvent("track-enqueue", {
-      detail: { tracks, shuffle: this.artistShuffle }, bubbles: true, composed: true, cancelable: true,
-    }));
-    this.querySelector(".search-view__artist-enqueue")?.setAttribute("label", t(added ? "tracksAdded" : "radioUnavailable"));
+    const added = this.dispatchEvent(
+      new CustomEvent("track-enqueue", {
+        detail: { tracks, shuffle: this.artistShuffle },
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      }),
+    );
+    this.querySelector(".search-view__artist-enqueue")?.setAttribute(
+      "label",
+      t(added ? "tracksAdded" : "radioUnavailable"),
+    );
   }
 
   private saveArtistPreferences(): void {
     try {
-      localStorage.setItem(ARTIST_PREFERENCES_KEY, JSON.stringify({ mode: this.artistTrackMode, shuffle: this.artistShuffle }));
+      localStorage.setItem(
+        ARTIST_PREFERENCES_KEY,
+        JSON.stringify({ mode: this.artistTrackMode, shuffle: this.artistShuffle }),
+      );
     } catch {
       // The current selection remains usable if local storage is unavailable.
     }
@@ -657,12 +766,20 @@ export class SearchView extends Component {
     const avatar = document.createElement("author-avatar");
     avatar.classList.add("search-view__artist-avatar");
     {
-      void getCachedAvatarUrl({ id: `ym:artist:${artist.id}`, title: artist.name, artist: artist.name, duration_ms: 0, avatar_url: artist.image_url ?? undefined, artist_id: artist.id })
-        .then((url) => {
-          if (!url) return;
-          avatar.setAttribute("src", url);
-          avatar.closest<HTMLElement>(".search-view__artist-hero")?.style.setProperty("--artist-image", `url("${url}")`);
-        });
+      void getCachedAvatarUrl({
+        id: `ym:artist:${artist.id}`,
+        title: artist.name,
+        artist: artist.name,
+        duration_ms: 0,
+        avatar_url: artist.image_url ?? undefined,
+        artist_id: artist.id,
+      }).then((url) => {
+        if (!url) return;
+        avatar.setAttribute("src", url);
+        avatar
+          .closest<HTMLElement>(".search-view__artist-hero")
+          ?.style.setProperty("--artist-image", `url("${url}")`);
+      });
     }
     return avatar;
   }

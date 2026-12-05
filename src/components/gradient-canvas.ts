@@ -35,7 +35,13 @@ const GRADIENT_ENVELOPE: readonly [
   { attackTau: 0.028, fastDecayTau: 0.1, slowDecayTau: 0.44, minInterval: 0.1, maxInterval: 0.55 },
   { attackTau: 0.028, fastDecayTau: 0.1, slowDecayTau: 0.4, minInterval: 0.1, maxInterval: 0.55 },
   { attackTau: 0.014, fastDecayTau: 0.08, slowDecayTau: 0.36, minInterval: 0.09, maxInterval: 0.5 },
-  { attackTau: 0.014, fastDecayTau: 0.075, slowDecayTau: 0.34, minInterval: 0.09, maxInterval: 0.5 },
+  {
+    attackTau: 0.014,
+    fastDecayTau: 0.075,
+    slowDecayTau: 0.34,
+    minInterval: 0.09,
+    maxInterval: 0.5,
+  },
 ];
 
 // Matches averagecolor.extractEdgeColors sectors (0 deg = Right, +60 deg clockwise) + center aura
@@ -93,27 +99,18 @@ function orbsFromPalette(palette: CoverPalette | null): OrbStop[] {
       lum > 0.65
         ? Math.max(0.09, 0.24 - (lum - 0.65) * 0.36)
         : 0.14 + Math.min(1, lum * 1.4) * 0.14;
-    stops.push({
-      color: { ...edgeColor },
-      alpha,
-    });
+    stops.push({ color: { ...edgeColor }, alpha });
   }
 
   // Soft center ambient bridge behind the cover so edge beams connect seamlessly
   const domLum = colorBrightness(palette.dominant);
-  stops.push({
-    color: { ...palette.dominant },
-    alpha: domLum > 0.65 ? 0.07 : 0.15,
-  });
+  stops.push({ color: { ...palette.dominant }, alpha: domLum > 0.65 ? 0.07 : 0.15 });
 
   return stops;
 }
 
 function cloneOrbs(orbs: readonly OrbStop[]): OrbStop[] {
-  return orbs.map((orb) => ({
-    color: { ...orb.color },
-    alpha: orb.alpha,
-  }));
+  return orbs.map((orb) => ({ color: { ...orb.color }, alpha: orb.alpha }));
 }
 
 function easeOutCubic(t: number): number {
@@ -254,8 +251,7 @@ export class GradientCanvas extends Component {
 
   private prefersReducedMotion(): boolean {
     return (
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
     );
   }
 
@@ -308,7 +304,7 @@ export class GradientCanvas extends Component {
 
     const activeEnergy = this.envelope.step(dt, GRADIENT_ENVELOPE);
 
-    const low = this.flashEnabled ? this.envelope.display[0] ?? 0 : 0;
+    const low = this.flashEnabled ? (this.envelope.display[0] ?? 0) : 0;
     if (this.playing) {
       this.driftPhase += dt * (0.28 + low * 0.55);
       this.bassPhase += dt * (0.42 + low * 1.45);
@@ -354,10 +350,10 @@ export class GradientCanvas extends Component {
     ctx.globalCompositeOperation = "screen";
 
     const maxDim = Math.max(width, height);
-    const low = this.flashEnabled ? this.envelope.display[0] ?? 0 : 0;
-    const mid = this.flashEnabled ? this.envelope.display[1] ?? 0 : 0;
-    const highMid = this.flashEnabled ? this.envelope.display[2] ?? 0 : 0;
-    const high = this.flashEnabled ? this.envelope.display[3] ?? 0 : 0;
+    const low = this.flashEnabled ? (this.envelope.display[0] ?? 0) : 0;
+    const mid = this.flashEnabled ? (this.envelope.display[1] ?? 0) : 0;
+    const highMid = this.flashEnabled ? (this.envelope.display[2] ?? 0) : 0;
+    const high = this.flashEnabled ? (this.envelope.display[3] ?? 0) : 0;
     const highFlash = Math.min(1, high * 0.8 + highMid * 0.35);
     const white: Rgb = { r: 255, g: 255, b: 255 };
 

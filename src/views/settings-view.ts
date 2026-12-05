@@ -258,9 +258,14 @@ export class SettingsView extends Component {
             this.russianRotorPending = true;
             this.russianRotorRevision++;
             this.renderDiveSettings();
-            void player.setExperimentalRussianRotor(enabled)
-              .then((config) => { this.russianRotor = config.experimental_russian_rotor; })
-              .catch((error) => { console.error("Failed to save experimental Russian rotor setting:", error); })
+            void player
+              .setExperimentalRussianRotor(enabled)
+              .then((config) => {
+                this.russianRotor = config.experimental_russian_rotor;
+              })
+              .catch((error) => {
+                console.error("Failed to save experimental Russian rotor setting:", error);
+              })
               .finally(() => {
                 this.russianRotorPending = false;
                 this.russianRotorRevision++;
@@ -294,42 +299,75 @@ export class SettingsView extends Component {
             });
           }
         } else if (field.type === "dive-preset" && field.key === "language_affinity_preset") {
-          for (const button of this.querySelectorAll<HTMLButtonElement>(`button[data-dive-key="${field.key}"]`)) {
+          for (const button of this.querySelectorAll<HTMLButtonElement>(
+            `button[data-dive-key="${field.key}"]`,
+          )) {
             button.addEventListener("click", () => {
-              const current = field.options.findIndex((option) => option.value === this.languageAffinityPreset);
+              const current = field.options.findIndex(
+                (option) => option.value === this.languageAffinityPreset,
+              );
               const preset = field.options[(current + 1) % field.options.length]?.value;
-              if (preset !== "flexible" && preset !== "balanced" && preset !== "source_language") return;
+              if (preset !== "flexible" && preset !== "balanced" && preset !== "source_language")
+                return;
               this.languageAffinityAvailable = false;
               this.renderDiveSettings();
-              void player.setDiveLanguageAffinityPreset(preset)
-                .then((config) => { this.languageAffinityPreset = config.language_affinity_preset; })
+              void player
+                .setDiveLanguageAffinityPreset(preset)
+                .then((config) => {
+                  this.languageAffinityPreset = config.language_affinity_preset;
+                })
                 .catch(() => {})
-                .finally(() => { this.languageAffinityAvailable = true; this.renderDiveSettings(); });
+                .finally(() => {
+                  this.languageAffinityAvailable = true;
+                  this.renderDiveSettings();
+                });
             });
           }
-        } else if (field.type === "dive-preset" && (field.key === "genre_affinity_preset" || field.key === "discovery_preset")) {
-          for (const button of this.querySelectorAll<HTMLButtonElement>(`button[data-dive-key="${field.key}"]`)) {
+        } else if (
+          field.type === "dive-preset" &&
+          (field.key === "genre_affinity_preset" || field.key === "discovery_preset")
+        ) {
+          for (const button of this.querySelectorAll<HTMLButtonElement>(
+            `button[data-dive-key="${field.key}"]`,
+          )) {
             button.addEventListener("click", () => {
               if (field.key === "genre_affinity_preset") {
-                const current = field.options.findIndex((option) => option.value === this.genreAffinityPreset);
+                const current = field.options.findIndex(
+                  (option) => option.value === this.genreAffinityPreset,
+                );
                 const preset = field.options[(current + 1) % field.options.length]?.value;
                 if (preset !== "broad" && preset !== "balanced" && preset !== "strict") return;
                 this.genreAffinityAvailable = false;
                 this.renderDiveSettings();
-                void player.setDiveGenreAffinityPreset(preset)
-                  .then((config) => { this.genreAffinityPreset = config.genre_affinity_preset; })
+                void player
+                  .setDiveGenreAffinityPreset(preset)
+                  .then((config) => {
+                    this.genreAffinityPreset = config.genre_affinity_preset;
+                  })
                   .catch(() => {})
-                  .finally(() => { this.genreAffinityAvailable = true; this.renderDiveSettings(); });
+                  .finally(() => {
+                    this.genreAffinityAvailable = true;
+                    this.renderDiveSettings();
+                  });
               } else {
-                const current = field.options.findIndex((option) => option.value === this.discoveryPreset);
+                const current = field.options.findIndex(
+                  (option) => option.value === this.discoveryPreset,
+                );
                 const preset = field.options[(current + 1) % field.options.length]?.value;
-                if (preset !== "familiar" && preset !== "balanced" && preset !== "exploratory") return;
+                if (preset !== "familiar" && preset !== "balanced" && preset !== "exploratory")
+                  return;
                 this.discoveryAvailable = false;
                 this.renderDiveSettings();
-                void player.setDiveDiscoveryPreset(preset)
-                  .then((config) => { this.discoveryPreset = config.discovery_preset; })
+                void player
+                  .setDiveDiscoveryPreset(preset)
+                  .then((config) => {
+                    this.discoveryPreset = config.discovery_preset;
+                  })
                   .catch(() => {})
-                  .finally(() => { this.discoveryAvailable = true; this.renderDiveSettings(); });
+                  .finally(() => {
+                    this.discoveryAvailable = true;
+                    this.renderDiveSettings();
+                  });
               }
             });
           }
@@ -607,11 +645,14 @@ export class SettingsView extends Component {
       ["discovery_preset", this.discoveryPreset, this.discoveryAvailable],
       ["language_affinity_preset", this.languageAffinityPreset, this.languageAffinityAvailable],
     ] as const) {
-      const field = settingsSections.flatMap((section) => section.fields)
+      const field = settingsSections
+        .flatMap((section) => section.fields)
         .find((item) => item.type === "dive-preset" && item.key === key);
       if (field?.type !== "dive-preset") continue;
       const option = field.options.find((item) => item.value === preset);
-      for (const button of this.querySelectorAll<HTMLButtonElement>(`button[data-dive-key="${key}"]`)) {
+      for (const button of this.querySelectorAll<HTMLButtonElement>(
+        `button[data-dive-key="${key}"]`,
+      )) {
         const value = button.querySelector<HTMLElement>(".settings-view__dive-current-text");
         if (value && option) value.textContent = t(option.label);
         if (option) button.setAttribute("aria-label", `${t(field.label)}: ${t(option.label)}`);
@@ -770,11 +811,7 @@ export class SettingsView extends Component {
       const snap = await player.setListenBrainzToken(token);
       this.applySnapshot(snap);
       this.dispatchEvent(
-        new CustomEvent("settings-updated", {
-          detail: snap,
-          bubbles: true,
-          composed: true,
-        }),
+        new CustomEvent("settings-updated", { detail: snap, bubbles: true, composed: true }),
       );
       return true;
     } catch (err) {
@@ -855,11 +892,7 @@ export class SettingsView extends Component {
       const snap = await player.clearRecommendationData();
       this.applySnapshot(snap);
       this.dispatchEvent(
-        new CustomEvent("settings-updated", {
-          detail: snap,
-          bubbles: true,
-          composed: true,
-        }),
+        new CustomEvent("settings-updated", { detail: snap, bubbles: true, composed: true }),
       );
     } catch {
       if (clearAction) clearAction.disabled = false;

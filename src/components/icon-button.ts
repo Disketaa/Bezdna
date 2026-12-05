@@ -10,7 +10,15 @@ template.innerHTML = `
 `;
 
 export class IconButton extends Component {
-  static observedAttributes = ["icon", "icon-active", "label", "label-active", "shortcut", "toggled", "disabled"];
+  static observedAttributes = [
+    "icon",
+    "icon-active",
+    "label",
+    "label-active",
+    "shortcut",
+    "toggled",
+    "disabled",
+  ];
 
   private button: HTMLButtonElement | null = null;
   private icon: HTMLSpanElement | null = null;
@@ -25,9 +33,7 @@ export class IconButton extends Component {
     this.appendChild(fragment);
     this.button = this.querySelector<HTMLButtonElement>(".icon-button");
     this.icon = this.querySelector<HTMLSpanElement>(".icon-button__icon");
-    this.iconActive = this.querySelector<HTMLSpanElement>(
-      ".icon-button__icon--active",
-    );
+    this.iconActive = this.querySelector<HTMLSpanElement>(".icon-button__icon--active");
     this.apply();
   }
 
@@ -41,7 +47,10 @@ export class IconButton extends Component {
       this.setMask(this.iconActive, this.getAttribute("icon-active"));
     }
     if (this.button) {
-      const label = (this.hasAttribute("toggled") ? this.getAttribute("label-active") : null) ?? this.getAttribute("label") ?? "";
+      const label =
+        (this.hasAttribute("toggled") ? this.getAttribute("label-active") : null) ??
+        this.getAttribute("label") ??
+        "";
       this.button.setAttribute("aria-label", label);
       this.button.setAttribute("aria-disabled", String(this.hasAttribute("disabled")));
       this.button.dataset.tooltip = label;

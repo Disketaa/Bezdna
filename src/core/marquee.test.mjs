@@ -4,7 +4,10 @@ import { registerHooks } from "node:module";
 
 const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier === "../core/visual-visibility" && context.parentURL === new URL("./marquee.ts", import.meta.url).href) {
+    if (
+      specifier === "../core/visual-visibility" &&
+      context.parentURL === new URL("./marquee.ts", import.meta.url).href
+    ) {
       return nextResolve(`${specifier}.ts`, context);
     }
     return nextResolve(specifier, context);
@@ -18,7 +21,15 @@ try {
 }
 
 function setup() {
-  const keys = ["window", "document", "ResizeObserver", "MutationObserver", "requestAnimationFrame", "cancelAnimationFrame", "getComputedStyle"];
+  const keys = [
+    "window",
+    "document",
+    "ResizeObserver",
+    "MutationObserver",
+    "requestAnimationFrame",
+    "cancelAnimationFrame",
+    "getComputedStyle",
+  ];
   const oldGlobals = Object.fromEntries(keys.map((key) => [key, globalThis[key]]));
   const frames = new Map();
   const listeners = new Map();
@@ -31,9 +42,14 @@ function setup() {
   let notifyOnToggle = false;
   const viewport = {
     width: 100,
-    get clientWidth() { measurements++; return this.width; },
+    get clientWidth() {
+      measurements++;
+      return this.width;
+    },
     classList: {
-      contains() { return overflow; },
+      contains() {
+        return overflow;
+      },
       toggle(name, force) {
         assert.equal(name, "marquee--overflow");
         const changed = overflow !== force;
@@ -42,41 +58,90 @@ function setup() {
         return force;
       },
     },
-    addEventListener(type, callback) { listeners.set(type, callback); },
-    removeEventListener(type, callback) { if (listeners.get(type) === callback) listeners.delete(type); },
+    addEventListener(type, callback) {
+      listeners.set(type, callback);
+    },
+    removeEventListener(type, callback) {
+      if (listeners.get(type) === callback) listeners.delete(type);
+    },
     contains: () => false,
   };
   const content = {
     textContent: "Initial text",
     width: 200,
-    get scrollWidth() { measurements++; return this.width; },
-    get offsetWidth() { measurements++; return this.width; },
+    get scrollWidth() {
+      measurements++;
+      return this.width;
+    },
+    get offsetWidth() {
+      measurements++;
+      return this.width;
+    },
     animate() {
-      const animation = { playbackRate: 1, cancelled: false, cancel() { this.cancelled = true; } };
+      const animation = {
+        playbackRate: 1,
+        cancelled: false,
+        cancel() {
+          this.cancelled = true;
+        },
+      };
       animations.push(animation);
       return animation;
     },
   };
   const motion = {
     matches: false,
-    addEventListener(type, callback) { assert.equal(type, "change"); motionListeners.add(callback); },
-    removeEventListener(type, callback) { assert.equal(type, "change"); motionListeners.delete(callback); },
+    addEventListener(type, callback) {
+      assert.equal(type, "change");
+      motionListeners.add(callback);
+    },
+    removeEventListener(type, callback) {
+      assert.equal(type, "change");
+      motionListeners.delete(callback);
+    },
   };
   globalThis.window = { matchMedia: () => motion };
   globalThis.document = { hidden: false, fonts: new EventTarget() };
-  globalThis.getComputedStyle = () => { measurements++; return { paddingLeft: "0px", paddingRight: "0px" }; };
-  globalThis.requestAnimationFrame = (callback) => { const id = ++nextFrame; frames.set(id, callback); return id; };
-  globalThis.cancelAnimationFrame = (id) => { frames.delete(id); };
+  globalThis.getComputedStyle = () => {
+    measurements++;
+    return { paddingLeft: "0px", paddingRight: "0px" };
+  };
+  globalThis.requestAnimationFrame = (callback) => {
+    const id = ++nextFrame;
+    frames.set(id, callback);
+    return id;
+  };
+  globalThis.cancelAnimationFrame = (id) => {
+    frames.delete(id);
+  };
   globalThis.ResizeObserver = class {
-    constructor(callback) { this.callback = callback; this.targets = new Set(); this.disconnected = false; observer = this; }
-    observe(target) { this.targets.add(target); }
-    disconnect() { this.disconnected = true; this.targets.clear(); }
+    constructor(callback) {
+      this.callback = callback;
+      this.targets = new Set();
+      this.disconnected = false;
+      observer = this;
+    }
+    observe(target) {
+      this.targets.add(target);
+    }
+    disconnect() {
+      this.disconnected = true;
+      this.targets.clear();
+    }
     deliver() {
-      this.callback([...this.targets].map((target) => ({ target, contentRect: { width: target.width, height: 20 } })), this);
+      this.callback(
+        [...this.targets].map((target) => ({
+          target,
+          contentRect: { width: target.width, height: 20 },
+        })),
+        this,
+      );
     }
   };
   globalThis.MutationObserver = class {
-    constructor(callback) { this.callback = callback; }
+    constructor(callback) {
+      this.callback = callback;
+    }
     observe() {}
     disconnect() {}
   };
@@ -90,10 +155,23 @@ function setup() {
     }
   };
   return {
-    viewport, content, motion, listeners, motionListeners, animations, frames, flush,
-    get observer() { return observer; },
-    get measurements() { return measurements; },
-    set notifyOnToggle(value) { notifyOnToggle = value; },
+    viewport,
+    content,
+    motion,
+    listeners,
+    motionListeners,
+    animations,
+    frames,
+    flush,
+    get observer() {
+      return observer;
+    },
+    get measurements() {
+      return measurements;
+    },
+    set notifyOnToggle(value) {
+      notifyOnToggle = value;
+    },
     restore() {
       for (const [key, value] of Object.entries(oldGlobals)) {
         if (value === undefined) delete globalThis[key];

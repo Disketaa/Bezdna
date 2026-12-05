@@ -10,17 +10,32 @@ import {
 } from "./config.mjs";
 import { isSemanticProtected } from "./protection.mjs";
 const QUESTION_RE = /\?\s*$/;
-const HEDGE_RE = /\b(not sure|no idea|might need|maybe we|could add|probably should|ignore or wait|for now,? assume|temporary|hack|quick.?fix)/i;
+const HEDGE_RE =
+  /\b(not sure|no idea|might need|maybe we|could add|probably should|ignore or wait|for now,? assume|temporary|hack|quick.?fix)/i;
 const SCFOLD_RE = /\b(we.?ll|we will|will add|will define|placeholder|stub|mock)\b/i;
 const STALE_RE = /\b(obsolete|deprecated|removed|no longer|used to|previously|old version)\b/i;
-const NUMERIC_RE = /\b\d+(\.\d+)?\s*(px|rem|em|ms|sec|secs|seconds|minutes|hours|days|bytes|KB|MB|GB|%|LUFS|dBTP|dB)\b/;
-const FORMULA_RE = /[\(\)\*\/\+\-]=?\s*\d|\b(log|sin|cos|tan|pow|sqrt|exp|min|max|abs|round|floor|ceil)\b/i;
-const CONTRACT_RE = /\b(must|shall|never|always|invariant|precondition|postcondition|guarantee|contract)\b/i;
+const NUMERIC_RE =
+  /\b\d+(\.\d+)?\s*(px|rem|em|ms|sec|secs|seconds|minutes|hours|days|bytes|KB|MB|GB|%|LUFS|dBTP|dB)\b/;
+const FORMULA_RE =
+  /[\(\)\*\/\+\-]=?\s*\d|\b(log|sin|cos|tan|pow|sqrt|exp|min|max|abs|round|floor|ceil)\b/i;
+const CONTRACT_RE =
+  /\b(must|shall|never|always|invariant|precondition|postcondition|guarantee|contract)\b/i;
 
 /* Audit finding shape:
 { category, severity, file, line, column, message, text, overlap, matching, confidence } */
 
-function makeFinding(category, severity, file, line, column, message, text, overlap, matching, confidence) {
+function makeFinding(
+  category,
+  severity,
+  file,
+  line,
+  column,
+  message,
+  text,
+  overlap,
+  matching,
+  confidence,
+) {
   return {
     category,
     severity,
@@ -62,12 +77,20 @@ function auditComment(comment, followingCode) {
   if (isSemanticProtected(comment)) {
     // Still report unresolved items even in protected comments
     if (hasUnresolved(comment.text)) {
-      findings.push(makeFinding(
-        "unresolved", "informational", comment.file, comment.startLine, 1,
-        "Unresolved work item in protected comment",
-        comment.text.trim().slice(0, 120),
-        0, [], "high",
-      ));
+      findings.push(
+        makeFinding(
+          "unresolved",
+          "informational",
+          comment.file,
+          comment.startLine,
+          1,
+          "Unresolved work item in protected comment",
+          comment.text.trim().slice(0, 120),
+          0,
+          [],
+          "high",
+        ),
+      );
     }
     return findings;
   }
@@ -81,57 +104,105 @@ function auditComment(comment, followingCode) {
   const hasDomain = hasDomainConstants(commentText);
 
   if (isHighOverlap && !hasDomain) {
-    findings.push(makeFinding(
-      "redundant", "warning", comment.file, comment.startLine, 1,
-      `Comment likely restates code (overlap ${(overlap.score * 100).toFixed(0)}%)`,
-      commentText.trim().slice(0, 120),
-      overlap.score, overlap.matching, "medium",
-    ));
+    findings.push(
+      makeFinding(
+        "redundant",
+        "warning",
+        comment.file,
+        comment.startLine,
+        1,
+        `Comment likely restates code (overlap ${(overlap.score * 100).toFixed(0)}%)`,
+        commentText.trim().slice(0, 120),
+        overlap.score,
+        overlap.matching,
+        "medium",
+      ),
+    );
   } else if (isMediumOverlap && !hasDomain) {
-    findings.push(makeFinding(
-      "redundant", "informational", comment.file, comment.startLine, 1,
-      `Comment may restate code (overlap ${(overlap.score * 100).toFixed(0)}%) — review`,
-      commentText.trim().slice(0, 120),
-      overlap.score, overlap.matching, "low",
-    ));
+    findings.push(
+      makeFinding(
+        "redundant",
+        "informational",
+        comment.file,
+        comment.startLine,
+        1,
+        `Comment may restate code (overlap ${(overlap.score * 100).toFixed(0)}%) — review`,
+        commentText.trim().slice(0, 120),
+        overlap.score,
+        overlap.matching,
+        "low",
+      ),
+    );
   }
 
   if (isScaffolding(commentText)) {
-    findings.push(makeFinding(
-      "scaffolding", "informational", comment.file, comment.startLine, 1,
-      "Scaffolding or temporary implementation narration",
-      commentText.trim().slice(0, 120),
-      overlap.score, overlap.matching, "medium",
-    ));
+    findings.push(
+      makeFinding(
+        "scaffolding",
+        "informational",
+        comment.file,
+        comment.startLine,
+        1,
+        "Scaffolding or temporary implementation narration",
+        commentText.trim().slice(0, 120),
+        overlap.score,
+        overlap.matching,
+        "medium",
+      ),
+    );
   }
 
   if (STALE_RE.test(commentText) && !hasQuestionOrHedge(commentText)) {
-    findings.push(makeFinding(
-      "stale", "informational", comment.file, comment.startLine, 1,
-      "Possible stale reference — verify against current implementation",
-      commentText.trim().slice(0, 120),
-      overlap.score, overlap.matching, "low",
-    ));
+    findings.push(
+      makeFinding(
+        "stale",
+        "informational",
+        comment.file,
+        comment.startLine,
+        1,
+        "Possible stale reference — verify against current implementation",
+        commentText.trim().slice(0, 120),
+        overlap.score,
+        overlap.matching,
+        "low",
+      ),
+    );
   }
 
   const cLines = contentLines(commentText);
   const budget = comment.language === "css" ? 6 : 3;
   if (cLines > budget) {
-    findings.push(makeFinding(
-      "verbose", "informational", comment.file, comment.startLine, 1,
-      `Comment exceeds ${budget}-line budget (${cLines} content lines)`,
-      commentText.trim().slice(0, 120),
-      overlap.score, overlap.matching, "low",
-    ));
+    findings.push(
+      makeFinding(
+        "verbose",
+        "informational",
+        comment.file,
+        comment.startLine,
+        1,
+        `Comment exceeds ${budget}-line budget (${cLines} content lines)`,
+        commentText.trim().slice(0, 120),
+        overlap.score,
+        overlap.matching,
+        "low",
+      ),
+    );
   }
 
   if (hasUnresolved(commentText)) {
-    findings.push(makeFinding(
-      "unresolved", "informational", comment.file, comment.startLine, 1,
-      "Unresolved work item (TODO/FIXME/XXX)",
-      commentText.trim().slice(0, 120),
-      overlap.score, overlap.matching, "high",
-    ));
+    findings.push(
+      makeFinding(
+        "unresolved",
+        "informational",
+        comment.file,
+        comment.startLine,
+        1,
+        "Unresolved work item (TODO/FIXME/XXX)",
+        commentText.trim().slice(0, 120),
+        overlap.score,
+        overlap.matching,
+        "high",
+      ),
+    );
   }
 
   return findings;
@@ -191,9 +262,10 @@ export function summarizeAudit(findings) {
 }
 
 export function formatFinding(finding) {
-  const overlapInfo = finding.matching && finding.matching.length > 0
-    ? ` (overlap=${(finding.overlap * 100).toFixed(0)}%, match=${finding.matching.slice(0, 5).join(", ")})`
-    : "";
+  const overlapInfo =
+    finding.matching && finding.matching.length > 0
+      ? ` (overlap=${(finding.overlap * 100).toFixed(0)}%, match=${finding.matching.slice(0, 5).join(", ")})`
+      : "";
   return `${finding.file}:${finding.line} [${finding.category}] ${finding.message}${overlapInfo}`;
 }
 

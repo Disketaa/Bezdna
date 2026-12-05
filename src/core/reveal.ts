@@ -48,8 +48,10 @@ export function initRevealOutline(): () => void {
         activeState.set(el, true);
         el.style.setProperty("--reveal-x", `${(pointerX - rect.left).toFixed(1)}px`);
         el.style.setProperty("--reveal-y", `${(pointerY - rect.top).toFixed(1)}px`);
-        if (el.style.getPropertyValue("--reveal-opacity") !== "1" ||
-            el.style.getPropertyPriority("--reveal-opacity") !== "") {
+        if (
+          el.style.getPropertyValue("--reveal-opacity") !== "1" ||
+          el.style.getPropertyPriority("--reveal-opacity") !== ""
+        ) {
           el.style.setProperty("--reveal-opacity", "1");
         }
       } else if (activeState.get(el)) {
@@ -88,7 +90,10 @@ export function initRevealOutline(): () => void {
   window.addEventListener("blur", onPointerLeave);
   window.addEventListener("scroll", onScroll, { capture: true, passive: true });
   const observer = new MutationObserver(schedule);
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-no-reveal"] });
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-no-reveal"],
+  });
 
   return () => {
     if (rafId) {

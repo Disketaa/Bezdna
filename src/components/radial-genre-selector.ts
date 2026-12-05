@@ -71,11 +71,7 @@ export class RadialGenreSelector extends Component {
     this.sync();
     if (emit) {
       this.dispatchEvent(
-        new CustomEvent("seed-select", {
-          detail: { seed: seedId },
-          bubbles: true,
-          composed: true,
-        }),
+        new CustomEvent("seed-select", { detail: { seed: seedId }, bubbles: true, composed: true }),
       );
     }
   }

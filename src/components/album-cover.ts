@@ -1,9 +1,5 @@
 import vinylSvg from "../assets/icons/vynil.svg?raw";
-import {
-  extractPaletteFromImageData,
-  rgbToRgba,
-  type Rgb,
-} from "../core/averagecolor";
+import { extractPaletteFromImageData, rgbToRgba, type Rgb } from "../core/averagecolor";
 import { Component } from "../core/component";
 import type { AudioPeaks } from "../core/ipc";
 import { isVisualVisible } from "../core/visual-visibility.ts";
@@ -25,8 +21,20 @@ const COVER_ENVELOPE: readonly [
   BandEnvelopeConfig,
   BandEnvelopeConfig,
 ] = [
-  { attackTau: 0.014, fastDecayTau: 0.075, slowDecayTau: 0.36, minInterval: 0.1, maxInterval: 0.55 },
-  { attackTau: 0.014, fastDecayTau: 0.075, slowDecayTau: 0.34, minInterval: 0.1, maxInterval: 0.55 },
+  {
+    attackTau: 0.014,
+    fastDecayTau: 0.075,
+    slowDecayTau: 0.36,
+    minInterval: 0.1,
+    maxInterval: 0.55,
+  },
+  {
+    attackTau: 0.014,
+    fastDecayTau: 0.075,
+    slowDecayTau: 0.34,
+    minInterval: 0.1,
+    maxInterval: 0.55,
+  },
   { attackTau: 0.012, fastDecayTau: 0.065, slowDecayTau: 0.3, minInterval: 0.09, maxInterval: 0.5 },
   { attackTau: 0.012, fastDecayTau: 0.06, slowDecayTau: 0.28, minInterval: 0.09, maxInterval: 0.5 },
 ];
@@ -457,9 +465,7 @@ export class AlbumCover extends Component {
 
   private updateGlow(): void {
     const reduced = prefersReducedMotion() || !this.coverFlash;
-    const glow = reduced
-      ? 0
-      : computeBreathGlow(this.envelope, this.breathPhase, this.playing);
+    const glow = reduced ? 0 : computeBreathGlow(this.envelope, this.breathPhase, this.playing);
     applyAmbientGlow(this.glowEl, glow, this.hasCover, reduced);
   }
 
@@ -488,13 +494,7 @@ export class AlbumCover extends Component {
       const high = this.envelope.display[3] ?? 0;
       const highFlash = Math.min(1, high * 0.8 + highMid * 0.35);
 
-      const orbs: Array<{
-        color: Rgb;
-        cx: number;
-        cy: number;
-        radius: number;
-        alpha: number;
-      }> = [
+      const orbs: Array<{ color: Rgb; cx: number; cy: number; radius: number; alpha: number }> = [
         {
           color: this.ambientColors[0]!,
           cx: width * (0.5 + Math.cos(this.lightPhase * 0.8) * 0.26),
@@ -570,13 +570,15 @@ export class AlbumCover extends Component {
     const src = this.builtSrc;
     if (!src) return;
     const buildId = ++this.layerBuildId;
-    void loadCoverImage(src).then((img) => {
-      if (buildId !== this.layerBuildId) return;
-      const baked = buildBandLayers(img, this.blurEnabled);
-      this.bandLayers = baked.layers;
-      this.ambientColors = baked.ambientColors;
-      if (this.coverFlash) this.drawPeaks();
-    }).catch(() => {});
+    void loadCoverImage(src)
+      .then((img) => {
+        if (buildId !== this.layerBuildId) return;
+        const baked = buildBandLayers(img, this.blurEnabled);
+        this.bandLayers = baked.layers;
+        this.ambientColors = baked.ambientColors;
+        if (this.coverFlash) this.drawPeaks();
+      })
+      .catch(() => {});
   }
 
   setVisualVisible(visible: boolean): void {

@@ -1,6 +1,9 @@
 import { isVisualVisible, subscribeVisualVisibility } from "../core/visual-visibility";
 
-export function attachMarquee(viewport: HTMLElement, content: HTMLElement): { update: () => void; stop: () => void } {
+export function attachMarquee(
+  viewport: HTMLElement,
+  content: HTMLElement,
+): { update: () => void; stop: () => void } {
   let animation: Animation | null = null;
   let frame = 0;
   let tweenFrame = 0;
@@ -65,8 +68,8 @@ export function attachMarquee(viewport: HTMLElement, content: HTMLElement): { up
     if (Math.abs(desiredX - currentX) < 1) return;
     animation.playbackRate = 0;
     const { pause, travel, distance } = timing;
-    const startTime = pause + ((-currentX) / distance) * travel;
-    const targetTime = pause + ((-desiredX) / distance) * travel;
+    const startTime = pause + (-currentX / distance) * travel;
+    const targetTime = pause + (-desiredX / distance) * travel;
     animation.currentTime = startTime;
     runTween(480, (eased) => {
       if (animation) animation.currentTime = startTime + (targetTime - startTime) * eased;
@@ -135,13 +138,16 @@ export function attachMarquee(viewport: HTMLElement, content: HTMLElement): { up
     const pause = 1200;
     const duration = 2 * (travel + pause);
     timing = { pause, travel, distance };
-    animation = content.animate([
-      { transform: "translateX(0)", offset: 0 },
-      { transform: "translateX(0)", offset: pause / duration },
-      { transform: `translateX(${-distance}px)`, offset: (pause + travel) / duration },
-      { transform: `translateX(${-distance}px)`, offset: (2 * pause + travel) / duration },
-      { transform: "translateX(0)", offset: 1 },
-    ], { duration, iterations: Infinity, easing: "linear" });
+    animation = content.animate(
+      [
+        { transform: "translateX(0)", offset: 0 },
+        { transform: "translateX(0)", offset: pause / duration },
+        { transform: `translateX(${-distance}px)`, offset: (pause + travel) / duration },
+        { transform: `translateX(${-distance}px)`, offset: (2 * pause + travel) / duration },
+        { transform: "translateX(0)", offset: 1 },
+      ],
+      { duration, iterations: Infinity, easing: "linear" },
+    );
     if (isPaused()) animation.playbackRate = 0;
   };
   const update = (): void => {
@@ -189,20 +195,23 @@ export function attachMarquee(viewport: HTMLElement, content: HTMLElement): { up
     if (visible) update();
   });
   update();
-  return { update, stop: () => {
-    observer.disconnect();
-    textObserver.disconnect();
-    viewport.removeEventListener("pointerenter", onEnter);
-    viewport.removeEventListener("pointerleave", onLeave);
-    viewport.removeEventListener("pointerover", onPointerOver);
-    viewport.removeEventListener("focusin", onFocusIn);
-    viewport.removeEventListener("focusout", onFocusOut);
-    motion.removeEventListener("change", onMotionChange);
-    document.fonts?.removeEventListener("loadingdone", invalidate);
-    document.fonts?.removeEventListener("loadingerror", invalidate);
-    unlistenVisibility();
-    if (frame) cancelAnimationFrame(frame);
-    cancelTween();
-    animation?.cancel();
-  } };
+  return {
+    update,
+    stop: () => {
+      observer.disconnect();
+      textObserver.disconnect();
+      viewport.removeEventListener("pointerenter", onEnter);
+      viewport.removeEventListener("pointerleave", onLeave);
+      viewport.removeEventListener("pointerover", onPointerOver);
+      viewport.removeEventListener("focusin", onFocusIn);
+      viewport.removeEventListener("focusout", onFocusOut);
+      motion.removeEventListener("change", onMotionChange);
+      document.fonts?.removeEventListener("loadingdone", invalidate);
+      document.fonts?.removeEventListener("loadingerror", invalidate);
+      unlistenVisibility();
+      if (frame) cancelAnimationFrame(frame);
+      cancelTween();
+      animation?.cancel();
+    },
+  };
 }

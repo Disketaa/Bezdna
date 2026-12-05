@@ -41,7 +41,8 @@ export class AlbumMetadata extends Component {
     if (!this.marquees.length) {
       const titleContent = this.querySelector<HTMLElement>(".album-metadata__title-content");
       for (const content of [titleContent, this.infoEl]) {
-        if (content?.parentElement) this.marquees.push(attachMarquee(content.parentElement, content));
+        if (content?.parentElement)
+          this.marquees.push(attachMarquee(content.parentElement, content));
       }
     }
     this.applyText();

@@ -30,23 +30,23 @@ export const RULES = {
   C010: { id: "C010", name: "comment-line-width", severity: "error" },
 };
 
-export const COMMENT_STYLE = {
-  printWidth: 100,
-  headerMaxLines: 3,
-};
+export const COMMENT_STYLE = { printWidth: 100, headerMaxLines: 3 };
 
 export const FORMATTER_LANGUAGES = new Set(["typescript", "rust", "css"]);
 
 export function isPlainCommentProse(text) {
-  return /^\p{L}[\p{L}\p{M}\d ',.;:!?()’-]*$/u.test(text) &&
-    !/ {2,}|\([\d-]|\d\s*-\s*\d|\b\d+(?:\.\d+)? *(?:ms|Hz|dB)\b|\b[a-z]+[A-Z]\w*/.test(text);
+  return (
+    /^\p{L}[\p{L}\p{M}\d ',.;:!?()’-]*$/u.test(text) &&
+    !/ {2,}|\([\d-]|\d\s*-\s*\d|\b\d+(?:\.\d+)? *(?:ms|Hz|dB)\b|\b[a-z]+[A-Z]\w*/.test(text)
+  );
 }
 
 export function rustdocLineMarker(source, comment) {
   if (comment.kind !== "line" || !comment.doc || !source) return null;
   const marker = source.slice(comment.start, comment.start + 3);
   return marker === "//!" || (marker === "///" && source[comment.start + 3] !== "/")
-    ? marker : null;
+    ? marker
+    : null;
 }
 
 export function simpleRustdocLine(text) {
@@ -114,29 +114,155 @@ export const ENCODING_CORRUPTION_UNCERTAIN = [
 
 // Stop words for lexical overlap (audit). Ignored when computing overlap scores.
 const STOP_WORDS = new Set([
-  "a", "an", "the", "this", "that", "these", "those", "it", "its", "we", "our",
-  "you", "your", "and", "or", "of", "to", "in", "on", "for", "from", "by",
-  "is", "are", "be", "as", "at", "with", "into", "so", "if", "then", "than",
-  "but", "not", "no", "one", "two", "any", "all", "each", "every", "more",
-  "less", "very", "just", "only", "also", "now", "new", "old", "here", "there",
-  "can", "could", "would", "should", "may", "might", "must", "shall", "will",
-  "do", "does", "did", "done", "has", "have", "had", "having",
+  "a",
+  "an",
+  "the",
+  "this",
+  "that",
+  "these",
+  "those",
+  "it",
+  "its",
+  "we",
+  "our",
+  "you",
+  "your",
+  "and",
+  "or",
+  "of",
+  "to",
+  "in",
+  "on",
+  "for",
+  "from",
+  "by",
+  "is",
+  "are",
+  "be",
+  "as",
+  "at",
+  "with",
+  "into",
+  "so",
+  "if",
+  "then",
+  "than",
+  "but",
+  "not",
+  "no",
+  "one",
+  "two",
+  "any",
+  "all",
+  "each",
+  "every",
+  "more",
+  "less",
+  "very",
+  "just",
+  "only",
+  "also",
+  "now",
+  "new",
+  "old",
+  "here",
+  "there",
+  "can",
+  "could",
+  "would",
+  "should",
+  "may",
+  "might",
+  "must",
+  "shall",
+  "will",
+  "do",
+  "does",
+  "did",
+  "done",
+  "has",
+  "have",
+  "had",
+  "having",
 ]);
 
 // Code keywords that should not count as meaningful overlap.
 const CODE_WORDS = new Set([
   // JavaScript/TypeScript
-  "const", "let", "var", "function", "return", "export", "default",
-  "class", "interface", "type", "enum", "import", "from", "async", "await",
-  "true", "false", "null", "undefined", "this", "super", "new", "void",
-  "string", "number", "boolean", "readonly", "private", "public", "protected",
-  "if", "else", "for", "of", "in", "while", "switch", "case", "break",
-  "continue", "throw", "try", "catch", "finally", "yield", "delete",
-  "typeof", "instanceof",
+  "const",
+  "let",
+  "var",
+  "function",
+  "return",
+  "export",
+  "default",
+  "class",
+  "interface",
+  "type",
+  "enum",
+  "import",
+  "from",
+  "async",
+  "await",
+  "true",
+  "false",
+  "null",
+  "undefined",
+  "this",
+  "super",
+  "new",
+  "void",
+  "string",
+  "number",
+  "boolean",
+  "readonly",
+  "private",
+  "public",
+  "protected",
+  "if",
+  "else",
+  "for",
+  "of",
+  "in",
+  "while",
+  "switch",
+  "case",
+  "break",
+  "continue",
+  "throw",
+  "try",
+  "catch",
+  "finally",
+  "yield",
+  "delete",
+  "typeof",
+  "instanceof",
   // Rust
-  "fn", "mut", "pub", "struct", "impl", "trait", "use", "mod", "crate",
-  "self", "Self", "Some", "None", "Ok", "Err", "Result", "Option",
-  "where", "match", "loop", "const", "static", "unsafe", "async", "await",
+  "fn",
+  "mut",
+  "pub",
+  "struct",
+  "impl",
+  "trait",
+  "use",
+  "mod",
+  "crate",
+  "self",
+  "Self",
+  "Some",
+  "None",
+  "Ok",
+  "Err",
+  "Result",
+  "Option",
+  "where",
+  "match",
+  "loop",
+  "const",
+  "static",
+  "unsafe",
+  "async",
+  "await",
 ]);
 
 // Protection patterns: comments that must not be linted for length/shape.
@@ -184,17 +310,16 @@ export const OVERLAP_MEDIUM = 0.4;
 /* Decorative comment patterns (C008): separators, banners, dividers without
 informational content. These are safe to remove when unequivocally decorative. */
 export const DECORATIVE_RE = [
-  /^-{3,}\s*$/,           
-  /^={3,}\s*$/,           
+  /^-{3,}\s*$/,
+  /^={3,}\s*$/,
   /^\*{3,}\s*$/,
   /^~{3,}\s*$/,
-  /^_{3,}\s*$/,           
-  /^#{3,}\s*$/,           
+  /^_{3,}\s*$/,
+  /^#{3,}\s*$/,
   /^---\s+Phase\s+\d+/,
   /^={3,}\s+.+\s+={3,}\s*$/,
   /^\*+\s+.+\s*\*+\s*$/,
 ];
-
 
 /* Build a source-offset index for a file. Handles LF, CRLF and lone CR so that
 offsets and line/column numbers stay correct for every supported line ending.

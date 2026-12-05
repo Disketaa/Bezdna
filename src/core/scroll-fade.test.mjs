@@ -5,8 +5,14 @@ import { syncScrollFade } from "./scroll-fade.ts";
 test("fades only edges with content beyond them", () => {
   const classes = new Set();
   const element = {
-    scrollHeight: 300, clientHeight: 100, scrollTop: 0,
-    classList: { toggle(name, enabled) { enabled ? classes.add(name) : classes.delete(name); } },
+    scrollHeight: 300,
+    clientHeight: 100,
+    scrollTop: 0,
+    classList: {
+      toggle(name, enabled) {
+        enabled ? classes.add(name) : classes.delete(name);
+      },
+    },
   };
   syncScrollFade(element);
   assert.deepEqual([...classes], ["scroll-fade--bottom"]);

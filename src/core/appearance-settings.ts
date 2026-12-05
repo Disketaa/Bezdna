@@ -14,7 +14,20 @@ export interface AppearanceSettings {
 }
 
 const STORAGE_KEY = "bezdna:appearance-settings";
-const defaults: AppearanceSettings = { animations: true, design: true, blur: true, flashlight: true, glint: true, tooltips: true, adaptiveColor: true, backgroundGradient: true, coverFlash: true, backgroundFlash: true, vinylSpin: true, pauseSpectrum: true };
+const defaults: AppearanceSettings = {
+  animations: true,
+  design: true,
+  blur: true,
+  flashlight: true,
+  glint: true,
+  tooltips: true,
+  adaptiveColor: true,
+  backgroundGradient: true,
+  coverFlash: true,
+  backgroundFlash: true,
+  vinylSpin: true,
+  pauseSpectrum: true,
+};
 
 export function getAppearanceSettings(): AppearanceSettings {
   try {
@@ -28,12 +41,20 @@ export function getAppearanceSettings(): AppearanceSettings {
       flashlight: typeof values.flashlight === "boolean" ? values.flashlight : defaults.flashlight,
       glint: typeof values.glint === "boolean" ? values.glint : defaults.glint,
       tooltips: typeof values.tooltips === "boolean" ? values.tooltips : defaults.tooltips,
-      adaptiveColor: typeof values.adaptiveColor === "boolean" ? values.adaptiveColor : defaults.adaptiveColor,
-      backgroundGradient: typeof values.backgroundGradient === "boolean" ? values.backgroundGradient : defaults.backgroundGradient,
+      adaptiveColor:
+        typeof values.adaptiveColor === "boolean" ? values.adaptiveColor : defaults.adaptiveColor,
+      backgroundGradient:
+        typeof values.backgroundGradient === "boolean"
+          ? values.backgroundGradient
+          : defaults.backgroundGradient,
       coverFlash: typeof values.coverFlash === "boolean" ? values.coverFlash : defaults.coverFlash,
-      backgroundFlash: typeof values.backgroundFlash === "boolean" ? values.backgroundFlash : defaults.backgroundFlash,
+      backgroundFlash:
+        typeof values.backgroundFlash === "boolean"
+          ? values.backgroundFlash
+          : defaults.backgroundFlash,
       vinylSpin: typeof values.vinylSpin === "boolean" ? values.vinylSpin : defaults.vinylSpin,
-      pauseSpectrum: typeof values.pauseSpectrum === "boolean" ? values.pauseSpectrum : defaults.pauseSpectrum,
+      pauseSpectrum:
+        typeof values.pauseSpectrum === "boolean" ? values.pauseSpectrum : defaults.pauseSpectrum,
     };
   } catch {
     return { ...defaults };

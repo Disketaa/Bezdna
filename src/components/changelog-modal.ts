@@ -8,7 +8,12 @@ import { Component } from "../core/component";
 import { getLanguage, t } from "../core/i18n";
 import { animateHeightFrom, animatePageTransition } from "../core/page-transition";
 import { APP_VERSION, formatDisplayVersion } from "../core/version";
-import { animateModalReveal, createModalHero, createModalSectionHeader, prefersReducedMotion } from "./modal-content";
+import {
+  animateModalReveal,
+  createModalHero,
+  createModalSectionHeader,
+  prefersReducedMotion,
+} from "./modal-content";
 import { createModalCloseButton, ModalDialog } from "./modal-dialog";
 import "./changelog-modal.css";
 
@@ -41,7 +46,8 @@ function readCachedReleases(): CachedReleasesPayload | null {
     if (typeof parsed.fetchedAt !== "number" || !Array.isArray(parsed.releases)) return null;
     return {
       fetchedAt: parsed.fetchedAt,
-      localPublishedAt: typeof parsed.localPublishedAt === "string" ? parsed.localPublishedAt : undefined,
+      localPublishedAt:
+        typeof parsed.localPublishedAt === "string" ? parsed.localPublishedAt : undefined,
       releases: parsed.releases,
     };
   } catch {
@@ -51,11 +57,7 @@ function readCachedReleases(): CachedReleasesPayload | null {
 
 function writeCachedReleases(releases: ChangelogRelease[], localPublishedAt?: string): void {
   try {
-    const payload: CachedReleasesPayload = {
-      fetchedAt: Date.now(),
-      localPublishedAt,
-      releases,
-    };
+    const payload: CachedReleasesPayload = { fetchedAt: Date.now(), localPublishedAt, releases };
     localStorage.setItem(RELEASES_CACHE_KEY, JSON.stringify(payload));
   } catch {
     // ignore storage quota errors
@@ -110,7 +112,9 @@ function loadReadVersions(): Set<string> {
     const raw = localStorage.getItem(READ_VERSIONS_KEY);
     if (!raw) return new Set();
     const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? new Set(parsed.filter((v): v is string => typeof v === "string")) : new Set();
+    return Array.isArray(parsed)
+      ? new Set(parsed.filter((v): v is string => typeof v === "string"))
+      : new Set();
   } catch {
     return new Set();
   }
@@ -160,7 +164,10 @@ function formatReleaseDate(iso?: string): string {
     .replace(/\s*г\.,?/, "");
 }
 
-function parseReleaseBody(body: string, fallbackTitle: string): { screenshotUrl?: string; entry: UpdateChangelog } {
+function parseReleaseBody(
+  body: string,
+  fallbackTitle: string,
+): { screenshotUrl?: string; entry: UpdateChangelog } {
   let screenshotUrl: string | undefined;
   let title = fallbackTitle;
   let activeSection: keyof Omit<UpdateChangelog, "title"> = "changed";
@@ -192,7 +199,10 @@ function parseReleaseBody(body: string, fallbackTitle: string): { screenshotUrl?
       continue;
     }
     if (line.startsWith("- ") || line.startsWith("* ")) {
-      const text = line.slice(2).trim().replace(/\*\*([^*]+)\*\*/g, "<hl>$1</hl>");
+      const text = line
+        .slice(2)
+        .trim()
+        .replace(/\*\*([^*]+)\*\*/g, "<hl>$1</hl>");
       if (text) entry[activeSection].push(text);
     }
   }
@@ -200,7 +210,9 @@ function parseReleaseBody(body: string, fallbackTitle: string): { screenshotUrl?
   return { screenshotUrl, entry: { title, ...entry } };
 }
 
-function parseUpdateChangelogSource(source: string): Partial<Record<"ru" | "en", UpdateChangelog>> | null {
+function parseUpdateChangelogSource(
+  source: string,
+): Partial<Record<"ru" | "en", UpdateChangelog>> | null {
   const declIdx = source.search(/\bupdateChangelog\b/);
   if (declIdx === -1) return null;
   const eqIdx = source.indexOf("=", declIdx);
@@ -423,23 +435,31 @@ async function fetchRemoteReleases(): Promise<ChangelogRelease[]> {
         }
         if (cmp >= 0) continue;
         const body = typeof rec.body === "string" ? rec.body : "";
-        const name = typeof rec.name === "string" ? rec.name.replace(/^v?\d[\d.]*\s*[-—:]?\s*/i, "").trim() : "";
+        const name =
+          typeof rec.name === "string"
+            ? rec.name.replace(/^v?\d[\d.]*\s*[-—:]?\s*/i, "").trim()
+            : "";
         candidates.push({ rawTag, version, publishedAt, body, name });
       }
 
       const parsed = await Promise.all(
-        candidates.map(async ({ rawTag, version, publishedAt, body, name }): Promise<ChangelogRelease> => {
-          const { screenshotUrl: bodyScreenshot, entry } = parseReleaseBody(body, name || `v${version}`);
-          const tagEntries = await fetchTagChangelog(rawTag, controller.signal);
-          const screenshotUrl =
-            bodyScreenshot ?? `${GITHUB_RAW_BASE}/${encodeURIComponent(rawTag)}/update/image.png`;
-          return {
-            version,
-            publishedAt,
-            screenshotUrl,
-            entries: tagEntries ?? { en: entry, ru: entry },
-          };
-        }),
+        candidates.map(
+          async ({ rawTag, version, publishedAt, body, name }): Promise<ChangelogRelease> => {
+            const { screenshotUrl: bodyScreenshot, entry } = parseReleaseBody(
+              body,
+              name || `v${version}`,
+            );
+            const tagEntries = await fetchTagChangelog(rawTag, controller.signal);
+            const screenshotUrl =
+              bodyScreenshot ?? `${GITHUB_RAW_BASE}/${encodeURIComponent(rawTag)}/update/image.png`;
+            return {
+              version,
+              publishedAt,
+              screenshotUrl,
+              entries: tagEntries ?? { en: entry, ru: entry },
+            };
+          },
+        ),
       );
 
       parsed.sort((a, b) => compareVersions(a.version, b.version));
@@ -462,7 +482,10 @@ async function fetchRemoteReleases(): Promise<ChangelogRelease[]> {
   return remoteFetchPromise;
 }
 
-function getReleasesSince(remote: ChangelogRelease[], lastSeen?: string | null): ChangelogRelease[] {
+function getReleasesSince(
+  remote: ChangelogRelease[],
+  lastSeen?: string | null,
+): ChangelogRelease[] {
   const local = getLocalRelease();
   if (lastSeen === undefined) return [...remote, local];
   if (!lastSeen) return [local];
@@ -518,9 +541,13 @@ export class ChangelogModal extends Component {
   }
 
   setReleases(releases: ChangelogRelease[]): void {
-    const activeVersion = this.hasAttribute("open") ? this.releases[this.releaseIndex]?.version : undefined;
+    const activeVersion = this.hasAttribute("open")
+      ? this.releases[this.releaseIndex]?.version
+      : undefined;
     this.releases = releases.length ? releases : [getLocalRelease()];
-    const keptIndex = activeVersion ? this.releases.findIndex((item) => item.version === activeVersion) : -1;
+    const keptIndex = activeVersion
+      ? this.releases.findIndex((item) => item.version === activeVersion)
+      : -1;
     this.releaseIndex = keptIndex >= 0 ? keptIndex : this.releases.length - 1;
     if (this.isConnected) {
       this.renderContent();
@@ -593,8 +620,12 @@ export class ChangelogModal extends Component {
       this.dialog.removeAttribute("badge-meta");
     }
 
-    const screenshotUrl = this.content.screenshotUrl ?? release?.screenshotUrl ?? DEFAULT_SCREENSHOT_URL;
-    const hero = createModalHero(screenshotUrl, this.content.screenshotTitle ?? t("changelogTitle"));
+    const screenshotUrl =
+      this.content.screenshotUrl ?? release?.screenshotUrl ?? DEFAULT_SCREENSHOT_URL;
+    const hero = createModalHero(
+      screenshotUrl,
+      this.content.screenshotTitle ?? t("changelogTitle"),
+    );
 
     const sectionsContainer = document.createElement("div");
     sectionsContainer.className = "modal-sections";
@@ -638,7 +669,8 @@ export class ChangelogModal extends Component {
     const dir = this.transitionDir;
     this.transitionDir = 0;
     const body = this.dialog.querySelector<HTMLElement>(".modal-dialog__body");
-    const prevHeight = dir !== 0 && body && !prefersReducedMotion() ? body.getBoundingClientRect().height : 0;
+    const prevHeight =
+      dir !== 0 && body && !prefersReducedMotion() ? body.getBoundingClientRect().height : 0;
     this.bodyAnimation?.cancel();
     this.bodyAnimation = null;
     this.dialog.setBody(page);
@@ -648,9 +680,13 @@ export class ChangelogModal extends Component {
       const anim = prevHeight > 0 ? animateHeightFrom(body, prevHeight, 220) : null;
       if (anim) {
         this.bodyAnimation = anim;
-        anim.addEventListener("finish", () => {
-          if (this.bodyAnimation === anim) this.bodyAnimation = null;
-        }, { once: true });
+        anim.addEventListener(
+          "finish",
+          () => {
+            if (this.bodyAnimation === anim) this.bodyAnimation = null;
+          },
+          { once: true },
+        );
       }
       animatePageTransition(page, dir);
     }
@@ -674,13 +710,17 @@ export class ChangelogModal extends Component {
     };
 
     const maxVisible = 3;
-    const windowStart = Math.max(0, Math.min(this.releaseIndex - 1, this.releases.length - maxVisible));
+    const windowStart = Math.max(
+      0,
+      Math.min(this.releaseIndex - 1, this.releases.length - maxVisible),
+    );
     const visible = this.releases.slice(windowStart, windowStart + maxVisible);
 
     if (this.loadingRemote && this.releases.length <= 1) {
       for (let i = 0; i < 2; i++) {
         const skeleton = document.createElement("span");
-        skeleton.className = "modal-dialog__btn surface-button changelog-modal__version-btn changelog-modal__version-skeleton cover-loading";
+        skeleton.className =
+          "modal-dialog__btn surface-button changelog-modal__version-btn changelog-modal__version-skeleton cover-loading";
         skeleton.setAttribute("aria-hidden", "true");
         skeleton.textContent = "\u00a0";
         nav.append(skeleton);

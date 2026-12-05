@@ -17,15 +17,21 @@ for (const entry of discovery.excluded) {
   byReason[entry.reason].push(entry.file);
 }
 
-console.log(JSON.stringify({
-  mode: discovery.mode,
-  scannedFiles: discovery.files.length,
-  sourceBytes: discovery.sourceBytes,
-  scannedComments: comments.length,
-  logicalCommentBlocks: blocks.length,
-  excludedFiles: discovery.excluded.length,
-  excludedByReason: Object.fromEntries(
-    Object.entries(byReason).map(([reason, files]) => [reason, { count: files.length, files }]),
+console.log(
+  JSON.stringify(
+    {
+      mode: discovery.mode,
+      scannedFiles: discovery.files.length,
+      sourceBytes: discovery.sourceBytes,
+      scannedComments: comments.length,
+      logicalCommentBlocks: blocks.length,
+      excludedFiles: discovery.excluded.length,
+      excludedByReason: Object.fromEntries(
+        Object.entries(byReason).map(([reason, files]) => [reason, { count: files.length, files }]),
+      ),
+      summary: summary(results),
+    },
+    null,
+    2,
   ),
-  summary: summary(results),
-}, null, 2));
+);

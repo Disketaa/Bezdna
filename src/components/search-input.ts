@@ -71,7 +71,9 @@ export class SearchInput extends Component {
       delete this.boxEl.dataset.tooltip;
       delete this.boxEl.dataset.shortcut;
     } else {
-      this.boxEl.dataset.tooltip = t(this.hasAttribute("settings") ? "searchSettings" : "searchTracks");
+      this.boxEl.dataset.tooltip = t(
+        this.hasAttribute("settings") ? "searchSettings" : "searchTracks",
+      );
       this.boxEl.dataset.shortcut = t("searchKeys");
     }
   }
@@ -135,11 +137,7 @@ export class SearchInput extends Component {
 
   private dispatchSearch(query: string): void {
     this.dispatchEvent(
-      new CustomEvent("search", {
-        detail: { query },
-        bubbles: true,
-        composed: true,
-      }),
+      new CustomEvent("search", { detail: { query }, bubbles: true, composed: true }),
     );
   }
 }

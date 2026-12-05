@@ -22,7 +22,9 @@ export function setLanguage(language: Language): void {
 }
 
 export function t(key: TranslationKey, values: Record<string, string | number> = {}): string {
-  return translations[getLanguage()][key].replace(/\{(\w+)\}/g, (match, name: string) => String(values[name] ?? match));
+  return translations[getLanguage()][key].replace(/\{(\w+)\}/g, (match, name: string) =>
+    String(values[name] ?? match),
+  );
 }
 
 export function trackCount(count: number): string {

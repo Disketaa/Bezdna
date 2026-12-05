@@ -56,8 +56,12 @@ export class TransportControls extends Component {
     this.repeat?.setAttribute("icon", repeatUrl);
     this.playing = this.isPlayingAttribute();
     this.toggle?.addEventListener("click", () => this.togglePlayback());
-    this.prev?.addEventListener("click", () => { if (!this.prev?.hasAttribute("disabled")) this.dispatch("transport-prev"); });
-    this.next?.addEventListener("click", () => { if (!this.next?.hasAttribute("disabled")) this.dispatch("transport-next"); });
+    this.prev?.addEventListener("click", () => {
+      if (!this.prev?.hasAttribute("disabled")) this.dispatch("transport-prev");
+    });
+    this.next?.addEventListener("click", () => {
+      if (!this.next?.hasAttribute("disabled")) this.dispatch("transport-next");
+    });
     this.shuffle?.addEventListener("click", () => {
       if (this.shuffle) animatePress(this.shuffle);
       this.dispatch("transport-shuffle");
@@ -93,9 +97,7 @@ export class TransportControls extends Component {
   }
 
   private dispatch(name: string, detail?: Record<string, unknown>): void {
-    this.dispatchEvent(
-      new CustomEvent(name, { detail, bubbles: true, composed: true }),
-    );
+    this.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true }));
   }
 
   private toggleFlag(el: HTMLElement | null, eventName: string): void {
@@ -126,8 +128,7 @@ export class TransportControls extends Component {
   }
 
   press(which: "toggle" | "prev" | "next"): void {
-    const el =
-      which === "toggle" ? this.toggle : which === "prev" ? this.prev : this.next;
+    const el = which === "toggle" ? this.toggle : which === "prev" ? this.prev : this.next;
     if (!el?.hasAttribute("disabled")) animatePress(el);
   }
 

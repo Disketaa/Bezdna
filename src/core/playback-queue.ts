@@ -29,17 +29,25 @@ export interface PlaybackQueueTransport {
 export type QueueIntent = (state: PlaybackState) => PlaybackReplacement | null;
 
 export function preservesNavigationIndices(before: PlaybackState, after: PlaybackState): boolean {
-  return before.current_index === after.current_index && before.entries.every((entry, index) => {
-    const next = after.entries[index];
-    return next?.id === entry.id && next.track.id === entry.track.id &&
-      next.track.playable === entry.track.playable;
-  });
+  return (
+    before.current_index === after.current_index &&
+    before.entries.every((entry, index) => {
+      const next = after.entries[index];
+      return (
+        next?.id === entry.id &&
+        next.track.id === entry.track.id &&
+        next.track.playable === entry.track.playable
+      );
+    })
+  );
 }
 
 export function canPrepareDive(state: PlaybackState, confirmedEntryId: string | null): boolean {
   if (state.entries.length === 0) return true;
-  return state.current_index === state.entries.length - 1 &&
-    state.entries[state.current_index]?.id === confirmedEntryId;
+  return (
+    state.current_index === state.entries.length - 1 &&
+    state.entries[state.current_index]?.id === confirmedEntryId
+  );
 }
 
 export class DiveEmptyResult {
@@ -66,7 +74,9 @@ export class DiveEmptyResult {
 export class DivePendingRetry {
   private requested = false;
 
-  request(): void { this.requested = true; }
+  request(): void {
+    this.requested = true;
+  }
   take(): boolean {
     const requested = this.requested;
     this.requested = false;
@@ -108,11 +118,7 @@ function replacement(
   selected: string | null,
 ): PlaybackReplacement {
   const index = selected === null ? -1 : entries.findIndex((entry) => entry.id === selected);
-  return {
-    entries,
-    current_index: index < 0 ? null : index,
-    exclusions: state.exclusions,
-  };
+  return { entries, current_index: index < 0 ? null : index, exclusions: state.exclusions };
 }
 
 function findEntry(state: PlaybackState, id: string): number {
@@ -203,10 +209,7 @@ function shuffleSlice(entries: PlaybackEntry[], startIndex: number): PlaybackEnt
   return next;
 }
 
-export function replaceQueue(
-  entries: PlaybackEntry[],
-  selectedId: string | null,
-): QueueIntent {
+export function replaceQueue(entries: PlaybackEntry[], selectedId: string | null): QueueIntent {
   const captured = structuredClone(entries);
   return (state) => {
     validateNewEntries([], captured);
@@ -214,18 +217,13 @@ export function replaceQueue(
   };
 }
 
-export function insertEntriesAfterCurrent(
-  entries: PlaybackEntry[],
-  shuffle = false,
-): QueueIntent {
+export function insertEntriesAfterCurrent(entries: PlaybackEntry[], shuffle = false): QueueIntent {
   const captured = structuredClone(entries);
   return (state) => {
     if (!captured.length) return null;
     validateNewEntries(state.entries, captured);
     const insertAt =
-      state.current_index !== null
-        ? Math.min(state.current_index + 1, state.entries.length)
-        : 0;
+      state.current_index !== null ? Math.min(state.current_index + 1, state.entries.length) : 0;
     const next = state.entries.slice();
     next.splice(insertAt, 0, ...structuredClone(captured));
     const selected = currentId(state);
@@ -254,16 +252,29 @@ function isConflict(error: unknown): boolean {
 }
 
 export type DiveAppendFailure =
-  | { type: "durable_entry_needs_reconciliation"; reservation_id: number; playback_entry_id: string }
+  | {
+      type: "durable_entry_needs_reconciliation";
+      reservation_id: number;
+      playback_entry_id: string;
+    }
   | { type: "context_changed" | "persistence_failed" | "internal_failure" | "unknown" };
 
 function classifyDiveAppendFailure(error: unknown): DiveAppendFailure {
   if (typeof error !== "object" || error === null || !("type" in error)) return { type: "unknown" };
   switch (error.type) {
     case "durable_entry_needs_reconciliation":
-      if ("reservation_id" in error && typeof error.reservation_id === "number" &&
-          "playback_entry_id" in error && typeof error.playback_entry_id === "string" && error.playback_entry_id) {
-        return { type: error.type, reservation_id: error.reservation_id, playback_entry_id: error.playback_entry_id };
+      if (
+        "reservation_id" in error &&
+        typeof error.reservation_id === "number" &&
+        "playback_entry_id" in error &&
+        typeof error.playback_entry_id === "string" &&
+        error.playback_entry_id
+      ) {
+        return {
+          type: error.type,
+          reservation_id: error.reservation_id,
+          playback_entry_id: error.playback_entry_id,
+        };
       }
       return { type: "unknown" };
     case "dive_context_changed":
@@ -313,7 +324,10 @@ export class PlaybackQueueExecutor {
   async appendDive(
     currentEntryId: string | null,
     canStart: () => boolean,
-    append: (currentEntryId: string | null, selectNew: boolean) => Promise<DiveAppendReceipt | null>,
+    append: (
+      currentEntryId: string | null,
+      selectNew: boolean,
+    ) => Promise<DiveAppendReceipt | null>,
   ): Promise<{
     before: PlaybackState;
     after: PlaybackState | null;
@@ -329,13 +343,23 @@ export class PlaybackQueueExecutor {
     }
     try {
       const receipt = await append(currentEntryId, false);
-      return { before, after: receipt && structuredClone(receipt.state), invoked: true,
-        playbackEntryId: receipt?.playback_entry_id };
+      return {
+        before,
+        after: receipt && structuredClone(receipt.state),
+        invoked: true,
+        playbackEntryId: receipt?.playback_entry_id,
+      };
     } catch (error) {
       const failure = classifyDiveAppendFailure(error);
       try {
         const after = await this.read();
-        return { before, after: after.revision >= before.revision ? after : null, invoked: true, failure, error };
+        return {
+          before,
+          after: after.revision >= before.revision ? after : null,
+          invoked: true,
+          failure,
+          error,
+        };
       } catch (readError) {
         return { before, after: null, invoked: true, failure, error, readError };
       }
@@ -350,7 +374,11 @@ export class PlaybackQueueExecutor {
   ): Promise<PlaybackState> {
     return this.serialize(async () => {
       let state = await this.transport.get();
-      if (!isCurrent() || currentId(state) !== previousId || !state.entries.some((entry) => entry.id === id)) {
+      if (
+        !isCurrent() ||
+        currentId(state) !== previousId ||
+        !state.entries.some((entry) => entry.id === id)
+      ) {
         return structuredClone(state);
       }
       const proposal = selectEntry(id)(state);
@@ -374,7 +402,10 @@ export class PlaybackQueueExecutor {
           throw new DiveCompensationError(structuredClone(state), new QueueIntentUnavailable());
         }
         try {
-          state = await this.transport.replace(state.revision, replacement(state, state.entries, previousId));
+          state = await this.transport.replace(
+            state.revision,
+            replacement(state, state.entries, previousId),
+          );
           break;
         } catch (error) {
           try {

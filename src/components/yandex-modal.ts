@@ -1,7 +1,11 @@
 import { player, type YandexAuthStatus } from "../core/ipc";
 import { t } from "../core/i18n";
 import { animateRiseIn } from "../core/page-transition";
-import { animateModalReveal, createModalSectionHeader, prefersReducedMotion } from "./modal-content";
+import {
+  animateModalReveal,
+  createModalSectionHeader,
+  prefersReducedMotion,
+} from "./modal-content";
 import { createModalButton, createModalCloseButton, ModalDialog } from "./modal-dialog";
 import helpUrl from "../assets/icons/help.svg?url";
 import keyUrl from "../assets/icons/key.svg?url";
@@ -167,7 +171,12 @@ export function openYandexModal(onStatus: (status: YandexAuthStatus) => void): v
       const status = await player.yandexAuthStatus();
       applyStatus(status);
     } catch {
-      applyStatus({ status: "error", message: t("authError"), verification_url: null, user_code: null });
+      applyStatus({
+        status: "error",
+        message: t("authError"),
+        verification_url: null,
+        user_code: null,
+      });
     }
   }
 
@@ -176,7 +185,10 @@ export function openYandexModal(onStatus: (status: YandexAuthStatus) => void): v
     clearTimeout(pollTimer);
     clearTimeout(copyResetTimer);
     if (!connected) {
-      void player.yandexAuthDisconnect().then(onStatus).catch(() => {});
+      void player
+        .yandexAuthDisconnect()
+        .then(onStatus)
+        .catch(() => {});
     }
     window.setTimeout(() => dialog.remove(), 250);
   });
@@ -189,6 +201,11 @@ export function openYandexModal(onStatus: (status: YandexAuthStatus) => void): v
     .yandexAuthStart()
     .then(applyStatus)
     .catch(() => {
-      applyStatus({ status: "error", message: t("authError"), verification_url: null, user_code: null });
+      applyStatus({
+        status: "error",
+        message: t("authError"),
+        verification_url: null,
+        user_code: null,
+      });
     });
 }

@@ -5,11 +5,25 @@ import { fileURLToPath } from "node:url";
 
 const result = await build({
   entryPoints: [fileURLToPath(new URL("./dive.ts", import.meta.url))],
-  bundle: true, write: false, platform: "node", format: "esm",
-  plugins: [{ name: "stubs", setup(build) {
-    build.onResolve({ filter: /(^\.\/music-card$|\.css$)/ }, (args) => ({ path: args.path, namespace: "stub" }));
-    build.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "export {}", loader: "js" }));
-  } }],
+  bundle: true,
+  write: false,
+  platform: "node",
+  format: "esm",
+  plugins: [
+    {
+      name: "stubs",
+      setup(build) {
+        build.onResolve({ filter: /(^\.\/music-card$|\.css$)/ }, (args) => ({
+          path: args.path,
+          namespace: "stub",
+        }));
+        build.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
+          contents: "export {}",
+          loader: "js",
+        }));
+      },
+    },
+  ],
 });
 const storage = new Map([["bezdna:language", "ru"]]);
 globalThis.localStorage = {
@@ -19,14 +33,19 @@ globalThis.localStorage = {
 globalThis.HTMLElement = class {};
 globalThis.document = { documentElement: {} };
 globalThis.customElements = { get: () => undefined, define() {} };
-const { Dive } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`);
+const { Dive } = await import(
+  `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`
+);
 
 test("shows all remaining tracks when the queue fits", () => {
   const dive = new Dive();
   dive.tracks = ["a", "b", "c"].map((id) => ({ id }));
   dive.activeIndex = 2;
   dive.previousIndex = 1;
-  assert.deepEqual(dive.computeVisibleSlots().map((slot) => slot.index), [0, 1, 2]);
+  assert.deepEqual(
+    dive.computeVisibleSlots().map((slot) => slot.index),
+    [0, 1, 2],
+  );
 });
 
 test("does not expand a queue that fits in the available columns", () => {
@@ -63,7 +82,9 @@ test("single-track queue visibility follows the locally saved preference", () =>
 test("queue toggle opens and closes an expandable queue", () => {
   const dive = new Dive();
   dive.tracks = Array.from({ length: 7 }, (_, id) => ({ id: String(id) }));
-  dive.setExpanded = (expanded) => { dive.expanded = expanded; };
+  dive.setExpanded = (expanded) => {
+    dive.expanded = expanded;
+  };
   assert.equal(dive.toggleQueue(), true);
   assert.equal(dive.expanded, true);
   assert.equal(dive.toggleQueue(), true);
@@ -110,7 +131,10 @@ test("prioritizes current, previous and future tracks in a long queue", () => {
   dive.tracks = Array.from({ length: 12 }, (_, id) => ({ id: String(id) }));
   dive.activeIndex = 5;
   dive.previousIndex = 4;
-  assert.deepEqual(dive.computeVisibleSlots().map((slot) => slot.index), [4, 5, 6, 7, 8]);
+  assert.deepEqual(
+    dive.computeVisibleSlots().map((slot) => slot.index),
+    [4, 5, 6, 7, 8],
+  );
 });
 
 test("visible queue expands and contracts with available columns", () => {
@@ -119,9 +143,15 @@ test("visible queue expands and contracts with available columns", () => {
   dive.activeIndex = 1;
   dive.previousIndex = 0;
   dive.visibleCardCount = 8;
-  assert.deepEqual(dive.computeVisibleSlots().map((slot) => slot.index), [0, 1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(
+    dive.computeVisibleSlots().map((slot) => slot.index),
+    [0, 1, 2, 3, 4, 5, 6],
+  );
   dive.visibleCardCount = 3;
-  assert.deepEqual(dive.computeVisibleSlots().map((slot) => slot.index), [0, 1]);
+  assert.deepEqual(
+    dive.computeVisibleSlots().map((slot) => slot.index),
+    [0, 1],
+  );
 });
 
 test("expanded queue exposes every track in order", () => {
@@ -130,7 +160,10 @@ test("expanded queue exposes every track in order", () => {
   dive.activeIndex = 3;
   dive.visibleCardCount = 6;
   dive.expanded = true;
-  assert.deepEqual(dive.computeVisibleSlots().map((slot) => slot.index), Array.from({ length: 12 }, (_, i) => i));
+  assert.deepEqual(
+    dive.computeVisibleSlots().map((slot) => slot.index),
+    Array.from({ length: 12 }, (_, i) => i),
+  );
 });
 
 test("expanded queue mounts only a small window of a thousand tracks", () => {
@@ -152,7 +185,9 @@ test("expanded queue mounts only a small window of a thousand tracks", () => {
 test("dive loading is independent of queue data and is idempotent", () => {
   const dive = new Dive();
   let syncs = 0;
-  dive.syncQueue = () => { syncs += 1; };
+  dive.syncQueue = () => {
+    syncs += 1;
+  };
   dive.setDiveLoading(true);
   dive.setDiveLoading(true);
   assert.equal(dive.diveLoading, true);
@@ -168,8 +203,12 @@ test("dive loading defers layout changes until drag completes", () => {
   const dive = new Dive();
   let loadingSyncs = 0;
   dive.drag = { active: true };
-  dive.syncDiveLoading = () => { loadingSyncs += 1; };
-  dive.syncQueue = () => { throw new Error("must not replace cards during drag"); };
+  dive.syncDiveLoading = () => {
+    loadingSyncs += 1;
+  };
+  dive.syncQueue = () => {
+    throw new Error("must not replace cards during drag");
+  };
   dive.setDiveLoading(true);
   dive.setDiveLoading(false);
   assert.equal(loadingSyncs, 0);
@@ -184,7 +223,10 @@ test("dive loading reserves the rightmost slot in a full collapsed queue", () =>
   dive.previousIndex = 4;
   assert.equal(dive.computeVisibleSlots().length, 6);
   dive.diveLoading = true;
-  assert.deepEqual(dive.computeVisibleSlots().map((slot) => slot.index), [1, 2, 3, 4, 5]);
+  assert.deepEqual(
+    dive.computeVisibleSlots().map((slot) => slot.index),
+    [1, 2, 3, 4, 5],
+  );
   assert.equal(dive.hasOverflowCard(), false);
 });
 
@@ -196,7 +238,10 @@ test("dive loading stays hidden when overflow chevron is active", () => {
   dive.diveLoading = true;
   assert.equal(dive.hasOverflowCard(), true);
   assert.equal(dive.isDiveSkeletonVisible(), false);
-  assert.deepEqual(dive.computeVisibleSlots().map((slot) => slot.index), [0, 1, 2, 3, 4]);
+  assert.deepEqual(
+    dive.computeVisibleSlots().map((slot) => slot.index),
+    [0, 1, 2, 3, 4],
+  );
 });
 
 test("one-column loading never creates an invalid overflow layout", () => {

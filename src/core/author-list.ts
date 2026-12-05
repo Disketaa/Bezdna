@@ -1,11 +1,7 @@
 import "../styles/glint.css";
 import { t } from "./i18n";
 
-export function renderAuthorList(
-  container: HTMLElement,
-  rawAuthor: string,
-  extra = "",
-): void {
+export function renderAuthorList(container: HTMLElement, rawAuthor: string, extra = ""): void {
   container.replaceChildren();
   const appendSeparator = (text: string): void => {
     const sep = document.createElement("span");

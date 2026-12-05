@@ -381,7 +381,8 @@ export const translations = {
     dive: "Дайв",
     diveSettingsHint: "Автоматически продолжать воспроизведение рекомендациями",
     diveRussianRotor: "Русский Ротор (экспериментально)",
-    diveRussianRotorWarning: "Внимание: включение может изменить последнюю волну вашего аккаунта Яндекса",
+    diveRussianRotorWarning:
+      "Внимание: включение может изменить последнюю волну вашего аккаунта Яндекса",
     diveLanguageAffinity: "Язык вокала",
     divePopularity: "Популярность исполнителей",
     diveGenreAffinity: "Близость жанра",

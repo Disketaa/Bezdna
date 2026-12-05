@@ -21,7 +21,24 @@ const EXIT_DURATION_MS = 240;
 const ENTER_STAGGER_MS = 35;
 const SLIDE_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 
-type QueueNotificationIcon = "shuffle" | "play" | "pause" | "trash" | "repeat" | "send" | "volume" | "volume_mute" | "heart" | "heart_filled" | "broken_heart" | "broken_heart_filled" | "skip_next" | "skip_previous" | "profile" | "dive_on" | "dive_off";
+type QueueNotificationIcon =
+  | "shuffle"
+  | "play"
+  | "pause"
+  | "trash"
+  | "repeat"
+  | "send"
+  | "volume"
+  | "volume_mute"
+  | "heart"
+  | "heart_filled"
+  | "broken_heart"
+  | "broken_heart_filled"
+  | "skip_next"
+  | "skip_previous"
+  | "profile"
+  | "dive_on"
+  | "dive_off";
 
 interface DragSession {
   pointerId: number;
@@ -72,7 +89,8 @@ export class Dive extends Component {
   private queueNotificationTimer: number | null = null;
   private queueNotificationSwapTimer: number | null = null;
   private pendingQueueNotification: { message: string; icon: QueueNotificationIcon } | null = null;
-  private queueNotificationTotal: { kind: "added" | "removed" | "seek"; value: number } | null = null;
+  private queueNotificationTotal: { kind: "added" | "removed" | "seek"; value: number } | null =
+    null;
   private layoutAnimations: Animation[] = [];
   private tracks: Track[] = [];
   private diveLoading = false;
@@ -136,7 +154,8 @@ export class Dive extends Component {
         clear.classList.toggle("dive__queue-clear--confirming", confirming);
         clear.classList.toggle("is-confirming", confirming);
         clear.setAttribute("aria-label", t(confirming ? "confirmClearQueue" : "clearQueue"));
-        if (this.tracks.length === 1) clear.dataset.tooltip = t(confirming ? "confirmClearQueue" : "clearQueue");
+        if (this.tracks.length === 1)
+          clear.dataset.tooltip = t(confirming ? "confirmClearQueue" : "clearQueue");
       });
       this.clearConfirmReset = confirmation.reset;
       clear.addEventListener("blur", confirmation.reset);
@@ -148,7 +167,8 @@ export class Dive extends Component {
       const hide = document.createElement("button");
       hide.type = "button";
       hide.className = "dive__queue-hide";
-      hide.innerHTML = '<svg class="dive__queue-hide-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>';
+      hide.innerHTML =
+        '<svg class="dive__queue-hide-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>';
       hide.setAttribute("aria-label", t("hideQueue"));
       hide.setAttribute("aria-pressed", "false");
       hide.dataset.tooltip = t("hideQueue");
@@ -156,27 +176,37 @@ export class Dive extends Component {
       hide.addEventListener("click", () => this.toggleQueueHidden());
       this.queueHeader.append(hide, summary, clear);
       this.bindQueueEvents(this.queueEl);
-      this.queueEl.addEventListener("scroll", () => {
-        if (this.queueEl) {
-          syncScrollFade(this.queueEl, this.expanded);
-          if (this.expanded) {
-            this.queueEl.classList.add("dive__queue--scrolling");
-            if (this.scrollIdleTimer !== null) window.clearTimeout(this.scrollIdleTimer);
-            this.scrollIdleTimer = window.setTimeout(() => {
-              this.scrollIdleTimer = null;
-              this.queueEl?.classList.remove("dive__queue--scrolling");
-            }, 120);
+      this.queueEl.addEventListener(
+        "scroll",
+        () => {
+          if (this.queueEl) {
+            syncScrollFade(this.queueEl, this.expanded);
+            if (this.expanded) {
+              this.queueEl.classList.add("dive__queue--scrolling");
+              if (this.scrollIdleTimer !== null) window.clearTimeout(this.scrollIdleTimer);
+              this.scrollIdleTimer = window.setTimeout(() => {
+                this.scrollIdleTimer = null;
+                this.queueEl?.classList.remove("dive__queue--scrolling");
+              }, 120);
+            }
           }
-        }
-        if (!this.expanded || this.expandedBatchFrame !== null || this.virtualFrame !== null) return;
-        this.virtualFrame = requestAnimationFrame(() => {
-          this.virtualFrame = null;
-          if (this.expandedBatchFrame !== null) return;
-          const range = this.getVirtualRange();
-          if (range.start !== this.virtualRange.start || range.end > this.virtualRange.end || range.top !== this.virtualRange.top) this.syncQueue();
-          if (this.drag?.expanded && this.drag.active) this.updateExpandedDrag();
-        });
-      }, { passive: true });
+          if (!this.expanded || this.expandedBatchFrame !== null || this.virtualFrame !== null)
+            return;
+          this.virtualFrame = requestAnimationFrame(() => {
+            this.virtualFrame = null;
+            if (this.expandedBatchFrame !== null) return;
+            const range = this.getVirtualRange();
+            if (
+              range.start !== this.virtualRange.start ||
+              range.end > this.virtualRange.end ||
+              range.top !== this.virtualRange.top
+            )
+              this.syncQueue();
+            if (this.drag?.expanded && this.drag.active) this.updateExpandedDrag();
+          });
+        },
+        { passive: true },
+      );
     }
     window.addEventListener("keydown", this.onQueueKeyDown);
     document.addEventListener("pointerdown", this.onOutsidePointerDown);
@@ -189,26 +219,47 @@ export class Dive extends Component {
         const style = getComputedStyle(this.queueEl);
         const inset = queueRect.left - selfRect.left;
         const width = this.expanded
-          ? Math.max(0, this.queueEl.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0))
+          ? Math.max(
+              0,
+              this.queueEl.clientWidth -
+                (parseFloat(style.paddingLeft) || 0) -
+                (parseFloat(style.paddingRight) || 0),
+            )
           : Math.max(0, this.clientWidth - 2 * inset);
         const gap = parseFloat(style.columnGap) || 0;
         const cardWidth = (parseFloat(style.getPropertyValue("--space-16")) || 64) * 2;
         const overflowWidth = parseFloat(style.getPropertyValue("--space-10")) || 40;
         const columns = this.expanded ? style.gridTemplateColumns : "";
-        const collapsedCount = width > 0 ? Math.max(1, Math.floor((width + gap) / (Math.min(width, cardWidth) + gap))) : 0;
-        const count = this.expanded && columns && columns !== "none" ? columns.trim().split(/\s+/).length : collapsedCount;
+        const collapsedCount =
+          width > 0
+            ? Math.max(1, Math.floor((width + gap) / (Math.min(width, cardWidth) + gap)))
+            : 0;
+        const count =
+          this.expanded && columns && columns !== "none"
+            ? columns.trim().split(/\s+/).length
+            : collapsedCount;
 
         if (this.expanded) this.style.setProperty("--queue-expanded-height", `${expandedHeight}px`);
         syncScrollFade(this.queueEl, this.expanded);
         this.syncBackdropHeight(queueRect.height);
         if (collapsedCount > 1) {
-          this.queueEl.style.setProperty("--queue-card-width", `${Math.max(0, (width - overflowWidth - gap * (collapsedCount - 1)) / (collapsedCount - 1))}px`);
+          this.queueEl.style.setProperty(
+            "--queue-card-width",
+            `${Math.max(0, (width - overflowWidth - gap * (collapsedCount - 1)) / (collapsedCount - 1))}px`,
+          );
         }
         if (count < 1) return;
         const columnsChanged = count !== this.visibleCardCount;
         this.visibleCardCount = count;
         const range = this.expanded ? this.getVirtualRange() : null;
-        if (!columnsChanged && (!range || (range.start >= this.virtualRange.start && range.end <= this.virtualRange.end && range.top === this.virtualRange.top))) return;
+        if (
+          !columnsChanged &&
+          (!range ||
+            (range.start >= this.virtualRange.start &&
+              range.end <= this.virtualRange.end &&
+              range.top === this.virtualRange.top))
+        )
+          return;
         if (this.drag?.active) this.pendingSync = true;
         else this.syncQueue();
       });
@@ -219,23 +270,31 @@ export class Dive extends Component {
   }
 
   disconnectedCallback(): void {
-    if (this.drag?.expanded) this.onPointerEnd({ pointerId: this.drag.pointerId } as PointerEvent, true);
+    if (this.drag?.expanded)
+      this.onPointerEnd({ pointerId: this.drag.pointerId } as PointerEvent, true);
     window.removeEventListener("keydown", this.onQueueKeyDown);
     document.removeEventListener("pointerdown", this.onOutsidePointerDown);
     this.clearConfirmReset?.();
     if (this.queueNotificationTimer !== null) window.clearTimeout(this.queueNotificationTimer);
     this.queueNotificationTimer = null;
-    if (this.queueNotificationSwapTimer !== null) window.clearTimeout(this.queueNotificationSwapTimer);
+    if (this.queueNotificationSwapTimer !== null)
+      window.clearTimeout(this.queueNotificationSwapTimer);
     this.queueNotificationSwapTimer = null;
     this.pendingQueueNotification = null;
     this.queueNotificationTotal = null;
     this.layoutAnimations.forEach((animation) => animation.cancel());
     this.layoutAnimations = [];
-    this.queueHeader?.querySelector(".dive__queue-summary")?.classList.remove("dive__queue-summary--notifying", "dive__queue-summary--switching");
+    this.queueHeader
+      ?.querySelector(".dive__queue-summary")
+      ?.classList.remove("dive__queue-summary--notifying", "dive__queue-summary--switching");
     const notification = this.queueHeader?.querySelector(".dive__queue-notification");
     if (notification) notification.textContent = "";
-    this.queueHeader?.querySelector(".dive__queue-clear")?.classList.remove("dive__queue-clear--confirming");
-    this.queueHeader?.querySelector(".dive__queue-clear")?.setAttribute("aria-label", t("clearQueue"));
+    this.queueHeader
+      ?.querySelector(".dive__queue-clear")
+      ?.classList.remove("dive__queue-clear--confirming");
+    this.queueHeader
+      ?.querySelector(".dive__queue-clear")
+      ?.setAttribute("aria-label", t("clearQueue"));
     this.queueResizeObserver?.disconnect();
     this.queueResizeObserver = null;
     if (this.virtualFrame !== null) cancelAnimationFrame(this.virtualFrame);
@@ -254,15 +313,26 @@ export class Dive extends Component {
     previousIndex = -1,
     diveEntryIds: Array<string | null> = [],
   ): void {
-    if (this.drag?.expanded && this.drag.active) this.onPointerEnd({ pointerId: this.drag.pointerId } as PointerEvent, true);
-    if (activeIndex !== this.activeIndex || tracks[activeIndex]?.id !== this.tracks[this.activeIndex]?.id) this.queuePositionMs = 0;
+    if (this.drag?.expanded && this.drag.active)
+      this.onPointerEnd({ pointerId: this.drag.pointerId } as PointerEvent, true);
+    if (
+      activeIndex !== this.activeIndex ||
+      tracks[activeIndex]?.id !== this.tracks[this.activeIndex]?.id
+    )
+      this.queuePositionMs = 0;
     this.tracks = tracks;
     this.diveEntryIds = diveEntryIds;
     this.syncQueueEntries();
     this.activeIndex = activeIndex;
     this.previousIndex = previousIndex;
     const start = activeIndex >= 0 && activeIndex < tracks.length ? activeIndex : 0;
-    this.remainingDurationMs = tracks.slice(start).reduce((sum, track) => sum + Math.max(0, Number.isFinite(track.duration_ms) ? track.duration_ms : 0), 0);
+    this.remainingDurationMs = tracks
+      .slice(start)
+      .reduce(
+        (sum, track) =>
+          sum + Math.max(0, Number.isFinite(track.duration_ms) ? track.duration_ms : 0),
+        0,
+      );
     this.syncQueueSummary();
     if (this.drag?.active) {
       this.pendingSync = true;
@@ -280,7 +350,9 @@ export class Dive extends Component {
   private scheduleDiveGlint(card: MusicCard, entryId: string): void {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        const skeletonVisible = Boolean(this.queueEl?.querySelector(":scope > .dive__dive-loading"));
+        const skeletonVisible = Boolean(
+          this.queueEl?.querySelector(":scope > .dive__dive-loading"),
+        );
         if (skeletonVisible) {
           this.diveGlintEntryIds.add(entryId);
           return;
@@ -338,7 +410,8 @@ export class Dive extends Component {
     const row = document.createElement("div");
     row.className = "dive__dive-loading";
     row.setAttribute("aria-hidden", "true");
-    row.innerHTML = '<div class="music-card dive__dive-loading-card"><span class="music-card__bg cover-loading"></span><span class="music-card__title"></span><span class="music-card__author-row"><span class="music-card__author"></span></span></div>';
+    row.innerHTML =
+      '<div class="music-card dive__dive-loading-card"><span class="music-card__bg cover-loading"></span><span class="music-card__title"></span><span class="music-card__author-row"><span class="music-card__author"></span></span></div>';
     const title = row.querySelector<HTMLElement>(".music-card__title");
     const author = row.querySelector<HTMLElement>(".music-card__author");
     if (title) title.textContent = "\u00a0";
@@ -358,23 +431,31 @@ export class Dive extends Component {
     const notification = this.queueHeader.querySelector<HTMLElement>(".dive__queue-notification");
     if (!summary || !notification) return;
     if (this.queueNotificationTimer !== null) window.clearTimeout(this.queueNotificationTimer);
-    const changed = notification.textContent !== message || summary.dataset.notificationIcon !== icon;
+    const changed =
+      notification.textContent !== message || summary.dataset.notificationIcon !== icon;
     const updatingVolume = icon === "volume" && summary.dataset.notificationIcon === icon;
     if (this.queueNotificationSwapTimer !== null) {
       this.pendingQueueNotification = { message, icon };
-    } else if (changed && summary.classList.contains("dive__queue-summary--notifying") && !updatingVolume) {
+    } else if (
+      changed &&
+      summary.classList.contains("dive__queue-summary--notifying") &&
+      !updatingVolume
+    ) {
       this.pendingQueueNotification = { message, icon };
       summary.classList.add("dive__queue-summary--switching");
-      this.queueNotificationSwapTimer = window.setTimeout(() => {
-        const pending = this.pendingQueueNotification;
-        this.pendingQueueNotification = null;
-        this.queueNotificationSwapTimer = null;
-        if (pending) {
-          notification.textContent = pending.message;
-          summary.dataset.notificationIcon = pending.icon;
-        }
-        summary.classList.remove("dive__queue-summary--switching");
-      }, this.prefersReducedMotion() ? 0 : 200);
+      this.queueNotificationSwapTimer = window.setTimeout(
+        () => {
+          const pending = this.pendingQueueNotification;
+          this.pendingQueueNotification = null;
+          this.queueNotificationSwapTimer = null;
+          if (pending) {
+            notification.textContent = pending.message;
+            summary.dataset.notificationIcon = pending.icon;
+          }
+          summary.classList.remove("dive__queue-summary--switching");
+        },
+        this.prefersReducedMotion() ? 0 : 200,
+      );
     } else {
       if (notification.textContent !== message) notification.textContent = message;
       summary.dataset.notificationIcon = icon;
@@ -393,7 +474,8 @@ export class Dive extends Component {
     if (wasHidden) {
       void summary.offsetWidth;
       requestAnimationFrame(() => {
-        if (this.queueNotificationTimer !== null) summary.classList.add("dive__queue-summary--notifying");
+        if (this.queueNotificationTimer !== null)
+          summary.classList.add("dive__queue-summary--notifying");
       });
     } else {
       summary.classList.add("dive__queue-summary--notifying");
@@ -413,8 +495,13 @@ export class Dive extends Component {
     this.accumulateQueueNotification("seek", deltaMs, positionMs);
   }
 
-  private accumulateQueueNotification(kind: "added" | "removed" | "seek", value: number, positionMs = 0): void {
-    const total = (this.queueNotificationTotal?.kind === kind ? this.queueNotificationTotal.value : 0) + value;
+  private accumulateQueueNotification(
+    kind: "added" | "removed" | "seek",
+    value: number,
+    positionMs = 0,
+  ): void {
+    const total =
+      (this.queueNotificationTotal?.kind === kind ? this.queueNotificationTotal.value : 0) + value;
     if (kind === "added") {
       this.showQueueNotification(`+${trackCount(total)}`, "send");
     } else if (kind === "removed") {
@@ -423,7 +510,10 @@ export class Dive extends Component {
       const seconds = Math.round(Math.abs(total) / 1000);
       const position = Math.floor(Math.max(0, positionMs) / 1000);
       const time = `${Math.floor(position / 60)}:${String(position % 60).padStart(2, "0")}`;
-      this.showQueueNotification(`${t("seekOffset", { value: `${total < 0 ? "-" : "+"}${seconds}` })} • ${time}`, total < 0 ? "skip_previous" : "skip_next");
+      this.showQueueNotification(
+        `${t("seekOffset", { value: `${total < 0 ? "-" : "+"}${seconds}` })} • ${time}`,
+        total < 0 ? "skip_previous" : "skip_next",
+      );
     }
     this.queueNotificationTotal = { kind, value: total };
   }
@@ -433,10 +523,14 @@ export class Dive extends Component {
     if (summary) {
       const count = this.tracks.length;
       const currentDuration = Math.max(0, this.tracks[this.activeIndex]?.duration_ms || 0);
-      const remainingMinutes = Math.ceil(Math.max(0, this.remainingDurationMs - Math.min(this.queuePositionMs, currentDuration)) / 60000);
+      const remainingMinutes = Math.ceil(
+        Math.max(0, this.remainingDurationMs - Math.min(this.queuePositionMs, currentDuration)) /
+          60000,
+      );
       const hours = Math.floor(remainingMinutes / 60);
       const minutes = remainingMinutes % 60;
-      const duration = hours > 0 ? t("durationHours", { hours, minutes }) : t("durationMinutes", { minutes });
+      const duration =
+        hours > 0 ? t("durationHours", { hours, minutes }) : t("durationMinutes", { minutes });
       const text = `${trackCount(count)} \u2022 ${duration}`;
       if (summary.textContent !== text) summary.textContent = text;
     }
@@ -451,12 +545,18 @@ export class Dive extends Component {
   };
 
   private onOutsidePointerDown = (event: PointerEvent): void => {
-    if (!this.expanded || !(event.target instanceof Element) || this.queueEl?.contains(event.target)) return;
+    if (
+      !this.expanded ||
+      !(event.target instanceof Element) ||
+      this.queueEl?.contains(event.target)
+    )
+      return;
     if (event.target.closest("search-view")) {
       this.setExpanded(false);
       return;
     }
-    if (event.target.closest("button, a, input, select, textarea, [contenteditable='true']")) return;
+    if (event.target.closest("button, a, input, select, textarea, [contenteditable='true']"))
+      return;
     this.setExpanded(false);
   };
 
@@ -529,7 +629,8 @@ export class Dive extends Component {
 
   private setExpanded(expanded: boolean): void {
     if (expanded && this.tracks.length + Number(this.diveLoading) <= this.visibleCardCount) return;
-    if (!expanded && this.drag?.expanded) this.onPointerEnd({ pointerId: this.drag.pointerId } as PointerEvent, true);
+    if (!expanded && this.drag?.expanded)
+      this.onPointerEnd({ pointerId: this.drag.pointerId } as PointerEvent, true);
     let preGap = 0;
     let preRowHeight = 64;
     if (expanded && !this.expanded && this.queueEl) {
@@ -537,7 +638,10 @@ export class Dive extends Component {
       const margin = parseFloat(style.marginTop) || 0;
       preGap = parseFloat(style.rowGap) || 0;
       preRowHeight = parseFloat(style.getPropertyValue("--queue-expanded-card-height")) || 64;
-      this.style.setProperty("--queue-collapsed-height", `${this.queueEl.getBoundingClientRect().height + margin}px`);
+      this.style.setProperty(
+        "--queue-collapsed-height",
+        `${this.queueEl.getBoundingClientRect().height + margin}px`,
+      );
     }
     this.expanded = expanded && this.tracks.length > 0;
     this.queueEl?.classList.toggle("dive__queue--expanded", this.expanded);
@@ -551,7 +655,11 @@ export class Dive extends Component {
     }
     if (this.expanded && this.activeIndex >= 0 && this.queueEl) {
       const viewport = Math.min(window.innerHeight / 2, 336);
-      this.virtualScrollTarget = Math.max(0, Math.floor(this.activeIndex / this.visibleCardCount) * (preRowHeight + preGap) - viewport / 2);
+      this.virtualScrollTarget = Math.max(
+        0,
+        Math.floor(this.activeIndex / this.visibleCardCount) * (preRowHeight + preGap) -
+          viewport / 2,
+      );
     } else {
       this.virtualScrollTarget = null;
     }
@@ -674,7 +782,7 @@ export class Dive extends Component {
       drag.slotPitch =
         drag.rects.length >= 2
           ? drag.rects[1]!.left - drag.rects[0]!.left
-          : drag.rects[0]?.width ?? 0;
+          : (drag.rects[0]?.width ?? 0);
       this.queueEl.classList.add("dive__queue--dragging");
       drag.card.classList.add("music-card--dragging");
       for (const anim of drag.card.getAnimations()) {
@@ -751,17 +859,40 @@ export class Dive extends Component {
     if (drag.expanded) {
       drag.ghost?.remove();
       this.queueEl?.classList.remove("dive__queue--dragging", "dive__queue--removing");
-      this.queueEl?.querySelectorAll(".dive__drag-source, .dive__drag-target").forEach((card) => card.classList.remove("dive__drag-source", "dive__drag-target"));
-      this.queueEl?.querySelectorAll<HTMLElement>(":scope > music-card").forEach((card) => { card.style.transform = ""; });
+      this.queueEl
+        ?.querySelectorAll(".dive__drag-source, .dive__drag-target")
+        .forEach((card) => card.classList.remove("dive__drag-source", "dive__drag-target"));
+      this.queueEl?.querySelectorAll<HTMLElement>(":scope > music-card").forEach((card) => {
+        card.style.transform = "";
+      });
       this.suppressClick = true;
-      window.setTimeout(() => { this.suppressClick = false; }, 0);
+      window.setTimeout(() => {
+        this.suppressClick = false;
+      }, 0);
       this.pendingSync = false;
       if (!cancelled && drag.removing) {
         this.queueEntries.splice(drag.sourceIndex, 1);
-        this.dispatchEvent(new CustomEvent("queue-remove", { detail: { index: drag.sourceIndex, track: this.tracks[drag.sourceIndex] }, bubbles: true, composed: true }));
+        this.dispatchEvent(
+          new CustomEvent("queue-remove", {
+            detail: { index: drag.sourceIndex, track: this.tracks[drag.sourceIndex] },
+            bubbles: true,
+            composed: true,
+          }),
+        );
       } else if (!cancelled && drag.targetIndex !== drag.sourceIndex) {
         this.moveQueueEntry(drag.sourceIndex, drag.targetIndex);
-        this.dispatchEvent(new CustomEvent("queue-reorder", { detail: { fromIndex: drag.sourceIndex, toIndex: drag.targetIndex, fromSlot: drag.fromSlot, toSlot: drag.targetSlot }, bubbles: true, composed: true }));
+        this.dispatchEvent(
+          new CustomEvent("queue-reorder", {
+            detail: {
+              fromIndex: drag.sourceIndex,
+              toIndex: drag.targetIndex,
+              fromSlot: drag.fromSlot,
+              toSlot: drag.targetSlot,
+            },
+            bubbles: true,
+            composed: true,
+          }),
+        );
       }
       this.syncQueue();
       return;
@@ -806,9 +937,7 @@ export class Dive extends Component {
       }
 
       const ghost =
-        cardRect && !this.prefersReducedMotion()
-          ? this.createGhost(drag.card, cardRect)
-          : null;
+        cardRect && !this.prefersReducedMotion() ? this.createGhost(drag.card, cardRect) : null;
       if (ghost) {
         ghost.classList.add("music-card--removing");
       }
@@ -866,7 +995,11 @@ export class Dive extends Component {
       if (this.activeIndex === fromIndex) this.activeIndex = toIndex;
       else if (fromIndex < toIndex && this.activeIndex > fromIndex && this.activeIndex <= toIndex) {
         this.activeIndex -= 1;
-      } else if (toIndex < fromIndex && this.activeIndex >= toIndex && this.activeIndex < fromIndex) {
+      } else if (
+        toIndex < fromIndex &&
+        this.activeIndex >= toIndex &&
+        this.activeIndex < fromIndex
+      ) {
         this.activeIndex += 1;
       }
       this.pendingVisualRects = visualRects;
@@ -874,12 +1007,7 @@ export class Dive extends Component {
       this.pendingSync = false;
       this.dispatchEvent(
         new CustomEvent("queue-reorder", {
-          detail: {
-            fromIndex,
-            toIndex,
-            fromSlot: drag.fromSlot,
-            toSlot: drag.targetSlot,
-          },
+          detail: { fromIndex, toIndex, fromSlot: drag.fromSlot, toSlot: drag.targetSlot },
           bubbles: true,
           composed: true,
         }),
@@ -943,21 +1071,34 @@ export class Dive extends Component {
 
   private prefersReducedMotion(): boolean {
     return (
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
     );
   }
 
   private getVirtualRange() {
     const style = this.queueEl ? getComputedStyle(this.queueEl) : null;
-    const rowHeight = parseFloat(style?.getPropertyValue("--queue-expanded-card-height") ?? "") || 64;
+    const rowHeight =
+      parseFloat(style?.getPropertyValue("--queue-expanded-card-height") ?? "") || 64;
     const gap = parseFloat(style?.rowGap ?? "") || 0;
-    const padY = (parseFloat(style?.paddingTop ?? "") || 0) + (parseFloat(style?.paddingBottom ?? "") || 0);
-    const maxViewport = Math.max(0, (typeof window === "undefined" ? 336 : Math.min(window.innerHeight / 2, 336)) - padY);
-    const rawClient = this.queueEl?.clientHeight ? Math.max(0, this.queueEl.clientHeight - padY) : 0;
+    const padY =
+      (parseFloat(style?.paddingTop ?? "") || 0) + (parseFloat(style?.paddingBottom ?? "") || 0);
+    const maxViewport = Math.max(
+      0,
+      (typeof window === "undefined" ? 336 : Math.min(window.innerHeight / 2, 336)) - padY,
+    );
+    const rawClient = this.queueEl?.clientHeight
+      ? Math.max(0, this.queueEl.clientHeight - padY)
+      : 0;
     const viewport = Math.max(rawClient, maxViewport);
     const scrollTop = this.virtualScrollTarget ?? this.queueEl?.scrollTop ?? 0;
-    return virtualQueueRange(this.tracks.length, this.visibleCardCount, Math.max(0, scrollTop), viewport, rowHeight, gap);
+    return virtualQueueRange(
+      this.tracks.length,
+      this.visibleCardCount,
+      Math.max(0, scrollTop),
+      viewport,
+      rowHeight,
+      gap,
+    );
   }
 
   setFlashEnabled(enabled: boolean): void {
@@ -983,7 +1124,9 @@ export class Dive extends Component {
       if (drag.scrollFrame !== null) cancelAnimationFrame(drag.scrollFrame);
       drag.scrollFrame = null;
       if (!wasRemoving) {
-        queue.querySelectorAll<HTMLElement>(":scope > music-card").forEach((card) => { card.style.transform = ""; });
+        queue.querySelectorAll<HTMLElement>(":scope > music-card").forEach((card) => {
+          card.style.transform = "";
+        });
       }
       return;
     }
@@ -1011,22 +1154,42 @@ export class Dive extends Component {
     }
 
     const cards = Array.from(queue.querySelectorAll<MusicCard>(":scope > music-card"));
-    const positions = new Map(cards.map((card) => [Number(card.dataset.queueIndex), { left: card.offsetLeft, top: card.offsetTop }]));
+    const positions = new Map(
+      cards.map((card) => [
+        Number(card.dataset.queueIndex),
+        { left: card.offsetLeft, top: card.offsetTop },
+      ]),
+    );
     for (const card of cards) {
       const index = Number(card.dataset.queueIndex);
       let destination = index;
-      if (drag.targetIndex > drag.sourceIndex && index > drag.sourceIndex && index <= drag.targetIndex) destination = index - 1;
-      else if (drag.targetIndex < drag.sourceIndex && index >= drag.targetIndex && index < drag.sourceIndex) destination = index + 1;
+      if (
+        drag.targetIndex > drag.sourceIndex &&
+        index > drag.sourceIndex &&
+        index <= drag.targetIndex
+      )
+        destination = index - 1;
+      else if (
+        drag.targetIndex < drag.sourceIndex &&
+        index >= drag.targetIndex &&
+        index < drag.sourceIndex
+      )
+        destination = index + 1;
       const from = positions.get(index);
       const to = positions.get(destination);
-      card.style.transform = from && to && destination !== index
-        ? `translate3d(${to.left - from.left}px, ${to.top - from.top}px, 0)`
-        : "";
+      card.style.transform =
+        from && to && destination !== index
+          ? `translate3d(${to.left - from.left}px, ${to.top - from.top}px, 0)`
+          : "";
     }
 
     const edge = 36;
-    const scrollDirection = !drag.removing && drag.pointerY < bounds.top + edge ? -1
-      : !drag.removing && drag.pointerY > bounds.bottom - edge ? 1 : 0;
+    const scrollDirection =
+      !drag.removing && drag.pointerY < bounds.top + edge
+        ? -1
+        : !drag.removing && drag.pointerY > bounds.bottom - edge
+          ? 1
+          : 0;
     if (scrollDirection && drag.scrollFrame === null) {
       drag.scrollFrame = requestAnimationFrame(() => {
         drag.scrollFrame = null;
@@ -1063,7 +1226,11 @@ export class Dive extends Component {
   }
 
   private syncQueueEntries(): void {
-    if (this.queueEntries.length === this.tracks.length && this.queueEntries.every((entry, index) => entry.track === this.tracks[index])) return;
+    if (
+      this.queueEntries.length === this.tracks.length &&
+      this.queueEntries.every((entry, index) => entry.track === this.tracks[index])
+    )
+      return;
     const byTrack = new Map<Track, Array<{ track: Track; key: string }>>();
     const byId = new Map<string, Array<{ track: Track; key: string }>>();
     for (const entry of this.queueEntries) {
@@ -1105,7 +1272,9 @@ export class Dive extends Component {
     if (this.expanded) {
       this.virtualRange = this.getVirtualRange();
       const { start, end } = this.virtualRange;
-      return this.queueEntries.slice(start, end).map((entry, offset) => ({ index: start + offset, key: `expanded:${entry.key}` }));
+      return this.queueEntries
+        .slice(start, end)
+        .map((entry, offset) => ({ index: start + offset, key: `expanded:${entry.key}` }));
     }
     const showLoading = !this.expanded && this.isDiveSkeletonVisible();
     const available = Math.max(0, this.visibleCardCount - Number(showLoading));
@@ -1121,8 +1290,7 @@ export class Dive extends Component {
       }
     };
 
-    const hasValidActive =
-      this.activeIndex >= 0 && this.activeIndex < this.tracks.length;
+    const hasValidActive = this.activeIndex >= 0 && this.activeIndex < this.tracks.length;
     const hasValidPrev =
       this.previousIndex >= 0 &&
       this.previousIndex < this.tracks.length &&
@@ -1138,15 +1306,15 @@ export class Dive extends Component {
       }
       previousIndices.reverse().forEach(pushIfNew);
       pushIfNew(this.activeIndex);
-      for (let i = this.activeIndex + 1; i < this.tracks.length && indices.length < targetCount; i += 1) {
-        pushIfNew(i);
-      }
-    } else {
       for (
-        let i = 0;
+        let i = this.activeIndex + 1;
         i < this.tracks.length && indices.length < targetCount;
         i += 1
       ) {
+        pushIfNew(i);
+      }
+    } else {
+      for (let i = 0; i < this.tracks.length && indices.length < targetCount; i += 1) {
         pushIfNew(i);
       }
     }
@@ -1164,7 +1332,9 @@ export class Dive extends Component {
     const canExpand = this.tracks.length + Number(this.diveLoading) > this.visibleCardCount;
     const showOverflow = !this.expanded && this.hasOverflowCard();
     const oldOverflow = this.queueEl.querySelector<HTMLElement>(":scope > .dive__queue-overflow");
-    const oldOverflowCount = oldOverflow?.querySelector(".dive__queue-overflow-button span")?.textContent;
+    const oldOverflowCount = oldOverflow?.querySelector(
+      ".dive__queue-overflow-button span",
+    )?.textContent;
     if (oldOverflow && !showOverflow && !this.prefersReducedMotion()) {
       const rect = oldOverflow.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
@@ -1179,7 +1349,10 @@ export class Dive extends Component {
         oldOverflow.setAttribute("inert", "");
         document.body.append(oldOverflow);
         const animation = oldOverflow.animate(
-          [{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(0.92)" }],
+          [
+            { opacity: 1, transform: "scale(1)" },
+            { opacity: 0, transform: "scale(0.92)" },
+          ],
           { duration: EXIT_DURATION_MS, easing: SLIDE_EASING, fill: "forwards" },
         );
         animation.onfinish = animation.oncancel = () => oldOverflow.remove();
@@ -1225,7 +1398,11 @@ export class Dive extends Component {
     const clearBtn = this.queueHeader?.querySelector<HTMLButtonElement>(".dive__queue-clear");
     if (clearBtn) {
       if (isSingle) {
-        clearBtn.dataset.tooltip = t(clearBtn.classList.contains("dive__queue-clear--confirming") ? "confirmClearQueue" : "clearQueue");
+        clearBtn.dataset.tooltip = t(
+          clearBtn.classList.contains("dive__queue-clear--confirming")
+            ? "confirmClearQueue"
+            : "clearQueue",
+        );
       } else {
         delete clearBtn.dataset.tooltip;
       }
@@ -1233,7 +1410,9 @@ export class Dive extends Component {
     if ((this.tracks.length === 0 && !this.diveLoading) || (this.tracks.length > 0 && bodyHidden)) {
       this.queueEl.removeAttribute("data-dive-empty");
       this.queueEl.setAttribute("aria-busy", String(this.diveLoading));
-      const layoutElements = Array.from(this.querySelectorAll<HTMLElement>(":scope > .dive__row, :scope > album-metadata"));
+      const layoutElements = Array.from(
+        this.querySelectorAll<HTMLElement>(":scope > .dive__row, :scope > album-metadata"),
+      );
       const oldPositions = layoutElements.map((element) => element.getBoundingClientRect().top);
       this.layoutAnimations.forEach((animation) => animation.cancel());
       this.layoutAnimations = [];
@@ -1254,8 +1433,14 @@ export class Dive extends Component {
       this.queueEl.hidden = !showHeaderOnly;
       this.queueEl.toggleAttribute("data-notification-only", notifying);
       this.queueEl.toggleAttribute("data-queue-hidden", !isEmpty && bodyHidden);
-      if (!showHeaderOnly || this.queueHeader?.parentElement !== this.queueEl || this.queueEl.children.length !== 1) {
-        this.queueEl.replaceChildren(...(showHeaderOnly && this.queueHeader ? [this.queueHeader] : []));
+      if (
+        !showHeaderOnly ||
+        this.queueHeader?.parentElement !== this.queueEl ||
+        this.queueEl.children.length !== 1
+      ) {
+        this.queueEl.replaceChildren(
+          ...(showHeaderOnly && this.queueHeader ? [this.queueHeader] : []),
+        );
       }
       this.mountedCards.clear();
       this.lastSlots = [];
@@ -1264,10 +1449,12 @@ export class Dive extends Component {
         layoutElements.forEach((element, index) => {
           const offset = oldPositions[index]! - element.getBoundingClientRect().top;
           if (Math.abs(offset) > 0.5) {
-            this.layoutAnimations.push(element.animate(
-              [{ transform: `translateY(${offset}px)` }, { transform: "translateY(0)" }],
-              { duration: SLIDE_DURATION_MS, easing: SLIDE_EASING },
-            ));
+            this.layoutAnimations.push(
+              element.animate(
+                [{ transform: `translateY(${offset}px)` }, { transform: "translateY(0)" }],
+                { duration: SLIDE_DURATION_MS, easing: SLIDE_EASING },
+              ),
+            );
           }
         });
       }
@@ -1282,7 +1469,9 @@ export class Dive extends Component {
 
     const wasHidden = this.queueEl.hidden;
     const queueRect = !wasHidden ? this.queueEl.getBoundingClientRect() : null;
-    const canMeasureOld = Boolean(!this.expanded && !reducedMotion && queueRect && queueRect.width > 0);
+    const canMeasureOld = Boolean(
+      !this.expanded && !reducedMotion && queueRect && queueRect.width > 0,
+    );
     const oldRects = new Map<string, DOMRect>();
     if (canMeasureOld) {
       for (const [key, card] of this.mountedCards) {
@@ -1305,8 +1494,7 @@ export class Dive extends Component {
       const sortedLefts = Array.from(oldRects.values())
         .map((r) => r.left)
         .sort((a, b) => a - b);
-      const pitch =
-        sortedLefts.length >= 2 ? sortedLefts[1]! - sortedLefts[0]! : 0;
+      const pitch = sortedLefts.length >= 2 ? sortedLefts[1]! - sortedLefts[0]! : 0;
       if (pitch > 0) {
         let deltaSlots = 0;
         for (let newSlot = 0; newSlot < nextSlots.length; newSlot += 1) {
@@ -1335,8 +1523,7 @@ export class Dive extends Component {
     const nextCards = nextSlots.map(({ index, key }) => {
       const track = this.tracks[index]!;
       const card =
-        this.mountedCards.get(key) ??
-        (document.createElement("music-card") as MusicCard);
+        this.mountedCards.get(key) ?? (document.createElement("music-card") as MusicCard);
       const isActive = index === this.activeIndex;
       card.setFlashEnabled(this.flashEnabled);
       card.dataset.cardKey = key;
@@ -1361,10 +1548,20 @@ export class Dive extends Component {
           if (currentTrack) {
             const restoreFocus = event.detail === 0 && document.activeElement === remove;
             this.queueEntries.splice(currentIndex, 1);
-            this.dispatchEvent(new CustomEvent("queue-remove", { detail: { index: currentIndex, track: currentTrack }, bubbles: true, composed: true }));
+            this.dispatchEvent(
+              new CustomEvent("queue-remove", {
+                detail: { index: currentIndex, track: currentTrack },
+                bubbles: true,
+                composed: true,
+              }),
+            );
             if (restoreFocus && this.queueEl && !this.queueEl.hidden) {
-              const cards = Array.from(this.queueEl.querySelectorAll<MusicCard>(":scope > music-card"));
-              const next = cards.find((item) => Number(item.dataset.queueIndex) >= currentIndex) ?? cards.at(-1);
+              const cards = Array.from(
+                this.queueEl.querySelectorAll<MusicCard>(":scope > music-card"),
+              );
+              const next =
+                cards.find((item) => Number(item.dataset.queueIndex) >= currentIndex) ??
+                cards.at(-1);
               next?.querySelector<HTMLButtonElement>(".dive__card-remove")?.focus();
             }
           }
@@ -1384,7 +1581,8 @@ export class Dive extends Component {
     let overflow: HTMLDivElement | null = null;
     if (showOverflow) {
       const shown = new Set(nextSlots.map((slot) => slot.index));
-      const active = this.activeIndex >= 0 && this.activeIndex < this.tracks.length ? this.activeIndex : -1;
+      const active =
+        this.activeIndex >= 0 && this.activeIndex < this.tracks.length ? this.activeIndex : -1;
       const hiddenUpcoming = this.tracks.filter((_, index) => index > active && !shown.has(index));
       overflow = document.createElement("div");
       overflow.className = "dive__queue-overflow";
@@ -1394,24 +1592,50 @@ export class Dive extends Component {
       const count = document.createElement("span");
       count.textContent = String(hiddenUpcoming.length);
       button.append(count);
-      button.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 10L8 6L12 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>');
+      button.insertAdjacentHTML(
+        "beforeend",
+        '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 10L8 6L12 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>',
+      );
       button.setAttribute("aria-label", t("hiddenTracks", { count: hiddenUpcoming.length }));
       button.dataset.tooltip = t("showQueue");
       button.addEventListener("click", () => this.setExpanded(true));
       overflow.append(button);
     }
 
-    const sameSlots = nextSlots.length === this.lastSlots.length && nextSlots.every((slot, index) => slot.key === this.lastSlots[index]?.key);
-    const nextOverflowCount = overflow?.querySelector(".dive__queue-overflow-button span")?.textContent;
+    const sameSlots =
+      nextSlots.length === this.lastSlots.length &&
+      nextSlots.every((slot, index) => slot.key === this.lastSlots[index]?.key);
+    const nextOverflowCount = overflow?.querySelector(
+      ".dive__queue-overflow-button span",
+    )?.textContent;
     const showLoading = this.isDiveSkeletonVisible();
-    const loadingMatches = Boolean(this.queueEl.querySelector(":scope > .dive__dive-loading")) === showLoading;
-    if (this.expanded && loadingMatches && !wasHidden && !fromDrag && this.queueHeader?.parentElement === this && sameSlots && nextActiveKey === prevActiveKey
-      && this.virtualRange.top === prevVirtualTop && this.virtualRange.bottom === prevVirtualBottom) {
+    const loadingMatches =
+      Boolean(this.queueEl.querySelector(":scope > .dive__dive-loading")) === showLoading;
+    if (
+      this.expanded &&
+      loadingMatches &&
+      !wasHidden &&
+      !fromDrag &&
+      this.queueHeader?.parentElement === this &&
+      sameSlots &&
+      nextActiveKey === prevActiveKey &&
+      this.virtualRange.top === prevVirtualTop &&
+      this.virtualRange.bottom === prevVirtualBottom
+    ) {
       this.lastSlots = nextSlots;
       return;
     }
-    if (!this.expanded && loadingMatches && !wasHidden && !fromDrag && this.queueHeader?.parentElement === this.queueEl && sameSlots && nextActiveKey === prevActiveKey
-      && Boolean(oldOverflow) === Boolean(overflow) && oldOverflowCount === nextOverflowCount) {
+    if (
+      !this.expanded &&
+      loadingMatches &&
+      !wasHidden &&
+      !fromDrag &&
+      this.queueHeader?.parentElement === this.queueEl &&
+      sameSlots &&
+      nextActiveKey === prevActiveKey &&
+      Boolean(oldOverflow) === Boolean(overflow) &&
+      oldOverflowCount === nextOverflowCount
+    ) {
       this.lastSlots = nextSlots;
       return;
     }
@@ -1423,12 +1647,18 @@ export class Dive extends Component {
     const useFill = !this.expanded && (this.tracks.length > 0 || showLoading) && !canExpand;
     this.queueEl.classList.toggle("dive__queue--fill", useFill);
     if (useFill) {
-      this.queueEl.style.setProperty("--queue-fill-count", String(this.tracks.length + Number(showLoading)));
+      this.queueEl.style.setProperty(
+        "--queue-fill-count",
+        String(this.tracks.length + Number(showLoading)),
+      );
     }
     if (showOverflow) {
-      this.queueEl.style.setProperty("--queue-overflow-columns", this.visibleCardCount > 1
-        ? `repeat(${this.visibleCardCount - 1 - Number(showLoading)}, minmax(0, 1fr)) var(--space-10)${showLoading ? " minmax(0, 1fr)" : ""}`
-        : "minmax(0, 1fr)");
+      this.queueEl.style.setProperty(
+        "--queue-overflow-columns",
+        this.visibleCardCount > 1
+          ? `repeat(${this.visibleCardCount - 1 - Number(showLoading)}, minmax(0, 1fr)) var(--space-10)${showLoading ? " minmax(0, 1fr)" : ""}`
+          : "minmax(0, 1fr)",
+      );
     }
 
     const prevMountedCount = this.mountedCards.size;
@@ -1438,7 +1668,8 @@ export class Dive extends Component {
 
     this.queueEl.hidden = false;
     this.queueHeader?.classList.toggle("dive__queue-header--expanded", this.expanded);
-    if (this.expanded && this.queueHeader && this.queueHeader.parentElement !== this) this.append(this.queueHeader);
+    if (this.expanded && this.queueHeader && this.queueHeader.parentElement !== this)
+      this.append(this.queueHeader);
     const scrollTop = this.virtualScrollTarget ?? this.queueEl.scrollTop;
     const spacer = (height: number): HTMLDivElement => {
       const el = document.createElement("div");
@@ -1447,19 +1678,26 @@ export class Dive extends Component {
       el.setAttribute("aria-hidden", "true");
       return el;
     };
-    const focused = document.activeElement instanceof HTMLElement && this.queueEl.contains(document.activeElement)
-      ? document.activeElement : null;
+    const focused =
+      document.activeElement instanceof HTMLElement && this.queueEl.contains(document.activeElement)
+        ? document.activeElement
+        : null;
     const initialLimit =
-      this.expanded && !this.drag?.active && nextCards.length > 12 && prevMountedCount <= this.visibleCardCount
+      this.expanded &&
+      !this.drag?.active &&
+      nextCards.length > 12 &&
+      prevMountedCount <= this.visibleCardCount
         ? Math.max(6, Math.min(12, this.visibleCardCount * 2))
         : nextCards.length;
-    const batchCards = initialLimit < nextCards.length ? nextCards.slice(0, initialLimit) : nextCards;
+    const batchCards =
+      initialLimit < nextCards.length ? nextCards.slice(0, initialLimit) : nextCards;
     const deferredCards = initialLimit < nextCards.length ? nextCards.slice(initialLimit) : [];
     const cols = Math.max(1, this.visibleCardCount);
     const estPitch = 64 + (parseFloat(getComputedStyle(this.queueEl).rowGap) || 0);
     const deferredRows = Math.ceil(deferredCards.length / cols);
     const initialBottomHeight = this.virtualRange.bottom + deferredRows * estPitch;
-    const bottomSpacer = this.expanded && initialBottomHeight > 0 ? spacer(initialBottomHeight) : null;
+    const bottomSpacer =
+      this.expanded && initialBottomHeight > 0 ? spacer(initialBottomHeight) : null;
     const desiredChildren: Node[] = [
       ...(!this.expanded && this.queueHeader ? [this.queueHeader] : []),
       ...(this.expanded && this.virtualRange.top > 0 ? [spacer(this.virtualRange.top)] : []),
@@ -1469,7 +1707,7 @@ export class Dive extends Component {
       ...outgoingClones.map((g) => g.el),
     ];
     const desiredSet = new Set(desiredChildren);
-    for (let child = this.queueEl.firstChild; child; ) {
+    for (let child = this.queueEl.firstChild; child;) {
       const next = child.nextSibling;
       if (!desiredSet.has(child)) this.queueEl.removeChild(child);
       child = next;
@@ -1520,11 +1758,20 @@ export class Dive extends Component {
       };
       this.expandedBatchFrame = requestAnimationFrame(appendBatch);
     }
-    if (focused?.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
+    if (focused?.isConnected && document.activeElement !== focused)
+      focused.focus({ preventScroll: true });
     const overflowCount = overflow?.querySelector<HTMLElement>(".dive__queue-overflow-button span");
-    if (overflowCount && oldOverflowCount != null && oldOverflowCount !== overflowCount.textContent && !reducedMotion) {
+    if (
+      overflowCount &&
+      oldOverflowCount != null &&
+      oldOverflowCount !== overflowCount.textContent &&
+      !reducedMotion
+    ) {
       overflowCount.animate(
-        [{ opacity: 0.35, transform: "scale(1.08)" }, { opacity: 1, transform: "scale(1)" }],
+        [
+          { opacity: 0.35, transform: "scale(1.08)" },
+          { opacity: 1, transform: "scale(1)" },
+        ],
         { duration: SLIDE_DURATION_MS, easing: SLIDE_EASING },
       );
     }
@@ -1609,12 +1856,7 @@ export class Dive extends Component {
             { transform: "translateY(8px) scale(0.92)", opacity: 0 },
             { transform: "translateY(0) scale(1)", opacity: 1 },
           ],
-          {
-            duration: SLIDE_DURATION_MS,
-            delay,
-            easing: SLIDE_EASING,
-            fill: "backwards",
-          },
+          { duration: SLIDE_DURATION_MS, delay, easing: SLIDE_EASING, fill: "backwards" },
         );
         anim.id = "queue-flip";
       }

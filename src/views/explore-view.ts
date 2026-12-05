@@ -83,7 +83,9 @@ export class ExploreView extends Component {
     this.statusEl = this.querySelector<HTMLSpanElement>(".explore-view__status");
     this.depthValEl = this.querySelector<HTMLSpanElement>(".explore-view__depth-value");
     this.depthRangeEl = this.querySelector<HTMLElement>(".explore-view__depth-range");
-    this.depthFillEl = this.querySelector<HTMLDivElement>(".explore-view__depth-range .range__fill");
+    this.depthFillEl = this.querySelector<HTMLDivElement>(
+      ".explore-view__depth-range .range__fill",
+    );
     this.startBtn = this.querySelector<HTMLButtonElement>(".explore-view__start");
     this.deepBtn = this.querySelector<HTMLButtonElement>(".explore-view__deep");
     this.feedbackBar = this.querySelector<HTMLDivElement>(".explore-view__feedback");
@@ -205,7 +207,8 @@ export class ExploreView extends Component {
 
   private updateModeHeading(seed: string): void {
     if (!this.modeLabelEl) return;
-    this.modeLabelEl.textContent = seed === "for_you" ? t("forYou") : t("genreRadio", { name: seed });
+    this.modeLabelEl.textContent =
+      seed === "for_you" ? t("forYou") : t("genreRadio", { name: seed });
   }
 
   private dispatchStartRadio(mode: RadioMode): void {
@@ -263,11 +266,7 @@ export class ExploreView extends Component {
     btn.append(main, reason);
     btn.addEventListener("click", () => {
       this.dispatchEvent(
-        new CustomEvent("radio-select-index", {
-          detail: { index },
-          bubbles: true,
-          composed: true,
-        }),
+        new CustomEvent("radio-select-index", { detail: { index }, bubbles: true, composed: true }),
       );
     });
     return btn;

@@ -52,7 +52,10 @@ const lines = [];
 
 const heroImage = findHeroImage();
 if (heroImage && tag) {
-  lines.push(`![Bezdna ${tag}](https://raw.githubusercontent.com/${repo}/${tag}/update/${heroImage})`, "");
+  lines.push(
+    `![Bezdna ${tag}](https://raw.githubusercontent.com/${repo}/${tag}/update/${heroImage})`,
+    "",
+  );
 }
 
 function pushLocaleSections(data, labels) {
@@ -76,12 +79,7 @@ function pushLocaleSections(data, labels) {
   }
 }
 
-pushLocaleSections(en, {
-  added: "Added",
-  changed: "Changed",
-  fixed: "Fixed",
-  removed: "Removed",
-});
+pushLocaleSections(en, { added: "Added", changed: "Changed", fixed: "Fixed", removed: "Removed" });
 
 const output = lines.join("\n").trimEnd() + "\n";
 writeFileSync(join(root, outFile), output, "utf8");

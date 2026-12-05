@@ -25,13 +25,20 @@ function sniffImageMime(head: Uint8Array): string {
   return "";
 }
 
-export function coverUrlForTrack(track: Track, quality: "thumbnail" | "large" = "thumbnail"): string {
+export function coverUrlForTrack(
+  track: Track,
+  quality: "thumbnail" | "large" = "thumbnail",
+): string {
   const coverUrl = track.thumbnail_url ?? "";
   if (!coverUrl) return "";
   if (quality === "large") {
     try {
       const url = new URL(coverUrl);
-      if ((url.hostname === "music-avatars.music.yandex.net" || url.hostname === "avatars.yandex.net") && /\/200x200$/.test(url.pathname)) {
+      if (
+        (url.hostname === "music-avatars.music.yandex.net" ||
+          url.hostname === "avatars.yandex.net") &&
+        /\/200x200$/.test(url.pathname)
+      ) {
         url.pathname = url.pathname.replace(/\/200x200$/, "/1000x1000");
         return url.toString();
       }
@@ -53,7 +60,10 @@ export function createObjectUrlFromBytes(bytes: ArrayBuffer): string {
   return URL.createObjectURL(type ? new Blob([bytes], { type }) : new Blob([bytes]));
 }
 
-export async function fetchImageObjectUrl(primaryUrl: string, fallbackUrl?: string): Promise<string> {
+export async function fetchImageObjectUrl(
+  primaryUrl: string,
+  fallbackUrl?: string,
+): Promise<string> {
   const bytes = await player.fetchImage(primaryUrl).catch((err) => {
     if (fallbackUrl && fallbackUrl !== primaryUrl) {
       return player.fetchImage(fallbackUrl);
@@ -63,7 +73,10 @@ export async function fetchImageObjectUrl(primaryUrl: string, fallbackUrl?: stri
   return createObjectUrlFromBytes(bytes);
 }
 
-export async function fetchCoverBytes(track: Track, quality: "thumbnail" | "large" = "thumbnail"): Promise<ArrayBuffer> {
+export async function fetchCoverBytes(
+  track: Track,
+  quality: "thumbnail" | "large" = "thumbnail",
+): Promise<ArrayBuffer> {
   const primary = coverUrlForTrack(track, quality);
   const cacheKey = `${track.id}:${quality}:${primary}`;
   const cached = coverBytesCache.get(cacheKey);
@@ -138,9 +151,11 @@ export async function getCachedAvatarUrl(track: Track): Promise<string | null> {
 
   const image = primary
     ? fetchImageObjectUrl(primary, track.avatar_url)
-    : player.searchArtistAvatar(track.artist_id!).then((url) => url ? fetchImageObjectUrl(url) : null);
+    : player
+        .searchArtistAvatar(track.artist_id!)
+        .then((url) => (url ? fetchImageObjectUrl(url) : null));
   const promise = image
-    .then((objectUrl) => objectUrl ? setCachedObjectUrl(avatarUrlCache, key, objectUrl) : null)
+    .then((objectUrl) => (objectUrl ? setCachedObjectUrl(avatarUrlCache, key, objectUrl) : null))
     .catch(() => null)
     .finally(() => {
       pendingAvatarUrlCache.delete(key);

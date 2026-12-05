@@ -21,21 +21,28 @@ import {
 
 test("background appends preserve pending skip indices, but cursor and prefix changes do not", () => {
   const before = { current_index: 0, entries: [entry("a"), entry("b")] };
-  assert.equal(preservesNavigationIndices(before, {
-    ...before, entries: [...before.entries, entry("dive")],
-  }), true);
+  assert.equal(
+    preservesNavigationIndices(before, { ...before, entries: [...before.entries, entry("dive")] }),
+    true,
+  );
   assert.equal(preservesNavigationIndices(before, { ...before, current_index: 1 }), false);
-  assert.equal(preservesNavigationIndices(before, {
-    ...before, entries: [before.entries[0], entry("b", "replacement")],
-  }), false);
+  assert.equal(
+    preservesNavigationIndices(before, {
+      ...before,
+      entries: [before.entries[0], entry("b", "replacement")],
+    }),
+    false,
+  );
   const unavailable = entry("b");
   unavailable.track.playable = false;
-  assert.equal(preservesNavigationIndices(before, {
-    ...before, entries: [before.entries[0], unavailable],
-  }), false);
-  assert.equal(preservesNavigationIndices(before, {
-    ...before, entries: before.entries.slice(0, 1),
-  }), false);
+  assert.equal(
+    preservesNavigationIndices(before, { ...before, entries: [before.entries[0], unavailable] }),
+    false,
+  );
+  assert.equal(
+    preservesNavigationIndices(before, { ...before, entries: before.entries.slice(0, 1) }),
+    false,
+  );
 });
 
 const entry = (id, trackId = id) => ({
@@ -45,7 +52,12 @@ const entry = (id, trackId = id) => ({
 });
 
 function backend(entries = [entry("a"), entry("b"), entry("c")]) {
-  let state = { revision: 0, entries, current_index: entries.length > 1 ? 1 : null, exclusions: ["excluded"] };
+  let state = {
+    revision: 0,
+    entries,
+    current_index: entries.length > 1 ? 1 : null,
+    exclusions: ["excluded"],
+  };
   return {
     async get() {
       return structuredClone(state);
@@ -186,7 +198,10 @@ test("restore retries against the confirmed revision without overwriting concurr
   };
   const saved = { entries: [entry("saved")], current_index: 0, exclusions: [] };
   const result = await new PlaybackQueueExecutor(store).execute(restoreInitialQueue(saved));
-  assert.deepEqual(result.entries.map((item) => item.id), ["remote"]);
+  assert.deepEqual(
+    result.entries.map((item) => item.id),
+    ["remote"],
+  );
   assert.equal(result.revision, 1);
 });
 
@@ -214,9 +229,17 @@ test("restore never revives a previously cleared queue", async () => {
 
 test("returning to a previous occurrence preserves future dive tracks", async () => {
   const dive = (id) => ({ ...entry(id, "same"), origin: "dive" });
-  const store = backend([entry("selected", "same"), dive("current"), dive("future"), entry("manual", "same")]);
+  const store = backend([
+    entry("selected", "same"),
+    dive("current"),
+    dive("future"),
+    entry("manual", "same"),
+  ]);
   const result = await new PlaybackQueueExecutor(store).execute(selectEntry("selected"));
-  assert.deepEqual(result.entries.map((item) => item.id), ["selected", "current", "future", "manual"]);
+  assert.deepEqual(
+    result.entries.map((item) => item.id),
+    ["selected", "current", "future", "manual"],
+  );
   assert.equal(result.entries[result.current_index].id, "selected");
 });
 
@@ -228,7 +251,10 @@ test("an automatic selection cannot resurrect a Dive occurrence removed during r
   store.replace = async (...args) => {
     if (first) {
       first = false;
-      store.change((state) => ({ ...state, entries: state.entries.filter((item) => item.id !== "dive") }));
+      store.change((state) => ({
+        ...state,
+        entries: state.entries.filter((item) => item.id !== "dive"),
+      }));
     }
     return replace(...args);
   };
@@ -268,10 +294,20 @@ test("queued recommendation commit rechecks the confirmed cursor", async () => {
   const executor = new PlaybackQueueExecutor(store);
   const navigation = executor.execute(selectEntry("a"));
   let calls = 0;
-  const recommendation = executor.appendDive("b", () => true, async () => { calls++; return null; });
+  const recommendation = executor.appendDive(
+    "b",
+    () => true,
+    async () => {
+      calls++;
+      return null;
+    },
+  );
   await navigation;
   const state = await recommendation;
-  assert.deepEqual(state.before.entries.map((item) => item.id), ["a", "b"]);
+  assert.deepEqual(
+    state.before.entries.map((item) => item.id),
+    ["a", "b"],
+  );
   assert.equal(state.before.current_index, 0);
   assert.equal(calls, 0);
 });
@@ -280,20 +316,31 @@ test("navigation does not wait for a pending recommendation refill", async () =>
   const store = backend([entry("a"), entry("b")]);
   const executor = new PlaybackQueueExecutor(store);
   let release;
-  const gate = new Promise((resolve) => { release = resolve; });
-  let started;
-  const running = new Promise((resolve) => { started = resolve; });
-  const append = executor.appendDive("b", () => true, async (id, select) => {
-    assert.equal(id, "b");
-    assert.equal(select, false);
-    started();
-    await gate;
-    throw { type: "stale_current" };
+  const gate = new Promise((resolve) => {
+    release = resolve;
   });
+  let started;
+  const running = new Promise((resolve) => {
+    started = resolve;
+  });
+  const append = executor.appendDive(
+    "b",
+    () => true,
+    async (id, select) => {
+      assert.equal(id, "b");
+      assert.equal(select, false);
+      started();
+      await gate;
+      throw { type: "stale_current" };
+    },
+  );
   await running;
   const navigation = executor.execute(selectEntry("a"));
   const result = await navigation;
-  assert.deepEqual(result.entries.map((item) => item.id), ["a", "b"]);
+  assert.deepEqual(
+    result.entries.map((item) => item.id),
+    ["a", "b"],
+  );
   assert.equal(result.current_index, 0);
   release();
   assert.equal((await append).failure.type, "context_changed");
@@ -310,13 +357,23 @@ test("manual and committed next playback use the same transport with immediate, 
       let audioLoading = true;
       let starts = 0;
       let retrievalStarted;
-      const retrieving = new Promise((resolve) => { retrievalStarted = resolve; });
-      const refill = executor.appendDive("b", () => true, async () => {
-        retrievalStarted();
-        if (mode === "delayed") await wait(30_000);
-        if (mode === "failed") throw new Error("recommendation provider failed");
-        return null;
-      }).finally(() => { recommendationLoading = false; });
+      const retrieving = new Promise((resolve) => {
+        retrievalStarted = resolve;
+      });
+      const refill = executor
+        .appendDive(
+          "b",
+          () => true,
+          async () => {
+            retrievalStarted();
+            if (mode === "delayed") await wait(30_000);
+            if (mode === "failed") throw new Error("recommendation provider failed");
+            return null;
+          },
+        )
+        .finally(() => {
+          recommendationLoading = false;
+        });
       await retrieving;
       if (mode !== "delayed") await refill;
       // Move the existing confirmed cursor back one slot without changing the target.
@@ -327,7 +384,8 @@ test("manual and committed next playback use the same transport with immediate, 
           entries: [state.entries[0], { ...state.entries[1], origin }],
         }));
       }
-      const intent = origin === "manual" ? replaceQueue([entry("manual")], "manual") : selectEntry("b");
+      const intent =
+        origin === "manual" ? replaceQueue([entry("manual")], "manual") : selectEntry("b");
       const startedAt = Date.now();
       const selected = await executor.execute(intent);
       const target = selected.entries[selected.current_index];
@@ -357,47 +415,90 @@ test("atomic append rereads after ambiguous failure before later navigation", as
   const store = backend([entry("a"), entry("b")]);
   const executor = new PlaybackQueueExecutor(store);
   let calls = 0;
-  const append = executor.appendDive("b", () => true, async () => {
-    calls++;
-    store.change((state) => ({ ...state, entries: [...state.entries, { ...entry("d"), origin: "dive" }] }));
-    throw new Error("response lost after commit");
-  });
+  const append = executor.appendDive(
+    "b",
+    () => true,
+    async () => {
+      calls++;
+      store.change((state) => ({
+        ...state,
+        entries: [...state.entries, { ...entry("d"), origin: "dive" }],
+      }));
+      throw new Error("response lost after commit");
+    },
+  );
   const navigation = executor.execute(selectEntry("a"));
   const result = await append;
   assert.match(result.error.message, /response lost/);
   assert.equal(result.failure.type, "unknown");
   assert.equal(result.after.entries.at(-1).id, "d");
   assert.equal(calls, 1);
-  assert.deepEqual((await navigation).entries.map((item) => item.id), ["a", "b", "d"]);
+  assert.deepEqual(
+    (await navigation).entries.map((item) => item.id),
+    ["a", "b", "d"],
+  );
 });
 
 test("durable IPC rejection preserves the occurrence receipt and only rereads", async () => {
   const store = backend([entry("a"), entry("b")]);
   const calls = [];
-  const executor = new PlaybackQueueExecutor({ ...store, get: async () => {
-    calls.push("get");
-    return store.get();
-  } });
-  const receipt = { type: "durable_entry_needs_reconciliation", reservation_id: 7, playback_entry_id: "d" };
-  const result = await executor.appendDive("b", () => true, async () => {
-    calls.push("append");
-    store.change((state) => ({ ...state, entries: [...state.entries, { ...entry("d"), origin: "dive" }, entry("tail")] }));
-    throw receipt;
+  const executor = new PlaybackQueueExecutor({
+    ...store,
+    get: async () => {
+      calls.push("get");
+      return store.get();
+    },
   });
+  const receipt = {
+    type: "durable_entry_needs_reconciliation",
+    reservation_id: 7,
+    playback_entry_id: "d",
+  };
+  const result = await executor.appendDive(
+    "b",
+    () => true,
+    async () => {
+      calls.push("append");
+      store.change((state) => ({
+        ...state,
+        entries: [...state.entries, { ...entry("d"), origin: "dive" }, entry("tail")],
+      }));
+      throw receipt;
+    },
+  );
   assert.deepEqual(calls, ["get", "append", "get"]);
   assert.deepEqual(result.failure, receipt);
-  assert.equal(result.after.entries.find((item) => item.id === result.failure.playback_entry_id).id, "d");
+  assert.equal(
+    result.after.entries.find((item) => item.id === result.failure.playback_entry_id).id,
+    "d",
+  );
 });
 
 test("invalidated playback cannot start an atomic append while waiting in executor", async () => {
   const store = backend([entry("a"), entry("b")]);
   const executor = new PlaybackQueueExecutor(store);
   let release;
-  const gate = new Promise((resolve) => { release = resolve; });
-  const first = executor.appendDive("b", () => true, async () => { await gate; return null; });
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const first = executor.appendDive(
+    "b",
+    () => true,
+    async () => {
+      await gate;
+      return null;
+    },
+  );
   let valid = true;
   let calls = 0;
-  const stale = executor.appendDive("b", () => valid, async () => { calls++; return null; });
+  const stale = executor.appendDive(
+    "b",
+    () => valid,
+    async () => {
+      calls++;
+      return null;
+    },
+  );
   valid = false;
   release();
   await first;
@@ -410,8 +511,12 @@ test("disable during autoplay selection restores cursor and preserves the publis
   const originalReplace = store.replace;
   let release;
   let committed;
-  const gate = new Promise((resolve) => { release = resolve; });
-  const afterCommit = new Promise((resolve) => { committed = resolve; });
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const afterCommit = new Promise((resolve) => {
+    committed = resolve;
+  });
   let first = true;
   store.replace = async (...args) => {
     const state = await originalReplace(...args);
@@ -425,25 +530,39 @@ test("disable during autoplay selection restores cursor and preserves the publis
   const executor = new PlaybackQueueExecutor(store);
   let valid = true;
   let played = false;
-  const selection = executor.selectDive("d", "b", () => valid, () => { played = true; });
+  const selection = executor.selectDive(
+    "d",
+    "b",
+    () => valid,
+    () => {
+      played = true;
+    },
+  );
   await afterCommit;
   valid = false;
   release();
   const state = await selection;
   assert.equal(played, false);
   assert.equal(state.entries[state.current_index].id, "b");
-  assert.deepEqual(state.entries.map((item) => item.id), ["a", "b", "d"]);
+  assert.deepEqual(
+    state.entries.map((item) => item.id),
+    ["a", "b", "d"],
+  );
 });
 
 test("bootstrap append never selects and stale selection restores a null cursor", async () => {
   const store = backend([]);
   const executor = new PlaybackQueueExecutor(store);
-  const append = await executor.appendDive(null, () => true, async (id, select) => {
-    assert.equal(id, null);
-    assert.equal(select, false);
-    store.change((state) => ({ ...state, entries: [{ ...entry("d"), origin: "dive" }] }));
-    return { state: await store.get(), playback_entry_id: "d" };
-  });
+  const append = await executor.appendDive(
+    null,
+    () => true,
+    async (id, select) => {
+      assert.equal(id, null);
+      assert.equal(select, false);
+      store.change((state) => ({ ...state, entries: [{ ...entry("d"), origin: "dive" }] }));
+      return { state: await store.get(), playback_entry_id: "d" };
+    },
+  );
   assert.equal(append.after.current_index, null);
   let valid = true;
   const replace = store.replace;
@@ -454,17 +573,34 @@ test("bootstrap append never selects and stale selection restores a null cursor"
     return state;
   };
   let played = false;
-  const result = await executor.selectDive("d", null, () => valid, () => { played = true; });
+  const result = await executor.selectDive(
+    "d",
+    null,
+    () => valid,
+    () => {
+      played = true;
+    },
+  );
   assert.equal(played, false);
   assert.equal(result.current_index, null);
-  assert.deepEqual(result.entries.map((item) => item.id), ["d"]);
+  assert.deepEqual(
+    result.entries.map((item) => item.id),
+    ["d"],
+  );
 });
 
 test("valid bootstrap selection starts exactly once", async () => {
   const store = backend([]);
   store.change((state) => ({ ...state, entries: [{ ...entry("d"), origin: "dive" }] }));
   let calls = 0;
-  const result = await new PlaybackQueueExecutor(store).selectDive("d", null, () => true, () => { calls++; });
+  const result = await new PlaybackQueueExecutor(store).selectDive(
+    "d",
+    null,
+    () => true,
+    () => {
+      calls++;
+    },
+  );
   assert.equal(result.current_index, 0);
   assert.equal(calls, 1);
 });
@@ -481,12 +617,20 @@ test("failed compensation rereads a committed rollback and exposes its error", a
     else throw new Error("rollback response lost");
     return state;
   };
-  await assert.rejects(new PlaybackQueueExecutor(store).selectDive("d", "b", () => valid, () => {}), (error) => {
-    assert.ok(error instanceof DiveCompensationError);
-    assert.match(error.originalError.message, /response lost/);
-    assert.equal(error.state.entries[error.state.current_index].id, "b");
-    return true;
-  });
+  await assert.rejects(
+    new PlaybackQueueExecutor(store).selectDive(
+      "d",
+      "b",
+      () => valid,
+      () => {},
+    ),
+    (error) => {
+      assert.ok(error instanceof DiveCompensationError);
+      assert.match(error.originalError.message, /response lost/);
+      assert.equal(error.state.entries[error.state.current_index].id, "b");
+      return true;
+    },
+  );
   assert.equal(calls, 2);
 });
 
@@ -501,11 +645,19 @@ test("failed compensation rereads the still-selected cursor for safe player reco
     valid = false;
     return state;
   };
-  await assert.rejects(new PlaybackQueueExecutor(store).selectDive("d", "b", () => valid, () => {}), (error) => {
-    assert.ok(error instanceof DiveCompensationError);
-    assert.equal(error.state.entries[error.state.current_index].id, "d");
-    return true;
-  });
+  await assert.rejects(
+    new PlaybackQueueExecutor(store).selectDive(
+      "d",
+      "b",
+      () => valid,
+      () => {},
+    ),
+    (error) => {
+      assert.ok(error instanceof DiveCompensationError);
+      assert.equal(error.state.entries[error.state.current_index].id, "d");
+      return true;
+    },
+  );
 });
 
 test("failed compensation and failed reread preserve both errors and unknown state", async () => {
@@ -518,16 +670,26 @@ test("failed compensation and failed reread preserve both errors and unknown sta
     if (++calls === 2) throw new Error("rollback failed");
     const state = await replace(...args);
     valid = false;
-    store.get = async () => { throw new Error("read failed"); };
+    store.get = async () => {
+      throw new Error("read failed");
+    };
     return state;
   };
-  await assert.rejects(new PlaybackQueueExecutor(store).selectDive("d", "b", () => valid, () => {}), (error) => {
-    assert.ok(error instanceof DiveCompensationError);
-    assert.equal(error.state, null);
-    assert.match(error.originalError.message, /rollback failed/);
-    assert.match(error.readError.message, /read failed/);
-    return true;
-  });
+  await assert.rejects(
+    new PlaybackQueueExecutor(store).selectDive(
+      "d",
+      "b",
+      () => valid,
+      () => {},
+    ),
+    (error) => {
+      assert.ok(error instanceof DiveCompensationError);
+      assert.equal(error.state, null);
+      assert.match(error.originalError.message, /rollback failed/);
+      assert.match(error.readError.message, /read failed/);
+      return true;
+    },
+  );
   store.get = get;
 });
 
@@ -556,11 +718,22 @@ test("history navigation preserves occurrences through concurrent refill and rap
   };
   const results = await Promise.all([
     select("b"),
-    executor.appendDive("c", () => true, async () => { throw new Error("must not append"); }),
-    select("a"), select("b"), select("c"),
+    executor.appendDive(
+      "c",
+      () => true,
+      async () => {
+        throw new Error("must not append");
+      },
+    ),
+    select("a"),
+    select("b"),
+    select("c"),
   ]);
   const result = results.at(-1);
-  assert.deepEqual(result.entries.map((item) => item.id), ["a", "b", "c"]);
+  assert.deepEqual(
+    result.entries.map((item) => item.id),
+    ["a", "b", "c"],
+  );
   assert.equal(result.entries[result.current_index].id, "c");
   assert.deepEqual(result.exclusions, ["excluded"]);
 });
@@ -586,10 +759,16 @@ test("published Dive preload survives selection until explicitly removed", async
   const executor = new PlaybackQueueExecutor(backend([entry("a"), entry("b"), preload]));
   for (const id of ["a", "b", "preload", "a"]) {
     const state = await executor.execute(selectEntry(id));
-    assert.deepEqual(state.entries.map((item) => item.id), ["a", "b", "preload"]);
+    assert.deepEqual(
+      state.entries.map((item) => item.id),
+      ["a", "b", "preload"],
+    );
   }
   const removed = await executor.execute(removeEntry("preload"));
-  assert.deepEqual(removed.entries.map((item) => item.id), ["a", "b"]);
+  assert.deepEqual(
+    removed.entries.map((item) => item.id),
+    ["a", "b"],
+  );
 });
 
 test("repeated notifications after null do not call the recommendation source again", async () => {
@@ -613,14 +792,23 @@ test("insertEntriesAfterCurrent and shuffleUpcomingEntries preserve current curs
   const store = backend([entry("a"), entry("b"), entry("c")]);
   const exec = new PlaybackQueueExecutor(store);
   const inserted = await exec.execute(insertEntriesAfterCurrent([entry("d"), entry("e")]));
-  assert.deepEqual(inserted.entries.map((item) => item.id), ["a", "b", "d", "e", "c"]);
+  assert.deepEqual(
+    inserted.entries.map((item) => item.id),
+    ["a", "b", "d", "e", "c"],
+  );
   assert.equal(inserted.current_index, 1);
 
   const shuffled = await exec.execute(shuffleUpcomingEntries());
-  assert.deepEqual(shuffled.entries.slice(0, 2).map((item) => item.id), ["a", "b"]);
+  assert.deepEqual(
+    shuffled.entries.slice(0, 2).map((item) => item.id),
+    ["a", "b"],
+  );
   assert.equal(shuffled.current_index, 1);
   assert.deepEqual(
-    shuffled.entries.slice(2).map((item) => item.id).sort(),
+    shuffled.entries
+      .slice(2)
+      .map((item) => item.id)
+      .sort(),
     ["c", "d", "e"],
   );
 

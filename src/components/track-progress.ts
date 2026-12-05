@@ -52,11 +52,17 @@ export class TrackProgress extends Component {
     this.total = this.querySelector<HTMLSpanElement>(".track-progress__time--total");
     this.range = this.querySelector<HTMLElement>(".range");
     if (this.range) {
-      attachRangeTooltip(this.range, (ratio) => formatTime(ratio * this.number("duration")), (ratio) => {
-        const backwards = ratio * this.duration < this.shown;
-        const expanded = !!document.querySelector("dive-block:not([hidden]) .dive__queue--expanded:not([hidden])");
-        return backwards ? (expanded ? "J" : "A | J") : (expanded ? "L" : "D | L");
-      });
+      attachRangeTooltip(
+        this.range,
+        (ratio) => formatTime(ratio * this.number("duration")),
+        (ratio) => {
+          const backwards = ratio * this.duration < this.shown;
+          const expanded = !!document.querySelector(
+            "dive-block:not([hidden]) .dive__queue--expanded:not([hidden])",
+          );
+          return backwards ? (expanded ? "J" : "A | J") : expanded ? "L" : "D | L";
+        },
+      );
       attachRange(
         this.range,
         (ratio) => {
@@ -120,7 +126,8 @@ export class TrackProgress extends Component {
     this.duration = duration;
     const currentTime = formatTime(position);
     const totalTime = formatTime(duration);
-    if (this.current && this.current.textContent !== currentTime) this.current.textContent = currentTime;
+    if (this.current && this.current.textContent !== currentTime)
+      this.current.textContent = currentTime;
     if (this.total && this.total.textContent !== totalTime) this.total.textContent = totalTime;
     let painted = false;
     if (!this.seeking) {
@@ -142,7 +149,8 @@ export class TrackProgress extends Component {
     this.seeking = true;
     this.last = 0;
     const currentTime = formatTime(this.target);
-    if (this.current && this.current.textContent !== currentTime) this.current.textContent = currentTime;
+    if (this.current && this.current.textContent !== currentTime)
+      this.current.textContent = currentTime;
     if (isVisualVisible() && !this.raf) this.raf = requestAnimationFrame(this.tick);
   }
 

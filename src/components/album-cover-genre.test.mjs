@@ -7,12 +7,24 @@ test("vinyl genre updates fade in, clear immediately, and respect reduced motion
   globalThis.customElements = { get: () => true };
   globalThis.document = { createElement: () => ({ innerHTML: "" }) };
   let reduced = false;
-  globalThis.window = { matchMedia: () => ({ get matches() { return reduced; } }) };
+  globalThis.window = {
+    matchMedia: () => ({
+      get matches() {
+        return reduced;
+      },
+    }),
+  };
   const result = await build({
-    entryPoints: ["src/components/album-cover.ts"], bundle: true, write: false,
-    format: "esm", platform: "node", loader: { ".css": "empty", ".svg": "text" },
+    entryPoints: ["src/components/album-cover.ts"],
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "node",
+    loader: { ".css": "empty", ".svg": "text" },
   });
-  const { AlbumCover } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}`);
+  const { AlbumCover } = await import(
+    `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}`
+  );
   const cover = new AlbumCover();
   const attributes = { genre: "rock", year: "2001" };
   cover.getAttribute = (name) => attributes[name] ?? null;
@@ -20,7 +32,12 @@ test("vinyl genre updates fade in, clear immediately, and respect reduced motion
   cover.vinylText = {
     textContent: "",
     animate() {
-      const animation = { cancelled: false, cancel() { this.cancelled = true; } };
+      const animation = {
+        cancelled: false,
+        cancel() {
+          this.cancelled = true;
+        },
+      };
       animations.push(animation);
       return animation;
     },

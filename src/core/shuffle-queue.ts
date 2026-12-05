@@ -1,8 +1,12 @@
 export function shuffleUpcoming<T>(
-  queue: T[], currentIndex: number, history: number[], random = Math.random,
+  queue: T[],
+  currentIndex: number,
+  history: number[],
+  random = Math.random,
 ): { queue: T[]; history: number[] } {
   const previousIndex = history.at(-1);
-  const indices = queue.map((_, index) => index)
+  const indices = queue
+    .map((_, index) => index)
     .filter((index) => index > currentIndex && index !== previousIndex);
   const shuffled = [...indices];
   for (let i = shuffled.length - 1; i > 0; i--) {

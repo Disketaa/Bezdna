@@ -99,7 +99,9 @@ export function discoverRepository() {
       const rel = target.slice(process.cwd().length + 1).replace(/\\/g, "/");
       const found = [];
       walkDir(target, found);
-      candidates.push(...found.map((entry) => join(rel, entry.file.slice(target.length + 1)).replace(/\\/g, "/")));
+      candidates.push(
+        ...found.map((entry) => join(rel, entry.file.slice(target.length + 1)).replace(/\\/g, "/")),
+      );
     }
     mode = "filesystem";
   }
@@ -254,13 +256,7 @@ export function summary(results) {
     totalBlocks += (r.blocks ?? []).length;
     const lang = r.language;
     if (!byLanguage[lang]) {
-      byLanguage[lang] = {
-        files: 0,
-        comments: 0,
-        blocks: 0,
-        lineComments: 0,
-        blockComments: 0,
-      };
+      byLanguage[lang] = { files: 0, comments: 0, blocks: 0, lineComments: 0, blockComments: 0 };
     }
     byLanguage[lang].files++;
     byLanguage[lang].comments += r.comments.length;

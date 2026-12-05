@@ -8,31 +8,23 @@
     "selector-class-pattern": null,
     "no-descending-specificity": null,
 
-    "declaration-no-important": [true, {
-      "severity": "warning"
-    }],
-    "selector-max-specificity": ["1,4,2", {
-      "severity": "warning"
-    }],
-    "no-unknown-custom-properties": [true, {
-      "severity": "warning"
-    }],
-    "no-unknown-animations": [true, {
-      "severity": "warning"
-    }],
+    "declaration-no-important": [true, { "severity": "warning" }],
+    "selector-max-specificity": ["1,4,2", { "severity": "warning" }],
+    "no-unknown-custom-properties": [true, { "severity": "warning" }],
+    "no-unknown-animations": [true, { "severity": "warning" }],
     "custom-property-no-missing-var-function": true,
 
-    "selector-type-no-unknown": [true, {
-      "ignore": ["custom-elements"],
-      "ignoreTypes": ["hl"]
-    }],
-    "property-no-vendor-prefix": [true, {
-      "ignoreProperties": [
-        "-webkit-mask",
-        "-webkit-mask-composite",
-        "-webkit-user-select",
-        "-webkit-backdrop-filter"
-      ]
-    }]
+    "selector-type-no-unknown": [true, { "ignore": ["custom-elements"], "ignoreTypes": ["hl"] }],
+    "property-no-vendor-prefix": [
+      true,
+      {
+        "ignoreProperties": [
+          "-webkit-mask",
+          "-webkit-mask-composite",
+          "-webkit-user-select",
+          "-webkit-backdrop-filter"
+        ]
+      }
+    ]
   }
 }

@@ -74,7 +74,15 @@ export function createModalCloseButton(
 }
 
 export class ModalDialog extends Component {
-  static observedAttributes = ["open", "heading", "subtitle", "badge", "badge-meta", "icon", "loading"];
+  static observedAttributes = [
+    "open",
+    "heading",
+    "subtitle",
+    "badge",
+    "badge-meta",
+    "icon",
+    "loading",
+  ];
 
   private iconEl: HTMLSpanElement | null = null;
   private titleEl: HTMLHeadingElement | null = null;
@@ -205,7 +213,13 @@ export class ModalDialog extends Component {
 
   protected attributeChangedCallback(name: string): void {
     if (!this.isConnected) return;
-    if (name === "heading" || name === "subtitle" || name === "badge" || name === "badge-meta" || name === "icon") {
+    if (
+      name === "heading" ||
+      name === "subtitle" ||
+      name === "badge" ||
+      name === "badge-meta" ||
+      name === "icon"
+    ) {
       this.syncHeader();
     } else if (name === "loading") {
       this.syncLoadingState();

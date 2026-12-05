@@ -1,7 +1,12 @@
 import { translations } from "../assets/translations";
 
 function words(value: string): string[] {
-  return value.toLocaleLowerCase().replace(/ё/g, "е").match(/[\p{L}\p{N}]+/gu) ?? [];
+  return (
+    value
+      .toLocaleLowerCase()
+      .replace(/ё/g, "е")
+      .match(/[\p{L}\p{N}]+/gu) ?? []
+  );
 }
 
 function similar(query: string, word: string): boolean {
@@ -12,7 +17,11 @@ function similar(query: string, word: string): boolean {
   for (let i = 1; i <= query.length; i++) {
     const current = [i];
     for (let j = 1; j <= word.length; j++) {
-      current[j] = Math.min(current[j - 1]! + 1, previous[j]! + 1, previous[j - 1]! + (query[i - 1] === word[j - 1] ? 0 : 1));
+      current[j] = Math.min(
+        current[j - 1]! + 1,
+        previous[j]! + 1,
+        previous[j - 1]! + (query[i - 1] === word[j - 1] ? 0 : 1),
+      );
     }
     previous = current;
   }
@@ -22,11 +31,14 @@ function similar(query: string, word: string): boolean {
 export function matchesSettingsSearch(query: string, keys: string): boolean {
   const terms = words(query);
   if (!terms.length) return true;
-  const text = keys.split(/\s+/).flatMap((key) => {
-    if (!(key in translations.en)) return [];
-    const translationKey = key as keyof typeof translations.en;
-    return [translations.en[translationKey], translations.ru[translationKey]];
-  }).join(" ");
+  const text = keys
+    .split(/\s+/)
+    .flatMap((key) => {
+      if (!(key in translations.en)) return [];
+      const translationKey = key as keyof typeof translations.en;
+      return [translations.en[translationKey], translations.ru[translationKey]];
+    })
+    .join(" ");
   const candidates = words(text);
   return terms.every((term) => candidates.some((candidate) => similar(term, candidate)));
 }

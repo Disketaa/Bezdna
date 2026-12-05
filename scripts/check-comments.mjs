@@ -23,9 +23,7 @@ const errors = findings.filter((finding) => finding.severity === "error");
 for (const finding of errors) {
   // Keep the historical C001 line format for build-log compatibility.
   if (finding.ruleId === "C001") {
-    console.error(
-      `${relative(root, finding.file)}:${finding.line}: ${finding.message}`,
-    );
+    console.error(`${relative(root, finding.file)}:${finding.line}: ${finding.message}`);
   } else {
     console.error(
       `${relative(root, finding.file)}:${finding.line}:${finding.column} [${finding.ruleId}] ${finding.message}`,

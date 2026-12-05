@@ -32,7 +32,13 @@ function isSpaceTab(ch) {
 }
 
 function isTagStartChar(ch) {
-  return (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || ch === BANG || ch === QUESTION || ch === SLASH;
+  return (
+    (ch >= 65 && ch <= 90) ||
+    (ch >= 97 && ch <= 122) ||
+    ch === BANG ||
+    ch === QUESTION ||
+    ch === SLASH
+  );
 }
 
 export function parseComments(source, filePath) {

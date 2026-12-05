@@ -246,7 +246,10 @@ function extractEdgeColors(
       const midtoneBoost = lightness > 0.08 && lightness < 0.9 ? 1 : 0.35;
       // Strongly favor vivid chromatic edge pixels so opposing neutral pixels don't wash edges gray
       const weight =
-        (a / 255) * (0.4 + rimWeight * 0.9) * midtoneBoost * (0.25 + saturation * saturation * 6 + saturation * 2);
+        (a / 255) *
+        (0.4 + rimWeight * 0.9) *
+        midtoneBoost *
+        (0.25 + saturation * saturation * 6 + saturation * 2);
 
       // Angle in [-PI, PI], shifted by +30 deg so sector 0 centers on +X (Right edge)
       const angle = Math.atan2(dy, dx);
@@ -277,11 +280,9 @@ function extractEdgeColors(
   return edges;
 }
 
-function sampleBucketStats(data: Uint8ClampedArray): {
-  average: Rgb;
-  dominant: Rgb;
-  ranked: ColorBucket[];
-} | null {
+function sampleBucketStats(
+  data: Uint8ClampedArray,
+): { average: Rgb; dominant: Rgb; ranked: ColorBucket[] } | null {
   const buckets: Array<ColorBucket | undefined> = new Array(BUCKET_COUNT);
   let totalR = 0;
   let totalG = 0;

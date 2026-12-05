@@ -21,10 +21,19 @@ export function subscribeVisualVisibility(callback: (visible: boolean) => void):
 
 function nativeVisibility(): NativeVisibility | undefined {
   if (typeof window === "undefined") return undefined;
-  const api = (window as unknown as { __TAURI__?: {
-    event?: { listen: <T = unknown>(name: string, callback: (event: { payload: T }) => void) => Promise<() => void> };
-    core?: { invoke: (name: string) => Promise<unknown> };
-  } }).__TAURI__;
+  const api = (
+    window as unknown as {
+      __TAURI__?: {
+        event?: {
+          listen: <T = unknown>(
+            name: string,
+            callback: (event: { payload: T }) => void,
+          ) => Promise<() => void>;
+        };
+        core?: { invoke: (name: string) => Promise<unknown> };
+      };
+    }
+  ).__TAURI__;
   if (!api?.event || !api.core) return undefined;
   const event = api.event;
   const core = api.core;
@@ -66,69 +75,93 @@ export function watchVisualVisibility(
   const refresh = (): void => {
     if (!native) return;
     const request = ++sequence;
-    void native.isMinimized().then((value) => {
-      if (stopped || request !== sequence) return;
-      minimized = value;
-      update();
-    }).catch((error: unknown) => {
-      if (!stopped && request === sequence) {
-        console.error("Failed to query window minimized state", error);
-        minimized = false;
-        update();
-      }
-    });
-    if (native.isOccluded) {
-      void native.isOccluded().then((value) => {
+    void native
+      .isMinimized()
+      .then((value) => {
         if (stopped || request !== sequence) return;
-        occluded = value;
+        minimized = value;
         update();
-      }).catch((error: unknown) => {
+      })
+      .catch((error: unknown) => {
         if (!stopped && request === sequence) {
-          console.error("Failed to query window occlusion state", error);
-          occluded = false;
+          console.error("Failed to query window minimized state", error);
+          minimized = false;
           update();
         }
       });
+    if (native.isOccluded) {
+      void native
+        .isOccluded()
+        .then((value) => {
+          if (stopped || request !== sequence) return;
+          occluded = value;
+          update();
+        })
+        .catch((error: unknown) => {
+          if (!stopped && request === sequence) {
+            console.error("Failed to query window occlusion state", error);
+            occluded = false;
+            update();
+          }
+        });
     }
   };
   doc.addEventListener("visibilitychange", update);
   update();
   if (native) {
-    void native.listenResize(refresh).then((dispose) => {
-      if (stopped) { dispose(); return; }
-      unlisten = dispose;
-      refresh();
-    }).catch((error: unknown) => {
-      if (!stopped) {
-        console.error("Failed to listen for window resize", error);
-        minimized = false;
-        occluded = false;
-        update();
-      }
-    });
+    void native
+      .listenResize(refresh)
+      .then((dispose) => {
+        if (stopped) {
+          dispose();
+          return;
+        }
+        unlisten = dispose;
+        refresh();
+      })
+      .catch((error: unknown) => {
+        if (!stopped) {
+          console.error("Failed to listen for window resize", error);
+          minimized = false;
+          occluded = false;
+          update();
+        }
+      });
     if (native.listenMinimized) {
-      void native.listenMinimized((value) => {
-        if (stopped) return;
-        sequence++;
-        minimized = value;
-        update();
-      }).then((dispose) => {
-        if (stopped) { dispose(); return; }
-        unlistenMinimized = dispose;
-      }).catch(() => {});
+      void native
+        .listenMinimized((value) => {
+          if (stopped) return;
+          sequence++;
+          minimized = value;
+          update();
+        })
+        .then((dispose) => {
+          if (stopped) {
+            dispose();
+            return;
+          }
+          unlistenMinimized = dispose;
+        })
+        .catch(() => {});
     }
     if (native.listenOccluded) {
-      void native.listenOccluded((value) => {
-        if (stopped) return;
-        sequence++;
-        occluded = value;
-        update();
-      }).then((dispose) => {
-        if (stopped) { dispose(); return; }
-        unlistenOccluded = dispose;
-      }).catch((error: unknown) => {
-        if (!stopped) console.error("Failed to listen for window occlusion", error);
-      });
+      void native
+        .listenOccluded((value) => {
+          if (stopped) return;
+          sequence++;
+          occluded = value;
+          update();
+        })
+        .then((dispose) => {
+          if (stopped) {
+            dispose();
+            return;
+          }
+          unlistenOccluded = dispose;
+        })
+        .catch((error: unknown) => {
+          if (!stopped) console.error("Failed to listen for window occlusion", error);
+        });
     }
   }
   return () => {

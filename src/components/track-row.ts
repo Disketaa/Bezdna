@@ -125,9 +125,14 @@ export class TrackRow extends Component {
 
   private enqueue(): void {
     if (!this.track || this.track.playable === false) return;
-    const added = this.dispatchEvent(new CustomEvent("track-enqueue", {
-      detail: { track: this.track }, bubbles: true, composed: true, cancelable: true,
-    }));
+    const added = this.dispatchEvent(
+      new CustomEvent("track-enqueue", {
+        detail: { track: this.track },
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      }),
+    );
     if (this.enqueueEl) {
       const message = t(added ? "addedQueue" : "radioUnavailable");
       this.enqueueEl.dataset.tooltip = message;

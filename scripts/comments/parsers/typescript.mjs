@@ -51,7 +51,13 @@ const STATE_JSX_TAG = 7;
 
 // Helper: is identifier character (for regex context detection)
 function isIdentifierChar(ch) {
-  return (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || (ch >= 48 && ch <= 57) || ch === 95 || ch === 36;
+  return (
+    (ch >= 65 && ch <= 90) ||
+    (ch >= 97 && ch <= 122) ||
+    (ch >= 48 && ch <= 57) ||
+    ch === 95 ||
+    ch === 36
+  );
 }
 
 function isWhitespace(ch) {
@@ -65,8 +71,20 @@ function isLineTerminator(ch) {
 /* Determine if a `/` at position i starts a regex literal.
 A regex can follow: (, =, :, ,, [, !, &, |, ^, ~, %, ?, :, return, throw, yield, await, keyword, etc. */
 const REGEX_PRECEDING_KEYWORDS = new Set([
-  "return", "typeof", "instanceof", "in", "of", "new", "delete", "void",
-  "throw", "case", "do", "else", "yield", "await",
+  "return",
+  "typeof",
+  "instanceof",
+  "in",
+  "of",
+  "new",
+  "delete",
+  "void",
+  "throw",
+  "case",
+  "do",
+  "else",
+  "yield",
+  "await",
 ]);
 
 function canFollowRegex(source, i, comments = []) {
@@ -103,8 +121,17 @@ function canFollowRegex(source, i, comments = []) {
   // After these, / could be regex
   if (prev === LPAREN || prev === LBRACKET || prev === LBRACE) return true;
   if (prev === COMMA || prev === SEMICOLON || prev === COLON) return true;
-  if (prev === EXCLAMATION || prev === AMPERSAND || prev === PIPE || prev === CARET || prev === TILDE || prev === PERCENT) return true;
-  if (prev === EQUALS || prev === QUESTION || prev === DOT || prev === HASH || prev === AT) return true;
+  if (
+    prev === EXCLAMATION ||
+    prev === AMPERSAND ||
+    prev === PIPE ||
+    prev === CARET ||
+    prev === TILDE ||
+    prev === PERCENT
+  )
+    return true;
+  if (prev === EQUALS || prev === QUESTION || prev === DOT || prev === HASH || prev === AT)
+    return true;
   return true;
 }
 
@@ -223,7 +250,8 @@ function parseCommentsLexical(source) {
       }
       if (ch === SLASH) {
         let flagsEnd = i + 1;
-        while (flagsEnd < source.length && isIdentifierChar(source.charCodeAt(flagsEnd))) flagsEnd++;
+        while (flagsEnd < source.length && isIdentifierChar(source.charCodeAt(flagsEnd)))
+          flagsEnd++;
         state = STATE_CODE;
         i = flagsEnd;
         regexPossible = false;
@@ -234,7 +262,10 @@ function parseCommentsLexical(source) {
         let classEnd = i + 1;
         while (classEnd < source.length) {
           const cc = source.charCodeAt(classEnd);
-          if (cc === BACKSLASH) { classEnd += 2; continue; }
+          if (cc === BACKSLASH) {
+            classEnd += 2;
+            continue;
+          }
           if (cc === RBRACKET) break;
           classEnd++;
         }
@@ -314,7 +345,10 @@ function parseCommentsLexical(source) {
         let inClass = false;
         while (j < source.length) {
           const cc = source.charCodeAt(j);
-          if (cc === BACKSLASH) { j += 2; continue; }
+          if (cc === BACKSLASH) {
+            j += 2;
+            continue;
+          }
           if (cc === SLASH && !inClass) break;
           if (cc === LBRACKET) inClass = true;
           if (cc === RBRACKET) inClass = false;
@@ -323,7 +357,8 @@ function parseCommentsLexical(source) {
         if (j < source.length && source.charCodeAt(j) === SLASH) {
           // Successfully parsed as regex
           let flagsEnd = j + 1;
-          while (flagsEnd < source.length && isIdentifierChar(source.charCodeAt(flagsEnd))) flagsEnd++;
+          while (flagsEnd < source.length && isIdentifierChar(source.charCodeAt(flagsEnd)))
+            flagsEnd++;
           i = flagsEnd;
           regexPossible = false;
           continue;
@@ -336,11 +371,36 @@ function parseCommentsLexical(source) {
     }
 
     // Track whether next / could be regex
-    if (ch === LPAREN || ch === LBRACKET || ch === LBRACE || ch === COMMA || ch === SEMICOLON || ch === COLON ||
-        ch === EXCLAMATION || ch === AMPERSAND || ch === PIPE || ch === CARET || ch === TILDE || ch === PERCENT ||
-        ch === EQUALS || ch === QUESTION || ch === DOT || ch === HASH || ch === AT || ch === LT || ch === GT) {
+    if (
+      ch === LPAREN ||
+      ch === LBRACKET ||
+      ch === LBRACE ||
+      ch === COMMA ||
+      ch === SEMICOLON ||
+      ch === COLON ||
+      ch === EXCLAMATION ||
+      ch === AMPERSAND ||
+      ch === PIPE ||
+      ch === CARET ||
+      ch === TILDE ||
+      ch === PERCENT ||
+      ch === EQUALS ||
+      ch === QUESTION ||
+      ch === DOT ||
+      ch === HASH ||
+      ch === AT ||
+      ch === LT ||
+      ch === GT
+    ) {
       regexPossible = true;
-    } else if (isIdentifierChar(ch) || ch === RPAREN || ch === RBRACKET || ch === DOUBLE_QUOTE || ch === SINGLE_QUOTE || ch === BACKTICK) {
+    } else if (
+      isIdentifierChar(ch) ||
+      ch === RPAREN ||
+      ch === RBRACKET ||
+      ch === DOUBLE_QUOTE ||
+      ch === SINGLE_QUOTE ||
+      ch === BACKTICK
+    ) {
       regexPossible = false;
     } else if (isWhitespace(ch)) {
       // Keep regexPossible as-is

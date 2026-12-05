@@ -60,11 +60,7 @@ export async function checkForUpdates(): Promise<boolean> {
 
     const modal = getOrCreateUpdateModal();
     modal.showAvailable(
-      {
-        version: info.version,
-        sizeMb: info.sizeMb,
-        date: info.date,
-      },
+      { version: info.version, sizeMb: info.sizeMb, date: info.date },
       () => {
         void installRelease(modal, info);
       },

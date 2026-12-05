@@ -68,11 +68,7 @@ export class UpdateModal extends Component {
     this.removeAttribute("open");
   }
 
-  showAvailable(
-    release: UpdateReleaseInfo,
-    onInstall?: () => void,
-    onCancel?: () => void,
-  ): void {
+  showAvailable(release: UpdateReleaseInfo, onInstall?: () => void, onCancel?: () => void): void {
     this.clearSimulation();
     this.progress = 0;
     this.errorMessage = "";
@@ -107,7 +103,8 @@ export class UpdateModal extends Component {
   ): void {
     this.state = state;
     if (options?.release !== undefined) this.release = options.release;
-    if (options?.progress !== undefined) this.progress = Math.max(0, Math.min(100, options.progress));
+    if (options?.progress !== undefined)
+      this.progress = Math.max(0, Math.min(100, options.progress));
     if (options?.error !== undefined) this.errorMessage = options.error;
     if (this.isConnected) {
       this.renderContent();
@@ -301,10 +298,7 @@ export class UpdateModal extends Component {
         }),
       );
     } else if (this.state === "installing") {
-      const btn = createModalButton({
-        label: t("updateRestarting"),
-        variant: "primary",
-      });
+      const btn = createModalButton({ label: t("updateRestarting"), variant: "primary" });
       btn.disabled = true;
       footerButtons.push(btn);
     } else if (this.state === "error") {

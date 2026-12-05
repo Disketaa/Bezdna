@@ -6,8 +6,12 @@ test("rewinding and advancing recognizes occurrence history rather than track id
   const entries = ["a", "b", "c", "d"].map((id) => ({ id }));
   const history = new Set();
   for (const [from, to, expected] of [
-    ["c", "b", true], ["b", "c", true],
-    ["c", "b", true], ["b", "a", true], ["a", "b", true], ["b", "c", true],
+    ["c", "b", true],
+    ["b", "c", true],
+    ["c", "b", true],
+    ["b", "a", true],
+    ["a", "b", true],
+    ["b", "c", true],
     ["c", "d", false],
   ]) {
     assert.equal(isHistoryNavigation(entries, from, to, history), expected, `${from} -> ${to}`);
@@ -18,7 +22,12 @@ test("rapid navigation uses the pending occurrence and does not confuse duplicat
   const entries = ["a", "b", "c"].map((id) => ({ id, track: { id: "same" } }));
   const history = new Set();
   let current = "b";
-  for (const [target, expected] of [["a", true], ["b", true], ["a", true], ["c", false]]) {
+  for (const [target, expected] of [
+    ["a", true],
+    ["b", true],
+    ["a", true],
+    ["c", false],
+  ]) {
     assert.equal(isHistoryNavigation(entries, current, target, history), expected);
     current = target;
   }

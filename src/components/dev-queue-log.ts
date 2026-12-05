@@ -4,7 +4,9 @@ const playbackTimings: string[] = [];
 
 export function recordPlaybackTiming(stage: string, fields: Record<string, unknown>): void {
   if (playbackTimings.length >= 256) playbackTimings.shift();
-  playbackTimings.push(`${new Date().toISOString()} [PLAYBACK_TRANSITION] ${stage} ${JSON.stringify(fields)}`);
+  playbackTimings.push(
+    `${new Date().toISOString()} [PLAYBACK_TRANSITION] ${stage} ${JSON.stringify(fields)}`,
+  );
 }
 
 interface TraceDetail {

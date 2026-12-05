@@ -4,10 +4,16 @@ import { build } from "esbuild";
 
 async function loadComponent(path) {
   const result = await build({
-    entryPoints: [path], bundle: true, write: false, format: "esm", platform: "node",
+    entryPoints: [path],
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "node",
     loader: { ".css": "empty" },
   });
-  return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}`);
+  return import(
+    `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}`
+  );
 }
 
 test("gradient fills cover each radius while keeping screen composition", async () => {
@@ -20,18 +26,31 @@ test("gradient fills cover each radius while keeping screen composition", async 
   component.canvas = { width: 800, height: 400 };
   component.ctx = {
     createRadialGradient(x, y, inner, x2, y2, radius) {
-      const gradient = { x, y, radius, stops: [], addColorStop(offset, color) { this.stops.push([offset, color]); } };
+      const gradient = {
+        x,
+        y,
+        radius,
+        stops: [],
+        addColorStop(offset, color) {
+          this.stops.push([offset, color]);
+        },
+      };
       gradients.push(gradient);
       return gradient;
     },
-    fillRect(...rect) { fills.push({ rect, operation: this.globalCompositeOperation }); },
+    fillRect(...rect) {
+      fills.push({ rect, operation: this.globalCompositeOperation });
+    },
   };
   component.draw();
   assert.deepEqual(fills[0], { rect: [0, 0, 800, 400], operation: "source-over" });
   assert.equal(gradients.length, 7);
   assert.ok(fills.slice(1).some(({ rect }) => rect[2] * rect[3] < 800 * 400));
   for (const [i, gradient] of gradients.entries()) {
-    const { rect: [x, y, width, height], operation } = fills[i + 1];
+    const {
+      rect: [x, y, width, height],
+      operation,
+    } = fills[i + 1];
     assert.equal(operation, "screen");
     assert.equal(gradient.stops.at(-1)[0], 1);
     assert.match(gradient.stops.at(-1)[1], /,\s*0\)$/);
@@ -46,20 +65,38 @@ test("progress skips redundant text and frames but repaints duration changes", a
   globalThis.HTMLElement = class {};
   globalThis.customElements = { get: () => true };
   globalThis.document = {
-    hidden: false, createElement: () => ({ innerHTML: "", setAttribute() {} }),
-    body: { append() {} }, documentElement: {}, addEventListener() {},
+    hidden: false,
+    createElement: () => ({ innerHTML: "", setAttribute() {} }),
+    body: { append() {} },
+    documentElement: {},
+    addEventListener() {},
   };
   globalThis.window = { addEventListener() {} };
-  globalThis.MutationObserver = class { observe() {} disconnect() {} };
+  globalThis.MutationObserver = class {
+    observe() {}
+    disconnect() {}
+  };
   let frames = [];
-  globalThis.requestAnimationFrame = (callback) => { frames.push(callback); return frames.length; };
+  globalThis.requestAnimationFrame = (callback) => {
+    frames.push(callback);
+    return frames.length;
+  };
   const { TrackProgress } = await loadComponent("src/components/track-progress.ts");
   const component = new TrackProgress();
   const attributes = { position: "10", duration: "100" };
   component.getAttribute = (name) => attributes[name] ?? null;
   component.hasAttribute = () => false;
   let writes = 0;
-  const text = () => ({ value: "", get textContent() { return this.value; }, set textContent(v) { writes++; this.value = v; } });
+  const text = () => ({
+    value: "",
+    get textContent() {
+      return this.value;
+    },
+    set textContent(v) {
+      writes++;
+      this.value = v;
+    },
+  });
   component.current = text();
   component.total = text();
   const paints = [];

@@ -39,11 +39,17 @@ export class VolumeControl extends Component {
       this.button?.addEventListener("click", () => this.toggleMute());
       const range = this.querySelector<HTMLElement>(".range");
       if (range) {
-        attachRangeTooltip(range, (ratio) => `${Math.round(ratio * 100)}%`, (ratio) => {
-          const backwards = ratio < (this.muted ? 0 : this.readVolume());
-          const expanded = !!document.querySelector("dive-block:not([hidden]) .dive__queue--expanded:not([hidden])");
-          return backwards ? (expanded ? "↓" : "S | ↓") : (expanded ? "↑" : "W | ↑");
-        });
+        attachRangeTooltip(
+          range,
+          (ratio) => `${Math.round(ratio * 100)}%`,
+          (ratio) => {
+            const backwards = ratio < (this.muted ? 0 : this.readVolume());
+            const expanded = !!document.querySelector(
+              "dive-block:not([hidden]) .dive__queue--expanded:not([hidden])",
+            );
+            return backwards ? (expanded ? "↓" : "S | ↓") : expanded ? "↑" : "W | ↑";
+          },
+        );
         attachRange(range, (ratio) => {
           this.muted = ratio <= 0;
           if (ratio > 0) this.lastNonZero = ratio;

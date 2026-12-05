@@ -91,14 +91,20 @@ const commands = {
 const comments = files.flatMap((entry) => parseFile(entry.file, entry.language).comments);
 const blocks = groupComments(comments);
 
-console.log(JSON.stringify({
-  runs: RUNS,
-  scope: {
-    files: files.length,
-    sourceBytes: discovery.sourceBytes,
-    comments: comments.length,
-    logicalBlocks: blocks.length,
-  },
-  phases,
-  commands,
-}, null, 2));
+console.log(
+  JSON.stringify(
+    {
+      runs: RUNS,
+      scope: {
+        files: files.length,
+        sourceBytes: discovery.sourceBytes,
+        comments: comments.length,
+        logicalBlocks: blocks.length,
+      },
+      phases,
+      commands,
+    },
+    null,
+    2,
+  ),
+);

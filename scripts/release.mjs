@@ -96,7 +96,9 @@ function validateReleaseAssets() {
       const titleMatch = localeMatch ? /title\s*:\s*"([^"]*)"/.exec(localeMatch[1]) : null;
       const title = titleMatch ? titleMatch[1] : "";
       if (title.includes("&")) {
-        errors.push(`update/changelog.ts (${locale}.title) contains "&": "${title}". Use a clean title without "&".`);
+        errors.push(
+          `update/changelog.ts (${locale}.title) contains "&": "${title}". Use a clean title without "&".`,
+        );
       }
     }
   }
@@ -116,18 +118,28 @@ function validateReleaseAssets() {
       encoding: "utf8",
     });
     const changed = new Set([
-      ...(diffRes.stdout || "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean),
-      ...(statusRes.stdout || "").split(/\r?\n/).map((s) => s.slice(3).trim()).filter(Boolean),
+      ...(diffRes.stdout || "")
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean),
+      ...(statusRes.stdout || "")
+        .split(/\r?\n/)
+        .map((s) => s.slice(3).trim())
+        .filter(Boolean),
     ]);
 
     if (!changed.has("update/changelog.ts")) {
-      errors.push(`update/changelog.ts has not been updated since ${lastTag}. Hint: update its notes for this release and commit it.`);
+      errors.push(
+        `update/changelog.ts has not been updated since ${lastTag}. Hint: update its notes for this release and commit it.`,
+      );
     }
     const hasUpdatedImage = Array.from(changed).some((file) =>
       /^update\/.*\.(png|jpe?g|webp)$/i.test(file),
     );
     if (!hasUpdatedImage) {
-      errors.push(`No image in update/ has been updated since ${lastTag}. Hint: ask the user to provide/update the hero image (e.g. update/image.png) and commit it before releasing.`);
+      errors.push(
+        `No image in update/ has been updated since ${lastTag}. Hint: ask the user to provide/update the hero image (e.g. update/image.png) and commit it before releasing.`,
+      );
     }
   }
 
@@ -150,7 +162,11 @@ console.log(
 
 const updatedFiles = [];
 
-if (updateJsonVersion("package.json", (d) => { d.version = nextVersion; })) {
+if (
+  updateJsonVersion("package.json", (d) => {
+    d.version = nextVersion;
+  })
+) {
   updatedFiles.push("package.json");
 }
 if (
@@ -163,7 +179,11 @@ if (
 ) {
   updatedFiles.push("package-lock.json");
 }
-if (updateJsonVersion("src-tauri/tauri.conf.json", (d) => { d.version = nextVersion; })) {
+if (
+  updateJsonVersion("src-tauri/tauri.conf.json", (d) => {
+    d.version = nextVersion;
+  })
+) {
   updatedFiles.push("src-tauri/tauri.conf.json");
 }
 if (updateCargoToml("src-tauri/Cargo.toml", nextVersion)) {
@@ -202,10 +222,11 @@ if (existingTag.status === 0) {
   process.exit(1);
 }
 
-const tagResult = spawnSync("git", ["tag", "-a", tagName, "-m", `Release ${formatShortVersion(nextVersion)}`], {
-  cwd: root,
-  stdio: "inherit",
-});
+const tagResult = spawnSync(
+  "git",
+  ["tag", "-a", tagName, "-m", `Release ${formatShortVersion(nextVersion)}`],
+  { cwd: root, stdio: "inherit" },
+);
 if ((tagResult.status ?? 1) !== 0) {
   process.exit(tagResult.status ?? 1);
 }

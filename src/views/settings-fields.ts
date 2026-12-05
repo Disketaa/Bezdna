@@ -67,7 +67,12 @@ export const settingsSections: { title: TextKey; icon: SettingsIcon; fields: Fie
     icon: "language",
     fields: [
       { type: "dive-toggle", id: "general-dive", label: "dive", hint: "diveSettingsHint" },
-      { type: "dive-experimental-toggle", id: "dive-russian-rotor", label: "diveRussianRotor", hint: "diveRussianRotorWarning" },
+      {
+        type: "dive-experimental-toggle",
+        id: "dive-russian-rotor",
+        label: "diveRussianRotor",
+        hint: "diveRussianRotorWarning",
+      },
       {
         type: "dive-preset",
         id: "dive-language-affinity",

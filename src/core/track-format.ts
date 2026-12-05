@@ -17,10 +17,7 @@ export function formatTrackTitle(title: string, author?: string | null): string 
   const rawAuthor = (author ?? "").trim();
   if (!rawTitle || !rawAuthor) return rawTitle;
 
-  const authorPattern = rawAuthor
-    .split(/\s+/)
-    .map(escapeRegExp)
-    .join("\\s+");
+  const authorPattern = rawAuthor.split(/\s+/).map(escapeRegExp).join("\\s+");
 
   const leading = new RegExp(`^${authorPattern}${SEP}`, "iu");
   const trailing = new RegExp(`${SEP}${authorPattern}$`, "iu");

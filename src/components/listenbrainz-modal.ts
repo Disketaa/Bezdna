@@ -68,7 +68,12 @@ export function openListenBrainzModal(connect: (token: string) => Promise<boolea
   error.setAttribute("aria-live", "polite");
   error.hidden = true;
 
-  const submit = createModalButton({ label: t("connect"), variant: "primary", shortcut: "Enter", onClick: () => form.requestSubmit() });
+  const submit = createModalButton({
+    label: t("connect"),
+    variant: "primary",
+    shortcut: "Enter",
+    onClick: () => form.requestSubmit(),
+  });
   const cancel = createModalCloseButton(dialog);
   tokenRow.append(input, submit, cancel);
   tokenSection.append(tokenHeader, tokenRow, error);

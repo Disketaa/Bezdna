@@ -29,7 +29,14 @@ template.innerHTML = `
 `;
 
 export class NowPlaying extends Component {
-  static observedAttributes = ["track-title", "artist", "cover", "cover-loading", "avatar", "dive-active"];
+  static observedAttributes = [
+    "track-title",
+    "artist",
+    "cover",
+    "cover-loading",
+    "avatar",
+    "dive-active",
+  ];
 
   private coverEl: HTMLDivElement | null = null;
   private titleEl: HTMLSpanElement | null = null;
@@ -134,11 +141,7 @@ export class NowPlaying extends Component {
     const disliked = !this.hasAttribute("disliked");
     this.setDisliked(disliked);
     this.dispatchEvent(
-      new CustomEvent("dislike-toggle", {
-        detail: { disliked },
-        bubbles: true,
-        composed: true,
-      }),
+      new CustomEvent("dislike-toggle", { detail: { disliked }, bubbles: true, composed: true }),
     );
   }
 

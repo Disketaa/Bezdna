@@ -41,7 +41,9 @@ export class TrackList extends Component {
       group.push(row);
       existing.set(row.track.id, group);
     }
-    const animate = this.hasAttribute("animated") && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const animate =
+      this.hasAttribute("animated") &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let position: ChildNode | null = rows.firstChild;
     for (const track of tracks) {
       let row = existing.get(track.id)?.shift();

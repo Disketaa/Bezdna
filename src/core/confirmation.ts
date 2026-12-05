@@ -1,4 +1,7 @@
-export function createConfirmation(onChange: (confirming: boolean) => void): { confirm: () => boolean; reset: () => void } {
+export function createConfirmation(onChange: (confirming: boolean) => void): {
+  confirm: () => boolean;
+  reset: () => void;
+} {
   let timer: number | null = null;
   const reset = (): void => {
     if (timer !== null) window.clearTimeout(timer);

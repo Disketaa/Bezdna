@@ -11,23 +11,34 @@ class Element {
       add: (...names) => names.forEach((name) => this.classes.add(name)),
       remove: (...names) => names.forEach((name) => this.classes.delete(name)),
       contains: (name) => this.classes.has(name),
-      toggle: (name, value) => value ? this.classes.add(name) : this.classes.delete(name),
+      toggle: (name, value) => (value ? this.classes.add(name) : this.classes.delete(name)),
     };
   }
-  hasAttribute(name) { return this.attributes.has(name); }
-  setAttribute(name, value) { this.attributes.set(name, value); }
-  removeAttribute(name) { this.attributes.delete(name); }
+  hasAttribute(name) {
+    return this.attributes.has(name);
+  }
+  setAttribute(name, value) {
+    this.attributes.set(name, value);
+  }
+  removeAttribute(name) {
+    this.attributes.delete(name);
+  }
   toggleAttribute(name, value) {
     this.toggles = (this.toggles ?? 0) + 1;
-    if (value) this.setAttribute(name, ""); else this.removeAttribute(name);
+    if (value) this.setAttribute(name, "");
+    else this.removeAttribute(name);
   }
   addEventListener(name, fn) {
     const listeners = this.listeners.get(name) ?? new Set();
     listeners.add(fn);
     this.listeners.set(name, listeners);
   }
-  removeEventListener(name, fn) { this.listeners.get(name)?.delete(fn); }
-  emit(name, event) { for (const fn of this.listeners.get(name) ?? []) fn(event); }
+  removeEventListener(name, fn) {
+    this.listeners.get(name)?.delete(fn);
+  }
+  emit(name, event) {
+    for (const fn of this.listeners.get(name) ?? []) fn(event);
+  }
   get nextSibling() {
     const siblings = this.parent?.children ?? [];
     return siblings[siblings.indexOf(this) + 1] ?? null;
@@ -41,34 +52,46 @@ class Element {
 
 class Rows {
   children = [];
-  get firstChild() { return this.children[0] ?? null; }
+  get firstChild() {
+    return this.children[0] ?? null;
+  }
   insertBefore(row, position) {
     row.remove();
     const index = position ? this.children.indexOf(position) : this.children.length;
     this.children.splice(index, 0, row);
     row.parent = this;
   }
-  replaceChildren() { for (const row of [...this.children]) row.remove(); }
+  replaceChildren() {
+    for (const row of [...this.children]) row.remove();
+  }
 }
 
 class Row extends Element {
-  setTrack(track) { this.track = track; }
+  setTrack(track) {
+    this.track = track;
+  }
 }
 
 globalThis.HTMLElement = Element;
 globalThis.customElements = { get: () => true };
 globalThis.document = {
   documentElement: {},
-  createElement: (name) => name === "template" ? { innerHTML: "" } : new Row(),
+  createElement: (name) => (name === "template" ? { innerHTML: "" } : new Row()),
 };
 globalThis.window = { matchMedia: () => ({ matches: false }) };
 
 async function load(path) {
   const result = await build({
-    entryPoints: [path], bundle: true, write: false, format: "esm", platform: "node",
+    entryPoints: [path],
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "node",
     loader: { ".css": "empty", ".svg": "dataurl" },
   });
-  return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}`);
+  return import(
+    `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}`
+  );
 }
 
 const { TrackList } = await load("src/components/track-list.ts");
@@ -96,7 +119,10 @@ test("reuses distinct duplicate rows with current data and targeted active updat
   assert.deepEqual(component.rows.children, [third, first, second]);
   assert.equal(second.track.title, "new second");
   component.markTrackUnavailable("a", "blocked");
-  assert.deepEqual(component.getTracks().map((item) => item.title), ["new third", "new first", "new second"]);
+  assert.deepEqual(
+    component.getTracks().map((item) => item.title),
+    ["new third", "new first", "new second"],
+  );
   assert.equal(first.track.unavailable_reason, "blocked");
   assert.equal(second.track.title, "new second");
   assert.equal(component.getTracks()[2].playable, false);
@@ -126,7 +152,9 @@ test("animated duplicate removal and revival cancel obsolete leave handlers", ()
 test("active attribute changes only update the active class", () => {
   const row = new TrackRow();
   row.buttonEl = new Element();
-  row.apply = () => { throw new Error("track content should not be rendered"); };
+  row.apply = () => {
+    throw new Error("track content should not be rendered");
+  };
   row.setAttribute("active", "");
   row.attributeChangedCallback();
   assert.equal(row.buttonEl.classList.contains("track-row__button--active"), true);

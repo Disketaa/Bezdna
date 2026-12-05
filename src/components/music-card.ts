@@ -130,7 +130,11 @@ export class MusicCard extends Component {
 
   setPeaks(peaks: AudioPeaks): void {
     if (!this.hasAttribute("active")) return;
-    this.glowLoop.setPeaks(peaks.map((peak) => Math.pow(Math.max(0, Math.min(255, peak)) / 255, 0.7) * 255) as AudioPeaks);
+    this.glowLoop.setPeaks(
+      peaks.map(
+        (peak) => Math.pow(Math.max(0, Math.min(255, peak)) / 255, 0.7) * 255,
+      ) as AudioPeaks,
+    );
   }
 
   setFlashEnabled(enabled: boolean): void {
@@ -296,7 +300,10 @@ export class MusicCard extends Component {
 
   private updateGlow(glow: number, reduced: boolean): void {
     applyAmbientGlow(this.glowEl, glow, this.hasAttribute("active"), reduced);
-    this.buttonEl?.style.setProperty("--artist-inner-strength", `${reduced ? 60 : Math.min(100, 12 + Math.min(1, glow) * 70)}%`);
+    this.buttonEl?.style.setProperty(
+      "--artist-inner-strength",
+      `${reduced ? 60 : Math.min(100, 12 + Math.min(1, glow) * 70)}%`,
+    );
   }
 
   private setCardAccent(accentHex: string | null): void {

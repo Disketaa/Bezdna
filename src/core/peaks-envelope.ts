@@ -20,7 +20,13 @@ export const DEFAULT_GLOW_ENVELOPE: BandEnvelopeConfigs = [
   { attackTau: 0.022, fastDecayTau: 0.09, slowDecayTau: 0.4, minInterval: 0.1, maxInterval: 0.55 },
   { attackTau: 0.022, fastDecayTau: 0.09, slowDecayTau: 0.38, minInterval: 0.1, maxInterval: 0.55 },
   { attackTau: 0.016, fastDecayTau: 0.08, slowDecayTau: 0.34, minInterval: 0.09, maxInterval: 0.5 },
-  { attackTau: 0.016, fastDecayTau: 0.075, slowDecayTau: 0.32, minInterval: 0.09, maxInterval: 0.5 },
+  {
+    attackTau: 0.016,
+    fastDecayTau: 0.075,
+    slowDecayTau: 0.32,
+    minInterval: 0.09,
+    maxInterval: 0.5,
+  },
 ];
 
 let mediaWindow: Window | undefined;
@@ -103,14 +109,15 @@ export class AdaptivePeakEnvelope {
       );
       const densityT = Math.max(
         0,
-        Math.min(1, (effInterval - cfg.minInterval) / Math.max(0.01, cfg.maxInterval - cfg.minInterval)),
+        Math.min(
+          1,
+          (effInterval - cfg.minInterval) / Math.max(0.01, cfg.maxInterval - cfg.minInterval),
+        ),
       );
       const decayTau = cfg.fastDecayTau + densityT * (cfg.slowDecayTau - cfg.fastDecayTau);
 
       const coeff =
-        target > current
-          ? 1 - Math.exp(-dt / cfg.attackTau)
-          : 1 - Math.exp(-dt / decayTau);
+        target > current ? 1 - Math.exp(-dt / cfg.attackTau) : 1 - Math.exp(-dt / decayTau);
 
       const next = current + (target - current) * coeff;
       this.display[i] = next < 0.003 && target < 0.003 ? 0 : next;
@@ -202,9 +209,7 @@ export class GlowEnvelopeLoop {
 
   emit(): void {
     const reduced = !this.enabled || prefersReducedMotion();
-    const glow = reduced
-      ? 0
-      : computeBreathGlow(this.envelope, this.breathPhase, this.playing);
+    const glow = reduced ? 0 : computeBreathGlow(this.envelope, this.breathPhase, this.playing);
     this.onGlow(glow, reduced);
   }
 
@@ -244,7 +249,13 @@ export class GlowEnvelopeLoop {
     this.unlistenVisibility = subscribeVisualVisibility((visible) => {
       if (!visible) {
         this.cancelFrame();
-      } else if (this.enabled && isVisualVisible() && (this.playing || this.envelope.hasEnergy()) && !prefersReducedMotion() && !this.rafId) {
+      } else if (
+        this.enabled &&
+        isVisualVisible() &&
+        (this.playing || this.envelope.hasEnergy()) &&
+        !prefersReducedMotion() &&
+        !this.rafId
+      ) {
         this.lastTick = performance.now();
         this.rafId = requestAnimationFrame(this.tick);
       }

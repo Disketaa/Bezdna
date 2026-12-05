@@ -17,9 +17,13 @@ for (const result of results) {
 
 const formatted = formatResults(results, shouldWrite);
 
-console.log(`Comment formatter: ${formatted.totalChanged} comments need reshaping across ${results.length} files.`);
+console.log(
+  `Comment formatter: ${formatted.totalChanged} comments need reshaping across ${results.length} files.`,
+);
 if (formatted.totalSkipped > 0) {
-  console.log(`Comment formatter: ${formatted.totalSkipped} transformations skipped (see details below).`);
+  console.log(
+    `Comment formatter: ${formatted.totalSkipped} transformations skipped (see details below).`,
+  );
 }
 
 let failed = false;
@@ -46,7 +50,9 @@ if (failed) {
 }
 
 if (!shouldWrite && formatted.totalChanged > 0) {
-  console.error("\nFormatting check failed. Run 'node scripts/format-comments.mjs --write' to apply.");
+  console.error(
+    "\nFormatting check failed. Run 'node scripts/format-comments.mjs --write' to apply.",
+  );
   process.exit(1);
 }
 
