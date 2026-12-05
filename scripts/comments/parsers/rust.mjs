@@ -310,7 +310,3 @@ export function parseComments(source) {
 
   return comments;
 }
-
-export function language() {
-  return "rust";
-}

@@ -62,7 +62,7 @@ function writeCachedReleases(releases: ChangelogRelease[], localPublishedAt?: st
   }
 }
 
-export interface ChangelogSection {
+interface ChangelogSection {
   title: string;
   items: string[];
   icon?: string;
@@ -78,7 +78,7 @@ export interface ChangelogContent {
 
 const HIGHLIGHT_RE = /<hl>([\s\S]*?)<\/hl>/g;
 
-export function renderHighlightedText(target: HTMLElement, text: string): void {
+function renderHighlightedText(target: HTMLElement, text: string): void {
   target.replaceChildren();
   HIGHLIGHT_RE.lastIndex = 0;
   let lastIndex = 0;

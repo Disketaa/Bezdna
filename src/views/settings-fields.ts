@@ -276,7 +276,7 @@ export function renderConfirmationControl(label: string, confirmLabel: string): 
   return `<span class="settings-view__language-value settings-view__confirmation-value"><span class="confirmation-label">${label}</span><span class="confirmation-prompt" aria-hidden="true">${confirmLabel}</span></span>`;
 }
 
-export function renderSettingsHeading(title: TextKey, icon: SettingsIcon): string {
+function renderSettingsHeading(title: TextKey, icon: SettingsIcon): string {
   return `<h2 class="settings-view__title"><button type="button" class="settings-view__section-toggle" aria-expanded="true" aria-controls="settings-section-${icon}" data-tooltip="${t("collapseSection")}" data-tooltip-persist><span class="settings-view__title-icon settings-view__title-icon--${icon}" aria-hidden="true"></span><span>${t(title)}</span>${chevronUp("settings-view__chevron")}</button></h2>`;
 }
 

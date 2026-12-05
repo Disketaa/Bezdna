@@ -1,4 +1,4 @@
-export const SCROLL_STEP_PX = 64;
+const SCROLL_STEP_PX = 64;
 
 export function stepScroll(element: HTMLElement | null, direction: number, stepPx = SCROLL_STEP_PX): boolean {
   if (!element || !direction || element.scrollHeight <= element.clientHeight) return false;

@@ -84,7 +84,7 @@ export type FeedbackType =
   | "more_like_this"
   | "less_like_this";
 
-export interface ScoreBreakdown {
+interface ScoreBreakdown {
   seed_similarity: number | null;
   long_term_affinity: number | null;
   session_affinity: number | null;
@@ -96,7 +96,7 @@ export interface ScoreBreakdown {
   final_score: number;
 }
 
-export interface RecommendationExplanation {
+interface RecommendationExplanation {
   kind: string;
   summary: string;
   evidence: string[];
@@ -177,7 +177,7 @@ export interface YandexAuthStatus {
   user_code: string | null;
 }
 
-export interface IpcEventMap {
+interface IpcEventMap {
   "player:state": PlayerState;
   "player:peaks": AudioPeaks;
   "radio:updated": RadioQueueSnapshot;
@@ -236,7 +236,7 @@ export interface SearchArtist {
   name: string;
   image_url: string | null;
 }
-export interface SearchAlbum {
+interface SearchAlbum {
   id: string;
   title: string;
   artist: string;

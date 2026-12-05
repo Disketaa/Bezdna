@@ -170,7 +170,3 @@ export function parseComments(source, filePath) {
 
   return comments;
 }
-
-export function language() {
-  return "powershell";
-}

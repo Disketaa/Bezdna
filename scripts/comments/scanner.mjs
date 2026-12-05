@@ -38,7 +38,7 @@ const PARSERS = {
   html: parseHtml,
 };
 
-export function walkDir(dir, out = []) {
+function walkDir(dir, out = []) {
   let entries;
   try {
     entries = readdirSync(dir, { withFileTypes: true });
@@ -126,7 +126,7 @@ export function discoverRepository() {
   return { files, excluded, mode, sourceBytes };
 }
 
-export function discoverFiles(targets) {
+function discoverFiles(targets) {
   if (Array.isArray(targets)) {
     const files = [];
     for (const target of targets) walkDir(target, files);

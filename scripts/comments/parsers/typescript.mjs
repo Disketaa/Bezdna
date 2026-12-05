@@ -403,10 +403,6 @@ export function parseComments(source) {
   return parseCommentsLexical(source);
 }
 
-export function parseCommentsLexicalFallback(source) {
-  return parseCommentsLexical(source);
-}
-
 function scriptKindFor(filePath) {
   const ext = filePath.slice(filePath.lastIndexOf(".")).toLowerCase();
   if (ext === ".tsx") return ts.ScriptKind.TSX;
@@ -524,8 +520,4 @@ export function validateCompilerComments(source, comments, filePath) {
       ? null
       : `Compiler/lexical comment mismatch: ${missed.length} missed, ${unrecognized.length} unrecognized`,
   };
-}
-
-export function language() {
-  return "typescript";
 }

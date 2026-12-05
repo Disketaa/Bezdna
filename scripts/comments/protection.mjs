@@ -25,7 +25,7 @@ const EXAMPLE_RE = /(```|~~~|https?:\/\/|@example|for example|e\.g\.)/i;
 contents are meaningful enough that audit redundancy rules should skip them.
 Documentation syntax is protected but is NOT automatically semantically
 useful: redundant docs may still be reported for review. */
-export const PROTECTION_CATEGORIES = [
+const PROTECTION_CATEGORIES = [
   {
     name: "doc",
     syntax: (comment) => comment?.kind === "block",
@@ -52,7 +52,7 @@ export const PROTECTION_CATEGORIES = [
 as both syntax- and semantics-relevant. */
 const CONFIG_PROTECT_RE = new RegExp(PROTECT_PATTERNS.map((p) => p.source).join("|"), "i");
 
-export function isProtectedComment(text, comment) {
+function isProtectedComment(text, comment) {
   const reasons = [];
   const syntaxReasons = [];
   const semanticReasons = [];
@@ -89,10 +89,6 @@ export function applyProtection(comments) {
     comment.semanticReasons = result.semanticReasons;
   }
   return comments;
-}
-
-export function isProtected(comment) {
-  return comment.protected === true;
 }
 
 export function isSyntaxProtected(comment) {

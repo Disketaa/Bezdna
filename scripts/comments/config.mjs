@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 const root = process.cwd();
 
-export const LANGUAGES = {
+const LANGUAGES = {
   typescript: { exts: [".ts", ".tsx", ".js", ".mjs"], parser: "typescript" },
   rust: { exts: [".rs"], parser: "rust" },
   css: { exts: [".css"], parser: "css" },
@@ -91,7 +91,7 @@ export const EXCLUDED_DIRS = new Set([
 ]);
 
 // Ignored files.
-export const IGNORED_FILES = new Set([]);
+const IGNORED_FILES = new Set([]);
 
 // Cyrillic character range (C001).
 export const CYRILLIC_RE = /[а-яА-ЯёЁ]/;
@@ -113,7 +113,7 @@ export const ENCODING_CORRUPTION_UNCERTAIN = [
 ];
 
 // Stop words for lexical overlap (audit). Ignored when computing overlap scores.
-export const STOP_WORDS = new Set([
+const STOP_WORDS = new Set([
   "a", "an", "the", "this", "that", "these", "those", "it", "its", "we", "our",
   "you", "your", "and", "or", "of", "to", "in", "on", "for", "from", "by",
   "is", "are", "be", "as", "at", "with", "into", "so", "if", "then", "than",
@@ -124,7 +124,7 @@ export const STOP_WORDS = new Set([
 ]);
 
 // Code keywords that should not count as meaningful overlap.
-export const CODE_WORDS = new Set([
+const CODE_WORDS = new Set([
   // JavaScript/TypeScript
   "const", "let", "var", "function", "return", "export", "default",
   "class", "interface", "type", "enum", "import", "from", "async", "await",
@@ -253,13 +253,13 @@ export function budgetForLanguage(language) {
   return DEFAULT_BUDGET[language] ?? 3;
 }
 
-export function words(text) {
+function words(text) {
   return (text.toLowerCase().match(/[a-z][a-z0-9]*/g) ?? []).filter(
     (w) => w.length > 2 && !STOP_WORDS.has(w) && !CODE_WORDS.has(w),
   );
 }
 
-export function looseWords(text) {
+function looseWords(text) {
   const found = new Set();
   for (const match of text.match(/[A-Za-z][a-z0-9]*/g) ?? []) {
     for (const part of match.replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[\s_$]+/)) {

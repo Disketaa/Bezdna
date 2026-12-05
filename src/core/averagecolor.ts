@@ -353,7 +353,7 @@ function sampleBucketStats(data: Uint8ClampedArray): {
   return { average, dominant, ranked };
 }
 
-export function extractAccentFromImageData(data: Uint8ClampedArray): string {
+function extractAccentFromImageData(data: Uint8ClampedArray): string {
   const stats = sampleBucketStats(data);
   if (!stats) return rgbToHex(DEFAULT_INTERACTION);
   const dominantHsl = rgbToHsl(stats.dominant);
