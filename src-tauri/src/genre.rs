@@ -16,6 +16,10 @@ fn alias_map() -> &'static [(&'static str, &'static str)] {
         ("drum and bass", "Drum & Bass"),
         ("atmospheric drum and bass", "Atmospheric Drum and Bass"),
         ("electronics", "Electronic"),
+        ("rnb", "R&B"),
+        ("r&b", "R&B"),
+        ("r'n'b", "R&B"),
+        ("rhythm and blues", "R&B"),
         ("edm", "EDM"),
         ("edmgenre", "EDM"),
         ("hyperpopgenre", "Hyperpop"),
@@ -24,6 +28,10 @@ fn alias_map() -> &'static [(&'static str, &'static str)] {
         ("ambientgenre", "Ambient"),
         ("ukgaragegenre", "UK Garage"),
         ("rusrap", "Russian Rap"),
+        ("ruspop", "Russian Pop"),
+        ("rusrock", "Russian Rock"),
+        ("local-indie", "Local Indie"),
+        ("breakbeatgenre", "Breakbeat"),
         ("russian rap", "Russian Rap"),
         ("foreignrap", "Rap"),
         ("foreign rap", "Rap"),
@@ -31,6 +39,7 @@ fn alias_map() -> &'static [(&'static str, &'static str)] {
         // so they must be resolved as whole compound tags before token
         // filtering (see `normalize_genre`).
         ("video game", "Video Game"),
+        ("videogame", "Video Game"),
         ("video game music", "Video Game"),
         ("video game soundtrack", "Video Game"),
         ("game soundtrack", "Game Soundtrack"),
@@ -251,7 +260,7 @@ fn is_genre_like_lower(lower: &str) -> bool {
     if find_alias(lower).is_some() {
         return true;
     }
-    if is_noise_lower(lower) {
+    if is_noise_lower(lower) || is_catalog_descriptor(lower) {
         return false;
     }
     // Reject strings that are purely digits/punctuation.
@@ -263,6 +272,42 @@ fn is_genre_like_lower(lower: &str) -> bool {
         return false;
     }
     true
+}
+
+fn is_catalog_descriptor(tag: &str) -> bool {
+    let number = tag
+        .strip_suffix("bpm")
+        .or_else(|| tag.strip_prefix("bpm"))
+        .map(|value| value.trim_matches(|c: char| c.is_whitespace() || c == ':' || c == '='));
+    number.is_some_and(|value| value.parse::<f64>().is_ok())
+        || tag.starts_with("time signature ")
+        || tag.starts_with("time signature:")
+        || tag.starts_with("meter:")
+        || tag.starts_with("metre:")
+        || tag.starts_with("language:")
+        || tag.ends_with(" language")
+        || matches!(
+            tag,
+            "bpm"
+                | "meter"
+                | "metre"
+                | "time signature"
+                | "english"
+                | "russian"
+                | "french"
+                | "german"
+                | "spanish"
+                | "japanese"
+                | "korean"
+                | "chinese"
+                | "portuguese"
+                | "italian"
+                | "single"
+                | "album"
+                | "ep"
+                | "lp"
+                | "mixtape"
+        )
 }
 
 /// Returns true when `tag` looks like a musical genre rather than a mood,
@@ -384,12 +429,21 @@ mod tests {
     fn normalizes_yandex_genre_ids() {
         for (raw, expected) in [
             ("electronics", "Electronic"),
+            ("Rnb", "R&B"),
+            ("rnb", "R&B"),
+            ("R&B", "R&B"),
+            ("Rhythm and Blues", "R&B"),
             ("edmgenre", "EDM"),
             ("hyperpopgenre", "Hyperpop"),
             ("ambientgenre", "Ambient"),
             ("ukgaragegenre", "UK Garage"),
             ("dnb", "Drum & Bass"),
             ("rusrap", "Russian Rap"),
+            ("rusrock", "Russian Rock"),
+            ("ruspop", "Russian Pop"),
+            ("local-indie", "Local Indie"),
+            ("videogame", "Video Game"),
+            ("breakbeatgenre", "Breakbeat"),
             ("foreignrap", "Rap"),
         ] {
             assert_eq!(normalize_genre(raw).as_deref(), Some(expected), "{raw}");
@@ -439,6 +493,24 @@ mod tests {
         assert_eq!(normalize_genre("free download"), None);
         assert_eq!(normalize_genre("summer mix 2024"), None);
         assert_eq!(normalize_genre(""), None);
+    }
+
+    #[test]
+    fn rejects_catalog_descriptors_in_genre_metadata() {
+        for descriptor in [
+            "128 BPM",
+            "bpm: 120.5",
+            "4/4",
+            "time signature: 6/8",
+            "meter: 3/4",
+            "English",
+            "language: Russian",
+            "EP",
+            "single",
+            "album",
+        ] {
+            assert_eq!(normalize_genre(descriptor), None, "{descriptor}");
+        }
     }
 
     #[test]

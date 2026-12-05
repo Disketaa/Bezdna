@@ -35,7 +35,9 @@ pub fn parent_broad_genre(canonical_genre: &str) -> Option<&'static str> {
         | "juke" | "ghetto house" | "ambient house" | "ambient techno" | "breakbeat"
         | "big beat" | "nu skool breaks" | "hard trance" | "goa trance" | "psytrance"
         | "illbient" | "edm" => Some("Electronic"),
-        "hyperpop" => Some("Pop"),
+        "hyperpop" | "electropop" | "russian pop" => Some("Pop"),
+        "russian rock" => Some("Rock"),
+        "local indie" => Some("Indie"),
         "russian rap" => Some("Rap"),
         "dark ambient" | "industrial ambient" | "drone" => Some("Ambient"),
         "power electronics" | "martial industrial" | "noise" => Some("Industrial"),
@@ -49,6 +51,7 @@ pub fn is_broad_genre(canonical_genre: &str) -> bool {
     matches!(
         canonical_genre.to_lowercase().as_str(),
         "electronic"
+            | "dance"
             | "ambient"
             | "rock"
             | "metal"

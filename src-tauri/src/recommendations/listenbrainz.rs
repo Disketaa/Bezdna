@@ -1153,7 +1153,11 @@ fn extract_mb_genres_and_tags(val: &Value) -> Vec<String> {
     for field in ["genres", "tags"] {
         if let Some(arr) = val.get(field).and_then(|v| v.as_array()) {
             for item in arr {
-                if let Some(name) = item.get("name").and_then(|v| v.as_str()) {
+                if let Some(name) = item
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .filter(|name| crate::genre::is_genre_like(name))
+                {
                     push_unique(&mut tags, name);
                 }
             }
@@ -1517,7 +1521,7 @@ mod tests {
             (
                 200,
                 "".to_string(),
-                r#"{"id":"rec-1","title":"Track 1","length":192000,"genres":[],"tags":[],"artist-credit":[{"name":"Artist 1","artist":{"id":"art-1","name":"Artist 1"}}]}"#.to_string(),
+                r#"{"id":"rec-1","title":"Track 1","length":192000,"genres":[],"tags":[{"name":"128 BPM"},{"name":"4/4"},{"name":"English"},{"name":"single"}],"artist-credit":[{"name":"Artist 1","artist":{"id":"art-1","name":"Artist 1"}}]}"#.to_string(),
             ),
             (
                 200,

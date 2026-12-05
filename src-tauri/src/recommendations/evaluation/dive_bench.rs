@@ -647,6 +647,205 @@ mod tests {
     }
 
     #[test]
+    fn phase7_genre_replay() {
+        use crate::recommendations::candidates::pool::{CandidatePool, PooledCandidate};
+        use crate::recommendations::discovery::{DiscoveryConfig, DiscoveryEngine};
+        use crate::recommendations::fatigue::{FatigueConfig, FatigueEngine};
+        use crate::recommendations::models::{CandidateOrigin, CandidateSourceKind};
+        use crate::recommendations::ranking::config::RankingV2Config;
+        use crate::recommendations::ranking::engine::BezdnaRankingEngine;
+        use crate::recommendations::ranking::scorers::genre::GenreMatch;
+        use crate::recommendations::ranking::scoring::RankingContext;
+        use std::collections::HashSet;
+
+        // Synthetic genre labels and pools. Titles identify the motivating cases only.
+        // None means there is insufficient evidence for a binary compatibility label.
+        let scenarios: &[(&str, &[&str], &[(&[&str], Option<bool>)])] = &[
+            (
+                "Телепорт",
+                &["Rnb", "ruspop"],
+                &[
+                    (&["r&b"], Some(true)),
+                    (&["Russian Pop"], Some(true)),
+                    (&["rusrock"], Some(false)),
+                    (&["rusrap"], Some(false)),
+                ],
+            ),
+            (
+                "последнее лето",
+                &["local-indie"],
+                &[
+                    (&["Local Indie"], Some(true)),
+                    (&["Indie"], Some(true)),
+                    (&["breakbeatgenre"], Some(false)),
+                    (&["unmapped fixture"], None),
+                ],
+            ),
+            (
+                "Aria Math",
+                &["videogame", "Ambient"],
+                &[
+                    (&["video game music"], None),
+                    (&["Dark Ambient"], Some(true)),
+                    (&["128 BPM", "4/4", "English", "single"], None),
+                    (&[], None),
+                ],
+            ),
+            (
+                "Russian rap",
+                &["rusrap"],
+                &[
+                    (&["Russian Rap"], Some(true)),
+                    (&["Rap"], Some(true)),
+                    (&["rusrock"], Some(false)),
+                    (&["ruspop"], Some(false)),
+                ],
+            ),
+            (
+                "Electronic/instrumental",
+                &["House"],
+                &[
+                    (&["Dance", "Electropop"], Some(true)),
+                    (&["Electronic"], Some(true)),
+                    (&["House"], Some(true)),
+                    (&["Classical"], Some(false)),
+                    (&["Electronic", "IDM"], Some(true)),
+                    (&["Electropop"], Some(false)),
+                ],
+            ),
+            (
+                "Electronic/Dance",
+                &["Electronic"],
+                &[
+                    (&["Dance"], Some(true)),
+                    (&["breakbeatgenre"], Some(true)),
+                    (&["Electropop"], Some(true)),
+                    (&["Classical"], Some(false)),
+                ],
+            ),
+        ];
+        let now = 1_760_000_000;
+        let target = 2;
+        let snap =
+            ListeningIntelligenceEngine::new(RecommendationEngineConfig::default()).snapshot();
+        let ranker = BezdnaRankingEngine::new(RankingV2Config::default());
+        let fatigue = FatigueEngine::new(FatigueConfig::default());
+        let origin = CandidateOrigin {
+            provider: MOCK_PROVIDER_ID.into(),
+            source_kind: CandidateSourceKind::PersonalWave,
+            station_id: None,
+            seed_ref: None,
+            raw_score: None,
+            requested_language_constraint: None,
+        };
+        for (scenario, anchor, cases) in scenarios {
+            let (tracks, _) = mock_catalog(cases.len());
+            let items = tracks
+                .into_iter()
+                .zip(*cases)
+                .enumerate()
+                .map(|(source_rank, (mut track, (genres, _)))| {
+                    track.genres = genres.iter().map(|genre| (*genre).into()).collect();
+                    PooledCandidate {
+                        track,
+                        primary_origin: origin.clone(),
+                        all_origins: vec![origin.clone()],
+                        seed_label: None,
+                        fetched_at: now,
+                        source_rank,
+                        profile_link: None,
+                        playable: true,
+                        cache_hit: false,
+                    }
+                })
+                .collect();
+            let pool = CandidatePool {
+                items,
+                target_size: cases.len(),
+                created_at: now,
+            };
+            let ctx = RankingContext {
+                seed_genres: anchor.iter().map(|genre| (*genre).into()).collect(),
+                ..Default::default()
+            };
+            let ranked = ranker.rank(&pool, &snap, &ctx);
+            let mut labels = vec![GenreMatch::Unknown; cases.len()];
+            for item in &ranked {
+                labels[item.candidate.source_rank] =
+                    item.breakdown.context_compatibility.genre_match.unwrap();
+            }
+            let adjusted = fatigue.apply_strict(
+                ranked,
+                &HashSet::new(),
+                &snap.explicit_dislikes,
+                cases.len(),
+                now,
+            );
+            let discovery_input = adjusted.items.len();
+            let result = DiscoveryEngine::new(DiscoveryConfig::default())
+                .select_with_projected_artists(
+                    adjusted,
+                    &snap,
+                    target,
+                    Default::default(),
+                    Default::default(),
+                    Some(Vec::new()),
+                );
+            let accepted: Vec<_> = result
+                .decisions
+                .iter()
+                .map(|decision| {
+                    (
+                        decision.item.item.candidate.source_rank,
+                        decision.item.item.breakdown.final_score,
+                        decision.fallback_state.as_str(),
+                    )
+                })
+                .collect();
+            let false_mismatches = labels
+                .iter()
+                .zip(*cases)
+                .filter(|(actual, (_, expected))| {
+                    **actual == GenreMatch::Mismatch && *expected == Some(true)
+                })
+                .count();
+            let false_acceptances = accepted
+                .iter()
+                .filter(|(index, _, _)| cases[*index].1 == Some(false))
+                .count();
+            assert_eq!(false_mismatches, 0, "{scenario}");
+            assert_eq!(false_acceptances, 0, "{scenario}");
+            assert_eq!(accepted.len(), target, "{scenario}");
+            assert!(
+                accepted.iter().any(|(_, _, tier)| *tier == "AdjacentGenre"),
+                "{scenario}"
+            );
+            for (label, (_, expected)) in labels.iter().zip(*cases) {
+                match expected {
+                    Some(true) => assert!(
+                        matches!(
+                            label,
+                            GenreMatch::Exact | GenreMatch::Related | GenreMatch::BroadMatch
+                        ),
+                        "{scenario}: {label:?}"
+                    ),
+                    Some(false) => assert_eq!(*label, GenreMatch::Mismatch, "{scenario}"),
+                    None => assert!(
+                        matches!(label, GenreMatch::Unknown | GenreMatch::Thematic),
+                        "{scenario}: {label:?}"
+                    ),
+                }
+            }
+            let context_pass = discovery_input - result.rejections.iter().filter(|rejection| {
+                matches!(rejection.reason,
+                    crate::recommendations::discovery::diagnostics::DiscoveryRejectionReason::ContextGate)
+            }).count();
+            println!("{scenario} {labels:?} context_pass={context_pass} eligible={} false_mismatches={false_mismatches} false_acceptances={false_acceptances} selected={accepted:?}",
+                result.diagnostics.eligible_count);
+        }
+    }
+
+    #[test]
     fn dive_integration_suite_passes_all_15_scenarios() {
         let rt = tokio::runtime::Runtime::new().unwrap();
         let report = rt.block_on(run_dive_integration_suite());

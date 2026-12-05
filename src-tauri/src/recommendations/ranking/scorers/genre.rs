@@ -113,6 +113,20 @@ fn classify_pair(
         return GenreMatch::BroadMatch;
     }
 
+    // Broad overlap for dance labeling and for electropop's secondary family.
+    // House and electropop still have different specific musical identities.
+    let a = candidate.name.to_ascii_lowercase();
+    let b = target.name.to_ascii_lowercase();
+    if matches!(
+        (a.as_str(), b.as_str()),
+        ("dance", "house" | "electronic")
+            | ("house" | "electronic", "dance")
+            | ("electropop", "electronic")
+            | ("electronic", "electropop")
+    ) {
+        return GenreMatch::BroadMatch;
+    }
+
     GenreMatch::Mismatch
 }
 
@@ -195,7 +209,7 @@ impl GenreScorer {
             };
         }
 
-        let mut best: Option<(GenreMatch, f64)> = None;
+        let mut best: Option<(GenreMatch, f64, f64)> = None;
         for candidate in candidate_genres {
             let Some(candidate_classified) = classify_genre(&candidate.genre) else {
                 continue;
@@ -208,24 +222,31 @@ impl GenreScorer {
                 if pair == GenreMatch::Unknown {
                     continue;
                 }
-                let evidence_strength = candidate.confidence.clamp(0.0, 1.0)
-                    * target_confidence.clamp(0.0, 1.0)
+                let source_strength =
+                    candidate.confidence.clamp(0.0, 1.0) * target_confidence.clamp(0.0, 1.0);
+                let evidence_strength = source_strength
                     * genre_specificity(&candidate_classified)
                     * genre_specificity(&target_classified);
                 if evidence_strength <= 0.0 || !evidence_strength.is_finite() {
                     continue;
                 }
-                let should_replace = best.map_or(true, |(current_match, current_strength)| {
-                    evidence_strength > current_strength
-                        || (evidence_strength == current_strength
-                            && match_priority(pair) > match_priority(current_match))
+                // Compare provenance before specificity. An equally sourced
+                // compatible tag can explain the track despite other genres.
+                let comparison_strength = if pair == GenreMatch::Thematic {
+                    evidence_strength
+                } else {
+                    source_strength
+                };
+                let should_replace = best.map_or(true, |(current, strength, evidence)| {
+                    (comparison_strength, match_priority(pair), evidence_strength)
+                        > (strength, match_priority(current), evidence)
                 });
                 if should_replace {
-                    best = Some((pair, evidence_strength));
+                    best = Some((pair, comparison_strength, evidence_strength));
                 }
             }
         }
-        let (genre_match, evidence_strength) = best.unwrap_or((GenreMatch::Unknown, 0.0));
+        let (genre_match, _, evidence_strength) = best.unwrap_or((GenreMatch::Unknown, 0.0, 0.0));
         let configured_score = self.score_for(genre_match);
         let score = if genre_match == GenreMatch::Unknown {
             configured_score
@@ -365,6 +386,55 @@ mod tests {
     #[test]
     fn unknown_genres_do_not_hide_a_known_mismatch() {
         let result = evaluate(&["microgenre-x", "Rap"], &["Breakcore"]);
+        assert_eq!(result.genre_match, Some(GenreMatch::Mismatch));
+    }
+
+    #[test]
+    fn provider_aliases_and_multiple_genres_preserve_match_signals() {
+        for (candidate, anchor, expected) in [
+            (&["rnb"][..], &["Rnb"][..], GenreMatch::BroadMatch),
+            (&["rusrap"][..], &["rusrock"][..], GenreMatch::Mismatch),
+            (
+                &["Dance", "Electropop"][..],
+                &["House"][..],
+                GenreMatch::BroadMatch,
+            ),
+            (
+                &["Electronic", "IDM"][..],
+                &["House"][..],
+                GenreMatch::BroadMatch,
+            ),
+            (
+                &["House"][..],
+                &["IDM", "Electronic"][..],
+                GenreMatch::BroadMatch,
+            ),
+            (&["Electropop"][..], &["House"][..], GenreMatch::Mismatch),
+            (&["Dance"][..], &["Electronic"][..], GenreMatch::BroadMatch),
+            (
+                &["breakbeatgenre"][..],
+                &["Breakbeat"][..],
+                GenreMatch::Exact,
+            ),
+            (
+                &["videogame"][..],
+                &["Video Game"][..],
+                GenreMatch::Thematic,
+            ),
+        ] {
+            assert_eq!(
+                evaluate(candidate, anchor).genre_match,
+                Some(expected),
+                "{candidate:?} vs {anchor:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn weak_compatible_metadata_does_not_override_stronger_conflict() {
+        let mut candidate = tags(&["IDM", "Electronic"]);
+        candidate[1].confidence = 0.35;
+        let result = GenreScorer::default().evaluate(&candidate, &[("House".into(), 1.0)]);
         assert_eq!(result.genre_match, Some(GenreMatch::Mismatch));
     }
 
