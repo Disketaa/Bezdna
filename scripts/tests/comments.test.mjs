@@ -15,6 +15,12 @@ import prettier from "prettier";
 import { parseComments as parseTS } from "../comments/parsers/typescript.mjs";
 import { parseComments as parseRust } from "../comments/parsers/rust.mjs";
 import { parseComments as parseCSS } from "../comments/parsers/css.mjs";
+import { parseComments as parsePython } from "../comments/parsers/python.mjs";
+import { parseComments as parsePowerShell } from "../comments/parsers/powershell.mjs";
+import { parseComments as parseToml } from "../comments/parsers/toml.mjs";
+import { parseComments as parseYaml } from "../comments/parsers/yaml.mjs";
+import { parseComments as parseJsonc } from "../comments/parsers/jsonc.mjs";
+import { parseComments as parseHtml } from "../comments/parsers/html.mjs";
 import { scanFiles, parseFile, allComments, summary } from "../comments/scanner.mjs";
 import { applyProtection } from "../comments/protection.mjs";
 import { lintComments, hasErrors, summarizeFindings } from "../comments/rules.mjs";
@@ -1079,6 +1085,104 @@ test("formatter: rustfmt and Prettier compatibility on compact fixtures", async 
   applyProtection(cssComments);
   const compact = formatFile(formatted, cssComments, undefined, "css");
   assert.equal(await prettier.format(compact.output, options), formatted);
+});
+
+test("Python parser: line comments and docstrings", () => {
+  const src = "\"\"\"module docstring\"\"\"\n# line comment\nx = 1\n";
+  const comments = parsePython(src);
+  assert.strictEqual(comments.length, 2);
+  assert.strictEqual(comments[0].kind, "block");
+  assert.strictEqual(comments[0].doc, true);
+  assert.strictEqual(comments[0].text, "module docstring");
+  assert.strictEqual(comments[1].kind, "line");
+  assert.strictEqual(comments[1].text, " line comment");
+});
+
+test("Python parser: # inside strings is not a comment", () => {
+  const src = 's = "# not a comment"\n# real comment\n';
+  const comments = parsePython(src);
+  assert.strictEqual(comments.length, 1);
+  assert.strictEqual(comments[0].kind, "line");
+  assert.strictEqual(comments[0].text, " real comment");
+});
+
+test("PowerShell parser: line and block comments", () => {
+  const src = "# line comment\n<# block comment #>\nx = 1\n";
+  const comments = parsePowerShell(src);
+  assert.strictEqual(comments.length, 2);
+  assert.strictEqual(comments[0].kind, "line");
+  assert.strictEqual(comments[0].text, " line comment");
+  assert.strictEqual(comments[1].kind, "block");
+  assert.strictEqual(comments[1].text, " block comment ");
+});
+
+test("PowerShell parser: # inside strings is not a comment", () => {
+  const src = '$s = "# not a comment"\n# real\n';
+  const comments = parsePowerShell(src);
+  assert.strictEqual(comments.length, 1);
+  assert.strictEqual(comments[0].kind, "line");
+});
+
+test("TOML parser: line comments", () => {
+  const src = "# comment\nkey = \"value\"\n";
+  const comments = parseToml(src);
+  assert.strictEqual(comments.length, 1);
+  assert.strictEqual(comments[0].kind, "line");
+  assert.strictEqual(comments[0].text, " comment");
+});
+
+test("TOML parser: # inside strings is not a comment", () => {
+  const src = 's = "# not"\n# real\n';
+  const comments = parseToml(src);
+  assert.strictEqual(comments.length, 1);
+  assert.strictEqual(comments[0].kind, "line");
+});
+
+test("YAML parser: line comments", () => {
+  const src = "# comment\nkey: value\n";
+  const comments = parseYaml(src);
+  assert.strictEqual(comments.length, 1);
+  assert.strictEqual(comments[0].kind, "line");
+  assert.strictEqual(comments[0].text, " comment");
+});
+
+test("YAML parser: # inside strings is not a comment", () => {
+  const src = 's: "# not"\n# real\n';
+  const comments = parseYaml(src);
+  assert.strictEqual(comments.length, 1);
+  assert.strictEqual(comments[0].kind, "line");
+});
+
+test("JSONC parser: line and block comments", () => {
+  const src = "// line\n/* block */\n{}\n";
+  const comments = parseJsonc(src);
+  assert.strictEqual(comments.length, 2);
+  assert.strictEqual(comments[0].kind, "line");
+  assert.strictEqual(comments[1].kind, "block");
+  assert.strictEqual(comments[1].text, " block ");
+});
+
+test("JSONC parser: // and /* inside strings are not comments", () => {
+  const src = '{"s": "// not /* a comment"}\n// real\n';
+  const comments = parseJsonc(src);
+  assert.strictEqual(comments.length, 1);
+  assert.strictEqual(comments[0].kind, "line");
+});
+
+test("HTML parser: block comments", () => {
+  const src = "<!-- comment --><div/>\n";
+  const comments = parseHtml(src);
+  assert.strictEqual(comments.length, 1);
+  assert.strictEqual(comments[0].kind, "block");
+  assert.strictEqual(comments[0].text, " comment ");
+});
+
+test("HTML parser: <!-- inside attribute values is not a comment", () => {
+  const src = '<div data-x="<!-- not -->"/>\n<!-- real -->\n';
+  const comments = parseHtml(src);
+  assert.strictEqual(comments.length, 1);
+  assert.strictEqual(comments[0].kind, "block");
+  assert.strictEqual(comments[0].text, " real ");
 });
 
 

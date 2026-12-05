@@ -1,9 +1,4 @@
-// CSS comment parser.
-// Character-by-character state machine that correctly handles:
-// - Block comments (/* */) - CSS only has block comments
-// - Single and double quoted strings
-// - url() contents
-// - Does NOT incorrectly treat comment-like sequences inside strings as comments
+/* CSS comment parser. Handles block comments — CSS only has block comments. Single and double quoted strings, url() contents; comment-like sequences inside strings are not comments. */
 
 import { contentLines, buildLineIndex, lineColFromOffset as offsetToLineCol } from "../config.mjs";
 

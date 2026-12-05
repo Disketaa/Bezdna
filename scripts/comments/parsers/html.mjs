@@ -1,7 +1,4 @@
-/* HTML comment parser.
-Character-by-character state machine that correctly handles:
-- Block comments (<!-- ... -->) including multi-line
-- Attribute values so <!-- inside attribute values is not a comment start */
+/* HTML comment parser. Handles block comments including multi-line. Attribute values so comment-like sequences inside attribute values are not comment starts. */
 
 import { contentLines, buildLineIndex, lineColFromOffset as offsetToLineCol } from "../config.mjs";
 

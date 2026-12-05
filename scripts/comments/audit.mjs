@@ -1,16 +1,4 @@
-// Comment audit tool for the Bezdna comment toolchain.
-// Read-only semantic heuristics:
-// - Redundant code narration
-// - Comment/code lexical overlap
-// - Scaffolding and temporary implementation narration
-// - Suspicious stale references
-// - Excessively verbose comments
-// - Unresolved work items
-//
-// Lexical overlap is a review signal, not proof of redundancy.
-// TODOs, questions, hedging are NOT classified as confirmed stale.
-// Numeric ranges, units, formulas, behavioral contracts are NOT
-// automatically classified as redundant.
+/* Read-only semantic comment audit. Lexical overlap is a review signal, not proof of redundancy. */
 
 import {
   UNRESOLVED_RE,
