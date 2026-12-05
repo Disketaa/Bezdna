@@ -169,34 +169,53 @@ pub async fn play_track(
     let automatic = automatic.unwrap_or(false);
     let request_started = Instant::now();
     let trace_stage = |stage: &str, started: Instant| {
+        let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
         crate::audio::diagnostics::diagnostic!({"event": "playback_transition", "play_seq": play_seq,
             "playback_entry_id": playback_entry_id, "stage": stage,
-            "elapsed_ms": started.elapsed().as_secs_f64() * 1000.0});
+            "elapsed_ms": elapsed_ms});
+        tracing::debug!(target: "dive", play_seq, stage, elapsed_ms, "[PLAYBACK_TRANSITION]");
     };
     let dive = state.recommendations.dive();
     let rejected = || AppError::Audio("queue playback target no longer authorized".into());
     let authorize = |entry_id: &str, publish: &mut dyn FnMut()| -> Result<(), AppError> {
-        dive.with_authorized_playback(&state.playback_queue, PlaybackTarget::Current,
-            entry_id, &track_id, automatic, publish)
-            .map_err(|error| AppError::Audio(format!("queue playback authorization failed: {error:?}")))?
-            .ok_or_else(rejected)
+        dive.with_authorized_playback(
+            &state.playback_queue,
+            PlaybackTarget::Current,
+            entry_id,
+            &track_id,
+            automatic,
+            publish,
+        )
+        .map_err(|error| {
+            AppError::Audio(format!("queue playback authorization failed: {error:?}"))
+        })?
+        .ok_or_else(rejected)
     };
-    if let Some(entry_id) = playback_entry_id.as_deref() {
-        authorize(entry_id, &mut || {})?;
+    let generation = if let Some(entry_id) = playback_entry_id.as_deref() {
+        let mut generation = None;
+        authorize(entry_id, &mut || {
+            generation = Some(state.engine.begin_play())
+        })?;
+        generation.expect("authorized playback generation")
     } else if automatic {
         return Err(rejected());
-    }
+    } else {
+        state.engine.begin_play()
+    };
     trace_stage("authorize_entry", request_started);
-    let generation = state.engine.begin_play();
     state.recommendations.begin_playback(&track_id);
     let is_superseded = || !state.engine.is_current_play(generation);
     let dispatch = |command| {
-        if is_superseded() { return Ok(()); }
+        if is_superseded() {
+            return Ok(());
+        }
         let started = Instant::now();
         let result = if let Some(entry_id) = playback_entry_id.as_deref() {
             let mut command = Some(command);
             authorize(entry_id, &mut || {
-                if let Some(command) = command.take() { state.engine.send_play(command, generation); }
+                if let Some(command) = command.take() {
+                    state.engine.send_play(command, generation);
+                }
             })
         } else {
             state.engine.send_play(command, generation);
@@ -207,25 +226,32 @@ pub async fn play_track(
     };
 
     let started = Instant::now();
-    let prefetched = state.prefetch.take_if_matches(&track_id, playback_entry_id.as_deref());
-    trace_stage(if prefetched.is_some() { "prefetch_hit" } else { "prefetch_miss" }, started);
+    let prefetched = state
+        .prefetch
+        .take_if_matches(&track_id, playback_entry_id.as_deref());
+    trace_stage(
+        if prefetched.is_some() {
+            "prefetch_hit"
+        } else {
+            "prefetch_miss"
+        },
+        started,
+    );
     if let Some(hit) = prefetched {
         if is_superseded() {
             return Ok(());
         }
         tracing::info!(track_id = %track_id, is_hls = hit.is_hls, "prefetch hit on play_track");
-        return dispatch(
-            EngineCommand::Play {
-                track_id: track_id.clone(),
-                url: hit.url,
-                duration_ms,
-                is_hls: hit.is_hls,
-                prefetched: hit.hls,
-                prefetched_bytes: hit.progressive,
-                crossfade_ms,
-                play_seq,
-            },
-        );
+        return dispatch(EngineCommand::Play {
+            track_id: track_id.clone(),
+            url: hit.url,
+            duration_ms,
+            is_hls: hit.is_hls,
+            prefetched: hit.hls,
+            prefetched_bytes: hit.progressive,
+            crossfade_ms,
+            play_seq,
+        });
     }
 
     let started = Instant::now();
@@ -250,18 +276,16 @@ pub async fn play_track(
         let opened = opened.map_err(|err| AppError::Audio(format!("hls task: {err}")))?;
         match opened {
             Ok(session) => {
-                return dispatch(
-                    EngineCommand::Play {
-                        track_id: track_id.clone(),
-                        url: info.url,
-                        duration_ms,
-                        is_hls: true,
-                        prefetched: Some(session),
-                        prefetched_bytes: None,
-                        crossfade_ms,
-                        play_seq,
-                    },
-                );
+                return dispatch(EngineCommand::Play {
+                    track_id: track_id.clone(),
+                    url: info.url,
+                    duration_ms,
+                    is_hls: true,
+                    prefetched: Some(session),
+                    prefetched_bytes: None,
+                    crossfade_ms,
+                    play_seq,
+                });
             }
             Err(err) => {
                 tracing::warn!(track_id = %track_id, error = %err, "hls open failed; refreshing stream url");
@@ -274,34 +298,30 @@ pub async fn play_track(
                 }
                 let fresh = fresh?;
                 let fresh_hls = fresh.mime == "audio/mpegurl" || is_hls_url(&fresh.url);
-                return dispatch(
-                    EngineCommand::Play {
-                        track_id: track_id.clone(),
-                        url: fresh.url,
-                        duration_ms,
-                        is_hls: fresh_hls,
-                        prefetched: None,
-                        prefetched_bytes: None,
-                        crossfade_ms,
-                        play_seq,
-                    },
-                );
+                return dispatch(EngineCommand::Play {
+                    track_id: track_id.clone(),
+                    url: fresh.url,
+                    duration_ms,
+                    is_hls: fresh_hls,
+                    prefetched: None,
+                    prefetched_bytes: None,
+                    crossfade_ms,
+                    play_seq,
+                });
             }
         }
     }
 
-    dispatch(
-        EngineCommand::Play {
-            track_id: track_id.clone(),
-            url: info.url,
-            duration_ms,
-            is_hls: false,
-            prefetched: None,
-            prefetched_bytes: None,
-            crossfade_ms,
-            play_seq,
-        },
-    )
+    dispatch(EngineCommand::Play {
+        track_id: track_id.clone(),
+        url: info.url,
+        duration_ms,
+        is_hls: false,
+        prefetched: None,
+        prefetched_bytes: None,
+        crossfade_ms,
+        play_seq,
+    })
 }
 
 #[tauri::command]
@@ -319,10 +339,21 @@ pub async fn prefetch_track(
     if state.engine.startup_active.load(Ordering::Acquire) {
         return Ok("deferred");
     }
-    let generation = dive.with_authorized_playback(&state.playback_queue, target, &entry_id, &track_id,
-        true, || state.prefetch.begin())
-        .map_err(|error| AppError::Audio(format!("queue prefetch authorization failed: {error:?}")))?;
-    let Some(generation) = generation else { return Ok("superseded") };
+    let generation = dive
+        .with_authorized_playback(
+            &state.playback_queue,
+            target,
+            &entry_id,
+            &track_id,
+            true,
+            || state.prefetch.begin(),
+        )
+        .map_err(|error| {
+            AppError::Audio(format!("queue prefetch authorization failed: {error:?}"))
+        })?;
+    let Some(generation) = generation else {
+        return Ok("superseded");
+    };
 
     let info = state.source.resolve(&track_id).await?;
     if state.engine.startup_active.load(Ordering::Acquire) {
@@ -391,22 +422,43 @@ pub async fn prefetch_track(
                 analyze_prefetched_hls(&db, &tid, &url, &hls_ref);
             });
         }
-        let stored = dive.with_authorized_playback(&state.playback_queue, target, &entry_id, &track_id, true, || {
-            state.prefetch.set_if_current(generation, PrefetchEntry {
-                track_id: track_id.clone(),
-                playback_entry_id: entry_id.clone(),
-                url: info.url,
-                is_hls,
-                hls: hls.clone(),
-                progressive,
-                valid_until,
-            })
-        });
+        let stored = dive.with_authorized_playback(
+            &state.playback_queue,
+            target,
+            &entry_id,
+            &track_id,
+            true,
+            || {
+                state.prefetch.set_if_current(
+                    generation,
+                    PrefetchEntry {
+                        track_id: track_id.clone(),
+                        playback_entry_id: entry_id.clone(),
+                        url: info.url,
+                        is_hls,
+                        hls: hls.clone(),
+                        progressive,
+                        valid_until,
+                    },
+                )
+            },
+        );
         if !matches!(stored, Ok(Some(true))) {
-            if let Some(session) = hls { session.cancel(); }
+            if let Some(session) = hls {
+                session.cancel();
+            }
         }
-        return stored.map(|stored| if stored == Some(true) { "ready" } else { "superseded" })
-            .map_err(|error| AppError::Audio(format!("queue prefetch authorization failed: {error:?}")));
+        return stored
+            .map(|stored| {
+                if stored == Some(true) {
+                    "ready"
+                } else {
+                    "superseded"
+                }
+            })
+            .map_err(|error| {
+                AppError::Audio(format!("queue prefetch authorization failed: {error:?}"))
+            });
     }
     if let Some(session) = hls {
         session.cancel();
@@ -713,7 +765,7 @@ pub async fn feedback_submit(
 
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
-pub fn feedback_record_listen(
+pub async fn feedback_record_listen(
     state: State<'_, AppState>,
     track_id: Option<String>,
     artist: String,
@@ -732,24 +784,29 @@ pub fn feedback_record_listen(
     track: Option<crate::sources::Track>,
     playback_id: Option<String>,
 ) -> Result<(), AppError> {
-    state.recommendations.record_listening_session_with_context(
-        &artist,
-        &title,
-        track_id.as_deref(),
-        recording_mbid,
-        artist_mbid,
-        tags.unwrap_or_default(),
-        actual_listened_ms,
-        duration_ms,
-        was_intentional_skip,
-        is_technical_failure,
-        radio_mode,
-        discovery_tier,
-        popularity_tier,
-        was_discovery,
-        track.as_ref(),
-        playback_id.as_deref(),
-    )
+    let recommendations = state.recommendations.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        recommendations.record_listening_session_with_context(
+            &artist,
+            &title,
+            track_id.as_deref(),
+            recording_mbid,
+            artist_mbid,
+            tags.unwrap_or_default(),
+            actual_listened_ms,
+            duration_ms,
+            was_intentional_skip,
+            is_technical_failure,
+            radio_mode,
+            discovery_tier,
+            popularity_tier,
+            was_discovery,
+            track.as_ref(),
+            playback_id.as_deref(),
+        )
+    })
+    .await
+    .map_err(|error| AppError::Recommendation(format!("listening feedback task: {error}")))?
 }
 
 #[tauri::command]
@@ -816,8 +873,13 @@ pub fn dive_session_anchor_exists(state: State<'_, AppState>) -> bool {
 }
 
 #[tauri::command]
-pub fn recommendation_settings_get(state: State<'_, AppState>) -> RecommendationSettingsSnapshot {
-    state.recommendations.settings_snapshot()
+pub async fn recommendation_settings_get(
+    state: State<'_, AppState>,
+) -> Result<RecommendationSettingsSnapshot, AppError> {
+    let recommendations = state.recommendations.clone();
+    tauri::async_runtime::spawn_blocking(move || recommendations.settings_snapshot())
+        .await
+        .map_err(|error| AppError::Recommendation(format!("recommendation settings task: {error}")))
 }
 
 #[tauri::command]
@@ -923,7 +985,7 @@ pub struct DiveArtistSeed {
 }
 
 #[tauri::command]
-pub fn dive_set_seed(
+pub async fn dive_set_seed(
     state: State<'_, AppState>,
     track: Option<crate::sources::Track>,
     manual: bool,
@@ -931,72 +993,77 @@ pub fn dive_set_seed(
     artist: Option<String>,
     artist_seed: Option<DiveArtistSeed>,
     reason: Option<String>,
-) {
-    if manual {
-        if let Some(track) = track.as_ref() {
-            use crate::recommendations::listening::{
-                InterruptionReason, ListeningEventKind, PlaybackOrigin, RichListeningEvent,
-            };
-            let now = crate::db::now_epoch();
-            let provider = crate::recommendations::models::provider_for_track_id(&track.id);
-            let identity =
-                crate::recommendations::models::TrackIdentity::from_source_track(track, provider);
-            let nonce = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos();
-            state.recommendations.dive().on_playback_event(
-                RichListeningEvent {
-                    playback_id: None,
-                    event_id: format!("manual-{nonce}"),
-                    kind: ListeningEventKind::ManualSelect,
-                    artists: identity.artists.clone(),
-                    track: identity,
-                    origin: PlaybackOrigin::ManualSearch,
-                    session_id: None,
-                    started_at: now,
-                    ended_at: now,
-                    actual_listened_ms: 0,
-                    duration_ms: track.duration_ms,
-                    completion_ratio: 0.0,
-                    interruption: InterruptionReason::None,
-                },
-                None,
-                now,
-            );
+) -> Result<(), AppError> {
+    let dive = state.recommendations.dive().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if manual {
+            if let Some(track) = track.as_ref() {
+                use crate::recommendations::listening::{
+                    InterruptionReason, ListeningEventKind, PlaybackOrigin, RichListeningEvent,
+                };
+                let now = crate::db::now_epoch();
+                let provider = crate::recommendations::models::provider_for_track_id(&track.id);
+                let identity = crate::recommendations::models::TrackIdentity::from_source_track(
+                    track, provider,
+                );
+                let nonce = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos();
+                dive.on_playback_event(
+                    RichListeningEvent {
+                        playback_id: None,
+                        event_id: format!("manual-{nonce}"),
+                        kind: ListeningEventKind::ManualSelect,
+                        artists: identity.artists.clone(),
+                        track: identity,
+                        origin: PlaybackOrigin::ManualSearch,
+                        session_id: None,
+                        started_at: now,
+                        ended_at: now,
+                        actual_listened_ms: 0,
+                        duration_ms: track.duration_ms,
+                        completion_ratio: 0.0,
+                        interruption: InterruptionReason::None,
+                    },
+                    None,
+                    now,
+                );
+            }
         }
-    }
-    let mut seed = crate::recommendations::dive::DiveSeedContext::from_track(track.as_ref());
-    if let Some(genre) = genre.filter(|genre| !genre.trim().is_empty()) {
-        seed.genre = Some(genre.clone());
-        seed.genres = vec![genre];
-    }
-    if let Some(artist) = artist.filter(|artist| !artist.trim().is_empty()) {
-        seed.artist_name = Some(artist);
-    }
-    if let Some(artist_seed) = artist_seed.filter(|seed| !seed.provider.trim().is_empty()) {
-        seed.artist_ids = artist_seed
-            .ids
-            .into_iter()
-            .filter(|id| !id.trim().is_empty())
-            .collect();
-        seed.artist_provider = Some(artist_seed.provider);
-    }
-    let reason = match reason.as_deref() {
-        Some("manual_search") => "manual_search",
-        Some("manual_queue_select") => "manual_queue_select",
-        _ => "other",
-    };
-    let dive = state.recommendations.dive();
-    let repeat = dive.set_seed_context_explicit(seed, reason, manual);
+        let mut seed = crate::recommendations::dive::DiveSeedContext::from_track(track.as_ref());
+        if let Some(genre) = genre.filter(|genre| !genre.trim().is_empty()) {
+            seed.genre = Some(genre.clone());
+            seed.genres = vec![genre];
+        }
+        if let Some(artist) = artist.filter(|artist| !artist.trim().is_empty()) {
+            seed.artist_name = Some(artist);
+        }
+        if let Some(artist_seed) = artist_seed.filter(|seed| !seed.provider.trim().is_empty()) {
+            seed.artist_ids = artist_seed
+                .ids
+                .into_iter()
+                .filter(|id| !id.trim().is_empty())
+                .collect();
+            seed.artist_provider = Some(artist_seed.provider);
+        }
+        let reason = match reason.as_deref() {
+            Some("manual_search") => "manual_search",
+            Some("manual_queue_select") => "manual_queue_select",
+            _ => "other",
+        };
+        let repeat = dive.set_seed_context_explicit(seed, reason, manual);
 
-    if repeat {
-        dive.rebuild_after_manual_reselection(crate::db::now_epoch());
-    }
+        if repeat {
+            dive.rebuild_after_manual_reselection(crate::db::now_epoch());
+        }
+    })
+    .await
+    .map_err(|error| AppError::Recommendation(format!("Dive seed task: {error}")))
 }
 
 #[tauri::command]
-pub fn dive_playback_start(
+pub async fn dive_playback_start(
     state: State<'_, AppState>,
     track: crate::sources::Track,
     playback_id: String,
@@ -1010,10 +1077,9 @@ pub fn dive_playback_start(
     let provider = crate::recommendations::models::provider_for_track_id(&track.id);
     let identity =
         crate::recommendations::models::TrackIdentity::from_source_track(&track, provider);
-    state
-        .recommendations
-        .dive()
-        .try_on_playback_event_with_entry(
+    let dive = state.recommendations.dive().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        dive.try_on_playback_event_with_entry(
             RichListeningEvent {
                 event_id: format!("start-{playback_id}"),
                 playback_id: Some(playback_id),
@@ -1036,7 +1102,10 @@ pub fn dive_playback_start(
             None,
             now,
             playback_entry_id.as_deref(),
-        )?;
+        )
+    })
+    .await
+    .map_err(|error| AppError::Recommendation(format!("playback feedback task: {error}")))??;
     Ok(())
 }
 
@@ -1097,7 +1166,10 @@ fn record_commit_exposure(
             "Dive queue exposure entry not found in committed state"
         );
     }
-    Ok(Some(DiveAppendReceipt { state, playback_entry_id: playback_entry_id.into() }))
+    Ok(Some(DiveAppendReceipt {
+        state,
+        playback_entry_id: playback_entry_id.into(),
+    }))
 }
 
 pub(crate) async fn append_dive_with_refill<F, Fut>(
@@ -1132,8 +1204,12 @@ where
                 snapshot.validate_dive_current(current_entry_id)?;
                 let mut prepared = dive.prepare_reservation(&snapshot);
                 if matches!(prepared, Ok(None)) {
-                    let Some(refill) = refill.take() else { return Ok(None) };
-                    if dive.append_anchor_revision().map_err(|_| Q::LockPoisoned)? != anchor_revision {
+                    let Some(refill) = refill.take() else {
+                        return Ok(None);
+                    };
+                    if dive.append_anchor_revision().map_err(|_| Q::LockPoisoned)?
+                        != anchor_revision
+                    {
                         last_retry = Q::DiveContextChanged;
                         continue;
                     }
@@ -1142,7 +1218,9 @@ where
                     let snapshot = queue.try_state()?;
                     snapshot.validate_dive_current(current_entry_id)?;
                     // Refill may start a generation. Reserve against the generation it actually published.
-                    if dive.append_anchor_revision().map_err(|_| Q::LockPoisoned)? != anchor_revision {
+                    if dive.append_anchor_revision().map_err(|_| Q::LockPoisoned)?
+                        != anchor_revision
+                    {
                         return Err(Q::DiveContextChanged);
                     }
                     prepared = dive.prepare_reservation(&snapshot);
@@ -1159,26 +1237,45 @@ where
             }
         };
         match dive.commit_reservation(queue, reservation.reservation_id, select_new) {
-            Ok(state) => return record_commit_exposure(dive, state, &reservation.playback_entry_id),
-            Err(C::AlreadyCommitted { state, playback_entry_id }) => {
+            Ok(state) => {
+                return record_commit_exposure(dive, state, &reservation.playback_entry_id)
+            }
+            Err(C::AlreadyCommitted {
+                state,
+                playback_entry_id,
+            }) => {
                 return record_commit_exposure(dive, *state, &playback_entry_id);
             }
-            Err(C::DurableEntryMissing { reservation_id, playback_entry_id }) => {
+            Err(C::DurableEntryMissing {
+                reservation_id,
+                playback_entry_id,
+            }) => {
                 // A second call for this ID follows only the Persisted branch, not CAS.
-                if let Err(C::AlreadyCommitted { state, playback_entry_id }) =
-                    dive.commit_reservation(queue, reservation_id, select_new)
+                if let Err(C::AlreadyCommitted {
+                    state,
+                    playback_entry_id,
+                }) = dive.commit_reservation(queue, reservation_id, select_new)
                 {
                     return record_commit_exposure(dive, *state, &playback_entry_id);
                 }
-                return Err(Q::DurableEntryNeedsReconciliation { reservation_id, playback_entry_id });
+                return Err(Q::DurableEntryNeedsReconciliation {
+                    reservation_id,
+                    playback_entry_id,
+                });
             }
             Err(C::Queue(error @ (Q::RevisionConflict { .. } | Q::DuplicateEntryId { .. }))) => {
                 last_retry = error;
             }
             Err(C::Queue(error)) => return Err(error),
             Err(C::Reservation(R::AlreadyReserved)) => last_retry = Q::ReservationBusy,
-            Err(C::Reservation(R::NotFound | R::StaleReservation | R::StaleAnchor | R::StaleGeneration
-                | R::CandidateMissing | R::CandidateIneligible)) => last_retry = Q::DiveContextChanged,
+            Err(C::Reservation(
+                R::NotFound
+                | R::StaleReservation
+                | R::StaleAnchor
+                | R::StaleGeneration
+                | R::CandidateMissing
+                | R::CandidateIneligible,
+            )) => last_retry = Q::DiveContextChanged,
             Err(C::Reservation(error)) => return map_reservation_error(error),
         }
     }
@@ -1195,8 +1292,12 @@ fn map_reservation_error(
         R::AlreadyReserved => Err(Q::ReservationBusy),
         R::LockPoisoned => Err(Q::LockPoisoned),
         R::IdExhausted => Err(Q::ReservationIdExhausted),
-        R::NotFound | R::StaleReservation | R::StaleAnchor | R::StaleGeneration
-        | R::CandidateMissing | R::CandidateIneligible => Err(Q::DiveContextChanged),
+        R::NotFound
+        | R::StaleReservation
+        | R::StaleAnchor
+        | R::StaleGeneration
+        | R::CandidateMissing
+        | R::CandidateIneligible => Err(Q::DiveContextChanged),
     }
 }
 
@@ -1216,7 +1317,9 @@ where
 }
 
 #[tauri::command]
-pub fn playback_queue_get(state: State<'_, AppState>) -> Result<crate::queue::PlaybackState, crate::queue::PlaybackQueueError> {
+pub fn playback_queue_get(
+    state: State<'_, AppState>,
+) -> Result<crate::queue::PlaybackState, crate::queue::PlaybackQueueError> {
     state.playback_queue.try_state()
 }
 
@@ -1282,7 +1385,11 @@ pub fn dive_set_genre_affinity_preset(
     state: State<'_, AppState>,
     preset: crate::recommendations::dive::GenreAffinityPreset,
 ) -> Result<crate::recommendations::dive::DiveConfig, AppError> {
-    state.recommendations.dive().set_genre_affinity_preset(preset).map_err(AppError::from)
+    state
+        .recommendations
+        .dive()
+        .set_genre_affinity_preset(preset)
+        .map_err(AppError::from)
 }
 
 #[tauri::command]
@@ -1290,7 +1397,11 @@ pub fn dive_set_discovery_preset(
     state: State<'_, AppState>,
     preset: crate::recommendations::dive::DiscoveryPreset,
 ) -> Result<crate::recommendations::dive::DiveConfig, AppError> {
-    state.recommendations.dive().set_discovery_preset(preset).map_err(AppError::from)
+    state
+        .recommendations
+        .dive()
+        .set_discovery_preset(preset)
+        .map_err(AppError::from)
 }
 
 #[tauri::command]
@@ -1298,7 +1409,11 @@ pub fn dive_set_language_affinity_preset(
     state: State<'_, AppState>,
     preset: crate::recommendations::dive::LanguageAffinityPreset,
 ) -> Result<crate::recommendations::dive::DiveConfig, AppError> {
-    state.recommendations.dive().set_language_affinity_preset(preset).map_err(AppError::from)
+    state
+        .recommendations
+        .dive()
+        .set_language_affinity_preset(preset)
+        .map_err(AppError::from)
 }
 
 #[tauri::command]
@@ -1306,7 +1421,11 @@ pub fn dive_set_experimental_russian_rotor(
     state: State<'_, AppState>,
     enabled: bool,
 ) -> Result<crate::recommendations::dive::DiveConfig, AppError> {
-    state.recommendations.dive().set_experimental_russian_rotor(enabled).map_err(AppError::from)
+    state
+        .recommendations
+        .dive()
+        .set_experimental_russian_rotor(enabled)
+        .map_err(AppError::from)
 }
 
 #[tauri::command]
@@ -1427,19 +1546,28 @@ mod tests {
     #[test]
     fn map_reservation_error_id_exhausted_returns_terminal_error() {
         let error = crate::recommendations::dive::controller::ReservationError::IdExhausted;
-        assert_eq!(super::map_reservation_error(error), Err(crate::queue::PlaybackQueueError::ReservationIdExhausted));
+        assert_eq!(
+            super::map_reservation_error(error),
+            Err(crate::queue::PlaybackQueueError::ReservationIdExhausted)
+        );
     }
 
     #[test]
     fn map_reservation_error_candidate_missing_reports_context_change() {
         let error = crate::recommendations::dive::controller::ReservationError::CandidateMissing;
-        assert_eq!(super::map_reservation_error(error), Err(crate::queue::PlaybackQueueError::DiveContextChanged));
+        assert_eq!(
+            super::map_reservation_error(error),
+            Err(crate::queue::PlaybackQueueError::DiveContextChanged)
+        );
     }
 
     #[test]
     fn map_reservation_error_candidate_ineligible_reports_context_change() {
         let error = crate::recommendations::dive::controller::ReservationError::CandidateIneligible;
-        assert_eq!(super::map_reservation_error(error), Err(crate::queue::PlaybackQueueError::DiveContextChanged));
+        assert_eq!(
+            super::map_reservation_error(error),
+            Err(crate::queue::PlaybackQueueError::DiveContextChanged)
+        );
     }
 
     // --- C2.1 regression: record_commit_exposure keys on playback_entry_id ---
@@ -1453,7 +1581,8 @@ mod tests {
             ),
         ));
         let dive = crate::recommendations::dive::DiveController::new(db, intelligence, None);
-        dive.inner.lock().unwrap().config.language_affinity_preset = LanguageAffinityPreset::Flexible;
+        dive.inner.lock().unwrap().config.language_affinity_preset =
+            LanguageAffinityPreset::Flexible;
         dive
     }
 
@@ -1472,9 +1601,21 @@ mod tests {
         let state = crate::queue::PlaybackState {
             revision: 1,
             entries: vec![
-                PlaybackEntry { id: "entry-a".into(), origin: QueueOrigin::Manual, track: track_a.clone() },
-                PlaybackEntry { id: "target-id".into(), origin: QueueOrigin::Dive, track: track_b.clone() },
-                PlaybackEntry { id: "entry-c".into(), origin: QueueOrigin::Manual, track: track_a },
+                PlaybackEntry {
+                    id: "entry-a".into(),
+                    origin: QueueOrigin::Manual,
+                    track: track_a.clone(),
+                },
+                PlaybackEntry {
+                    id: "target-id".into(),
+                    origin: QueueOrigin::Dive,
+                    track: track_b.clone(),
+                },
+                PlaybackEntry {
+                    id: "entry-c".into(),
+                    origin: QueueOrigin::Manual,
+                    track: track_a,
+                },
             ],
             current_index: Some(0),
             exclusions: vec![],
@@ -1520,8 +1661,8 @@ mod tests {
 
     fn push_buffered_candidate(dive: &crate::recommendations::dive::DiveController) {
         use crate::recommendations::dive::buffer::QueueEntry;
-        use crate::recommendations::dive::QueueItemOrigin;
         use crate::recommendations::dive::state::TrackLifecycleStage;
+        use crate::recommendations::dive::QueueItemOrigin;
         let track = crate::sources::Track {
             id: "test:track-1".into(),
             title: "Track One".into(),
@@ -1543,7 +1684,8 @@ mod tests {
             genre_confidence: None,
             recording_mbid: None,
         };
-        let identity = crate::recommendations::models::TrackIdentity::from_source_track(&track, "test");
+        let identity =
+            crate::recommendations::models::TrackIdentity::from_source_track(&track, "test");
         let mut g = dive.inner.lock().unwrap();
         g.queue.items.push(QueueEntry {
             entry_id: "buffer-entry-1".into(),
@@ -1590,13 +1732,9 @@ mod tests {
             .unwrap();
 
         let result = tokio::runtime::Runtime::new().unwrap().block_on(async {
-            super::append_dive_with_refill(
-                &queue,
-                &dive,
-                Some("current-id"),
-                false,
-                || async { panic!("refill must not be called when a candidate exists"); },
-            )
+            super::append_dive_with_refill(&queue, &dive, Some("current-id"), false, || async {
+                panic!("refill must not be called when a candidate exists");
+            })
             .await
         });
 
@@ -1607,12 +1745,18 @@ mod tests {
         assert_eq!(state.entries.len(), 2);
         assert_eq!(state.entries[1].origin, QueueOrigin::Dive);
         assert_eq!(state.entries[1].track.id, "test:track-1");
-        assert!(state.entries.iter().any(|entry| entry.id == receipt.playback_entry_id));
+        assert!(state
+            .entries
+            .iter()
+            .any(|entry| entry.id == receipt.playback_entry_id));
         super::record_commit_exposure(&dive, state, &receipt.playback_entry_id).unwrap();
         // Buffer entry was consumed by finalization (removed from inner queue items)
         let g = dive.inner.lock().unwrap();
         assert!(!g.queue.items.iter().any(|e| e.entry_id == "buffer-entry-1"));
-        assert_eq!(g.shown_keys, std::collections::HashSet::from([receipt.playback_entry_id]));
+        assert_eq!(
+            g.shown_keys,
+            std::collections::HashSet::from([receipt.playback_entry_id])
+        );
     }
 
     // --- C2.1 regression: map_reservation_error explicit classification ---
@@ -1642,18 +1786,25 @@ mod tests {
             crate::recommendations::dive::controller::ReservationError::StaleAnchor,
             crate::recommendations::dive::controller::ReservationError::StaleGeneration,
         ] {
-            assert_eq!(super::map_reservation_error(error), Err(crate::queue::PlaybackQueueError::DiveContextChanged));
+            assert_eq!(
+                super::map_reservation_error(error),
+                Err(crate::queue::PlaybackQueueError::DiveContextChanged)
+            );
         }
     }
 
     #[test]
     fn durable_append_error_ipc_shape() {
         use crate::queue::PlaybackQueueError;
-        assert_eq!(serde_json::to_value(PlaybackQueueError::DurableEntryNeedsReconciliation {
-            reservation_id: 7, playback_entry_id: "d".into(),
-        }).unwrap(), serde_json::json!({
-            "type": "durable_entry_needs_reconciliation", "reservation_id": 7, "playback_entry_id": "d",
-        }));
+        assert_eq!(
+            serde_json::to_value(PlaybackQueueError::DurableEntryNeedsReconciliation {
+                reservation_id: 7,
+                playback_entry_id: "d".into(),
+            })
+            .unwrap(),
+            serde_json::json!({
+                "type": "durable_entry_needs_reconciliation", "reservation_id": 7, "playback_entry_id": "d",
+            })
+        );
     }
-
 }

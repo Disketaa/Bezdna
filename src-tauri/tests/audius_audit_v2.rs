@@ -26,20 +26,45 @@ const LRCLIB_API: &str = "https://lrclib.net/api/search";
 /// Keywords are matched against genre/tags fields only — NOT title — to avoid
 /// false positives from keyword-in-title matches.
 const GENRES: &[(&str, &[&str], &str)] = &[
-    ("Breakcore / Angelcore", &["breakcore", "angelcore"], "breakcore"),
-    ("Jungle / Drum & Bass", &["jungle", "drum & bass", "dnb"], "jungle"),
+    (
+        "Breakcore / Angelcore",
+        &["breakcore", "angelcore"],
+        "breakcore",
+    ),
+    (
+        "Jungle / Drum & Bass",
+        &["jungle", "drum & bass", "dnb"],
+        "jungle",
+    ),
     ("Phonk / Drift Phonk", &["phonk", "drift phonk"], "phonk"),
-    ("Ambient / Dark Ambient", &["ambient", "dark ambient"], "ambient"),
-    ("Hyperpop / Experimental", &["hyperpop", "experimental"], "hyperpop"),
-    ("Underground Electronic", &["underground", "idm", "glitch"], "electronic"),
+    (
+        "Ambient / Dark Ambient",
+        &["ambient", "dark ambient"],
+        "ambient",
+    ),
+    (
+        "Hyperpop / Experimental",
+        &["hyperpop", "experimental"],
+        "hyperpop",
+    ),
+    (
+        "Underground Electronic",
+        &["underground", "idm", "glitch"],
+        "electronic",
+    ),
     ("Remixes / Mashups", &["remix", "mashup", "flip"], "remix"),
     ("Indie / Alternative", &["indie", "alternative"], "indie"),
-    ("Russian Indie", &["russian indie", "russian"], "russian indie"),
+    (
+        "Russian Indie",
+        &["russian indie", "russian"],
+        "russian indie",
+    ),
     ("Mainstream Pop / Rap", &["pop", "rap"], "pop"),
 ];
 
 const TRACKS_PER_GENRE: usize = 20;
 
+#[allow(dead_code)]
 #[derive(Debug, Deserialize, Clone)]
 struct AudiusTrack {
     id: String,
@@ -59,6 +84,7 @@ struct AudiusStream {
     url: Option<String>,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Deserialize, Clone)]
 struct AudiusUser {
     id: String,
@@ -142,10 +168,7 @@ fn matches_genre_keywords(track: &AudiusTrack, keywords: &[&str]) -> bool {
     keywords.iter().any(|k| text.contains(&k.to_lowercase()))
 }
 
-async fn resolve_audius_stream(
-    client: &Client,
-    stream_url: &str,
-) -> (bool, u64) {
+async fn resolve_audius_stream(client: &Client, stream_url: &str) -> (bool, u64) {
     let t0 = Instant::now();
     let resp = client.head(stream_url).send().await;
     let latency = t0.elapsed().as_millis() as u64;
@@ -190,11 +213,7 @@ async fn lrclib_lookup(
     }
 }
 
-async fn run_genre_audit(
-    client: &Client,
-    genre_label: &str,
-    keywords: &[&str],
-) -> AuditResult {
+async fn run_genre_audit(client: &Client, genre_label: &str, keywords: &[&str]) -> AuditResult {
     let t0 = Instant::now();
     let (tracks, _api_latency, errors) = fetch_audius_search(client, keywords[0], 50).await;
     let cat_latency = t0.elapsed().as_millis() as u64;
@@ -213,9 +232,10 @@ async fn run_genre_audit(
     let unique_artists: HashSet<String> = filtered
         .iter()
         .filter_map(|t| {
-            t.user.as_ref().and_then(|u| u.name.clone()).or_else(|| {
-                t.user.as_ref().and_then(|u| u.handle.clone())
-            })
+            t.user
+                .as_ref()
+                .and_then(|u| u.name.clone())
+                .or_else(|| t.user.as_ref().and_then(|u| u.handle.clone()))
         })
         .collect();
     let with_genre = filtered.iter().filter(|t| t.genre.is_some()).count();
@@ -317,11 +337,7 @@ async fn run_genre_audit(
     }
 }
 
-async fn probe_endpoint(
-    client: &Client,
-    name: &str,
-    path: &str,
-) -> (String, String) {
+async fn probe_endpoint(client: &Client, name: &str, path: &str) -> (String, String) {
     let t0 = Instant::now();
     let resp = client.get(format!("{}{}", AUDIUS_API, path)).send().await;
     let lat = t0.elapsed().as_millis();
@@ -349,13 +365,25 @@ async fn test_audius_api_capabilities(client: &Client) -> HashMap<String, String
     let mut results = HashMap::new();
 
     let probes = [
-        ("search_tracks", "/tracks/search?query=breakcore&limit=5&offset=0"),
+        (
+            "search_tracks",
+            "/tracks/search?query=breakcore&limit=5&offset=0",
+        ),
         ("trending", "/tracks/trending?limit=5&offset=0"),
         ("recommended", "/tracks/recommended?limit=5&offset=0"),
-        ("under_the_radar", "/tracks/under_the_radar?trackId=456497&limit=5&offset=0"),
-        ("autocomplete", "/search/autocomplete?query=breakcore&limit=5"),
+        (
+            "under_the_radar",
+            "/tracks/under_the_radar?trackId=456497&limit=5&offset=0",
+        ),
+        (
+            "autocomplete",
+            "/search/autocomplete?query=breakcore&limit=5",
+        ),
         ("search_users", "/users/search?query=breakcore&limit=5"),
-        ("wrong_search", "/search?query=breakcore&type=track&limit=5&offset=0"),
+        (
+            "wrong_search",
+            "/search?query=breakcore&type=track&limit=5&offset=0",
+        ),
         ("wrong_trending", "/trending/tracks?limit=5&offset=0"),
         ("wrong_recommended", "/tracks/456497/recommended"),
     ];
@@ -372,7 +400,10 @@ async fn test_under_the_radar_sdk_style(client: &Client) -> String {
     // under_the_radar requires trackId — it's per-track underground discovery, not browse.
     let t0 = Instant::now();
     let resp = client
-        .get(format!("{}/tracks/under_the_radar?trackId=456497&limit=5&offset=0", AUDIUS_API))
+        .get(format!(
+            "{}/tracks/under_the_radar?trackId=456497&limit=5&offset=0",
+            AUDIUS_API
+        ))
         .send()
         .await;
     let lat = t0.elapsed().as_millis();

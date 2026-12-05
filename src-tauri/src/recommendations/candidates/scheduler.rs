@@ -95,7 +95,9 @@ fn finish(
     let mut novel_eligible = HashSet::new();
     for item in &items {
         let key = &item.track.canonical_key;
-        if key.trim().is_empty() { continue; }
+        if key.trim().is_empty() {
+            continue;
+        }
         if known.contains(key) {
             seen.insert(key);
         } else if !key.trim().is_empty() {
@@ -103,7 +105,9 @@ fn finish(
         }
         if eligible(item, blocked) {
             eligible_keys.insert(key);
-            if !known.contains(key) { novel_eligible.insert(key); }
+            if !known.contains(key) {
+                novel_eligible.insert(key);
+            }
         }
     }
     contribution.seen_count = seen.len();
@@ -234,15 +238,18 @@ pub async fn run_strategies_scheduled(
             let exec_res = crate::recommendations::candidates::budget::count_strategy_calls(
                 Arc::clone(&call_count),
                 tokio::time::timeout(timeout, strat.execute(&provider, &ctx, target_count)),
-            ).await;
-            let counted_calls = provider.recommendations.call_budget_instrumented()
+            )
+            .await;
+            let counted_calls = provider
+                .recommendations
+                .call_budget_instrumented()
                 .then(|| call_count.load(Ordering::Relaxed));
             let latency_ms = t0.elapsed().as_millis() as u64;
 
             if let Some(ck) = cache_key {
                 if let Ok(Ok(ref out)) = exec_res {
                     if strat.cacheable(&ctx, out) && !cancel.load(Ordering::Acquire) {
-                    cache.put(ck.clone(), out.candidates.clone());
+                        cache.put(ck.clone(), out.candidates.clone());
                     }
                 }
             }

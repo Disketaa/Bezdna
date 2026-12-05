@@ -251,7 +251,10 @@ impl GenreEnricher {
         if let Some((_, batch_tags, _)) = &provider_meta {
             merge_raw_tags(&mut tags, batch_tags);
         }
-        if provider_meta.as_ref().map_or(true, |meta| verified_genre_labels(&meta.1).is_empty()) {
+        if provider_meta
+            .as_ref()
+            .map_or(true, |meta| verified_genre_labels(&meta.1).is_empty())
+        {
             match provider
                 .genre_metadata(artist, title, duration_ms, cancel)
                 .await
@@ -719,7 +722,11 @@ mod tests {
             let db = Database::open_in_memory().unwrap();
             let enricher = GenreEnricher::new(db);
             let provider = StubProvider {
-                meta: Some(meta(&["breakcore", "Obscure Microgenre", "late bus commute"])),
+                meta: Some(meta(&[
+                    "breakcore",
+                    "Obscure Microgenre",
+                    "late bus commute",
+                ])),
                 fail: false,
             };
             let cancel = Arc::new(AtomicBool::new(false));
@@ -746,7 +753,12 @@ mod tests {
             assert_eq!(cached.genres, vec!["Breakcore"]);
             assert_eq!(
                 cached.tags,
-                ["uploader note", "breakcore", "Obscure Microgenre", "late bus commute"]
+                [
+                    "uploader note",
+                    "breakcore",
+                    "Obscure Microgenre",
+                    "late bus commute"
+                ]
             );
         });
     }

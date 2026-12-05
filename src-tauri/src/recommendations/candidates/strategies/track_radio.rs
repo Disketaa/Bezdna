@@ -1,7 +1,8 @@
 use async_trait::async_trait;
 
 use crate::recommendations::candidates::strategies::{
-    constrained_radio_with_fallback, wrap_candidates, CandidateStrategy, RadioSeed, StrategyContext, StrategyOutput,
+    constrained_radio_with_fallback, wrap_candidates, CandidateStrategy, RadioSeed,
+    StrategyContext, StrategyOutput,
 };
 use crate::recommendations::error::RecommendationError;
 use crate::recommendations::providers::{ProviderCapabilities, RegisteredProvider};
@@ -46,10 +47,19 @@ impl CandidateStrategy for TrackRadioStrategy {
             });
         };
         let (cands, api_requests, error) = if ctx.russian_radio {
-            let (items, requests, error, _) = constrained_radio_with_fallback(provider.recommendations.as_ref(), RadioSeed::Track(seed_id), limit).await;
+            let (items, requests, error, _) = constrained_radio_with_fallback(
+                provider.recommendations.as_ref(),
+                RadioSeed::Track(seed_id),
+                limit,
+            )
+            .await;
             (items, requests, error)
         } else {
-            (provider.recommendations.track_radio(seed_id, limit).await?, 1, None)
+            (
+                provider.recommendations.track_radio(seed_id, limit).await?,
+                1,
+                None,
+            )
         };
         Ok(StrategyOutput {
             candidates: wrap_candidates(cands, Some(label.clone()), None, ctx.now),

@@ -99,14 +99,37 @@ impl YandexRecommendationProvider {
             .collect())
     }
 
-    async fn russian_radio(&self, seed: RotorSeed<'_>, id: &str, kind: CandidateSourceKind, limit: usize) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
-        let page = self.source.rotor_session_new(seed).await.map_err(|e| self.map_err(e))?;
-        Ok(page.tracks.into_iter().take(limit).map(|track| {
-            let playable = track.playable;
-            let mut candidate = make_candidate(TrackIdentity::from_source_track(&track, YANDEX_PROVIDER_ID), YANDEX_PROVIDER_ID, kind, None, Some(id.to_string()), playable);
-            candidate.origin.requested_language_constraint = Some(crate::recommendations::models::RetrievalLanguageConstraint::Russian);
-            candidate
-        }).collect())
+    async fn russian_radio(
+        &self,
+        seed: RotorSeed<'_>,
+        id: &str,
+        kind: CandidateSourceKind,
+        limit: usize,
+    ) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
+        let page = self
+            .source
+            .rotor_session_new(seed)
+            .await
+            .map_err(|e| self.map_err(e))?;
+        Ok(page
+            .tracks
+            .into_iter()
+            .take(limit)
+            .map(|track| {
+                let playable = track.playable;
+                let mut candidate = make_candidate(
+                    TrackIdentity::from_source_track(&track, YANDEX_PROVIDER_ID),
+                    YANDEX_PROVIDER_ID,
+                    kind,
+                    None,
+                    Some(id.to_string()),
+                    playable,
+                );
+                candidate.origin.requested_language_constraint =
+                    Some(crate::recommendations::models::RetrievalLanguageConstraint::Russian);
+                candidate
+            })
+            .collect())
     }
 }
 
@@ -238,14 +261,36 @@ impl RecommendationCandidateProvider for YandexRecommendationProvider {
         Self::genre_station_id(normalized_genre).map(str::to_string)
     }
 
-    fn supports_russian_radio(&self) -> bool { true }
-
-    async fn russian_track_radio(&self, id: &str, limit: usize) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
-        self.russian_radio(RotorSeed::Track(id), id, CandidateSourceKind::TrackRadio, limit).await
+    fn supports_russian_radio(&self) -> bool {
+        true
     }
 
-    async fn russian_artist_radio(&self, id: &str, limit: usize) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
-        self.russian_radio(RotorSeed::Artist(strip_provider_prefix(id, "ym:")), id, CandidateSourceKind::ArtistRadio, limit).await
+    async fn russian_track_radio(
+        &self,
+        id: &str,
+        limit: usize,
+    ) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
+        self.russian_radio(
+            RotorSeed::Track(id),
+            id,
+            CandidateSourceKind::TrackRadio,
+            limit,
+        )
+        .await
+    }
+
+    async fn russian_artist_radio(
+        &self,
+        id: &str,
+        limit: usize,
+    ) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
+        self.russian_radio(
+            RotorSeed::Artist(strip_provider_prefix(id, "ym:")),
+            id,
+            CandidateSourceKind::ArtistRadio,
+            limit,
+        )
+        .await
     }
 
     async fn personal_wave(

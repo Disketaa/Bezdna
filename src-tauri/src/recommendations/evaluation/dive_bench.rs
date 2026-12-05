@@ -524,7 +524,7 @@ mod tests {
     #[test]
     fn dive_discovery_preset_changes_actual_selection_without_bypassing_gate() {
         use crate::recommendations::candidates::pool::{CandidatePool, PooledCandidate};
-        use crate::recommendations::discovery::{DiscoveryConfig, DiscoveryEngine};
+        use crate::recommendations::discovery::DiscoveryEngine;
         use crate::recommendations::dive::{DiscoveryPreset, GenreAffinityPreset};
         use crate::recommendations::fatigue::{FatigueConfig, FatigueEngine};
         use crate::recommendations::intelligence::timescale::DecayedScore;
@@ -546,40 +546,97 @@ mod tests {
             raw_score: None,
             requested_language_constraint: None,
         };
-        let items = tracks.into_iter().enumerate().map(|(source_rank, track)| PooledCandidate {
-            track, primary_origin: origin.clone(), all_origins: vec![origin.clone()],
-            seed_label: None, fetched_at: 100, source_rank, profile_link: None,
-            playable: true, cache_hit: false,
-        }).collect();
-        let pool = CandidatePool { items, target_size: 2, created_at: 100 };
-        let mut snap = ListeningIntelligenceEngine::new(RecommendationEngineConfig::default()).snapshot();
-        snap.timescales.long_term.tracks.insert(familiar_key.clone(), DecayedScore::default());
-        let mut ranked = BezdnaRankingEngine::new(RankingV2Config::default())
-            .rank(&pool, &snap, &RankingContext::default());
+        let items = tracks
+            .into_iter()
+            .enumerate()
+            .map(|(source_rank, track)| PooledCandidate {
+                track,
+                primary_origin: origin.clone(),
+                all_origins: vec![origin.clone()],
+                seed_label: None,
+                fetched_at: 100,
+                source_rank,
+                profile_link: None,
+                playable: true,
+                cache_hit: false,
+            })
+            .collect();
+        let pool = CandidatePool {
+            items,
+            target_size: 2,
+            created_at: 100,
+        };
+        let mut snap =
+            ListeningIntelligenceEngine::new(RecommendationEngineConfig::default()).snapshot();
+        snap.timescales
+            .long_term
+            .tracks
+            .insert(familiar_key.clone(), DecayedScore::default());
+        let mut ranked = BezdnaRankingEngine::new(RankingV2Config::default()).rank(
+            &pool,
+            &snap,
+            &RankingContext::default(),
+        );
         for item in &mut ranked {
             item.breakdown.final_score = 0.8;
             item.breakdown.context_compatibility = ContextCompatibility::calculate(
-                1.0, 0.5, 0.5, 1.0, 0.0, 0.0, Some(GenreMatch::Exact),
+                1.0,
+                0.5,
+                0.5,
+                1.0,
+                0.0,
+                0.0,
+                Some(GenreMatch::Exact),
             );
         }
-        let adjusted = || FatigueEngine::new(FatigueConfig::default()).apply(
-            ranked.clone(), &HashSet::new(), &HashSet::new(), 2, 100,
-        );
-        let mut config = DiscoveryConfig::default();
-        config.max_exploration_ratio = 1.0;
+        let adjusted = || {
+            FatigueEngine::new(FatigueConfig::default()).apply(
+                ranked.clone(),
+                &HashSet::new(),
+                &HashSet::new(),
+                2,
+                100,
+            )
+        };
+        let config = crate::recommendations::discovery::config::DiscoveryConfig {
+            max_exploration_ratio: 1.0,
+            ..Default::default()
+        };
         let select = |preset| {
             DiscoveryEngine::new(config.clone())
                 .select_with_presets(adjusted(), &snap, 1, GenreAffinityPreset::Balanced, preset)
-                .decisions[0].item.item.candidate.track.canonical_key.clone()
+                .decisions[0]
+                .item
+                .item
+                .candidate
+                .track
+                .canonical_key
+                .clone()
         };
         assert_eq!(select(DiscoveryPreset::Familiar), familiar_key);
         assert_eq!(select(DiscoveryPreset::Exploratory), new_key);
         let baseline = DiscoveryEngine::new(config.clone()).select(adjusted(), &snap, 1);
         let balanced = DiscoveryEngine::new(config).select_with_presets(
-            adjusted(), &snap, 1, GenreAffinityPreset::Balanced, DiscoveryPreset::Balanced,
+            adjusted(),
+            &snap,
+            1,
+            GenreAffinityPreset::Balanced,
+            DiscoveryPreset::Balanced,
         );
-        assert_eq!(baseline.decisions[0].item.item.candidate.track.canonical_key,
-                   balanced.decisions[0].item.item.candidate.track.canonical_key);
+        assert_eq!(
+            baseline.decisions[0]
+                .item
+                .item
+                .candidate
+                .track
+                .canonical_key,
+            balanced.decisions[0]
+                .item
+                .item
+                .candidate
+                .track
+                .canonical_key
+        );
     }
 
     #[test]
@@ -600,18 +657,40 @@ mod tests {
         let related_key = tracks[1].canonical_key.clone();
         let mismatch_key = tracks[2].canonical_key.clone();
         let origin = CandidateOrigin {
-            provider: MOCK_PROVIDER_ID.into(), source_kind: CandidateSourceKind::PersonalWave,
-            station_id: None, seed_ref: None, raw_score: None, requested_language_constraint: None,
+            provider: MOCK_PROVIDER_ID.into(),
+            source_kind: CandidateSourceKind::PersonalWave,
+            station_id: None,
+            seed_ref: None,
+            raw_score: None,
+            requested_language_constraint: None,
         };
-        let items = tracks.into_iter().enumerate().map(|(source_rank, track)| PooledCandidate {
-            track, primary_origin: origin.clone(), all_origins: vec![origin.clone()],
-            seed_label: None, fetched_at: 100, source_rank, profile_link: None,
-            playable: true, cache_hit: false,
-        }).collect();
-        let pool = CandidatePool { items, target_size: 3, created_at: 100 };
-        let snap = ListeningIntelligenceEngine::new(RecommendationEngineConfig::default()).snapshot();
-        let mut ranked = BezdnaRankingEngine::new(RankingV2Config::default())
-            .rank(&pool, &snap, &RankingContext::default());
+        let items = tracks
+            .into_iter()
+            .enumerate()
+            .map(|(source_rank, track)| PooledCandidate {
+                track,
+                primary_origin: origin.clone(),
+                all_origins: vec![origin.clone()],
+                seed_label: None,
+                fetched_at: 100,
+                source_rank,
+                profile_link: None,
+                playable: true,
+                cache_hit: false,
+            })
+            .collect();
+        let pool = CandidatePool {
+            items,
+            target_size: 3,
+            created_at: 100,
+        };
+        let snap =
+            ListeningIntelligenceEngine::new(RecommendationEngineConfig::default()).snapshot();
+        let mut ranked = BezdnaRankingEngine::new(RankingV2Config::default()).rank(
+            &pool,
+            &snap,
+            &RankingContext::default(),
+        );
         for item in &mut ranked {
             item.breakdown.final_score = 0.8;
             let key = &item.candidate.track.canonical_key;
@@ -623,27 +702,64 @@ mod tests {
                 (0.1, GenreMatch::Mismatch)
             };
             item.breakdown.context_compatibility = ContextCompatibility {
-                score: 0.8, genre_compatibility: compatibility, artist_relationship: 0.8,
-                seed_relationship: 0.8, confidence: 1.0, genre_match: Some(genre_match),
+                score: 0.8,
+                genre_compatibility: compatibility,
+                artist_relationship: 0.8,
+                seed_relationship: 0.8,
+                confidence: 1.0,
+                genre_match: Some(genre_match),
             };
         }
-        let adjusted = || FatigueEngine::new(FatigueConfig::default()).apply(
-            ranked.clone(), &HashSet::new(), &HashSet::new(), 3, 100,
-        );
-        for (preset, expected) in [(GenreAffinityPreset::Strict, &exact_key), (GenreAffinityPreset::Broad, &related_key)] {
+        let adjusted = || {
+            FatigueEngine::new(FatigueConfig::default()).apply(
+                ranked.clone(),
+                &HashSet::new(),
+                &HashSet::new(),
+                3,
+                100,
+            )
+        };
+        for (preset, expected) in [
+            (GenreAffinityPreset::Strict, &exact_key),
+            (GenreAffinityPreset::Broad, &related_key),
+        ] {
             let result = DiscoveryEngine::new(DiscoveryConfig::default()).select_with_presets(
-                adjusted(), &snap, 1, preset, DiscoveryPreset::Balanced,
+                adjusted(),
+                &snap,
+                1,
+                preset,
+                DiscoveryPreset::Balanced,
             );
-            assert_eq!(&result.decisions[0].item.item.candidate.track.canonical_key, expected);
+            assert_eq!(
+                &result.decisions[0].item.item.candidate.track.canonical_key,
+                expected
+            );
             assert!(result.rejections.iter().any(|r| r.item.item.candidate.track.canonical_key == mismatch_key
                 && matches!(r.reason, crate::recommendations::discovery::diagnostics::DiscoveryRejectionReason::ContextGate)));
         }
-        let original = DiscoveryEngine::new(DiscoveryConfig::default()).select(adjusted(), &snap, 1);
+        let original =
+            DiscoveryEngine::new(DiscoveryConfig::default()).select(adjusted(), &snap, 1);
         let balanced = DiscoveryEngine::new(DiscoveryConfig::default()).select_with_presets(
-            adjusted(), &snap, 1, GenreAffinityPreset::Balanced, DiscoveryPreset::Balanced,
+            adjusted(),
+            &snap,
+            1,
+            GenreAffinityPreset::Balanced,
+            DiscoveryPreset::Balanced,
         );
-        assert_eq!(original.decisions[0].item.item.candidate.track.canonical_key,
-                   balanced.decisions[0].item.item.candidate.track.canonical_key);
+        assert_eq!(
+            original.decisions[0]
+                .item
+                .item
+                .candidate
+                .track
+                .canonical_key,
+            balanced.decisions[0]
+                .item
+                .item
+                .candidate
+                .track
+                .canonical_key
+        );
     }
 
     #[test]
@@ -660,6 +776,7 @@ mod tests {
 
         // Synthetic genre labels and pools. Titles identify the motivating cases only.
         // None means there is insufficient evidence for a binary compatibility label.
+        #[allow(clippy::type_complexity)]
         let scenarios: &[(&str, &[&str], &[(&[&str], Option<bool>)])] = &[
             (
                 "Телепорт",
@@ -816,7 +933,9 @@ mod tests {
             assert_eq!(false_mismatches, 0, "{scenario}");
             assert_eq!(false_acceptances, 0, "{scenario}");
             if *scenario == "Aria Math" {
-                assert!(accepted.iter().any(|(index, _, tier)| *index == 0 && *tier == "Degraded"));
+                assert!(accepted
+                    .iter()
+                    .any(|(index, _, tier)| *index == 0 && *tier == "Degraded"));
             }
             assert_eq!(accepted.len(), target, "{scenario}");
             assert!(
@@ -832,7 +951,7 @@ mod tests {
                         ),
                         "{scenario}: {label:?}"
                     ),
-                    Some(false) => assert_eq!(*label, GenreMatch::Mismatch, "{scenario}"),
+                    Some(false) => assert_eq!(label, &GenreMatch::Mismatch, "{scenario}"),
                     None => assert!(
                         matches!(label, GenreMatch::Unknown | GenreMatch::Thematic),
                         "{scenario}: {label:?}"

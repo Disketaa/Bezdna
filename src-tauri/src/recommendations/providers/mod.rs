@@ -135,17 +135,33 @@ pub trait RecommendationCandidateProvider: Send + Sync {
     }
 
     /// Constrained calls must issue at most one HTTP request and never fall back.
-    fn supports_russian_radio(&self) -> bool { false }
-
-    /// True when delegated calls are counted by the recovery budget wrapper.
-    fn call_budget_instrumented(&self) -> bool { false }
-
-    async fn russian_track_radio(&self, _id: &str, _limit: usize) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
-        Err(RecommendationError::InvalidSeed("language-constrained radio unsupported".into()))
+    fn supports_russian_radio(&self) -> bool {
+        false
     }
 
-    async fn russian_artist_radio(&self, _id: &str, _limit: usize) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
-        Err(RecommendationError::InvalidSeed("language-constrained radio unsupported".into()))
+    /// True when delegated calls are counted by the recovery budget wrapper.
+    fn call_budget_instrumented(&self) -> bool {
+        false
+    }
+
+    async fn russian_track_radio(
+        &self,
+        _id: &str,
+        _limit: usize,
+    ) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
+        Err(RecommendationError::InvalidSeed(
+            "language-constrained radio unsupported".into(),
+        ))
+    }
+
+    async fn russian_artist_radio(
+        &self,
+        _id: &str,
+        _limit: usize,
+    ) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
+        Err(RecommendationError::InvalidSeed(
+            "language-constrained radio unsupported".into(),
+        ))
     }
 
     async fn personal_wave(

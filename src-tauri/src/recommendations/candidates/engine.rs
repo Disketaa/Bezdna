@@ -10,7 +10,9 @@ use std::sync::Arc;
 
 use crate::recommendations::candidates::cache::CandidatePoolCache;
 use crate::recommendations::candidates::deduplication::{filter_and_deduplicate, FilterConfig};
-use crate::recommendations::candidates::diagnostics::{CandidateEngineDiagnostics, SourceContribution};
+use crate::recommendations::candidates::diagnostics::{
+    CandidateEngineDiagnostics, SourceContribution,
+};
 use crate::recommendations::candidates::expansion::{
     ArtistExpander, ArtistExpansionConfig, ArtistNodeRole,
 };
@@ -212,8 +214,22 @@ impl CandidateEngine {
         now: i64,
         cancel: &Arc<AtomicBool>,
     ) -> (CandidatePool, CandidateEngineDiagnostics) {
-        self.generate_pool_for_recovery(provider, snapshot, explicit_seed_track, explicit_seed_genre,
-            artist_ids, artist_name, session_id, now, cancel, &HashSet::new(), false, &mut CatalogRecoveryCursor::default(), false).await
+        self.generate_pool_for_recovery(
+            provider,
+            snapshot,
+            explicit_seed_track,
+            explicit_seed_genre,
+            artist_ids,
+            artist_name,
+            session_id,
+            now,
+            cancel,
+            &HashSet::new(),
+            false,
+            &mut CatalogRecoveryCursor::default(),
+            false,
+        )
+        .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -342,59 +358,121 @@ impl CandidateEngine {
 
         // Providers may opt into opaque artist-catalog cursors. The traversal is
         // deliberately bounded; unsupported providers retain their normal path.
-        let scope = ctx.seed_artists.first().and_then(|(artist, _)| artist.external_refs.iter()
-            .find(|reference| reference.provider == provider.id)
-            .map(|reference| (provider.id.to_string(), reference.external_id.clone())));
+        let scope = ctx.seed_artists.first().and_then(|(artist, _)| {
+            artist
+                .external_refs
+                .iter()
+                .find(|reference| reference.provider == provider.id)
+                .map(|reference| (provider.id.to_string(), reference.external_id.clone()))
+        });
         if recovery && paging.scope != scope {
-            *paging = CatalogRecoveryCursor { scope, ..Default::default() };
+            *paging = CatalogRecoveryCursor {
+                scope,
+                ..Default::default()
+            };
         }
-        if recovery && paging.scope.is_some() && !paging.exhausted && provider.catalog.capabilities().artist_discography {
+        if recovery
+            && paging.scope.is_some()
+            && !paging.exhausted
+            && provider.catalog.capabilities().artist_discography
+        {
             let strategy = ArtistCatalogStrategy;
             let page_size = (scheduler.target_pool_size / 10).clamp(1, 50);
             let mut cursors = HashSet::new();
-            if let Some(cursor) = &paging.cursor { cursors.insert(cursor.clone()); }
+            if let Some(cursor) = &paging.cursor {
+                cursors.insert(cursor.clone());
+            }
             for _ in 0..3 {
-                if cancel.load(Ordering::Acquire) { break; }
+                if cancel.load(Ordering::Acquire) {
+                    break;
+                }
                 let started = std::time::Instant::now();
-                match strategy.execute_recovery_page(&provider, &ctx, paging.cursor.as_deref(), page_size).await {
-                    Ok(crate::recommendations::providers::CatalogPage::Unsupported) => { paging.exhausted = true; break; },
-                    Ok(crate::recommendations::providers::CatalogPage::Page { items, next_cursor }) => {
+                match strategy
+                    .execute_recovery_page(&provider, &ctx, paging.cursor.as_deref(), page_size)
+                    .await
+                {
+                    Ok(crate::recommendations::providers::CatalogPage::Unsupported) => {
+                        paging.exhausted = true;
+                        break;
+                    }
+                    Ok(crate::recommendations::providers::CatalogPage::Page {
+                        items,
+                        next_cursor,
+                    }) => {
                         let mut seen = HashSet::new();
                         let mut novel = HashSet::new();
                         let mut eligible = HashSet::new();
                         let mut novel_eligible = HashSet::new();
                         for item in &items.candidates {
                             let key = &item.track.canonical_key;
-                            if key.trim().is_empty() { continue; }
-                            if known_keys.contains(key) { seen.insert(key.clone()); } else { novel.insert(key.clone()); }
-                            if item.playable && !item.track.id.0.trim().is_empty()
-                                && !item.track.external_refs.is_empty() && !snapshot.explicit_dislikes.contains(key) {
+                            if key.trim().is_empty() {
+                                continue;
+                            }
+                            if known_keys.contains(key) {
+                                seen.insert(key.clone());
+                            } else {
+                                novel.insert(key.clone());
+                            }
+                            if item.playable
+                                && !item.track.id.0.trim().is_empty()
+                                && !item.track.external_refs.is_empty()
+                                && !snapshot.explicit_dislikes.contains(key)
+                            {
                                 eligible.insert(key.clone());
-                                if !known_keys.contains(key) { novel_eligible.insert(key.clone()); }
+                                if !known_keys.contains(key) {
+                                    novel_eligible.insert(key.clone());
+                                }
                             }
                         }
                         contributions.push(SourceContribution {
-                            strategy: "artist_catalog_page".into(), quota_share: 0.10, target_count: page_size,
-                            raw_count: items.candidates.len(), seen_count: seen.len(), novel_count: novel.len(),
-                            eligible_count: eligible.len(), novel_eligible_count: novel_eligible.len(),
-                            latency_ms: started.elapsed().as_millis() as u64, api_requests: items.api_requests,
-                            cache_hit: false, cache_refresh: false, error: None,
+                            strategy: "artist_catalog_page".into(),
+                            quota_share: 0.10,
+                            target_count: page_size,
+                            raw_count: items.candidates.len(),
+                            seen_count: seen.len(),
+                            novel_count: novel.len(),
+                            eligible_count: eligible.len(),
+                            novel_eligible_count: novel_eligible.len(),
+                            latency_ms: started.elapsed().as_millis() as u64,
+                            api_requests: items.api_requests,
+                            cache_hit: false,
+                            cache_refresh: false,
+                            error: None,
                         });
-                        raw.extend(items.candidates.into_iter().filter(|item| !known_keys.contains(&item.track.canonical_key)));
+                        raw.extend(
+                            items
+                                .candidates
+                                .into_iter()
+                                .filter(|item| !known_keys.contains(&item.track.canonical_key)),
+                        );
                         match next_cursor {
-                            Some(next) if cursors.insert(next.clone()) => paging.cursor = Some(next),
-                            _ => { paging.exhausted = true; break; },
+                            Some(next) if cursors.insert(next.clone()) => {
+                                paging.cursor = Some(next)
+                            }
+                            _ => {
+                                paging.exhausted = true;
+                                break;
+                            }
                         }
                     }
                     Err(error) => {
                         contributions.push(SourceContribution {
-                            strategy: "artist_catalog_page".into(), quota_share: 0.10, target_count: page_size,
-                            raw_count: 0, seen_count: 0, novel_count: 0, eligible_count: 0, novel_eligible_count: 0,
-                            latency_ms: started.elapsed().as_millis() as u64, api_requests: 1,
-                            cache_hit: false, cache_refresh: false, error: Some(error.to_string()),
+                            strategy: "artist_catalog_page".into(),
+                            quota_share: 0.10,
+                            target_count: page_size,
+                            raw_count: 0,
+                            seen_count: 0,
+                            novel_count: 0,
+                            eligible_count: 0,
+                            novel_eligible_count: 0,
+                            latency_ms: started.elapsed().as_millis() as u64,
+                            api_requests: 1,
+                            cache_hit: false,
+                            cache_refresh: false,
+                            error: Some(error.to_string()),
                         });
                         break;
-                    },
+                    }
                 }
             }
         }
@@ -480,32 +558,83 @@ mod recovery_tests {
     #[tokio::test]
     async fn recovery_advances_opaque_cursor_across_generations() {
         let template = offline_catalog_tracks().into_iter().next().unwrap();
-        let tracks: Vec<_> = (0..10).map(|i| {
-            let mut track = template.clone();
-            track.id = BezdnaTrackId(format!("mock:page-{i}"));
-            track.canonical_key = format!("page-{i}");
-            track.external_refs = vec![ExternalRef::new("mock", format!("page-{i}"))];
-            track
-        }).collect();
+        let tracks: Vec<_> = (0..10)
+            .map(|i| {
+                let mut track = template.clone();
+                track.id = BezdnaTrackId(format!("mock:page-{i}"));
+                track.canonical_key = format!("page-{i}");
+                track.external_refs = vec![ExternalRef::new("mock", format!("page-{i}"))];
+                track
+            })
+            .collect();
         let mut mock = MockMusicProvider::new(tracks, vec![]);
         mock.capabilities = crate::recommendations::providers::ProviderCapabilities {
-            artist_discography: true, ..Default::default()
+            artist_discography: true,
+            ..Default::default()
         };
         let mock = Arc::new(mock);
-        let provider = Arc::new(RegisteredProvider { id: "mock", enabled: true, catalog: mock.clone(), recommendations: mock.clone(), resolver: mock });
+        let provider = Arc::new(RegisteredProvider {
+            id: "mock",
+            enabled: true,
+            catalog: mock.clone(),
+            recommendations: mock.clone(),
+            resolver: mock,
+        });
         let snapshot = ListeningIntelligenceEngine::new(Default::default()).snapshot();
-        let engine = CandidateEngine::new(SchedulerConfig { target_pool_size: 5, ..Default::default() }, Default::default());
+        let engine = CandidateEngine::new(
+            SchedulerConfig {
+                target_pool_size: 5,
+                ..Default::default()
+            },
+            Default::default(),
+        );
         let known: HashSet<_> = (0..6).map(|i| format!("page-{i}")).collect();
         let cancel = Arc::new(AtomicBool::new(false));
         let mut cursor = CatalogRecoveryCursor::default();
         for expected in ["3", "6"] {
-            let (_, _) = engine.generate_pool_for_recovery(provider.clone(), &snapshot, None, None,
-                &["a1".into()], None, "session".into(), 1, &cancel, &known, true, &mut cursor, false).await;
+            let (_, _) = engine
+                .generate_pool_for_recovery(
+                    provider.clone(),
+                    &snapshot,
+                    None,
+                    None,
+                    &["a1".into()],
+                    None,
+                    "session".into(),
+                    1,
+                    &cancel,
+                    &known,
+                    true,
+                    &mut cursor,
+                    false,
+                )
+                .await;
             assert_eq!(cursor.cursor.as_deref(), Some(expected));
         }
-        let (pool, diagnostics) = engine.generate_pool_for_recovery(provider, &snapshot, None, None,
-            &["a1".into()], None, "session".into(), 1, &cancel, &known, true, &mut cursor, false).await;
-        assert!(pool.items.iter().any(|item| item.track.canonical_key == "page-6"));
-        assert!(diagnostics.contributions.iter().any(|item| item.strategy == "artist_catalog_page" && item.novel_eligible_count > 0));
+        let (pool, diagnostics) = engine
+            .generate_pool_for_recovery(
+                provider,
+                &snapshot,
+                None,
+                None,
+                &["a1".into()],
+                None,
+                "session".into(),
+                1,
+                &cancel,
+                &known,
+                true,
+                &mut cursor,
+                false,
+            )
+            .await;
+        assert!(pool
+            .items
+            .iter()
+            .any(|item| item.track.canonical_key == "page-6"));
+        assert!(diagnostics
+            .contributions
+            .iter()
+            .any(|item| item.strategy == "artist_catalog_page" && item.novel_eligible_count > 0));
     }
 }

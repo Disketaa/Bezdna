@@ -111,7 +111,9 @@ impl CandidateStrategy for SimilarArtistsStrategy {
                             vec![all[index].clone(), candidate],
                             &Default::default(),
                         );
-                        if let Some(item) = merged.pop() { all[index] = item; }
+                        if let Some(item) = merged.pop() {
+                            all[index] = item;
+                        }
                     } else {
                         seen.insert(key, all.len());
                         next = Some(candidate);

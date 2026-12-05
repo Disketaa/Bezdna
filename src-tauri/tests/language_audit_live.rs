@@ -148,7 +148,7 @@ fn load_candidates() -> Vec<Candidate> {
                 anchor: fields[anchor_col].to_owned(),
                 provider_id: fields[id_col]
                     .strip_prefix("ym:")
-                    .unwrap_or(&fields[id_col])
+                    .unwrap_or(fields[id_col])
                     .to_owned(),
                 artist: fields[artist_col].to_owned(),
                 title: fields[title_col].to_owned(),
@@ -437,9 +437,12 @@ async fn live_language_audit_candidate_pools() {
         .await
         {
             Ok(Ok(outcome)) => {
-                println!("{}", serde_json::json!({"scope":"row", "run":candidate.run,
+                println!(
+                    "{}",
+                    serde_json::json!({"scope":"row", "run":candidate.run,
                     "id":candidate.provider_id, "artist":candidate.artist, "title":candidate.title,
-                    "duration_ms":duration_ms, "outcome":format!("{outcome:?}")}));
+                    "duration_ms":duration_ms, "outcome":format!("{outcome:?}")})
+                );
                 let alternative_remaining = RUN_BUDGET.saturating_sub(started.elapsed());
                 if duration_ms.is_some()
                     && is_typed_no_match(&outcome)
@@ -472,9 +475,12 @@ async fn live_language_audit_candidate_pools() {
                 add_outcome(&mut total, &outcome, baseline);
             }
             Ok(Err(failure)) => {
-                println!("{}", serde_json::json!({"scope":"row", "run":candidate.run,
+                println!(
+                    "{}",
+                    serde_json::json!({"scope":"row", "run":candidate.run,
                     "id":candidate.provider_id, "artist":candidate.artist, "title":candidate.title,
-                    "duration_ms":duration_ms, "failure":format!("{failure:?}")}));
+                    "duration_ms":duration_ms, "failure":format!("{failure:?}")})
+                );
                 add_failure(anchor, &failure);
                 add_failure(&mut total, &failure);
                 if let LookupFailure::RateLimited { retry_after_secs } = failure {
@@ -484,9 +490,12 @@ async fn live_language_audit_candidate_pools() {
                 }
             }
             Err(_) => {
-                println!("{}", serde_json::json!({"scope":"row", "run":candidate.run,
+                println!(
+                    "{}",
+                    serde_json::json!({"scope":"row", "run":candidate.run,
                     "id":candidate.provider_id, "artist":candidate.artist, "title":candidate.title,
-                    "duration_ms":duration_ms, "failure":"request_timeout"}));
+                    "duration_ms":duration_ms, "failure":"request_timeout"})
+                );
                 anchor.timed_out += 1;
                 total.timed_out += 1;
                 *anchor

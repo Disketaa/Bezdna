@@ -347,7 +347,8 @@ pub struct CandidateOriginData {
     pub seed_ref: Option<String>,
     pub raw_score: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub requested_language_constraint: Option<crate::recommendations::models::RetrievalLanguageConstraint>,
+    pub requested_language_constraint:
+        Option<crate::recommendations::models::RetrievalLanguageConstraint>,
 }
 
 #[derive(Debug, Clone, Serialize)]

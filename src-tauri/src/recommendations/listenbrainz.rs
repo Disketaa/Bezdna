@@ -1126,7 +1126,10 @@ impl RecommendationProvider for ListenBrainzClient {
                     )
                     .await
                 {
-                    crate::genre::merge_raw_tags(&mut tags, &extract_mb_genres_and_tags(&artist_val));
+                    crate::genre::merge_raw_tags(
+                        &mut tags,
+                        &extract_mb_genres_and_tags(&artist_val),
+                    );
                     source = "musicbrainz_artist";
                 }
             }
@@ -1149,9 +1152,8 @@ impl RecommendationProvider for ListenBrainzClient {
 }
 
 fn has_verified_genre_tags(tags: &[String]) -> bool {
-    tags.iter().any(|tag| {
-        crate::recommendations::intelligence::genre::classify_genre(tag).is_some()
-    })
+    tags.iter()
+        .any(|tag| crate::recommendations::intelligence::genre::classify_genre(tag).is_some())
 }
 
 fn extract_mb_genres_and_tags(val: &Value) -> Vec<String> {

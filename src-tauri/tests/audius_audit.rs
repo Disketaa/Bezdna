@@ -25,7 +25,10 @@ const GENRE_QUERIES: &[(&str, &[&str])] = &[
     ("Phonk / Drift Phonk", &["phonk", "drift phonk"]),
     ("Ambient / Dark Ambient", &["ambient", "dark ambient"]),
     ("Hyperpop / Experimental", &["hyperpop", "experimental"]),
-    ("Underground Electronic", &["underground", "electronic", "idm"]),
+    (
+        "Underground Electronic",
+        &["underground", "electronic", "idm"],
+    ),
     ("Remixes / Mashups", &["remix", "mashup", "flip"]),
     ("Indie / Alternative", &["indie", "alternative"]),
     ("Russian Indie", &["russian", "russian indie"]),
@@ -34,6 +37,7 @@ const GENRE_QUERIES: &[(&str, &[&str])] = &[
 
 const TRACKS_PER_USER: usize = 10;
 
+#[allow(dead_code)]
 #[derive(Debug, Deserialize)]
 struct AudiusTrack {
     id: String,
@@ -52,6 +56,7 @@ struct AudiusStream {
     url: Option<String>,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Deserialize)]
 struct AudiusUser {
     id: String,
@@ -71,6 +76,7 @@ struct LrclibTrack {
     duration: Option<f64>,
 }
 
+#[allow(dead_code)]
 struct AuditResult {
     genre: String,
     audius_count: usize,
@@ -96,7 +102,10 @@ async fn fetch_user_tracks(
 ) -> (Vec<AudiusTrack>, u64, Vec<String>) {
     let t0 = Instant::now();
     let mut errors = Vec::new();
-    let url = format!("{}/users/{user_id}/tracks?limit={limit}&offset=0", AUDIUS_API);
+    let url = format!(
+        "{}/users/{user_id}/tracks?limit={limit}&offset=0",
+        AUDIUS_API
+    );
     let resp = client.get(&url).send().await;
     let latency = t0.elapsed().as_millis() as u64;
 
@@ -135,10 +144,7 @@ fn categorize_genre(track: &AudiusTrack) -> Option<&'static str> {
     None
 }
 
-async fn resolve_audius_stream(
-    client: &Client,
-    stream_url: &str,
-) -> (bool, u64) {
+async fn resolve_audius_stream(client: &Client, stream_url: &str) -> (bool, u64) {
     let t0 = Instant::now();
     let resp = client.head(stream_url).send().await;
     let latency = t0.elapsed().as_millis() as u64;
@@ -196,13 +202,17 @@ async fn run_genre_audit(
         .collect();
     let api_latency = t0.elapsed().as_millis() as u64;
 
-    let playable = tracks.iter().filter(|t| t.is_streamable && t.stream.is_some()).count();
+    let playable = tracks
+        .iter()
+        .filter(|t| t.is_streamable && t.stream.is_some())
+        .count();
     let unique_artists: HashSet<String> = tracks
         .iter()
         .filter_map(|t| {
-            t.user.as_ref().and_then(|u| u.name.clone()).or_else(|| {
-                t.user.as_ref().and_then(|u| u.handle.clone())
-            })
+            t.user
+                .as_ref()
+                .and_then(|u| u.name.clone())
+                .or_else(|| t.user.as_ref().and_then(|u| u.handle.clone()))
         })
         .collect();
     let with_genre = tracks.iter().filter(|t| t.genre.is_some()).count();
@@ -355,7 +365,10 @@ async fn live_audius_genre_audit() {
         for t in &tracks {
             println!(
                 "  TRACK: {} | {} | genre={:?} | duration={}s | plays={} | streamable={}",
-                t.user.as_ref().and_then(|u| u.name.as_deref()).unwrap_or("unknown"),
+                t.user
+                    .as_ref()
+                    .and_then(|u| u.name.as_deref())
+                    .unwrap_or("unknown"),
                 t.title,
                 t.genre,
                 t.duration,

@@ -299,6 +299,60 @@ test("navigation does not wait for a pending recommendation refill", async () =>
   assert.equal((await append).failure.type, "context_changed");
 });
 
+test("manual and committed next playback use the same transport with immediate, delayed and failed refill", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  for (const mode of ["immediate", "delayed", "failed"]) {
+    for (const origin of ["manual", "dive"]) {
+      const store = backend([entry("a"), entry("b")]);
+      const executor = new PlaybackQueueExecutor(store);
+      let recommendationLoading = true;
+      let audioLoading = true;
+      let starts = 0;
+      let retrievalStarted;
+      const retrieving = new Promise((resolve) => { retrievalStarted = resolve; });
+      const refill = executor.appendDive("b", () => true, async () => {
+        retrievalStarted();
+        if (mode === "delayed") await wait(30_000);
+        if (mode === "failed") throw new Error("recommendation provider failed");
+        return null;
+      }).finally(() => { recommendationLoading = false; });
+      await retrieving;
+      if (mode !== "delayed") await refill;
+      // Move the existing confirmed cursor back one slot without changing the target.
+      if (origin === "dive") {
+        store.change((state) => ({
+          ...state,
+          current_index: 0,
+          entries: [state.entries[0], { ...state.entries[1], origin }],
+        }));
+      }
+      const intent = origin === "manual" ? replaceQueue([entry("manual")], "manual") : selectEntry("b");
+      const startedAt = Date.now();
+      const selected = await executor.execute(intent);
+      const target = selected.entries[selected.current_index];
+      assert.equal(target.origin, origin);
+      assert.equal(target.id, origin === "manual" ? "manual" : "b");
+      const audio = wait(20).then(() => {
+        starts++;
+        audioLoading = false;
+        return Date.now() - startedAt;
+      });
+      t.mock.timers.tick(20);
+      assert.equal(await audio, 20, mode);
+      assert.equal(audioLoading, false);
+      assert.equal(recommendationLoading, mode === "delayed");
+      if (mode === "delayed") t.mock.timers.tick(29_980);
+      const result = await refill;
+      if (mode === "failed") assert.equal(result.failure.type, "unknown");
+      assert.equal(result.playbackEntryId, undefined);
+      assert.equal(recommendationLoading, false);
+      assert.equal(starts, 1);
+      assert.equal((await executor.read()).revision, selected.revision);
+    }
+  }
+});
+
 test("atomic append rereads after ambiguous failure before later navigation", async () => {
   const store = backend([entry("a"), entry("b")]);
   const executor = new PlaybackQueueExecutor(store);

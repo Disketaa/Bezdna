@@ -259,7 +259,12 @@ fn classify_search_response(request: &LanguageRequest, tracks: &[LrclibTrack]) -
     let Some(best_score) = matching.iter().map(|(score, _)| *score).max() else {
         return LookupOutcome::Unresolved(UnresolvedReason::NoMatch);
     };
-    let best_instrumental = matching.iter().find(|(score, _)| *score == best_score).unwrap().1.instrumental;
+    let best_instrumental = matching
+        .iter()
+        .find(|(score, _)| *score == best_score)
+        .unwrap()
+        .1
+        .instrumental;
     // A weak metadata match must not veto an exact recording, but a small
     // duration advantage alone cannot resolve a vocal/instrumental conflict.
     if matching
@@ -312,10 +317,20 @@ fn classify_search_response(request: &LanguageRequest, tracks: &[LrclibTrack]) -
             return LookupOutcome::Unresolved(UnresolvedReason::AmbiguousMatch);
         }
     }
-    let best = best.iter().copied().find(|track| {
-        track.plain_lyrics.as_deref().is_some_and(|text| detect_language(text).is_ok())
-            || track.synced_lyrics.as_deref().is_some_and(|text| detect_language(text).is_ok())
-    }).unwrap_or(best[0]);
+    let best = best
+        .iter()
+        .copied()
+        .find(|track| {
+            track
+                .plain_lyrics
+                .as_deref()
+                .is_some_and(|text| detect_language(text).is_ok())
+                || track
+                    .synced_lyrics
+                    .as_deref()
+                    .is_some_and(|text| detect_language(text).is_ok())
+        })
+        .unwrap_or(best[0]);
     if best.instrumental {
         return LookupOutcome::Resolved(LanguageHint::instrumental());
     }
@@ -385,7 +400,7 @@ fn parse_retry_after(value: &str) -> Option<u64> {
     let y = year - i32::from(month <= 2);
     let era = y.div_euclid(400);
     let yoe = (y - era * 400) as u32;
-    let mp = month as i32 + if month > 2 { -3 } else { 9 };
+    let mp = month + if month > 2 { -3 } else { 9 };
     let doy = (153 * mp as u32 + 2) / 5 + day - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let target = (era as i64 * 146097 + doe as i64 - 719468)
@@ -406,8 +421,10 @@ fn match_score(request: &LanguageRequest, track: &LrclibTrack) -> Option<i64> {
     // edited recording cannot be identified as the unmarked version by duration.
     let requested_title = request.title.to_lowercase();
     let found_title = track.track_name.to_lowercase();
-    if ["radio edit", "re-edit"].iter().any(|tag|
-        requested_title.contains(tag) != found_title.contains(tag)) {
+    if ["radio edit", "re-edit"]
+        .iter()
+        .any(|tag| requested_title.contains(tag) != found_title.contains(tag))
+    {
         return None;
     }
     if !artists_match(&request.artist, &track.artist_name)
@@ -603,7 +620,7 @@ mod tests {
     fn matching_keeps_remix_separate_from_original() {
         let original = LanguageRequest::new("Artist", "Song", Some(200_000));
         let remix = LanguageRequest::new("Artist", "Song (Remix)", Some(200_000));
-        let tracks = vec![
+        let tracks = [
             track("Artist", "Song", 200.0, false, Some(ENGLISH)),
             track("Artist", "Song (Remix)", 200.0, false, Some(ENGLISH)),
         ];
@@ -616,18 +633,37 @@ mod tests {
     #[test]
     fn radio_edit_is_not_merged_with_unmarked_recording() {
         let original = LanguageRequest::new("One-T", "The Magic Key", Some(228_700));
-        let edit = track("One-T", "The Magic Key (Radio Edit; 2022 Remaster)", 229.433, false, Some(ENGLISH));
-        assert_eq!(normalize_title(&original.title), normalize_title(&edit.track_name));
+        let edit = track(
+            "One-T",
+            "The Magic Key (Radio Edit; 2022 Remaster)",
+            229.433,
+            false,
+            Some(ENGLISH),
+        );
+        assert_eq!(
+            normalize_title(&original.title),
+            normalize_title(&edit.track_name)
+        );
         assert!(match_score(&original, &edit).is_none());
         let requested_edit = LanguageRequest::new("One-T", &edit.track_name, Some(229_433));
         assert!(match_score(&requested_edit, &edit).is_some());
-        assert!(match_score(&requested_edit, &track("One-T", "The Magic Key", 228.7, false, Some(ENGLISH))).is_none());
+        assert!(match_score(
+            &requested_edit,
+            &track("One-T", "The Magic Key", 228.7, false, Some(ENGLISH))
+        )
+        .is_none());
     }
 
     #[test]
     fn re_edit_is_not_accepted_as_original_by_fuzzy_matching() {
         let original = LanguageRequest::new("Icona Pop", "I Love It", Some(157_150));
-        let edit = track("Icona Pop", "I Love It (feat. Charli XCX) [I Don't Care 2022 Re-Edit]", 152.672, false, Some(ENGLISH));
+        let edit = track(
+            "Icona Pop",
+            "I Love It (feat. Charli XCX) [I Don't Care 2022 Re-Edit]",
+            152.672,
+            false,
+            Some(ENGLISH),
+        );
         assert!(titles_match(&original.title, &edit.track_name));
         assert!(match_score(&original, &edit).is_none());
     }
@@ -703,8 +739,13 @@ mod tests {
         let vocal = track("The Artist", "The Song", 200.0, false, Some(ENGLISH));
         let weak = track("The Artist", "The Song Extra", 200.0, true, None);
         assert!(match_score(&request, &weak).is_some());
-        assert_eq!(classify_search_response(&request, &[vocal, weak]),
-            LookupOutcome::Resolved(LanguageHint::known("eng", detect_language(ENGLISH).unwrap().1)));
+        assert_eq!(
+            classify_search_response(&request, &[vocal, weak]),
+            LookupOutcome::Resolved(LanguageHint::known(
+                "eng",
+                detect_language(ENGLISH).unwrap().1
+            ))
+        );
     }
 
     #[test]
@@ -712,8 +753,13 @@ mod tests {
         let request = LanguageRequest::new("Artist", "Song", Some(200_000));
         let empty = track("Artist", "Song", 200.0, false, None);
         let vocal = track("ARTIST", "SONG", 200.4, false, Some(ENGLISH));
-        assert!(matches!(classify_search_response(&request, &[empty, vocal]),
-            LookupOutcome::Resolved(LanguageHint { status: LanguageStatus::Known, .. })));
+        assert!(matches!(
+            classify_search_response(&request, &[empty, vocal]),
+            LookupOutcome::Resolved(LanguageHint {
+                status: LanguageStatus::Known,
+                ..
+            })
+        ));
     }
 
     #[test]

@@ -414,9 +414,15 @@ mod tests {
         let candidate = features(
             &[],
             &[],
-            vec![origin(CandidateSourceKind::GenreRadio, Some("obscure microgenre"))],
+            vec![origin(
+                CandidateSourceKind::GenreRadio,
+                Some("obscure microgenre"),
+            )],
         );
-        assert_eq!(seed_relationship(&candidate, &ctx, Some(GenreMatch::Unknown)), (0.5, 0.0));
+        assert_eq!(
+            seed_relationship(&candidate, &ctx, Some(GenreMatch::Unknown)),
+            (0.5, 0.0)
+        );
     }
 
     #[test]

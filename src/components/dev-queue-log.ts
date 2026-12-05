@@ -1,5 +1,12 @@
 import { player, type Track } from "../core/ipc";
 
+const playbackTimings: string[] = [];
+
+export function recordPlaybackTiming(stage: string, fields: Record<string, unknown>): void {
+  if (playbackTimings.length >= 256) playbackTimings.shift();
+  playbackTimings.push(`${new Date().toISOString()} [PLAYBACK_TRANSITION] ${stage} ${JSON.stringify(fields)}`);
+}
+
 interface TraceDetail {
   kind: string;
   track_id?: string | null;
@@ -554,5 +561,6 @@ export async function copyQueueLog(mode: "compact" | "full" = "compact"): Promis
       lines.push(`[DIVE LOG UNAVAILABLE] ${String(error)}`);
     }
   }
+  lines.push("", "[PLAYBACK TIMINGS]", ...playbackTimings);
   await navigator.clipboard.writeText(lines.join("\n"));
 }

@@ -1,7 +1,7 @@
 //! Infinite Dive orchestration subsystem.
 
-pub mod buffer;
 pub(crate) mod artist_diversity;
+pub mod buffer;
 pub mod config;
 pub mod controller;
 pub mod diagnostics;
@@ -12,7 +12,9 @@ pub mod refill;
 pub mod state;
 
 pub use buffer::{QueueEntry, QueueItemOrigin, UnifiedQueue};
-pub use config::{DiscoveryPreset, DiveConfig, GenreAffinityPreset, LanguageAffinityPreset, PopularityPreset};
+pub use config::{
+    DiscoveryPreset, DiveConfig, GenreAffinityPreset, LanguageAffinityPreset, PopularityPreset,
+};
 pub use controller::{DiveController, EnrichmentApplyResult, EnrichmentContext};
 pub use diagnostics::DiveDiagnostics;
 pub use state::{

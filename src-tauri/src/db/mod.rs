@@ -765,7 +765,6 @@ impl Database {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -854,10 +853,7 @@ mod tests {
             .get_track_language("yandex", "ym:123", now + 61)
             .expect("get expired")
             .is_none());
-        assert_eq!(
-            db.load_track_languages(now, 10).expect("load").len(),
-            1
-        );
+        assert_eq!(db.load_track_languages(now, 10).expect("load").len(), 1);
     }
 
     #[test]
@@ -881,7 +877,8 @@ mod tests {
             updated_at: 20,
             expires_at: 200,
         };
-        db.store_track_language(&expired, None).expect("insert expired");
+        db.store_track_language(&expired, None)
+            .expect("insert expired");
         db.store_track_language(&fresh, None).expect("insert fresh");
 
         let stale_update = TrackLanguageEntry {
@@ -927,22 +924,47 @@ mod tests {
                ('yandex', 'legacy', 'unknown', NULL, NULL, 1, 100),
                ('yandex', 'known', 'known', 'eng', 1, 1, 100),
                ('yandex', 'instrumental', 'instrumental', NULL, NULL, 1, 100);",
-        ).unwrap();
-        let db = Database { conn: Arc::new(Mutex::new(conn)) };
+        )
+        .unwrap();
+        let db = Database {
+            conn: Arc::new(Mutex::new(conn)),
+        };
         db.configure_and_migrate(false).unwrap();
-        assert!(db.get_track_language("yandex", "legacy", 2).unwrap().is_none());
+        assert!(db
+            .get_track_language("yandex", "legacy", 2)
+            .unwrap()
+            .is_none());
         assert_eq!(db.load_track_languages(2, 10).unwrap().len(), 2);
 
         let now = now_epoch();
-        db.store_track_language(&TrackLanguageEntry {
-            provider: "yandex".into(), track_id: "legacy".into(), status: "unknown".into(),
-            language: None, confidence: None, updated_at: now, expires_at: now + 10,
-        }, Some(("no_match", "v2:recording"))).unwrap();
+        db.store_track_language(
+            &TrackLanguageEntry {
+                provider: "yandex".into(),
+                track_id: "legacy".into(),
+                status: "unknown".into(),
+                language: None,
+                confidence: None,
+                updated_at: now,
+                expires_at: now + 10,
+            },
+            Some(("no_match", "v2:recording")),
+        )
+        .unwrap();
         db.configure_and_migrate(false).unwrap();
-        assert!(db.track_language_retry_suppressed("yandex", "legacy", "v2:recording", now + 9).unwrap());
-        assert!(!db.track_language_retry_suppressed("yandex", "legacy", "v2:recording", now + 10).unwrap());
-        assert!(!db.track_language_retry_suppressed("yandex", "legacy", "v3:recording", now).unwrap());
-        assert!(db.load_track_languages(now + 10, 10).unwrap().iter().all(|row| row.track_id != "legacy"));
+        assert!(db
+            .track_language_retry_suppressed("yandex", "legacy", "v2:recording", now + 9)
+            .unwrap());
+        assert!(!db
+            .track_language_retry_suppressed("yandex", "legacy", "v2:recording", now + 10)
+            .unwrap());
+        assert!(!db
+            .track_language_retry_suppressed("yandex", "legacy", "v3:recording", now)
+            .unwrap());
+        assert!(db
+            .load_track_languages(now + 10, 10)
+            .unwrap()
+            .iter()
+            .all(|row| row.track_id != "legacy"));
     }
 
     #[test]
@@ -950,13 +972,29 @@ mod tests {
         let db = Database::open_in_memory().unwrap();
         let now = now_epoch();
         for id in 0..MAX_LANGUAGE_NEGATIVE_MARKERS + 10 {
-            db.store_track_language(&TrackLanguageEntry {
-                provider: "yandex".into(), track_id: id.to_string(), status: "unknown".into(),
-                language: None, confidence: None, updated_at: now, expires_at: now + 60,
-            }, Some(("no_match", "v2:recording"))).unwrap();
+            db.store_track_language(
+                &TrackLanguageEntry {
+                    provider: "yandex".into(),
+                    track_id: id.to_string(),
+                    status: "unknown".into(),
+                    language: None,
+                    confidence: None,
+                    updated_at: now,
+                    expires_at: now + 60,
+                },
+                Some(("no_match", "v2:recording")),
+            )
+            .unwrap();
         }
-        let count: i64 = db.with_conn(|conn| Ok(conn.query_row(
-            "SELECT COUNT(*) FROM track_language_cache WHERE unresolved_reason IS NOT NULL", [], |row| row.get(0))?)).unwrap();
+        let count: i64 = db
+            .with_conn(|conn| {
+                Ok(conn.query_row(
+                    "SELECT COUNT(*) FROM track_language_cache WHERE unresolved_reason IS NOT NULL",
+                    [],
+                    |row| row.get(0),
+                )?)
+            })
+            .unwrap();
         assert_eq!(count, MAX_LANGUAGE_NEGATIVE_MARKERS);
     }
 

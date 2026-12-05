@@ -1,7 +1,7 @@
 //! Candidate generation modules, including the legacy radio pipeline.
 
-pub mod cache;
 pub mod budget;
+pub mod cache;
 pub mod deduplication;
 pub mod diagnostics;
 pub mod engine;

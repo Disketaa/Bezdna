@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::recommendations::candidates::diagnostics::CandidateEngineDiagnostics;
+use crate::recommendations::candidates::engine::CatalogRecoveryCursor;
 use crate::recommendations::candidates::pool::CandidatePool;
 use crate::recommendations::candidates::CandidateEngine;
-use crate::recommendations::candidates::engine::CatalogRecoveryCursor;
 use crate::recommendations::dive::config::DiveConfig;
 use crate::recommendations::dive::state::DiveSeedContext;
 use crate::recommendations::intelligence::persistence::UserTasteSnapshot;
@@ -84,7 +84,9 @@ pub async fn execute_pool_refill(
 ) -> Option<RefillOutcome> {
     let t0 = Instant::now();
     let (provider, budget) = crate::recommendations::candidates::budget::with_provider_call_budget(
-        (*provider).clone(), retrieval_budget, Arc::clone(cancel),
+        (*provider).clone(),
+        retrieval_budget,
+        Arc::clone(cancel),
     );
     let provider = Arc::new(provider);
     let mut attempt = 0u32;
@@ -123,7 +125,9 @@ pub async fn execute_pool_refill(
                 .map(|item| item.track.canonical_key.as_str()),
             known_keys,
         );
-        if refill_finished(novel_count, attempt, cfg.max_retries) || budget.count() >= budget.limit() {
+        if refill_finished(novel_count, attempt, cfg.max_retries)
+            || budget.count() >= budget.limit()
+        {
             previous_contributions.append(&mut diag.contributions);
             diag.contributions = previous_contributions;
             diag.total_api_requests = budget.count();
@@ -181,14 +185,48 @@ mod tests {
         use crate::recommendations::intelligence::ListeningIntelligenceEngine;
         use crate::recommendations::providers::mock::MockMusicProvider;
         let mock = Arc::new(MockMusicProvider::new(vec![], vec![]));
-        let provider = Arc::new(RegisteredProvider { id: "mock", enabled: true, catalog: mock.clone(), recommendations: mock.clone(), resolver: mock.clone() });
-        let engine = CandidateEngine::new(SchedulerConfig { request_budget: 2, ..Default::default() }, Default::default());
+        let provider = Arc::new(RegisteredProvider {
+            id: "mock",
+            enabled: true,
+            catalog: mock.clone(),
+            recommendations: mock.clone(),
+            resolver: mock.clone(),
+        });
+        let engine = CandidateEngine::new(
+            SchedulerConfig {
+                request_budget: 2,
+                ..Default::default()
+            },
+            Default::default(),
+        );
         let snapshot = ListeningIntelligenceEngine::new(Default::default()).snapshot();
-        let config = DiveConfig { max_retries: 5, ..Default::default() };
-        let seed = DiveSeedContext { artist_ids: vec!["a1".into()], artist_provider: Some("mock".into()), ..Default::default() };
+        let config = DiveConfig {
+            max_retries: 5,
+            ..Default::default()
+        };
+        let seed = DiveSeedContext {
+            artist_ids: vec!["a1".into()],
+            artist_provider: Some("mock".into()),
+            ..Default::default()
+        };
         let cancel = Arc::new(AtomicBool::new(false));
-        let result = execute_pool_refill(&engine, provider, &snapshot, seed, "test".into(), 1, &config, 1, &cancel,
-            &HashSet::new(), CatalogRecoveryCursor::default(), false, 2).await.unwrap();
+        let result = execute_pool_refill(
+            &engine,
+            provider,
+            &snapshot,
+            seed,
+            "test".into(),
+            1,
+            &config,
+            1,
+            &cancel,
+            &HashSet::new(),
+            CatalogRecoveryCursor::default(),
+            false,
+            2,
+        )
+        .await
+        .unwrap();
         assert_eq!(mock.request_count(), 2);
         assert_eq!(result.diagnostics.total_api_requests, 2);
         assert_eq!(result.novel_count, 0);
@@ -198,12 +236,14 @@ mod tests {
     async fn cancellation_interrupts_retry_backoff() {
         let cancel = Arc::new(AtomicBool::new(false));
         let token = Arc::clone(&cancel);
-        let task = tokio::spawn(async move {
-            cancellable_backoff(Duration::from_secs(5), &token).await
-        });
+        let task =
+            tokio::spawn(async move { cancellable_backoff(Duration::from_secs(5), &token).await });
         tokio::task::yield_now().await;
         cancel.store(true, Ordering::Release);
-        assert!(!tokio::time::timeout(Duration::from_millis(500), task).await.unwrap().unwrap());
+        assert!(!tokio::time::timeout(Duration::from_millis(500), task)
+            .await
+            .unwrap()
+            .unwrap());
     }
 
     #[test]

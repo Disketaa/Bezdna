@@ -88,11 +88,23 @@ impl TrackFatigueStore {
         let all_flags = VersionFlags::from_text(title);
         // These labels do not establish authorship of the underlying work.
         // Keep them out of the family inferred from a title and primary artist.
-        if all_flags.cover || all_flags.instrumental || all_flags.mashup
-            || track.version_flags.cover || track.version_flags.instrumental || track.version_flags.mashup
-            || matches!(track.version_kind, TrackVersionKind::Cover | TrackVersionKind::Instrumental)
-            || track.artists.len() != 1 {
-            return format!("unverified::{}::{}", normalize_text(track.primary_artist_name()), normalize_text(title));
+        if all_flags.cover
+            || all_flags.instrumental
+            || all_flags.mashup
+            || track.version_flags.cover
+            || track.version_flags.instrumental
+            || track.version_flags.mashup
+            || matches!(
+                track.version_kind,
+                TrackVersionKind::Cover | TrackVersionKind::Instrumental
+            )
+            || track.artists.len() != 1
+        {
+            return format!(
+                "unverified::{}::{}",
+                normalize_text(track.primary_artist_name()),
+                normalize_text(title)
+            );
         }
         let bracketed = if title.ends_with(')') {
             title.rfind('(')
@@ -116,16 +128,26 @@ impl TrackFatigueStore {
                         || flags.nightcore
                         || lower.contains("remaster")
                         || lower.contains("acoustic")
-                        || normalize_text(suffix).split_whitespace().any(|word| word == "live")
+                        || normalize_text(suffix)
+                            .split_whitespace()
+                            .any(|word| word == "live")
                         || lower.contains("radio edit")))
-                    .then_some(prefix)
+                .then_some(prefix)
             })
             .unwrap_or(title);
-        format!("{}::{}", normalize_text(track.primary_artist_name()), normalize_text(base))
+        format!(
+            "{}::{}",
+            normalize_text(track.primary_artist_name()),
+            normalize_text(base)
+        )
     }
 
     fn version_key(track: &TrackIdentity) -> String {
-        format!("{}\u{1f}{}", track.canonical_key, normalize_text(&track.title))
+        format!(
+            "{}\u{1f}{}",
+            track.canonical_key,
+            normalize_text(&track.title)
+        )
     }
 
     pub(crate) fn same_recording(left: &TrackIdentity, right: &TrackIdentity) -> bool {
@@ -191,14 +213,18 @@ impl TrackFatigueStore {
         let last_other = if group_key.starts_with("unverified::") {
             None
         } else {
-            self.recording_group_versions.get(&group_key).and_then(|versions| {
-                versions
-                    .iter()
-                    // Snapshots written before version keys used canonical keys.
-                    .filter(|(key, _)| *key != &Self::version_key(track) && *key != &track.canonical_key)
-                    .map(|(_, time)| *time)
-                    .max()
-            })
+            self.recording_group_versions
+                .get(&group_key)
+                .and_then(|versions| {
+                    versions
+                        .iter()
+                        // Snapshots written before version keys used canonical keys.
+                        .filter(|(key, _)| {
+                            *key != &Self::version_key(track) && *key != &track.canonical_key
+                        })
+                        .map(|(_, time)| *time)
+                        .max()
+                })
         };
         let group = evaluate_cooldown(
             last_other,
@@ -436,12 +462,35 @@ mod tests {
     fn composition_versions_and_negative_titles_are_conservative() {
         let mut original = offline_catalog_tracks().remove(0);
         original.title = "Ева".into();
-        let version = |title: &str| { let mut t = original.clone(); t.title = title.into(); t };
-        for title in ["Ева (Club Remix)", "Ева (Slowed)", "Ева (Sped Up)", "Ева (Remastered)", "Ева (Acoustic)", "Ева (Radio Edit)"] {
-            assert!(TrackFatigueStore::same_recording(&original, &version(title)), "{title}");
+        let version = |title: &str| {
+            let mut t = original.clone();
+            t.title = title.into();
+            t
+        };
+        for title in [
+            "Ева (Club Remix)",
+            "Ева (Slowed)",
+            "Ева (Sped Up)",
+            "Ева (Remastered)",
+            "Ева (Acoustic)",
+            "Ева (Radio Edit)",
+        ] {
+            assert!(
+                TrackFatigueStore::same_recording(&original, &version(title)),
+                "{title}"
+            );
         }
-        for title in ["Ева (Cover)", "Ева (Instrumental)", "Ева (Mashup)", "Ева (Part Two)", "Ева 2"] {
-            assert!(!TrackFatigueStore::same_recording(&original, &version(title)), "{title}");
+        for title in [
+            "Ева (Cover)",
+            "Ева (Instrumental)",
+            "Ева (Mashup)",
+            "Ева (Part Two)",
+            "Ева 2",
+        ] {
+            assert!(
+                !TrackFatigueStore::same_recording(&original, &version(title)),
+                "{title}"
+            );
         }
         let mut other = version("Ева (Remix)");
         other.artists[0].name = "Другой исполнитель".into();
@@ -457,10 +506,22 @@ mod tests {
         remaster.title = "Song (Remastered)".into();
         let cfg = FatigueConfig::default();
         let mut store = TrackFatigueStore::default();
-        store.record_play(&original, 1000, false, false, 100, cfg.track_recovery_half_life_secs);
-        assert!(matches!(store.cooldown_status(&remaster, true, &cfg, 100 + cfg.favorite_cooldown_secs),
-            CooldownStatus::Active { ref reason, .. } if reason == "recording_cooldown"));
-        assert_eq!(store.cooldown_status(&remaster, true, &cfg, 100 + cfg.recording_cooldown_secs), CooldownStatus::Clear);
+        store.record_play(
+            &original,
+            1000,
+            false,
+            false,
+            100,
+            cfg.track_recovery_half_life_secs,
+        );
+        assert!(
+            matches!(store.cooldown_status(&remaster, true, &cfg, 100 + cfg.favorite_cooldown_secs),
+            CooldownStatus::Active { ref reason, .. } if reason == "recording_cooldown")
+        );
+        assert_eq!(
+            store.cooldown_status(&remaster, true, &cfg, 100 + cfg.recording_cooldown_secs),
+            CooldownStatus::Clear
+        );
     }
 
     #[test]
@@ -469,14 +530,28 @@ mod tests {
         let mut first = offline_catalog_tracks().remove(0);
         first.title = "Song (Remix)".into();
         first.canonical_key = "first version".into();
-        first.artists.push(ArtistIdentity::from_provider("test", Some("one"), "Guest One"));
+        first.artists.push(ArtistIdentity::from_provider(
+            "test",
+            Some("one"),
+            "Guest One",
+        ));
         let mut second = first.clone();
         second.canonical_key = "second version".into();
         second.artists[1] = ArtistIdentity::from_provider("test", Some("two"), "Guest Two");
         let cfg = FatigueConfig::default();
         let mut store = TrackFatigueStore::default();
-        store.record_play(&first, 1000, false, false, 100, cfg.track_recovery_half_life_secs);
-        assert_eq!(store.cooldown_status(&second, false, &cfg, 101), CooldownStatus::Clear);
+        store.record_play(
+            &first,
+            1000,
+            false,
+            false,
+            100,
+            cfg.track_recovery_half_life_secs,
+        );
+        assert_eq!(
+            store.cooldown_status(&second, false, &cfg, 101),
+            CooldownStatus::Clear
+        );
         assert_eq!(
             store.cooldown_status(&first, false, &cfg, 101),
             CooldownStatus::Active {
@@ -493,7 +568,11 @@ mod tests {
         original.title = "Song".into();
         let mut remix = original.clone();
         remix.title = "Song (Remix)".into();
-        remix.artists.push(ArtistIdentity::from_provider("test", Some("remixer"), "Remixer"));
+        remix.artists.push(ArtistIdentity::from_provider(
+            "test",
+            Some("remixer"),
+            "Remixer",
+        ));
         assert!(!TrackFatigueStore::same_recording(&original, &remix));
     }
 

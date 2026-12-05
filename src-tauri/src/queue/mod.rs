@@ -62,7 +62,10 @@ pub struct PlaybackState {
 }
 
 impl PlaybackState {
-    pub(crate) fn validate_dive_current(&self, current_id: Option<&str>) -> Result<(), PlaybackQueueError> {
+    pub(crate) fn validate_dive_current(
+        &self,
+        current_id: Option<&str>,
+    ) -> Result<(), PlaybackQueueError> {
         let valid = if self.entries.is_empty() {
             self.current_index.is_none() && current_id.is_none()
         } else {
@@ -80,10 +83,15 @@ impl PlaybackState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PlaybackQueueError {
-    RevisionConflict { expected: u64, actual: u64 },
+    RevisionConflict {
+        expected: u64,
+        actual: u64,
+    },
     InvalidCurrentIndex,
     EmptyEntryId,
-    DuplicateEntryId { id: String },
+    DuplicateEntryId {
+        id: String,
+    },
     RevisionExhausted,
     PersistenceFailed,
     StaleCurrent,
@@ -95,7 +103,10 @@ pub enum PlaybackQueueError {
     /// Durable queue write succeeded but the reservation could not be finalized.
     /// The occurrence is present in the durable queue; do not retry append.
     /// Reconcile using the reservation and playback entry IDs.
-    DurableEntryNeedsReconciliation { reservation_id: u64, playback_entry_id: String },
+    DurableEntryNeedsReconciliation {
+        reservation_id: u64,
+        playback_entry_id: String,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -182,7 +193,11 @@ impl PlaybackQueue {
     }
 
     pub(crate) fn try_state(&self) -> Result<PlaybackState, PlaybackQueueError> {
-        Ok(self.inner.lock().map_err(|_| PlaybackQueueError::LockPoisoned)?.clone())
+        Ok(self
+            .inner
+            .lock()
+            .map_err(|_| PlaybackQueueError::LockPoisoned)?
+            .clone())
     }
 
     /// Validate and publish under the same queue lock. `publish` must not do I/O.
@@ -194,22 +209,39 @@ impl PlaybackQueue {
         dive_allowed: bool,
         publish: impl FnOnce() -> T,
     ) -> Result<Option<T>, PlaybackQueueError> {
-        let state = self.inner.lock().map_err(|_| PlaybackQueueError::LockPoisoned)?;
+        let state = self
+            .inner
+            .lock()
+            .map_err(|_| PlaybackQueueError::LockPoisoned)?;
         let current = state.current_index.and_then(|i| state.entries.get(i));
         let entry = match target {
             PlaybackTarget::Current => current,
             PlaybackTarget::PrefetchFrom(from) if current.is_some_and(|entry| entry.id == from) => {
-                if from == entry_id { current } else {
-                    state.entries.iter().skip(state.current_index.map_or(0, |i| i + 1)).find(|entry| entry.track.playable)
+                if from == entry_id {
+                    current
+                } else {
+                    state
+                        .entries
+                        .iter()
+                        .skip(state.current_index.map_or(0, |i| i + 1))
+                        .find(|entry| entry.track.playable)
                 }
             }
             PlaybackTarget::PrefetchFrom(_) => None,
         };
-        let Some(entry) = entry.filter(|entry| entry.id == entry_id && entry.track.id == track_id && entry.track.playable) else {
+        let Some(entry) = entry.filter(|entry| {
+            entry.id == entry_id && entry.track.id == track_id && entry.track.playable
+        }) else {
             return Ok(None);
         };
-        if entry.origin == QueueOrigin::Dive && (!dive_allowed || self.language_blocked.lock()
-            .map_err(|_| PlaybackQueueError::LockPoisoned)?.contains(entry_id)) {
+        if entry.origin == QueueOrigin::Dive
+            && (!dive_allowed
+                || self
+                    .language_blocked
+                    .lock()
+                    .map_err(|_| PlaybackQueueError::LockPoisoned)?
+                    .contains(entry_id))
+        {
             return Ok(None);
         }
         Ok(Some(publish()))
@@ -232,7 +264,8 @@ impl PlaybackQueue {
                 });
             }
         }
-        state.current_index = current_id.and_then(|id| state.entries.iter().position(|e| e.id == id));
+        state.current_index =
+            current_id.and_then(|id| state.entries.iter().position(|e| e.id == id));
     }
 
     /// Removes only exact future Dive occurrences from the validated snapshot.
@@ -241,39 +274,74 @@ impl PlaybackQueue {
         snapshot: &PlaybackState,
         ids: &[String],
     ) -> Result<Option<PlaybackState>, PlaybackQueueError> {
-        let mut state = self.inner.lock().map_err(|_| PlaybackQueueError::LockPoisoned)?;
+        let mut state = self
+            .inner
+            .lock()
+            .map_err(|_| PlaybackQueueError::LockPoisoned)?;
         if state.revision != snapshot.revision {
-            return Err(PlaybackQueueError::RevisionConflict { expected: snapshot.revision, actual: state.revision });
+            return Err(PlaybackQueueError::RevisionConflict {
+                expected: snapshot.revision,
+                actual: state.revision,
+            });
         }
-        let current_id = |s: &PlaybackState| s.current_index.and_then(|i| s.entries.get(i)).map(|e| e.id.clone());
-        if state.current_index != snapshot.current_index || current_id(&state) != current_id(snapshot) {
+        let current_id = |s: &PlaybackState| {
+            s.current_index
+                .and_then(|i| s.entries.get(i))
+                .map(|e| e.id.clone())
+        };
+        if state.current_index != snapshot.current_index
+            || current_id(&state) != current_id(snapshot)
+        {
             return Err(PlaybackQueueError::StaleCurrent);
         }
         let mut next = state.clone();
         let start = state.current_index.map_or(0, |index| index + 1);
         let mut index = 0;
-        let mut blocked = self.language_blocked.lock().map_err(|_| PlaybackQueueError::LockPoisoned)?;
+        let mut blocked = self
+            .language_blocked
+            .lock()
+            .map_err(|_| PlaybackQueueError::LockPoisoned)?;
         let mut rejected = BTreeSet::new();
         next.entries.retain(|entry| {
-            let remove = index >= start && entry.origin == QueueOrigin::Dive && ids.contains(&entry.id);
+            let remove =
+                index >= start && entry.origin == QueueOrigin::Dive && ids.contains(&entry.id);
             index += 1;
-            if remove { rejected.insert(entry.id.clone()); }
+            if remove {
+                rejected.insert(entry.id.clone());
+            }
             !remove
         });
         if rejected.is_empty() {
             // The matching authoritative snapshot was revalidated with no future incompatibilities.
-            blocked.retain(|id| state.entries.iter().take(start).any(|entry| &entry.id == id));
+            blocked.retain(|id| {
+                state
+                    .entries
+                    .iter()
+                    .take(start)
+                    .any(|entry| &entry.id == id)
+            });
             return Ok(None);
         }
         blocked.extend(rejected);
         // Keep rejected occurrences blocked if the durable write fails.
-        next.revision = next.revision.checked_add(1).ok_or(PlaybackQueueError::RevisionExhausted)?;
+        next.revision = next
+            .revision
+            .checked_add(1)
+            .ok_or(PlaybackQueueError::RevisionExhausted)?;
         if let Some(db) = &self.db {
-            let json = serde_json::to_string(&next).map_err(|_| PlaybackQueueError::PersistenceFailed)?;
-            db.set_setting(PLAYBACK_QUEUE_SETTING_KEY, &json).map_err(|_| PlaybackQueueError::PersistenceFailed)?;
+            let json =
+                serde_json::to_string(&next).map_err(|_| PlaybackQueueError::PersistenceFailed)?;
+            db.set_setting(PLAYBACK_QUEUE_SETTING_KEY, &json)
+                .map_err(|_| PlaybackQueueError::PersistenceFailed)?;
         }
         *state = next.clone();
-        blocked.retain(|id| state.entries.iter().take(start).any(|entry| &entry.id == id));
+        blocked.retain(|id| {
+            state
+                .entries
+                .iter()
+                .take(start)
+                .any(|entry| &entry.id == id)
+        });
         Ok(Some(next))
     }
 
@@ -298,7 +366,10 @@ impl PlaybackQueue {
         track: Track,
         select_new: bool,
     ) -> Result<PlaybackState, PlaybackQueueError> {
-        let mut state = self.inner.lock().map_err(|_| PlaybackQueueError::LockPoisoned)?;
+        let mut state = self
+            .inner
+            .lock()
+            .map_err(|_| PlaybackQueueError::LockPoisoned)?;
         if state.revision != expected_revision {
             return Err(PlaybackQueueError::RevisionConflict {
                 expected: expected_revision,
@@ -313,13 +384,21 @@ impl PlaybackQueue {
             return Err(PlaybackQueueError::DuplicateEntryId { id: entry_id });
         }
         let mut next = state.clone();
-        next.revision = next.revision.checked_add(1).ok_or(PlaybackQueueError::RevisionExhausted)?;
-        next.entries.push(PlaybackEntry { id: entry_id, origin: QueueOrigin::Dive, track });
+        next.revision = next
+            .revision
+            .checked_add(1)
+            .ok_or(PlaybackQueueError::RevisionExhausted)?;
+        next.entries.push(PlaybackEntry {
+            id: entry_id,
+            origin: QueueOrigin::Dive,
+            track,
+        });
         if select_new {
             next.current_index = Some(next.entries.len() - 1);
         }
         if let Some(db) = &self.db {
-            let json = serde_json::to_string(&next).map_err(|_| PlaybackQueueError::PersistenceFailed)?;
+            let json =
+                serde_json::to_string(&next).map_err(|_| PlaybackQueueError::PersistenceFailed)?;
             db.set_setting(PLAYBACK_QUEUE_SETTING_KEY, &json)
                 .map_err(|_| PlaybackQueueError::PersistenceFailed)?;
         }
@@ -382,7 +461,10 @@ impl PlaybackQueue {
         expected: u64,
         replacement: PlaybackReplacement,
     ) -> Result<PlaybackState, PlaybackQueueError> {
-        let mut state = self.inner.lock().map_err(|_| PlaybackQueueError::LockPoisoned)?;
+        let mut state = self
+            .inner
+            .lock()
+            .map_err(|_| PlaybackQueueError::LockPoisoned)?;
         if state.revision != expected {
             return Err(PlaybackQueueError::RevisionConflict {
                 expected,
@@ -395,9 +477,17 @@ impl PlaybackQueue {
         {
             return Err(PlaybackQueueError::InvalidCurrentIndex);
         }
-        if let Some(entry) = replacement.current_index.and_then(|i| replacement.entries.get(i)) {
-            if entry.origin == QueueOrigin::Dive && self.language_blocked.lock()
-                .map_err(|_| PlaybackQueueError::LockPoisoned)?.contains(&entry.id) {
+        if let Some(entry) = replacement
+            .current_index
+            .and_then(|i| replacement.entries.get(i))
+        {
+            if entry.origin == QueueOrigin::Dive
+                && self
+                    .language_blocked
+                    .lock()
+                    .map_err(|_| PlaybackQueueError::LockPoisoned)?
+                    .contains(&entry.id)
+            {
                 return Err(PlaybackQueueError::LanguageRevalidationPending);
             }
         }
@@ -457,38 +547,75 @@ mod tests {
     #[test]
     fn conditional_dive_removal_checks_current_even_at_same_revision() {
         let queue = PlaybackQueue::new();
-        let snapshot = queue.replace(0, PlaybackReplacement {
-            entries: vec![playback_entry("first", "track", QueueOrigin::Manual), playback_entry("next", "track", QueueOrigin::Dive)],
-            current_index: Some(0),
-            exclusions: vec![],
-        }).unwrap();
+        let snapshot = queue
+            .replace(
+                0,
+                PlaybackReplacement {
+                    entries: vec![
+                        playback_entry("first", "track", QueueOrigin::Manual),
+                        playback_entry("next", "track", QueueOrigin::Dive),
+                    ],
+                    current_index: Some(0),
+                    exclusions: vec![],
+                },
+            )
+            .unwrap();
         queue.set_current_for_test(Some("next"));
-        assert_eq!(queue.remove_future_dive_if_revision(&snapshot, &["next".into()]), Err(PlaybackQueueError::StaleCurrent));
+        assert_eq!(
+            queue.remove_future_dive_if_revision(&snapshot, &["next".into()]),
+            Err(PlaybackQueueError::StaleCurrent)
+        );
         assert_eq!(queue.state().entries, snapshot.entries);
     }
 
     #[test]
     fn conditional_dive_append_rejects_concurrent_queue_mutation() {
         let queue = PlaybackQueue::new();
-        let initial = queue.replace(0, PlaybackReplacement {
-            entries: vec![playback_entry("current", "manual", QueueOrigin::Manual)],
-            current_index: Some(0), exclusions: vec!["keep".into()],
-        }).unwrap();
+        let initial = queue
+            .replace(
+                0,
+                PlaybackReplacement {
+                    entries: vec![playback_entry("current", "manual", QueueOrigin::Manual)],
+                    current_index: Some(0),
+                    exclusions: vec!["keep".into()],
+                },
+            )
+            .unwrap();
         let snapshot = queue.state();
         let barrier = Arc::new(std::sync::Barrier::new(2));
         let worker_queue = queue.clone();
         let worker_barrier = barrier.clone();
         let worker = std::thread::spawn(move || {
             worker_barrier.wait();
-            worker_queue.replace(initial.revision, PlaybackReplacement {
-                entries: vec![playback_entry("current", "manual", QueueOrigin::Manual), playback_entry("manual-next", "next", QueueOrigin::Manual)],
-                current_index: Some(0), exclusions: vec!["keep".into()],
-            }).unwrap()
+            worker_queue
+                .replace(
+                    initial.revision,
+                    PlaybackReplacement {
+                        entries: vec![
+                            playback_entry("current", "manual", QueueOrigin::Manual),
+                            playback_entry("manual-next", "next", QueueOrigin::Manual),
+                        ],
+                        current_index: Some(0),
+                        exclusions: vec!["keep".into()],
+                    },
+                )
+                .unwrap()
         });
         barrier.wait();
         let changed = worker.join().unwrap();
-        assert_eq!(queue.append_dive_if_revision(snapshot.revision, Some("current"), "reserved".into(), track("candidate"), false),
-            Err(PlaybackQueueError::RevisionConflict { expected: snapshot.revision, actual: changed.revision }));
+        assert_eq!(
+            queue.append_dive_if_revision(
+                snapshot.revision,
+                Some("current"),
+                "reserved".into(),
+                track("candidate"),
+                false
+            ),
+            Err(PlaybackQueueError::RevisionConflict {
+                expected: snapshot.revision,
+                actual: changed.revision
+            })
+        );
         assert_eq!(queue.state(), changed);
     }
 
@@ -496,12 +623,24 @@ mod tests {
     fn conditional_dive_append_validates_identity_and_persists() {
         let db = Database::open_in_memory().unwrap();
         let queue = PlaybackQueue::with_db(db.clone());
-        let state = queue.append_dive_if_revision(0, None, "reserved".into(), track("candidate"), true).unwrap();
+        let state = queue
+            .append_dive_if_revision(0, None, "reserved".into(), track("candidate"), true)
+            .unwrap();
         assert_eq!(state.current_index, Some(0));
         assert_eq!(state.entries[0].id, "reserved");
         assert_eq!(PlaybackQueue::with_db(db).state(), state);
-        assert_eq!(queue.append_dive_if_revision(state.revision, Some("reserved"), "reserved".into(), track("other"), false),
-            Err(PlaybackQueueError::DuplicateEntryId { id: "reserved".into() }));
+        assert_eq!(
+            queue.append_dive_if_revision(
+                state.revision,
+                Some("reserved"),
+                "reserved".into(),
+                track("other"),
+                false
+            ),
+            Err(PlaybackQueueError::DuplicateEntryId {
+                id: "reserved".into()
+            })
+        );
         assert_eq!(queue.state(), state);
     }
 
@@ -513,11 +652,24 @@ mod tests {
             conn.execute_batch("CREATE TRIGGER fail_queue_insert BEFORE INSERT ON app_settings WHEN NEW.key = 'playback_queue_state_v1' BEGIN SELECT RAISE(FAIL, 'test failure'); END;")?;
             Ok(())
         }).unwrap();
-        assert_eq!(queue.append_dive_if_revision(0, None, "reserved".into(), track("candidate"), true), Err(PlaybackQueueError::PersistenceFailed));
+        assert_eq!(
+            queue.append_dive_if_revision(0, None, "reserved".into(), track("candidate"), true),
+            Err(PlaybackQueueError::PersistenceFailed)
+        );
         assert_eq!(queue.state().revision, 0);
         assert!(queue.state().entries.is_empty());
-        db.with_conn(|conn| { conn.execute_batch("DROP TRIGGER fail_queue_insert")?; Ok(()) }).unwrap();
-        assert_eq!(queue.append_dive_if_revision(0, None, "reserved".into(), track("candidate"), true).unwrap().revision, 1);
+        db.with_conn(|conn| {
+            conn.execute_batch("DROP TRIGGER fail_queue_insert")?;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            queue
+                .append_dive_if_revision(0, None, "reserved".into(), track("candidate"), true)
+                .unwrap()
+                .revision,
+            1
+        );
     }
 
     #[test]

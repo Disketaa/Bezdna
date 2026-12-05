@@ -63,9 +63,7 @@ fn as_id(value: &Value) -> Option<String> {
 fn monthly_listeners(brief_info: &Value) -> Option<u64> {
     brief_info["result"]["stats"]["lastMonthListeners"]
         .as_u64()
-        .or_else(|| {
-            brief_info["result"]["artist"]["stats"]["lastMonthListeners"].as_u64()
-        })
+        .or_else(|| brief_info["result"]["artist"]["stats"]["lastMonthListeners"].as_u64())
 }
 
 fn quantile(sorted: &[u64], percentile: f64) -> Option<u64> {
@@ -199,9 +197,7 @@ fn yandex_genre_popularity_diagnostic() {
                     .into_iter()
                     .flatten()
                     .enumerate()
-                    .filter_map(|(index, track)| {
-                        as_id(&track["id"]).map(|id| (id, index + 1))
-                    })
+                    .filter_map(|(index, track)| as_id(&track["id"]).map(|id| (id, index + 1)))
                     .collect();
                 popularity_by_artist.insert(
                     artist_id.clone(),
@@ -234,7 +230,10 @@ fn yandex_genre_popularity_diagnostic() {
         if popularity.listeners.is_some() {
             listener_filled += 1;
         }
-        let raw_track_id = sample.track_id.strip_prefix("ym:").unwrap_or(&sample.track_id);
+        let raw_track_id = sample
+            .track_id
+            .strip_prefix("ym:")
+            .unwrap_or(&sample.track_id);
         if popularity.popular_track_ranks.contains_key(raw_track_id) {
             ranked_tracks += 1;
         }
@@ -272,7 +271,10 @@ fn yandex_genre_popularity_diagnostic() {
     println!("track_id | composition | genre(s) [source] | artist_id/name | lastMonthListeners | sample genre percentile | popularTracks rank");
     for sample in &samples {
         let popularity = popularity_by_artist.get(&sample.artist_id);
-        let raw_track_id = sample.track_id.strip_prefix("ym:").unwrap_or(&sample.track_id);
+        let raw_track_id = sample
+            .track_id
+            .strip_prefix("ym:")
+            .unwrap_or(&sample.track_id);
         let rank = popularity.and_then(|p| p.popular_track_ranks.get(raw_track_id));
         let genres = if sample.genres.is_empty() {
             popularity.map(|p| p.genres.as_slice()).unwrap_or_default()
@@ -285,7 +287,11 @@ fn yandex_genre_popularity_diagnostic() {
             genres.join(", ")
         };
         let genre_source = if sample.genres.is_empty() {
-            if genres.is_empty() { "unknown" } else { "yandex_artist_fallback" }
+            if genres.is_empty() {
+                "unknown"
+            } else {
+                "yandex_artist_fallback"
+            }
         } else {
             &sample.genre_source
         };
@@ -330,9 +336,21 @@ fn yandex_genre_popularity_diagnostic() {
         );
     }
     println!("\n=== COVERAGE ===");
-    println!("composition genre from track/album: {track_genre_filled}/{}", samples.len());
-    println!("genre including artist fallback: {any_genre_filled}/{}", samples.len());
-    println!("monthly artist listeners: {listener_filled}/{}", samples.len());
-    println!("composition found in artist popularTracks: {ranked_tracks}/{}", samples.len());
+    println!(
+        "composition genre from track/album: {track_genre_filled}/{}",
+        samples.len()
+    );
+    println!(
+        "genre including artist fallback: {any_genre_filled}/{}",
+        samples.len()
+    );
+    println!(
+        "monthly artist listeners: {listener_filled}/{}",
+        samples.len()
+    );
+    println!(
+        "composition found in artist popularTracks: {ranked_tracks}/{}",
+        samples.len()
+    );
     println!("Caution: history-derived, small, non-random sample; these percentiles must not be used as catalog-wide genre baselines.");
 }

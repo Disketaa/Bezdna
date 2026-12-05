@@ -355,11 +355,11 @@ fn build_simulation_catalog(num_artists: usize, tracks_per_artist: usize) -> Vec
             let last = catalog.last_mut().unwrap();
             let tier = a % 5;
             last.monthly_listeners = match tier {
-                0 => None, // unknown popularity
-                1 => Some(1_000 + (a / 5) as u64 * 4_000), // niche: 1k-50k
-                2 => Some(50_000 + (a / 5) as u64 * 40_000), // mid: 50k-500k
+                0 => None,                                     // unknown popularity
+                1 => Some(1_000 + (a / 5) as u64 * 4_000),     // niche: 1k-50k
+                2 => Some(50_000 + (a / 5) as u64 * 40_000),   // mid: 50k-500k
                 3 => Some(500_000 + (a / 5) as u64 * 100_000), // popular: 500k-5M
-                _ => Some(50_000), // default mid
+                _ => Some(50_000),                             // default mid
             };
         }
     }
@@ -1344,7 +1344,11 @@ pub async fn run_simulation_suite(
     report_simulation_progress(
         completed_work_units,
         total_work_units,
-        if day1_all_algos { "starting quick evaluation" } else { "starting full evaluation" },
+        if day1_all_algos {
+            "starting quick evaluation"
+        } else {
+            "starting full evaluation"
+        },
     );
     // All baselines on 7d and 30d; a representative subset also on 1d.
     for &horizon in horizons {
@@ -1560,13 +1564,7 @@ pub async fn run_quick_evaluation_suite() -> SimulationReport {
     let quick_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("target")
         .join("evaluation_reports_quick");
-    run_simulation_suite(
-        &[SimulationHorizon::Day1],
-        &[101u64],
-        quick_dir,
-        true,
-    )
-    .await
+    run_simulation_suite(&[SimulationHorizon::Day1], &[101u64], quick_dir, true).await
 }
 
 // ---------------------------------------------------------------------------
@@ -1577,10 +1575,10 @@ pub async fn run_quick_evaluation_suite() -> SimulationReport {
 pub struct DivePopularityPresetMetrics {
     pub preset: String,
     pub median_listeners: Option<f64>,
-    pub pct_niche: f64,      // < 50k listeners
-    pub pct_mid: f64,        // 50k-500k
-    pub pct_popular: f64,    // > 500k
-    pub pct_unknown: f64,    // no popularity data
+    pub pct_niche: f64,   // < 50k listeners
+    pub pct_mid: f64,     // 50k-500k
+    pub pct_popular: f64, // > 500k
+    pub pct_unknown: f64, // no popularity data
     pub genre_match_rate: f64,
     pub buffer_starvation: usize,
     pub avg_next_track_us: u128,
@@ -1590,11 +1588,28 @@ pub struct DivePopularityPresetMetrics {
     pub selected_ids: Vec<String>,
 }
 
-pub fn run_dive_popularity_preset_evaluation(catalog: &[TrackIdentity], enrichment_step: usize) -> Vec<DivePopularityPresetMetrics> {
+pub fn run_dive_popularity_preset_evaluation(
+    catalog: &[TrackIdentity],
+    enrichment_step: usize,
+) -> Vec<DivePopularityPresetMetrics> {
     let steps: usize = 80;
     let now: i64 = 1_750_000_000;
-    let pool = build_pool_from_catalog(catalog, &HashSet::new(), catalog.len(), &mut SeededRng::new(101), now);
-    let truth: HashMap<_, _> = catalog.iter().map(|t| (t.canonical_key.clone(), t.monthly_listeners.filter(|v| *v > 0))).collect();
+    let pool = build_pool_from_catalog(
+        catalog,
+        &HashSet::new(),
+        catalog.len(),
+        &mut SeededRng::new(101),
+        now,
+    );
+    let truth: HashMap<_, _> = catalog
+        .iter()
+        .map(|t| {
+            (
+                t.canonical_key.clone(),
+                t.monthly_listeners.filter(|v| *v > 0),
+            )
+        })
+        .collect();
 
     let presets: Vec<(&str, PopularityPreset)> = vec![
         ("niche", PopularityPreset::Niche),
@@ -1624,7 +1639,11 @@ pub fn run_dive_popularity_preset_evaluation(catalog: &[TrackIdentity], enrichme
             let mut g = ctrl.inner.lock().expect("wave lock");
             g.config.popularity_preset = preset;
             g.state = DiveState::Active;
-            g.pool = CandidatePool { items: pool.clone(), target_size: pool.len(), created_at: now };
+            g.pool = CandidatePool {
+                items: pool.clone(),
+                target_size: pool.len(),
+                created_at: now,
+            };
         }
 
         let mut listener_values: Vec<u64> = Vec::new();
@@ -1640,8 +1659,12 @@ pub fn run_dive_popularity_preset_evaluation(catalog: &[TrackIdentity], enrichme
             if step == enrichment_step {
                 let mut g = ctrl.inner.lock().expect("wave lock");
                 for track in catalog {
-                    if let (Some(artist), Some(listeners)) = (track.artists.first(), track.monthly_listeners.filter(|v| *v > 0)) {
-                        g.popularity_cache.insert(artist.id.0.clone(), (listeners, step_now));
+                    if let (Some(artist), Some(listeners)) = (
+                        track.artists.first(),
+                        track.monthly_listeners.filter(|v| *v > 0),
+                    ) {
+                        g.popularity_cache
+                            .insert(artist.id.0.clone(), (listeners, step_now));
                     }
                 }
             }
@@ -1666,9 +1689,16 @@ pub fn run_dive_popularity_preset_evaluation(catalog: &[TrackIdentity], enrichme
                 // Primary artist popularity.
                 if let Some(listeners) = truth.get(&track.canonical_key).copied().flatten() {
                     listener_values.push(listeners);
-                } else { unknown_count += 1; }
+                } else {
+                    unknown_count += 1;
+                }
                 let g = ctrl.inner.lock().expect("wave lock");
-                if track.artists.first().and_then(|a| g.popularity_cache.get(&a.id.0)).is_some_and(|(v, ts)| *v > 0 && *ts >= step_now - 86_400) {
+                if track
+                    .artists
+                    .first()
+                    .and_then(|a| g.popularity_cache.get(&a.id.0))
+                    .is_some_and(|(v, ts)| *v > 0 && *ts >= step_now - 86_400)
+                {
                     cache_known += 1;
                 }
                 drop(g);
@@ -1713,7 +1743,11 @@ pub fn run_dive_popularity_preset_evaluation(catalog: &[TrackIdentity], enrichme
             0.0
         };
         let pct_mid = if total > 0 {
-            listener_values.iter().filter(|&&v| v >= 50_000 && v <= 500_000).count() as f64 / total as f64
+            listener_values
+                .iter()
+                .filter(|&&v| (50_000..=500_000).contains(&v))
+                .count() as f64
+                / total as f64
         } else {
             0.0
         };
@@ -2069,14 +2103,8 @@ mod tests {
 
         // Quick covers Day1 only: 10 personas x 7 algorithms = 70 detailed rows.
         assert_eq!(report.detailed_rows.len(), 70);
-        assert!(report
-            .detailed_rows
-            .iter()
-            .all(|r| r.horizon == "1d"));
-        assert!(report
-            .baseline_summaries
-            .iter()
-            .all(|s| s.horizon == "1d"));
+        assert!(report.detailed_rows.iter().all(|r| r.horizon == "1d"));
+        assert!(report.baseline_summaries.iter().all(|s| s.horizon == "1d"));
 
         assert!(report.robustness.api_error_graceful);
         assert!(report.robustness.missing_genre_safe);
@@ -2144,7 +2172,9 @@ mod tests {
         let cat_total = cat_unknown + cat_niche + cat_mid + cat_popular;
 
         println!();
-        println!("=== CATALOG POPULARITY DISTRIBUTION (before Context Gate / Fatigue / Discovery) ===");
+        println!(
+            "=== CATALOG POPULARITY DISTRIBUTION (before Context Gate / Fatigue / Discovery) ==="
+        );
         println!(
             "  total={} unknown={} ({:.1}%) niche={} ({:.1}%) mid={} ({:.1}%) popular={} ({:.1}%) median={}",
             cat_total,
@@ -2182,34 +2212,51 @@ mod tests {
             }
         }
         let mut genre_popularity_vec: Vec<_> = genre_popularity.into_iter().collect();
-        genre_popularity_vec.sort_by(|a, b| b.1 .3.cmp(&a.1 .3)); // sort by popular count desc
+        genre_popularity_vec.sort_by_key(|a| std::cmp::Reverse(a.1 .3)); // sort by popular count desc
 
         println!();
         println!("=== GENRE-POPULARITY CORRELATION (tracks per genre by popularity tier) ===");
-        println!("{:<25} {:>8} {:>8} {:>8} {:>10} {:>12}", "genre", "unknown", "niche", "mid", "popular", "reference?");
+        println!(
+            "{:<25} {:>8} {:>8} {:>8} {:>10} {:>12}",
+            "genre", "unknown", "niche", "mid", "popular", "reference?"
+        );
         for (genre, (u, n, m, p)) in &genre_popularity_vec {
             let seed_match = seed_genres.iter().any(|sg| genre == *sg);
             println!(
                 "{:<25} {:>8} {:>8} {:>8} {:>10} {:>12}",
-                genre, u, n, m, p,
+                genre,
+                u,
+                n,
+                m,
+                p,
                 if seed_match { "YES" } else { "no" }
             );
         }
 
         // Popular artists with seed genres.
-        let popular_with_seed: usize = catalog.iter().filter(|t| {
-            t.monthly_listeners.map_or(false, |l| l > 500_000)
-                && t.genres.iter().any(|g| seed_genres.iter().any(|sg| g == *sg))
-        }).count();
-        let popular_total: usize = catalog.iter().filter(|t| {
-            t.monthly_listeners.map_or(false, |l| l > 500_000)
-        }).count();
+        let popular_with_seed: usize = catalog
+            .iter()
+            .filter(|t| {
+                t.monthly_listeners.is_some_and(|l| l > 500_000)
+                    && t.genres
+                        .iter()
+                        .any(|g| seed_genres.iter().any(|sg| g == *sg))
+            })
+            .count();
+        let popular_total: usize = catalog
+            .iter()
+            .filter(|t| t.monthly_listeners.is_some_and(|l| l > 500_000))
+            .count();
         println!();
         println!(
             "  Popular tracks with ambient/electronic genres: {}/{} ({:.1}%)",
             popular_with_seed,
             popular_total,
-            if popular_total > 0 { popular_with_seed as f64 / popular_total as f64 * 100.0 } else { 0.0 }
+            if popular_total > 0 {
+                popular_with_seed as f64 / popular_total as f64 * 100.0
+            } else {
+                0.0
+            }
         );
 
         let preset_metrics = run_dive_popularity_preset_evaluation(&catalog, 0);
@@ -2217,24 +2264,40 @@ mod tests {
         let unavailable = run_dive_popularity_preset_evaluation(&catalog, usize::MAX);
         assert_eq!(preset_metrics.len(), 3);
 
-        let niche = preset_metrics.iter().find(|m| m.preset == "niche").expect("niche");
+        let niche = preset_metrics
+            .iter()
+            .find(|m| m.preset == "niche")
+            .expect("niche");
         let balanced = preset_metrics
             .iter()
             .find(|m| m.preset == "balanced")
             .expect("balanced");
-        let popular = preset_metrics.iter().find(|m| m.preset == "popular").expect("popular");
+        let popular = preset_metrics
+            .iter()
+            .find(|m| m.preset == "popular")
+            .expect("popular");
 
         println!();
         println!("=== DIVE POPULARITY PRESET EVALUATION (same shuffled pool, empty profile, no seed, 80 attempts) ===");
         println!(
             "{:<12} {:>14} {:>10} {:>10} {:>12} {:>12} {:>14} {:>16} {:>12}",
-            "preset", "median_listeners", "niche%", "mid%", "popular%", "unknown%", "genre_match%", "avg_next_us", "starve"
+            "preset",
+            "median_listeners",
+            "niche%",
+            "mid%",
+            "popular%",
+            "unknown%",
+            "genre_match%",
+            "avg_next_us",
+            "starve"
         );
         for m in &preset_metrics {
             println!(
                 "{:<12} {:>14} {:>9.1} {:>9.1} {:>11.1} {:>11.1} {:>13.1} {:>15} {:>11}",
                 m.preset,
-                m.median_listeners.map(|v| format!("{v:.0}")).unwrap_or_else(|| "n/a".into()),
+                m.median_listeners
+                    .map(|v| format!("{v:.0}"))
+                    .unwrap_or_else(|| "n/a".into()),
                 m.pct_niche * 100.0,
                 m.pct_mid * 100.0,
                 m.pct_popular * 100.0,
@@ -2246,33 +2309,66 @@ mod tests {
         }
 
         // Regression: Balanced preserves current behavior (no extreme shifts).
-        assert!(balanced.pct_unknown < 0.5, "balanced should have <50% unknown popularity");
+        assert!(
+            balanced.pct_unknown < 0.5,
+            "balanced should have <50% unknown popularity"
+        );
 
-        println!("  immediate median niche/balanced/popular: {:?} / {:?} / {:?}", niche.median_listeners, balanced.median_listeners, popular.median_listeners);
-        for (label, rows) in [("immediate", &preset_metrics), ("delay 10 attempts", &delayed), ("never", &unavailable)] {
+        println!(
+            "  immediate median niche/balanced/popular: {:?} / {:?} / {:?}",
+            niche.median_listeners, balanced.median_listeners, popular.median_listeners
+        );
+        for (label, rows) in [
+            ("immediate", &preset_metrics),
+            ("delay 10 attempts", &delayed),
+            ("never", &unavailable),
+        ] {
             for m in rows {
                 println!("  {label}: {} tracks={}/{} cache_known={} median={:?} niche={:.1}% popular={:.1}% unknown={:.1}%", m.preset, m.total_tracks, m.attempts, m.cache_known, m.median_listeners, 100.0*m.pct_niche, 100.0*m.pct_popular, 100.0*m.pct_unknown);
             }
         }
-        assert_eq!(unavailable[0].selected_ids, unavailable[1].selected_ids, "without enrichment niche must be neutral");
-        assert_eq!(unavailable[1].selected_ids, unavailable[2].selected_ids, "without enrichment popular must be neutral");
-        assert!(preset_metrics[0].selected_ids != preset_metrics[2].selected_ids, "enriched presets must affect selection");
-        assert!(niche.median_listeners < balanced.median_listeners && balanced.median_listeners < popular.median_listeners, "preset direction must differ from balanced");
+        assert_eq!(
+            unavailable[0].selected_ids, unavailable[1].selected_ids,
+            "without enrichment niche must be neutral"
+        );
+        assert_eq!(
+            unavailable[1].selected_ids, unavailable[2].selected_ids,
+            "without enrichment popular must be neutral"
+        );
+        assert!(
+            preset_metrics[0].selected_ids != preset_metrics[2].selected_ids,
+            "enriched presets must affect selection"
+        );
+        assert!(
+            niche.median_listeners < balanced.median_listeners
+                && balanced.median_listeners < popular.median_listeners,
+            "preset direction must differ from balanced"
+        );
         for i in 0..3 {
-            assert_eq!(&delayed[i].selected_ids[..9], &unavailable[i].selected_ids[..9], "pre-enrichment selections must match");
+            assert_eq!(
+                &delayed[i].selected_ids[..9],
+                &unavailable[i].selected_ids[..9],
+                "pre-enrichment selections must match"
+            );
         }
         assert!(delayed[0].cache_known > 0 && unavailable[0].cache_known == 0);
 
         // All presets must remain functional.
         for m in &preset_metrics {
-            assert!(m.buffer_starvation < 80, "preset {} should not starve", m.preset);
+            assert!(
+                m.buffer_starvation < 80,
+                "preset {} should not starve",
+                m.preset
+            );
             assert!(m.total_tracks > 0, "preset {} produced no tracks", m.preset);
         }
     }
 
     #[test]
     fn simulation_language_affinity_evaluation() {
-        use crate::recommendations::dive::{DiveSeedContext, LanguageAffinityPreset, SessionAnchor};
+        use crate::recommendations::dive::{
+            DiveSeedContext, LanguageAffinityPreset, SessionAnchor,
+        };
         use crate::recommendations::models::ExternalRef;
 
         let now = 1_750_000_000;
@@ -2291,22 +2387,37 @@ mod tests {
             truth.insert(track.canonical_key.clone(), (id, language));
         }
         let pool = build_pool_from_catalog(
-            &catalog, &HashSet::new(), catalog.len(), &mut SeededRng::new(101), now,
+            &catalog,
+            &HashSet::new(),
+            catalog.len(),
+            &mut SeededRng::new(101),
+            now,
         );
         let seed = DiveSeedContext::from_legacy(Some(("ym:999999".into(), "Anchor".into())), None);
         let mut results = Vec::new();
-        for preset in [LanguageAffinityPreset::Flexible, LanguageAffinityPreset::Balanced, LanguageAffinityPreset::SourceLanguage] {
+        for preset in [
+            LanguageAffinityPreset::Flexible,
+            LanguageAffinityPreset::Balanced,
+            LanguageAffinityPreset::SourceLanguage,
+        ] {
             let db = Database::open_in_memory().unwrap();
-            let intel = Arc::new(Mutex::new(ListeningIntelligenceEngine::new(RecommendationEngineConfig::default())));
+            let intel = Arc::new(Mutex::new(ListeningIntelligenceEngine::new(
+                RecommendationEngineConfig::default(),
+            )));
             let ctrl = DiveController::new(db, intel, None);
             {
                 let mut g = ctrl.inner.lock().unwrap();
                 g.config.language_affinity_preset = preset;
                 g.state = DiveState::Active;
-                g.pool = CandidatePool { items: pool.clone(), target_size: pool.len(), created_at: now };
+                g.pool = CandidatePool {
+                    items: pool.clone(),
+                    target_size: pool.len(),
+                    created_at: now,
+                };
                 g.seed = seed.clone();
                 g.session_anchor = SessionAnchor::from_seed(&seed, now, 1);
-                g.language_cache.insert("ym:999999".into(), (LanguageHint::known("rus", 0.95), now));
+                g.language_cache
+                    .insert("ym:999999".into(), (LanguageHint::known("rus", 0.95), now));
                 for (id, language) in truth.values() {
                     let hint = match language {
                         Some(language) => LanguageHint::known(*language, 0.95),
@@ -2327,23 +2438,37 @@ mod tests {
                         Some(_) => different += 1,
                         None => unknown += 1,
                     }
-                    ctrl.on_playback_event(RichListeningEvent {
-                        playback_id: Some(format!("lang-{preset:?}-{step}")),
-                        event_id: format!("lang-event-{preset:?}-{step}"),
-                        kind: ListeningEventKind::PlaybackEnd,
-                        artists: track.artists.clone(), track: track.clone(),
-                        origin: PlaybackOrigin::Recommendation, session_id: Some("lang-simulation".into()),
-                        started_at: step_now, ended_at: step_now + 180, actual_listened_ms: 180_000,
-                        duration_ms: track.duration_ms.unwrap_or(200_000), completion_ratio: 0.95,
-                        interruption: InterruptionReason::None,
-                    }, None, step_now + 180);
+                    ctrl.on_playback_event(
+                        RichListeningEvent {
+                            playback_id: Some(format!("lang-{preset:?}-{step}")),
+                            event_id: format!("lang-event-{preset:?}-{step}"),
+                            kind: ListeningEventKind::PlaybackEnd,
+                            artists: track.artists.clone(),
+                            track: track.clone(),
+                            origin: PlaybackOrigin::Recommendation,
+                            session_id: Some("lang-simulation".into()),
+                            started_at: step_now,
+                            ended_at: step_now + 180,
+                            actual_listened_ms: 180_000,
+                            duration_ms: track.duration_ms.unwrap_or(200_000),
+                            completion_ratio: 0.95,
+                            interruption: InterruptionReason::None,
+                        },
+                        None,
+                        step_now + 180,
+                    );
                 }
             }
-            println!("language preset={preset:?} same={same} different={different} unknown={unknown}");
+            println!(
+                "language preset={preset:?} same={same} different={different} unknown={unknown}"
+            );
             assert!(same + different + unknown >= 20);
             results.push((same, different, unknown));
         }
-        assert!(results[2].0 > results[0].0, "strong affinity should increase same-language recommendations: {results:?}");
+        assert!(
+            results[2].0 > results[0].0,
+            "strong affinity should increase same-language recommendations: {results:?}"
+        );
     }
 
     #[test]

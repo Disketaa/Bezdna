@@ -153,7 +153,11 @@ impl PrefetchSlot {
         true
     }
 
-    pub fn take_if_matches(&self, track_id: &str, playback_entry_id: Option<&str>) -> Option<PrefetchEntry> {
+    pub fn take_if_matches(
+        &self,
+        track_id: &str,
+        playback_entry_id: Option<&str>,
+    ) -> Option<PrefetchEntry> {
         let mut guard = self.inner.lock().expect("prefetch slot");
         guard.generation = guard.generation.wrapping_add(1);
         if guard.entry.as_ref().is_some_and(|e| {
@@ -491,6 +495,7 @@ impl EngineState {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn start_playback(
         &mut self,
         command_started: Instant,
@@ -608,9 +613,12 @@ impl EngineState {
                 self.player = Some(player);
                 self.session = Some(session);
                 self.status = PlaybackStatus::Playing;
+                let elapsed_ms = command_started.elapsed().as_secs_f64() * 1000.0;
                 diagnostics::diagnostic!({"event": "playback_audio_initialized",
                     "play_seq": self.play_seq,
-                    "elapsed_ms": command_started.elapsed().as_secs_f64() * 1000.0});
+                    "elapsed_ms": elapsed_ms});
+                tracing::debug!(target: "dive", play_seq = self.play_seq,
+                    stage = "audio_initialized", elapsed_ms, "[PLAYBACK_TRANSITION]");
                 tracing::info!(
                     startup_ms = t_total.elapsed().as_millis(),
                     is_hls = use_hls,
@@ -1397,7 +1405,9 @@ mod tests {
         assert!(!slot.set_if_current(generation, entry("late", None)));
         let generation = slot.begin();
         assert!(slot.set_if_current(generation, entry("same-track", None)));
-        assert!(slot.take_if_matches("same-track", Some("another-occurrence")).is_none());
+        assert!(slot
+            .take_if_matches("same-track", Some("another-occurrence"))
+            .is_none());
     }
 
     #[test]

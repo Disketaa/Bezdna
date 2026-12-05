@@ -125,7 +125,10 @@ fn yandex_brief_info_popularity_diagnostic() {
     }
 
     let artist_ids: Vec<String> = artist_ids.into_iter().take(MAX_ARTISTS).collect();
-    println!("\nUnique artists resolved: {} (capped at {MAX_ARTISTS})", artist_ids.len());
+    println!(
+        "\nUnique artists resolved: {} (capped at {MAX_ARTISTS})",
+        artist_ids.len()
+    );
 
     let mut listeners_filled = 0u64;
     let mut likes_filled = 0u64;
@@ -147,12 +150,9 @@ fn yandex_brief_info_popularity_diagnostic() {
             Ok(value) => {
                 let result_obj = value.get("result").unwrap_or(&Value::Null);
                 let stats = result_obj.get("stats").unwrap_or(&Value::Null);
-                let last_month_listeners =
-                    stats.get("lastMonthListeners").and_then(|v| v.as_u64());
+                let last_month_listeners = stats.get("lastMonthListeners").and_then(|v| v.as_u64());
                 let likes_count = result_obj.get("likesCount").and_then(|v| v.as_u64());
-                let popular_tracks = result_obj
-                    .get("popularTracks")
-                    .and_then(|v| v.as_array());
+                let popular_tracks = result_obj.get("popularTracks").and_then(|v| v.as_array());
 
                 let pt_count = popular_tracks.map(|arr| arr.len() as u64).unwrap_or(0);
                 if last_month_listeners.is_some() {
