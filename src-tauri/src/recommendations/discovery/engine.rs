@@ -712,6 +712,222 @@ mod tests {
     use crate::recommendations::ranking::scorers::genre::GenreMatch;
 
     #[test]
+    fn composition_restrictions_hold_in_every_fallback_tier() {
+        use crate::recommendations::candidates::pool::{CandidatePool, PooledCandidate};
+        use crate::recommendations::config::RecommendationEngineConfig;
+        use crate::recommendations::fatigue::diagnostics::PoolReplenishStatus;
+        use crate::recommendations::fatigue::persistence::FatigueSnapshot;
+        use crate::recommendations::fatigue::{FatigueConfig, FatigueEngine};
+        use crate::recommendations::intelligence::ListeningIntelligenceEngine;
+        use crate::recommendations::models::{
+            ArtistIdentity, CandidateOrigin, TrackIdentity, TrackVersionKind,
+        };
+        use crate::recommendations::ranking::{
+            config::RankingV2Config, engine::BezdnaRankingEngine, scoring::RankingContext,
+        };
+        use std::collections::HashSet;
+
+        let template =
+            crate::recommendations::evaluation::fixtures::offline_catalog_tracks().remove(0);
+        let mut original = template.clone();
+        original.canonical_key = "original".into();
+        original.title = "Song".into();
+        original.version_kind = TrackVersionKind::Original;
+        let mut remix = original.clone();
+        remix.canonical_key = "remix".into();
+        remix.title = "Song (Club Remix)".into();
+        remix.version_kind = TrackVersionKind::Remix;
+        let mut unrelated = template;
+        unrelated.canonical_key = "unrelated".into();
+        unrelated.title = "Another Song".into();
+        unrelated.artists = vec![ArtistIdentity::from_provider(
+            "test",
+            Some("other"),
+            "Other",
+        )];
+
+        let played_at = 100;
+        let now = played_at + 1;
+        let config = FatigueConfig::default();
+        let mut history = FatigueSnapshot::default();
+        history.tracks.record_play(
+            &original,
+            1_000,
+            false,
+            false,
+            played_at,
+            config.track_recovery_half_life_secs,
+        );
+        let cold = FatigueEngine::new(config.clone());
+        let hot = FatigueEngine::from_snapshot(config, history);
+        assert!(matches!(
+            hot.cooldown_status(&remix, false, now),
+            CooldownStatus::Active { ref reason, .. } if reason == "recording_cooldown"
+        ));
+        assert_eq!(
+            hot.cooldown_status(&unrelated, false, now),
+            CooldownStatus::Clear
+        );
+
+        for tier in [
+            FallbackTier::StrongContext,
+            FallbackTier::TrackRadio,
+            FallbackTier::ArtistRadio,
+            FallbackTier::GenreRadio,
+            FallbackTier::AdjacentGenre,
+            FallbackTier::UnknownWithRelationship,
+            FallbackTier::FamiliarAfterCooldown,
+            FallbackTier::Degraded,
+        ] {
+            let mut context = ContextCompatibility::default();
+            let source = match tier {
+                FallbackTier::TrackRadio => CandidateSourceKind::TrackRadio,
+                FallbackTier::ArtistRadio => CandidateSourceKind::ArtistRadio,
+                FallbackTier::GenreRadio => CandidateSourceKind::GenreRadio,
+                _ => CandidateSourceKind::Mock,
+            };
+            match tier {
+                FallbackTier::StrongContext => {
+                    context.score = 0.9;
+                    context.confidence = 1.0;
+                    context.genre_match = Some(GenreMatch::Exact);
+                }
+                FallbackTier::TrackRadio | FallbackTier::UnknownWithRelationship => {
+                    context.confidence = 1.0;
+                    context.genre_match = Some(GenreMatch::Unknown);
+                    context.seed_relationship = 0.8;
+                }
+                FallbackTier::ArtistRadio => {
+                    context.confidence = 1.0;
+                    context.genre_match = Some(GenreMatch::Unknown);
+                    context.artist_relationship = 0.8;
+                }
+                FallbackTier::GenreRadio | FallbackTier::AdjacentGenre => {
+                    context.confidence = 1.0;
+                    context.genre_match = Some(GenreMatch::BroadMatch);
+                    context.genre_compatibility = 0.55;
+                }
+                FallbackTier::FamiliarAfterCooldown | FallbackTier::Degraded => {}
+            }
+            let mut snap =
+                ListeningIntelligenceEngine::new(RecommendationEngineConfig::default()).snapshot();
+            let mut discovery = DiscoveryEngine::default();
+            for track in [&original, &remix, &unrelated] {
+                if tier == FallbackTier::FamiliarAfterCooldown {
+                    snap.timescales
+                        .long_term
+                        .tracks
+                        .insert(track.canonical_key.clone(), Default::default());
+                }
+                discovery
+                    .progressive
+                    .adopted_artists
+                    .extend(track.artists.iter().map(|artist| artist.id.0.clone()));
+            }
+            let run = |fatigue: &FatigueEngine, tracks: &[(&TrackIdentity, f64)], limit| {
+                let origin = CandidateOrigin {
+                    provider: "test".into(),
+                    source_kind: source,
+                    station_id: None,
+                    seed_ref: None,
+                    raw_score: None,
+                    requested_language_constraint: None,
+                };
+                let pool = CandidatePool {
+                    items: tracks
+                        .iter()
+                        .enumerate()
+                        .map(|(i, &(track, _))| PooledCandidate {
+                            track: track.clone(),
+                            primary_origin: origin.clone(),
+                            all_origins: vec![origin.clone()],
+                            seed_label: None,
+                            fetched_at: now,
+                            source_rank: i,
+                            profile_link: None,
+                            playable: true,
+                            cache_hit: false,
+                        })
+                        .collect(),
+                    target_size: tracks.len(),
+                    created_at: now,
+                };
+                let mut ranked = BezdnaRankingEngine::new(RankingV2Config::default()).rank(
+                    &pool,
+                    &snap,
+                    &RankingContext::default(),
+                );
+                for item in &mut ranked {
+                    item.breakdown.final_score = tracks[item.candidate.source_rank].1;
+                    item.breakdown.context_compatibility = context.clone();
+                }
+                let adjusted = fatigue.apply(ranked, &HashSet::new(), &HashSet::new(), limit, now);
+                let diagnostics = adjusted.diagnostics.clone();
+                (
+                    discovery.clone().select(adjusted, &snap, limit),
+                    diagnostics,
+                )
+            };
+            let assert_selected = |result: &DiscoveryResult, keys: &[&str]| {
+                assert_eq!(result.decisions.len(), keys.len(), "{tier:?}");
+                for (decision, key) in result.decisions.iter().zip(keys) {
+                    assert_eq!(
+                        &decision.item.item.candidate.track.canonical_key, key,
+                        "{tier:?}"
+                    );
+                    assert_eq!(decision.fallback_state, format!("{tier:?}"));
+                }
+            };
+            let assert_scheduled = |result: &DiscoveryResult| {
+                assert_eq!(result.rejections.len(), 1, "{tier:?}");
+                let rejected = &result.rejections[0];
+                assert_eq!(rejected.item.item.candidate.track.canonical_key, "remix");
+                assert!(matches!(
+                    rejected.reason,
+                    DiscoveryRejectionReason::BufferLimit
+                ));
+                assert_eq!(
+                    rejected.fallback_state.as_deref(),
+                    Some("recording_already_scheduled")
+                );
+            };
+            let original = (&original, 0.95);
+            let remix = (&remix, 0.85);
+            let unrelated = (&unrelated, 0.75);
+
+            let (control, _) = run(&cold, &[remix, unrelated], 2);
+            assert_selected(&control, &["remix", "unrelated"]);
+
+            let (scheduled, _) = run(&cold, &[original, remix, unrelated], 3);
+            assert_selected(&scheduled, &["original", "unrelated"]);
+            assert_scheduled(&scheduled);
+            let (starved, _) = run(&cold, &[original, remix], 2);
+            assert_selected(&starved, &["original"]);
+            assert_scheduled(&starved);
+            assert!(
+                starved.diagnostics.needs_candidate_replenishment,
+                "{tier:?}"
+            );
+
+            let (cooled, fatigue) = run(&hot, &[remix, unrelated], 2);
+            assert_selected(&cooled, &["unrelated"]);
+            assert_eq!(fatigue.cooldown_blocked_count, 1, "{tier:?}");
+            assert_eq!(fatigue.cooldown_relaxed_count, 0, "{tier:?}");
+            let (starved, fatigue) = run(&hot, &[remix], 1);
+            assert_selected(&starved, &[]);
+            assert_eq!(fatigue.cooldown_blocked_count, 1, "{tier:?}");
+            assert!(matches!(
+                fatigue.replenish_status,
+                Some(PoolReplenishStatus::NeedsReplenishment { .. })
+            ));
+            assert!(
+                starved.diagnostics.needs_candidate_replenishment,
+                "{tier:?}"
+            );
+        }
+    }
+
+    #[test]
     fn diversity_in_discovery_and_fallback_comparison() {
         use crate::recommendations::candidates::pool::{CandidatePool, PooledCandidate};
         use crate::recommendations::config::RecommendationEngineConfig;

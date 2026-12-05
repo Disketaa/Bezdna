@@ -6015,6 +6015,54 @@ mod tests {
     }
 
     #[test]
+    fn degraded_fallback_respects_compositions_in_the_authoritative_queue() {
+        for (scheduled, include_unrelated) in [(false, false), (true, true), (true, false)] {
+            let dive = controller();
+            let taste = dive.intelligence.lock().unwrap().snapshot();
+            let mut g = dive.inner.lock().unwrap();
+            g.state = DiveState::Active;
+            g.config.buffer_size = 3;
+            let mut entries = vec![track("test:current", "Current", "Interlude", &[])];
+            if scheduled {
+                entries.push(track("test:original", "Artist A", "Song", &[]));
+            }
+            entries.push(track("test:tail", "Tail", "Next song", &[]));
+            let playback = reservation_snapshot_with_tracks(0, entries);
+            let exclusions = playback_entry_exclusions(&playback.entries);
+            let mut alternatives = vec![track("test:alt", "Artist A", "Song (Acoustic)", &[])];
+            if include_unrelated {
+                alternatives.push(track("test:other", "Other", "New Song", &[]));
+            }
+            for source in alternatives {
+                let mut item = candidate(&source.id, &source.title, &[]);
+                item.primary_origin.source_kind = CandidateSourceKind::Mock;
+                item.primary_origin.seed_ref = None;
+                item.track = TrackIdentity::from_source_track(&source, "test");
+                g.pool.items.push(item);
+            }
+
+            dive.refresh_buffer_for_exclusions_locked(
+                &mut g, &taste, 100, Some(&exclusions), Some(&playback),
+            );
+            let picks: Vec<_> = g.queue.items.iter()
+                .filter_map(|entry| entry.discovery.as_ref())
+                .map(|pick| (pick.item.item.candidate.track.title.as_str(), pick.fallback_state.as_str()))
+                .collect();
+            let expected: &[_] = match (scheduled, include_unrelated) {
+                (false, _) => &[("Song (Acoustic)", "Degraded")],
+                (true, true) => &[("New Song", "Degraded")],
+                (true, false) => &[],
+            };
+            assert_eq!(picks, expected);
+            assert_eq!(g.eligibility.queue_excluded, usize::from(scheduled));
+            if scheduled && !include_unrelated {
+                assert!(matches!(g.state, DiveState::Degraded));
+                assert_eq!(g.buffer_starvation_count, 1);
+            }
+        }
+    }
+
+    #[test]
     fn composition_queue_mutation_between_reservation_and_append_is_rejected() {
         let (dive, queue, _) = commit_controller();
         let reservation = dive.prepare_reservation(&queue.state()).unwrap().unwrap();
