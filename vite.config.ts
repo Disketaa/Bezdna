@@ -24,13 +24,11 @@ export default defineConfig({
   },
   build: {
     target: "es2022",
-    minify: "esbuild",
+    minify: "oxc",
+    cssMinify: "lightningcss",
     sourcemap: false,
   },
   css: {
     transformer: "lightningcss",
-    lightningcss: {
-      minify: true,
-    },
   },
 });
