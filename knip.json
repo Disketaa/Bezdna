@@ -1,0 +1,13 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/main.ts",
+    "bench/cpu/summarize-cpu.mjs",
+    "bench/language-real-candidates.mjs",
+    "bench/language-scheduler-replay.mjs",
+    "bench/ui/ui-benchmark.mjs",
+    "scripts/check-commit-msg.mjs"
+  ],
+  "ignoreDependencies": ["lightningcss"],
+  "ignoreBinaries": ["rustfmt"]
+}

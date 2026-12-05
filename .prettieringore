@@ -1,0 +1,6 @@
+# Generated dependencies
+/package-lock.json
+
+# Benchmark evidence
+/bench/language-real-candidates.json
+/bench/language-real-lookups.json

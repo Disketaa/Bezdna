@@ -1,15 +1,37 @@
-/target
-/node_modules
-/dist
-/src-tauri/target
-/src-tauri/gen
+# Build artifacts
+/target/
+/dist/
+/src-tauri/target/
+/src-tauri/gen/
+
+# Dependencies
+/node_modules/
+
+# Local configuration
+/config.toml
+/src-tauri/config.toml
+.env
+.env.local
+.env.*.local
+
+# Benchmarks and diagnostics
 /bench/results/
 /src-tauri/bench/
 *.log
-/config.toml
-/src-tauri/config.toml
-.DS_Store
-*.pyc
+
+# Tool caches
+/.cache/
+/coverage/
+.pytest_cache/
+*.tsbuildinfo
+
+# Python artifacts
 __pycache__/
+*.pyc
 *.pyo
 *.pyd
+
+# OS metadata
+.DS_Store
+Thumbs.db
+Desktop.ini

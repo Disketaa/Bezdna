@@ -1,19 +1,38 @@
 {
   "extends": ["stylelint-config-standard"],
+  "referenceFiles": ["src/**/*.css"],
+  "reportNeedlessDisables": true,
+  "reportDescriptionlessDisables": true,
+  "reportInvalidScopeDisables": true,
   "rules": {
     "selector-class-pattern": null,
     "no-descending-specificity": null,
-    "selector-type-no-unknown": [true, { "ignore": ["custom-elements"], "ignoreTypes": ["hl"] }],
-    "property-no-vendor-prefix": [
-      true,
-      {
-        "ignoreProperties": [
-          "-webkit-mask",
-          "-webkit-mask-composite",
-          "-webkit-user-select",
-          "-webkit-backdrop-filter"
-        ]
-      }
-    ]
+
+    "declaration-no-important": [true, {
+      "severity": "warning"
+    }],
+    "selector-max-specificity": ["1,4,2", {
+      "severity": "warning"
+    }],
+    "no-unknown-custom-properties": [true, {
+      "severity": "warning"
+    }],
+    "no-unknown-animations": [true, {
+      "severity": "warning"
+    }],
+    "custom-property-no-missing-var-function": true,
+
+    "selector-type-no-unknown": [true, {
+      "ignore": ["custom-elements"],
+      "ignoreTypes": ["hl"]
+    }],
+    "property-no-vendor-prefix": [true, {
+      "ignoreProperties": [
+        "-webkit-mask",
+        "-webkit-mask-composite",
+        "-webkit-user-select",
+        "-webkit-backdrop-filter"
+      ]
+    }]
   }
 }
