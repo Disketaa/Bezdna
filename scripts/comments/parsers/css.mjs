@@ -1,4 +1,3 @@
-
 import { contentLines, buildLineIndex, lineColFromOffset as offsetToLineCol } from "../config.mjs";
 
 const CR = "\r".charCodeAt(0);
