@@ -5946,6 +5946,91 @@ mod tests {
     }
 
     #[test]
+    fn composition_acceptance_replay() {
+        for scenario in ["scheduled", "fallback", "sequential", "buffer_overlap"] {
+            let dive = controller();
+            let taste = dive.intelligence.lock().unwrap().snapshot();
+            let mut g = dive.inner.lock().unwrap();
+            g.state = DiveState::Active;
+            g.config.language_affinity_preset = LanguageAffinityPreset::Flexible;
+            g.config.buffer_size = 3;
+            let source = |id, artist, title| track(id, artist, title, &["electronic"]);
+            let original = source("test:original", "Artist A", "Song");
+            let mut candidates = vec![
+                source("test:alt", "Artist A", "Song (Acoustic)"),
+                source("test:other", "Artist B", "Song"),
+                source("test:third", "Artist C", "Different"),
+                source("test:fourth", "Artist D", "Another"),
+            ];
+            if scenario == "sequential" {
+                candidates.push(original.clone());
+            }
+            if scenario == "fallback" {
+                candidates.truncate(1);
+            }
+            for (i, source) in candidates.iter().enumerate() {
+                let mut item = candidate(&source.id, &source.title, &["electronic"]);
+                item.track = TrackIdentity::from_source_track(source, "test");
+                item.source_rank = i;
+                g.pool.items.push(item);
+            }
+            let mut state = reservation_snapshot_with_tracks(0, vec![
+                original,
+                source("test:separator", "Separator", "Interlude"),
+            ]);
+            if scenario == "buffer_overlap" {
+                g.queue.push_user_track(
+                    identity("test:original", "Artist A", "Song", &["electronic"]),
+                    QueueItemOrigin::Manual,
+                );
+            }
+            let scheduled = matches!(scenario, "scheduled" | "fallback" | "buffer_overlap");
+            if !scheduled {
+                state.entries.clear();
+            }
+            let exclusions = playback_entry_exclusions(&state.entries);
+            dive.refresh_buffer_for_exclusions_locked(
+                &mut g, &taste, 100,
+                scheduled.then_some(&exclusions),
+                scheduled.then_some(&state),
+            );
+            let picks: Vec<_> = g.queue.items.iter().filter_map(|entry| entry.discovery.as_ref()).collect();
+            let mut families = HashSet::new();
+            if scheduled {
+                families.insert(("Artist A".to_owned(), "Song".to_owned()));
+            }
+            let mut repeats = 0;
+            let mut score = 0.0;
+            let mut titles = Vec::new();
+            for choice in &picks {
+                let track = &choice.item.item.candidate.track;
+                let title = track.title.strip_suffix(" (Acoustic)").unwrap_or(&track.title);
+                repeats += usize::from(!families.insert((track.primary_artist_name().to_owned(), title.to_owned())));
+                score += choice.item.item.breakdown.final_score;
+                titles.push(&track.title);
+            }
+            println!("composition {scenario}: repeats={repeats}/{} families={} relevance={:.4} fill={}/{} starvation={} requests={} picks={titles:?}",
+                picks.len(), families.len(), score / picks.len().max(1) as f64,
+                picks.len(), g.eligibility.requested, g.buffer_starvation_count, g.total_api_requests);
+        }
+    }
+
+    #[test]
+    fn composition_queue_mutation_between_reservation_and_append_is_rejected() {
+        let (dive, queue, _) = commit_controller();
+        let reservation = dive.prepare_reservation(&queue.state()).unwrap().unwrap();
+        let version = track("test:other-version", reservation.track.primary_artist_name(),
+            &format!("{} (Remix)", reservation.track.title), &[]);
+        queue.append_dive_if_revision(reservation.queue_revision, None, "concurrent-version".into(), version, true).unwrap();
+        assert!(matches!(dive.commit_reservation(&queue, reservation.reservation_id, false),
+            Err(DiveCommitError::Queue(crate::queue::PlaybackQueueError::RevisionConflict { .. }))));
+        assert_eq!(queue.state().entries.len(), 1);
+        let fresh = dive.prepare_reservation(&queue.state()).unwrap().unwrap();
+        assert_ne!(fresh.buffer_entry_id, reservation.buffer_entry_id);
+        assert_eq!(fresh.queue_revision, queue.state().revision);
+    }
+
+    #[test]
     fn reservation_selects_next_nonexcluded_candidate() {
         let dive = controller_with_reservable_buffer();
         // Same provider identity as the first buffer entry but a different

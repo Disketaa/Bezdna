@@ -187,17 +187,19 @@ impl TrackFatigueStore {
                 evaluate_cooldown(rec.last_played_at, seconds, reason, now)
             })
             .unwrap_or(CooldownStatus::Clear);
-        let last_other = self
-            .recording_group_versions
-            .get(&Self::recording_group_key(track))
-            .and_then(|versions| {
+        let group_key = Self::recording_group_key(track);
+        let last_other = if group_key.starts_with("unverified::") {
+            None
+        } else {
+            self.recording_group_versions.get(&group_key).and_then(|versions| {
                 versions
                     .iter()
                     // Snapshots written before version keys used canonical keys.
                     .filter(|(key, _)| *key != &Self::version_key(track) && *key != &track.canonical_key)
                     .map(|(_, time)| *time)
                     .max()
-            });
+            })
+        };
         let group = evaluate_cooldown(
             last_other,
             cfg.recording_cooldown_secs,
@@ -459,6 +461,40 @@ mod tests {
         assert!(matches!(store.cooldown_status(&remaster, true, &cfg, 100 + cfg.favorite_cooldown_secs),
             CooldownStatus::Active { ref reason, .. } if reason == "recording_cooldown"));
         assert_eq!(store.cooldown_status(&remaster, true, &cfg, 100 + cfg.recording_cooldown_secs), CooldownStatus::Clear);
+    }
+
+    #[test]
+    fn unverified_collaborations_do_not_share_recording_cooldown() {
+        use crate::recommendations::models::ArtistIdentity;
+        let mut first = offline_catalog_tracks().remove(0);
+        first.title = "Song (Remix)".into();
+        first.canonical_key = "first version".into();
+        first.artists.push(ArtistIdentity::from_provider("test", Some("one"), "Guest One"));
+        let mut second = first.clone();
+        second.canonical_key = "second version".into();
+        second.artists[1] = ArtistIdentity::from_provider("test", Some("two"), "Guest Two");
+        let cfg = FatigueConfig::default();
+        let mut store = TrackFatigueStore::default();
+        store.record_play(&first, 1000, false, false, 100, cfg.track_recovery_half_life_secs);
+        assert_eq!(store.cooldown_status(&second, false, &cfg, 101), CooldownStatus::Clear);
+        assert_eq!(
+            store.cooldown_status(&first, false, &cfg, 101),
+            CooldownStatus::Active {
+                remaining_secs: cfg.normal_cooldown_secs - 1,
+                reason: "normal_cooldown".into(),
+            },
+        );
+    }
+
+    #[test]
+    fn remix_with_additional_artist_remains_unverified_without_a_work_link() {
+        use crate::recommendations::models::ArtistIdentity;
+        let mut original = offline_catalog_tracks().remove(0);
+        original.title = "Song".into();
+        let mut remix = original.clone();
+        remix.title = "Song (Remix)".into();
+        remix.artists.push(ArtistIdentity::from_provider("test", Some("remixer"), "Remixer"));
+        assert!(!TrackFatigueStore::same_recording(&original, &remix));
     }
 
     #[test]
