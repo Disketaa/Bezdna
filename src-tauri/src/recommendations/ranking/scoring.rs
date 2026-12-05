@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 use crate::recommendations::candidates::pool::PooledCandidate;
+use crate::recommendations::intelligence::genre::classify_genre;
 use crate::recommendations::models::{CandidateSourceKind, ExternalRef};
 use crate::recommendations::ranking::config::{
     AblationFlags, AdaptiveWeightMode, RankingWeightsV2,
@@ -176,10 +177,9 @@ pub fn seed_relationship(
             CandidateSourceKind::GenreRadio
                 if genre_match == Some(GenreMatch::Unknown)
                     && origin.seed_ref.as_deref().is_some_and(|seed_ref| {
-                        crate::genre::normalize_genre(seed_ref).is_some_and(|normalized| {
+                        classify_genre(seed_ref).is_some_and(|seed| {
                             ctx.seed_genres.iter().any(|genre| {
-                                crate::genre::normalize_genre(genre).as_deref()
-                                    == Some(normalized.as_str())
+                                classify_genre(genre).is_some_and(|genre| genre.name == seed.name)
                             })
                         })
                     }) =>
@@ -403,6 +403,20 @@ mod tests {
             ),
             (0.5, 0.0)
         );
+    }
+
+    #[test]
+    fn unverified_genre_radio_seed_cannot_supply_relationship_evidence() {
+        let ctx = RankingContext {
+            seed_genres: vec!["Obscure Microgenre".into()],
+            ..RankingContext::default()
+        };
+        let candidate = features(
+            &[],
+            &[],
+            vec![origin(CandidateSourceKind::GenreRadio, Some("obscure microgenre"))],
+        );
+        assert_eq!(seed_relationship(&candidate, &ctx, Some(GenreMatch::Unknown)), (0.5, 0.0));
     }
 
     #[test]

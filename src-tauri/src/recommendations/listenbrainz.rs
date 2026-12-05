@@ -1106,7 +1106,7 @@ impl RecommendationProvider for ListenBrainzClient {
             .map(str::to_string);
 
         // Many MusicBrainz recordings lack recording-level tags while the artist carries genre tags.
-        if tags.is_empty() {
+        if !has_verified_genre_tags(&tags) {
             if let Some(ref ambid) = artist_mbid {
                 let artist_url = format!(
                     "{}/artist/{}",
@@ -1126,7 +1126,7 @@ impl RecommendationProvider for ListenBrainzClient {
                     )
                     .await
                 {
-                    tags = extract_mb_genres_and_tags(&artist_val);
+                    crate::genre::merge_raw_tags(&mut tags, &extract_mb_genres_and_tags(&artist_val));
                     source = "musicbrainz_artist";
                 }
             }
@@ -1134,8 +1134,8 @@ impl RecommendationProvider for ListenBrainzClient {
 
         // Only use weakly-attributed ListenBrainz artist tags when neither the
         // recording nor the MusicBrainz artist supplied anything better.
-        if tags.is_empty() && !lb_tags.is_empty() {
-            tags = lb_tags;
+        if !has_verified_genre_tags(&tags) && !lb_tags.is_empty() {
+            crate::genre::merge_raw_tags(&mut tags, &lb_tags);
             source = lb_source;
         }
 
@@ -1148,16 +1148,18 @@ impl RecommendationProvider for ListenBrainzClient {
     }
 }
 
+fn has_verified_genre_tags(tags: &[String]) -> bool {
+    tags.iter().any(|tag| {
+        crate::recommendations::intelligence::genre::classify_genre(tag).is_some()
+    })
+}
+
 fn extract_mb_genres_and_tags(val: &Value) -> Vec<String> {
     let mut tags = Vec::new();
     for field in ["genres", "tags"] {
         if let Some(arr) = val.get(field).and_then(|v| v.as_array()) {
             for item in arr {
-                if let Some(name) = item
-                    .get("name")
-                    .and_then(|v| v.as_str())
-                    .filter(|name| crate::genre::is_genre_like(name))
-                {
+                if let Some(name) = item.get("name").and_then(|v| v.as_str()) {
                     push_unique(&mut tags, name);
                 }
             }
@@ -1558,7 +1560,7 @@ mod tests {
         assert_eq!(meta1.source, "musicbrainz_artist");
         assert_eq!(
             meta1.tags,
-            vec!["pop".to_string(), "russian pop".to_string()]
+            vec!["128 BPM", "4/4", "English", "single", "pop", "russian pop"]
         );
 
         let meta2 = pool

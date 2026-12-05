@@ -12,8 +12,10 @@ use serde::Serialize;
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::db::{now_epoch, Database};
-use crate::genre::normalize_genres;
-use crate::recommendations::intelligence::genre::{classify_genre, GenreLevel};
+use crate::genre::merge_raw_tags;
+use crate::recommendations::intelligence::genre::{
+    classify_genre, verified_genre_labels, GenreLevel,
+};
 use crate::recommendations::models::TrackIdentity;
 use crate::recommendations::ranking::features::genre_source_confidence;
 use crate::recommendations::types::RecommendationProvider;
@@ -69,7 +71,7 @@ pub fn genres_need_enrichment(
     source: Option<&str>,
     confidence: Option<f64>,
 ) -> bool {
-    let normalized = normalize_genres(genres.iter().cloned());
+    let normalized = verified_genre_labels(genres);
     if normalized.is_empty() {
         return true;
     }
@@ -204,7 +206,7 @@ impl GenreEnricher {
         cancel: &Arc<std::sync::atomic::AtomicBool>,
     ) -> (ResolvedGenre, bool) {
         // Start from existing source metadata (e.g. SoundCloud genre/tag_list).
-        let base_genres = normalize_genres(existing_genres.iter().cloned());
+        let base_genres = verified_genre_labels(existing_genres);
         let mut genres = base_genres;
         let mut source = if genres.is_empty() {
             crate::sources::Track::UNKNOWN_GENRE_SOURCE.to_string()
@@ -214,6 +216,7 @@ impl GenreEnricher {
         let mut confidence = None;
         let mut resolved_mbid = recording_mbid.map(str::to_string);
         let mut tags = existing_tags.to_vec();
+        merge_raw_tags(&mut tags, existing_genres);
         let mut lookup_succeeded = false;
 
         type ProviderGenreMetadata = (Option<String>, Vec<String>, String);
@@ -245,9 +248,10 @@ impl GenreEnricher {
             }
         }
 
-        if provider_meta.as_ref().map_or(true, |meta| {
-            normalize_genres(meta.1.iter().cloned()).is_empty()
-        }) {
+        if let Some((_, batch_tags, _)) = &provider_meta {
+            merge_raw_tags(&mut tags, batch_tags);
+        }
+        if provider_meta.as_ref().map_or(true, |meta| verified_genre_labels(&meta.1).is_empty()) {
             match provider
                 .genre_metadata(artist, title, duration_ms, cancel)
                 .await
@@ -270,7 +274,7 @@ impl GenreEnricher {
         }
 
         if let Some((meta_mbid, meta_tags, meta_source)) = provider_meta {
-            let normalized = normalize_genres(meta_tags.iter().cloned());
+            let normalized = verified_genre_labels(&meta_tags);
             if !normalized.is_empty() {
                 // Never trade an exact microgenre for a broad category. A
                 // provider may only return "Electronic" for a track we already
@@ -286,9 +290,7 @@ impl GenreEnricher {
             if resolved_mbid.is_none() {
                 resolved_mbid = meta_mbid;
             }
-            if tags.is_empty() {
-                tags = meta_tags;
-            }
+            merge_raw_tags(&mut tags, &meta_tags);
         }
 
         if genres.is_empty() {
@@ -314,13 +316,15 @@ impl GenreEnricher {
         existing_source: Option<&str>,
         recording_mbid: Option<&str>,
     ) -> ResolvedGenre {
-        let genres = normalize_genres(existing_genres.iter().cloned());
+        let genres = verified_genre_labels(existing_genres);
+        let mut tags = existing_tags.to_vec();
+        merge_raw_tags(&mut tags, existing_genres);
         if genres.is_empty() {
-            return ResolvedGenre::unknown(existing_tags.to_vec());
+            return ResolvedGenre::unknown(tags);
         }
         ResolvedGenre {
             genres,
-            tags: existing_tags.to_vec(),
+            tags,
             source: existing_source.unwrap_or("unknown").to_string(),
             confidence: None,
             recording_mbid: recording_mbid.map(str::to_string),
@@ -361,8 +365,18 @@ impl GenreEnricher {
         if row.5 <= now {
             return None;
         }
-        let genres: Vec<String> = serde_json::from_str(&row.0).unwrap_or_default();
-        let tags: Vec<String> = serde_json::from_str(&row.1).unwrap_or_default();
+        let raw_genres: Vec<String> = serde_json::from_str(&row.0).unwrap_or_default();
+        let genres = verified_genre_labels(&raw_genres);
+        let mut tags: Vec<String> = serde_json::from_str(&row.1).unwrap_or_default();
+        if raw_genres.iter().any(|tag| classify_genre(tag).is_none()) {
+            merge_raw_tags(&mut tags, &raw_genres);
+        }
+        if genres.is_empty() {
+            return Some(ResolvedGenre {
+                recording_mbid: row.4,
+                ..ResolvedGenre::unknown(tags)
+            });
+        }
         Some(ResolvedGenre {
             genres,
             tags,
@@ -705,7 +719,7 @@ mod tests {
             let db = Database::open_in_memory().unwrap();
             let enricher = GenreEnricher::new(db);
             let provider = StubProvider {
-                meta: Some(meta(&["breakcore"])),
+                meta: Some(meta(&["breakcore", "Obscure Microgenre", "late bus commute"])),
                 fail: false,
             };
             let cancel = Arc::new(AtomicBool::new(false));
@@ -718,7 +732,7 @@ mod tests {
                     Some(192_000),
                     None,
                     &[],
-                    &[],
+                    &["uploader note".into()],
                     None,
                     &cancel,
                 )
@@ -726,12 +740,13 @@ mod tests {
 
             assert_eq!(resolved.genres, vec!["Breakcore"]);
             assert_eq!(resolved.recording_mbid.as_deref(), Some("mbid-1"));
+            let cached = enricher
+                .cached(provider.name(), "C418", "Sweden", Some(192_000), None)
+                .unwrap();
+            assert_eq!(cached.genres, vec!["Breakcore"]);
             assert_eq!(
-                enricher
-                    .cached(provider.name(), "C418", "Sweden", Some(192_000), None,)
-                    .unwrap()
-                    .genres,
-                vec!["Breakcore"]
+                cached.tags,
+                ["uploader note", "breakcore", "Obscure Microgenre", "late bus commute"]
             );
         });
     }

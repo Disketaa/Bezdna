@@ -1306,16 +1306,14 @@ fn parse_track(value: &Value) -> Option<Track> {
     // Extract uploader-provided genre and tag_list. These are real metadata that
     // the previous implementation discarded. They are independent of any radio
     // station genre and are normalized/filtered before use.
-    let raw_genre = text(value, "genre");
-    let raw_tags = text(value, "tag_list").map(|tl| crate::genre::split_tag_list(&tl));
-    let mut genre_inputs: Vec<String> = Vec::new();
-    if let Some(g) = raw_genre.clone() {
-        genre_inputs.push(g);
+    let mut tags = text(value, "tag_list")
+        .map(|tl| crate::genre::split_tag_list(&tl))
+        .unwrap_or_default();
+    if let Some(genre) = text(value, "genre") {
+        tags.retain(|tag| tag != &genre);
+        tags.insert(0, genre);
     }
-    if let Some(tags) = raw_tags.clone() {
-        genre_inputs.extend(tags.iter().cloned());
-    }
-    let genres = crate::genre::normalize_genres(genre_inputs);
+    let genres = crate::recommendations::intelligence::genre::verified_genre_labels(&tags);
     let genre_source = if genres.is_empty() {
         Some(Track::UNKNOWN_GENRE_SOURCE.to_string())
     } else {
@@ -1343,7 +1341,7 @@ fn parse_track(value: &Value) -> Option<Track> {
         unavailable_kind,
         unavailable_reason,
         genres,
-        tags: raw_tags.unwrap_or_default(),
+        tags,
         genre_source,
         genre_source_level: None,
         genre_confidence,

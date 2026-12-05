@@ -335,19 +335,18 @@ fn apply_resolved_metadata(
     track: &mut crate::recommendations::models::TrackIdentity,
     resolved: &ResolvedGenre,
 ) {
+    crate::genre::merge_raw_tags(&mut track.tags, &resolved.tags);
     if resolved.genres.is_empty() {
         return;
     }
     // A broad provider label must not erase a more precise existing genre.
     let would_downgrade = has_microgenre(&track.genres) && !has_microgenre(&resolved.genres);
     if !would_downgrade {
+        crate::genre::merge_raw_tags(&mut track.tags, &track.genres);
         track.genres = resolved.genres.clone();
         track.genre_source = Some(resolved.source.clone());
         track.genre_source_level = None;
         track.genre_confidence = resolved.confidence;
-    }
-    if track.tags.is_empty() && !resolved.tags.is_empty() {
-        track.tags = resolved.tags.clone();
     }
 }
 

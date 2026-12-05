@@ -815,6 +815,9 @@ mod tests {
                 .count();
             assert_eq!(false_mismatches, 0, "{scenario}");
             assert_eq!(false_acceptances, 0, "{scenario}");
+            if *scenario == "Aria Math" {
+                assert!(accepted.iter().any(|(index, _, tier)| *index == 0 && *tier == "Degraded"));
+            }
             assert_eq!(accepted.len(), target, "{scenario}");
             assert!(
                 accepted.iter().any(|(_, _, tier)| *tier == "AdjacentGenre"),

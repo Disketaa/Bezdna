@@ -77,7 +77,9 @@ pub fn classify_familiarity(
 
     if matches_known_genre {
         FamiliarityCategory::NewArtist
-    } else if !track.genres.is_empty() && !snap.timescales.long_term.genres.is_empty() {
+    } else if track.genres.iter().any(|tag| classify_genre(tag).is_some())
+        && snap.timescales.long_term.genres.keys().any(|tag| classify_genre(tag).is_some())
+    {
         FamiliarityCategory::AdjacentGenre
     } else {
         FamiliarityCategory::UnexploredTerritory

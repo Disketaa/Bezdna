@@ -319,6 +319,8 @@ pub fn is_genre_like(tag: &str) -> bool {
 
 /// Normalize a single raw genre/tag string to a canonical display name, or
 /// `None` when it is not genre-like.
+/// A formatted label can still be unverified; use the recommendation taxonomy
+/// to decide whether it can contribute genre evidence.
 ///
 /// Order matters: known compound tags and aliases are resolved before
 /// individual words are checked against [`noise_tokens`]. This keeps tags like
@@ -358,6 +360,14 @@ where
         }
     }
     out
+}
+
+pub(crate) fn merge_raw_tags(tags: &mut Vec<String>, incoming: &[String]) {
+    for tag in incoming {
+        if !tags.contains(tag) {
+            tags.push(tag.clone());
+        }
+    }
 }
 
 /// Split a SoundCloud `tag_list` (space-, comma-, or double-quote-delimited) into raw tags.

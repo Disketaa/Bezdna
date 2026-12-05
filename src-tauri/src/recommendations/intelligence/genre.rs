@@ -14,6 +14,7 @@ use crate::recommendations::models::TrackIdentity;
 pub enum GenreLevel {
     Broad,
     Micro,
+    Thematic,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,12 +72,10 @@ pub fn is_broad_genre(canonical_genre: &str) -> bool {
             | "industrial"
             | "experimental"
             | "world"
-            | "soundtrack"
     )
 }
 
-/// Normalizes a raw genre string and classifies it as Broad or Micro.
-/// Returns `None` for noise tokens or empty input; never invents microgenres.
+/// Classifies taxonomy evidence. Unverified labels stay in raw metadata.
 pub fn classify_genre(raw: &str) -> Option<ClassifiedGenre> {
     let normalized = normalize_genre(raw)?;
     if let Some(parent) = parent_broad_genre(&normalized) {
@@ -91,14 +90,31 @@ pub fn classify_genre(raw: &str) -> Option<ClassifiedGenre> {
             level: GenreLevel::Broad,
             parent_broad: None,
         })
-    } else {
-        // Unknown/unmapped genre stays at Broad level rather than inventing a microgenre.
+    } else if matches!(
+        normalized.to_ascii_lowercase().as_str(),
+        "video game"
+            | "game soundtrack"
+            | "soundtrack"
+            | "film score"
+            | "movie soundtrack"
+            | "television soundtrack"
+            | "anime soundtrack"
+    ) {
         Some(ClassifiedGenre {
             name: normalized,
-            level: GenreLevel::Broad,
+            level: GenreLevel::Thematic,
             parent_broad: None,
         })
+    } else {
+        None
     }
+}
+
+pub fn verified_genre_labels(raw: &[String]) -> Vec<String> {
+    crate::genre::normalize_genres(
+        raw.iter()
+            .filter_map(|tag| classify_genre(tag).map(|genre| genre.name)),
+    )
 }
 
 /// Extracts normalized genre keys for a track (plus optional artist genres).
@@ -114,6 +130,9 @@ pub fn extract_track_genres(
         if let Some(c) = classify_genre(raw) {
             if !direct.contains(&c.name) {
                 direct.push(c.name.clone());
+            }
+            if c.level == GenreLevel::Thematic {
+                continue;
             }
             let broad_name = c.parent_broad.unwrap_or(c.name);
             if !broad.contains(&broad_name) {
@@ -155,6 +174,7 @@ impl GenreProfileSnapshot {
                             *broad_affinities.entry(parent).or_insert(0.0) += val * 0.5;
                         }
                     }
+                    GenreLevel::Thematic => {}
                 }
             }
         }
@@ -191,6 +211,19 @@ mod tests {
         let rock = classify_genre("rock").unwrap();
         assert_eq!(rock.level, GenreLevel::Broad);
         assert!(rock.parent_broad.is_none());
+    }
+
+    #[test]
+    fn formatting_does_not_verify_genres() {
+        let raw = ["Obscure Microgenre", "late bus commute", "rnb", "videogame"].map(str::to_owned);
+        assert_eq!(
+            normalize_genre(&raw[0]).as_deref(),
+            Some("Obscure Microgenre")
+        );
+        assert!(classify_genre(&raw[0]).is_none());
+        assert!(classify_genre(&raw[1]).is_none());
+        assert_eq!(verified_genre_labels(&raw), ["R&B", "Video Game"]);
+        assert_eq!(classify_genre(&raw[3]).unwrap().level, GenreLevel::Thematic);
     }
 
     #[test]
