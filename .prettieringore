@@ -1,6 +1,11 @@
-# Generated dependencies
+# Generated files
 /package-lock.json
+/.kilo/worktrees/
+
+# Documentation
+**/*.md
 
 # Benchmark evidence
 /bench/language-real-candidates.json
 /bench/language-real-lookups.json
+/src-tauri/tests/fixtures/

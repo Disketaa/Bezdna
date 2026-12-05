@@ -19,6 +19,9 @@
 /src-tauri/bench/
 *.log
 
+# Agent worktrees
+/.kilo/worktrees/
+
 # Tool caches
 /.cache/
 /coverage/
