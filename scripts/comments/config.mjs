@@ -20,14 +20,40 @@ export const LANGUAGES = {
 export const RULES = {
   C001: { id: "C001", name: "cyrillic-in-comments", severity: "error" },
   C002: { id: "C002", name: "encoding-corruption", severity: "error" },
-  C003: { id: "C003", name: "noncanonical-shape", severity: "warning" },
-  C004: { id: "C004", name: "trailing-comment", severity: "warning" },
+  C003: { id: "C003", name: "noncanonical-shape", severity: "error" },
+  C004: { id: "C004", name: "trailing-comment", severity: "error" },
   C005: { id: "C005", name: "comment-length-budget", severity: "warning" },
-  C006: { id: "C006", name: "split-comment", severity: "informational" },
+  C006: { id: "C006", name: "split-comment", severity: "error" },
   C007: { id: "C007", name: "todo-inventory", severity: "informational" },
-  C008: { id: "C008", name: "decorative-comment", severity: "warning" },
-  C009: { id: "C009", name: "noncanonical-syntax", severity: "warning" },
+  C008: { id: "C008", name: "decorative-comment", severity: "error" },
+  C009: { id: "C009", name: "noncanonical-syntax", severity: "error" },
+  C010: { id: "C010", name: "comment-line-width", severity: "error" },
 };
+
+export const COMMENT_STYLE = {
+  printWidth: 100,
+  headerMaxLines: 3,
+};
+
+export const FORMATTER_LANGUAGES = new Set(["typescript", "rust", "css"]);
+
+export function isPlainCommentProse(text) {
+  return /^\p{L}[\p{L}\p{M}\d ',.;:!?()’-]*$/u.test(text) &&
+    !/ {2,}|\([\d-]|\d\s*-\s*\d|\b\d+(?:\.\d+)? *(?:ms|Hz|dB)\b|\b[a-z]+[A-Z]\w*/.test(text);
+}
+
+export function rustdocLineMarker(source, comment) {
+  if (comment.kind !== "line" || !comment.doc || !source) return null;
+  const marker = source.slice(comment.start, comment.start + 3);
+  return marker === "//!" || (marker === "///" && source[comment.start + 3] !== "/")
+    ? marker : null;
+}
+
+export function simpleRustdocLine(text) {
+  return /^ ?\p{L}/u.test(text) && isPlainCommentProse(text.trim()) && !/[ \t]$/.test(text);
+}
+
+export const C_STYLE_LANGUAGES = new Set([...FORMATTER_LANGUAGES, "jsonc"]);
 
 export const DEFAULT_BUDGET = {
   typescript: 3,
@@ -77,7 +103,7 @@ export const UNRESOLVED_RE = /(?:^|[\s(\[#])(?:TODO|FIXME|XXX)(?=[\s:(!\[])/;
 /* Encoding corruption: mojibake / double-encoded UTF-8 signals (C002).
 Confident patterns: replacement char, common double-encoded sequences. */
 export const ENCODING_CORRUPTION_CONFIDENT = [
-  /\ufffd/, // Unicode replacement character
+  /\ufffd/,
   /Ã©|Ã¨|Ã¨|Ã¦|Ã¸|Ã¹|Ã»|Ã¼|Ã¿|Ã‚|Ãƒ|Ã„|Ã…|Ã†|Ã‡|Ãˆ|Ã‰|ÃŠ|Ã‹|ÃŒ|Ã|ÃŽ|Ã|Ã|Ã‘|Ã’|Ã“|Ã”|Ã•|Ã–|Ã—|Ã˜|Ã™|Ãš|Ã›|Ãœ|Ã|ÃŸ|Ã€|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã|Ã/i,
 ];
 
@@ -160,27 +186,15 @@ informational content. These are safe to remove when unequivocally decorative. *
 export const DECORATIVE_RE = [
   /^-{3,}\s*$/,           
   /^={3,}\s*$/,           
-  /^\*{3,}\s*$/,          // *****
-  /^~{3,}\s*$/,           // ~~~~~
+  /^\*{3,}\s*$/,
+  /^~{3,}\s*$/,
   /^_{3,}\s*$/,           
   /^#{3,}\s*$/,           
-  /^---\s+Phase\s+\d+/,   // Phase 4.2 regression
-  /^={3,}\s+.+\s+={3,}\s*$/, // Heading
-  /^\*+\s+.+\s*\*+\s*$/,   // ***** Heading *****
+  /^---\s+Phase\s+\d+/,
+  /^={3,}\s+.+\s+={3,}\s*$/,
+  /^\*+\s+.+\s*\*+\s*$/,
 ];
 
-// Compact style rules (C009): detects consecutive ordinary line comments and
-// noncanonical documentation forms where compact conversion is supported.
-export const COMPACT_STYLE_RE = {
-  // A block comment whose delimiters share lines with content (canonical).
-  canonicalBlock: /^\s*\/\*[^*].*\*\/\s*$/,
-  // A block comment with content on delimiter lines (noncanonical).
-  delimiterOnOwnLine: /^\s*\/\*\s*$|\*\/\s*$/,
-  // Padded gutter star lines inside block comments.
-  paddedGutter: /^\s*\*\s*$/m,
-  // Consecutive ordinary // lines that could be one compact block.
-  consecutiveLineComments: /^\s*\/\/[^/]/,
-};
 
 /* Build a source-offset index for a file. Handles LF, CRLF and lone CR so that
 offsets and line/column numbers stay correct for every supported line ending.
@@ -191,11 +205,11 @@ export function buildLineIndex(source) {
   const lineEnds = [];
   for (let i = 0; i < source.length; i++) {
     const ch = source.charCodeAt(i);
-    if (ch === 13 /* CR */) {
+    if (ch === 13) {
       lineEnds.push(i);
       if (source.charCodeAt(i + 1) === 10) i++;
       lineStarts.push(i + 1);
-    } else if (ch === 10 /* LF */) {
+    } else if (ch === 10) {
       lineEnds.push(i);
       lineStarts.push(i + 1);
     }

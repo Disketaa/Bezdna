@@ -1,9 +1,5 @@
-/* Python comment parser.
-Character-by-character state machine that correctly handles:
-- Line comments (# to end of line)
-- Docstrings ("""...""" and '''...''') reported as block comments with doc: true
-- Single, double, and triple-quoted strings so # inside strings is not a comment
-- Backslash escapes inside strings */
+/* Python comment parser: line comments (#) and docstrings (triple-quoted
+strings). Handles strings so # inside strings is not a comment. */
 
 import { contentLines, buildLineIndex, lineColFromOffset as offsetToLineCol } from "../config.mjs";
 
@@ -52,9 +48,9 @@ export function parseComments(source, filePath) {
 
   let stringQuote = -1;
 
-  let docAllowed = true; // next string literal at line start may be a docstring
-  let lineEndsWithColon = false; // last non-ws code char on this line is ':'
-  let atLineStart = true; // only whitespace seen on this line so far
+  let docAllowed = true;
+  let lineEndsWithColon = false;
+  let atLineStart = true;
 
   function flushLine() {
     if (lineCommentStart >= 0) {

@@ -444,7 +444,7 @@ fn ranking_context_for_seed(seed: &DiveSeedContext) -> RankingContext {
 transactional append. The buffer entry itself is never removed while the
 reservation is active, so cancellation needs no rollback. */
 #[derive(Debug, Clone)]
-#[allow(dead_code)] // Wired into the transactional append in the next stage.
+#[allow(dead_code)]
 pub(crate) struct DiveReservation {
     pub(crate) reservation_id: u64,
     buffer_entry_id: String,
@@ -487,7 +487,7 @@ pub(crate) enum ReservationError {
 /** Reason a reservation could not be committed. `AlreadyCommitted` carries the
 durable queue state so callers stop retrying instead of re-appending. */
 #[derive(Debug, Clone)]
-#[allow(dead_code)] // Not wired into a production command yet.
+#[allow(dead_code)]
 pub(crate) enum DiveCommitError {
     Reservation(ReservationError),
     Queue(crate::queue::PlaybackQueueError),
@@ -943,9 +943,12 @@ pub(crate) struct PopularityStageDiagnostic {
     pub stage: String,
     pub total: usize,
     pub unknown: usize,
-    pub niche: usize,   // < 50k
-    pub mid: usize,     // 50k-500k
-    pub popular: usize, // > 500k
+    // Fewer than 50k monthly listeners.
+    pub niche: usize,
+    // 50k to 500k monthly listeners.
+    pub mid: usize,
+    // More than 500k monthly listeners.
+    pub popular: usize,
 }
 
 fn candidate_source_names(candidate: &PooledCandidate) -> HashSet<&'static str> {
@@ -2023,7 +2026,7 @@ impl DiveController {
     candidate is already buffered, the pool is synchronously refreshed into
     the buffer (no network, no await) so a pooled candidate can be reserved
     without triggering the asynchronous refill path. */
-    #[allow(dead_code)] // Wired into the transactional append in the next stage.
+    #[allow(dead_code)]
     pub(crate) fn prepare_reservation(
         &self,
         snapshot: &crate::queue::PlaybackState,
@@ -2033,8 +2036,8 @@ impl DiveController {
             .lock()
             .map_err(|_| ReservationError::LockPoisoned)?;
 
-        // Intelligence snapshot is taken before DiveInner to preserve the agreed
-        // lock order: transaction_guard -> Intelligence -> DiveInner.
+        /* Lock order: transaction_guard, then Intelligence, then DiveInner.
+        Take the Intelligence snapshot before locking DiveInner. */
         let intelligence_snapshot = {
             let intelligence = self
                 .intelligence
@@ -2129,7 +2132,7 @@ impl DiveController {
     the Dive lock. Ranking, Fatigue, Language and Discovery eligibility are
     deliberately not duplicated here. The authoritative playback queue is not
     locked here either; its revision is checked by the conditional commit. */
-    #[allow(dead_code)] // Wired into the transactional append in the next stage.
+    #[allow(dead_code)]
     fn validate_reservation_locked(
         inner: &DiveInner,
         reservation_id: u64,
@@ -2330,7 +2333,7 @@ impl DiveController {
     /// snapshot after the queue lock is released. The exact reserved buffer
     /// entry is consumed and its playback occurrence id is reused; the buffer is
     /// never refilled and no callback or await runs here.
-    #[allow(dead_code)] // Not wired into a production command yet.
+    #[allow(dead_code)]
     pub(crate) fn commit_reservation(
         &self,
         queue: &crate::queue::PlaybackQueue,
@@ -4256,9 +4259,9 @@ impl DiveController {
         }
 
         // Stable logarithmic boundaries: 1k to 10M monthly listeners.
-        const MIN_LOG: f64 = 3.0; // log10(1_000)
-        const MAX_LOG: f64 = 7.0; // log10(10_000_000)
-        const LOG_RANGE: f64 = MAX_LOG - MIN_LOG; // 4.0
+        const MIN_LOG: f64 = 3.0;
+        const MAX_LOG: f64 = 7.0;
+        const LOG_RANGE: f64 = MAX_LOG - MIN_LOG;
 
         // Soft symmetric shift: strength 0.05 on a 0-1 score scale.
         const STRENGTH: f64 = 0.05;
@@ -4274,7 +4277,8 @@ impl DiveController {
                     if *cached_at >= cutoff && *listeners > 0 {
                         let log_val = (*listeners as f64).log10();
                         let normalized = ((log_val - MIN_LOG) / LOG_RANGE).clamp(0.0, 1.0);
-                        let signal = normalized * 2.0 - 1.0; // -1.0 = niche, 0.0 = mid, 1.0 = popular
+                        // -1.0 is niche, 0.0 is mid, and 1.0 is popular.
+                        let signal = normalized * 2.0 - 1.0;
                         popularity_score = Some(signal);
                     }
                 }
@@ -4294,7 +4298,6 @@ impl DiveController {
             item.breakdown.final_score += adjustment;
         }
     }
-
 
     fn popularity_distribution_of_items(
         items: &[crate::recommendations::candidates::pool::PooledCandidate],
@@ -5089,9 +5092,8 @@ impl DiveController {
         }
         let needs_replenishment = dres.diagnostics.needs_candidate_replenishment;
         if !dres.decisions.is_empty() {
-            // The buffer is about to gain entries. This also covers the legacy
-            // production-append callback path where no transaction guard may be
-            // acquired under the authoritative queue lock.
+            /* The legacy production append callback also reaches this path.
+            It must not acquire the transaction guard while holding the authoritative queue lock. */
             Self::invalidate_reservation_locked(g, "buffer_replaced");
         }
         let before_len = g.queue.items.len();
@@ -5189,9 +5191,8 @@ impl DiveController {
                 None => track.canonical_key == canonical_key,
             };
 
-        // Keep the same lock order as playback handling: intelligence, then dive.
-        // The transaction guard is the outer boundary so context changes cannot
-        // race a reservation.
+        /* Match playback's lock order: Intelligence before DiveInner.
+        The outer transaction guard prevents context changes from racing a reservation. */
         let _transaction = self.transaction_guard.lock().expect("transaction guard");
         let mut intel = self.intelligence.lock().expect("intel lock");
         let playback = self.language_playback_snapshot();
@@ -5318,8 +5319,8 @@ impl DiveController {
         if !matches!(g.state, DiveState::Disabled) {
             if result.seed_updated {
                 let snap = intel.snapshot();
-                // Replace only unpinned future Dive items; the current track,
-                // manual entries and pinned Dive items are never touched.
+                /* Replace only unpinned future Dive items. Keep the current track, manual entries,
+                and pinned Dive items. */
                 let old_ids: HashSet<_> = g
                     .queue
                     .items
@@ -8005,7 +8006,8 @@ mod tests {
             |queue, revision, current, entry_id, track, select| {
                 let mut state =
                     queue.append_dive_if_revision(revision, current, entry_id, track, select)?;
-                state.entries.clear(); // Inject an unusable CAS response, not a failed write.
+                // Inject an unusable CAS response, not a failed write.
+                state.entries.clear();
                 Ok(state)
             },
         );
@@ -8421,7 +8423,10 @@ mod tests {
             Some("published")
         );
         assert!(result.entries.iter().all(|entry| entry.id != "removed"));
-        assert_eq!(notifications.lock().unwrap().as_slice(), std::slice::from_ref(&result));
+        assert_eq!(
+            notifications.lock().unwrap().as_slice(),
+            std::slice::from_ref(&result)
+        );
         assert!(!prefetch.set_if_current(
             old_generation,
             crate::audio::PrefetchEntry {

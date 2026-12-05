@@ -428,7 +428,8 @@ mod tests {
             "e2",
             Some("pb-2"),
             ListeningEventKind::PlaybackEnd,
-            1_000 + 2_500, // > 30 min gap from ended_at (1180)
+            // More than 30 minutes after ended_at (1180).
+            1_000 + 2_500,
             InterruptionReason::None,
         );
 

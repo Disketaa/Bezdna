@@ -87,7 +87,7 @@ fn large_offline_catalog() -> (Vec<TrackIdentity>, Vec<ArtistIdentity>) {
         for t_idx in 0..5 {
             let tid = a_idx * 5 + t_idx;
             let g = if a_idx == 29 {
-                vec![] // missing genre artist
+                vec![]
             } else {
                 vec![genres[(a_idx + t_idx) % genres.len()].to_string()]
             };

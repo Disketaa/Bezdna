@@ -21,8 +21,8 @@ use crate::recommendations::ranking::features::genre_source_confidence;
 use crate::recommendations::types::RecommendationProvider;
 use crate::sources::GenreSourceLevel;
 
-const POSITIVE_TTL_SECS: i64 = 60 * 60 * 24 * 30; // 30 days
-const NEGATIVE_TTL_SECS: i64 = 60 * 60 * 12; // 12 hours
+const POSITIVE_TTL_SECS: i64 = 60 * 60 * 24 * 30;
+const NEGATIVE_TTL_SECS: i64 = 60 * 60 * 12;
 const CACHE_VERSION: &str = "genre-v5";
 
 type InflightMap = Arc<Mutex<HashMap<String, Arc<AsyncMutex<()>>>>>;

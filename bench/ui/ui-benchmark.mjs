@@ -1,8 +1,5 @@
-/* Opt-in: with the Tauri WebView already running and CDP on localhost:9222,
-run `node bench/ui/ui-benchmark.mjs`. Writes one JSON report to stdout.
-Exercises baseline, an artist-queue playback with real Next skips and real range seeks;
-it changes the current track and search history and may toggle artist shuffle off,
-but it does not change volume or network settings. */
+/* Runs live playback scenarios that change playback and search history.
+See bench/README.md for setup and side effects. */
 
 const report = { timestamp: new Date().toISOString(), status: "error", periods: [], errors: [] };
 const sockets = new Set();
@@ -193,7 +190,7 @@ async function benchmark() {
       const clientX = rect.left + rect.width * ratio;
       const clientY = rect.top + rect.height / 2;
       const pointerId = 1;
-      // Synthetic PointerEvents carry no active pointer, so stub pointer capture to let the real handlers run.
+  // Stub pointer capture because synthetic events have no active pointer.
       range.setPointerCapture = () => {};
       range.hasPointerCapture = () => false;
       range.releasePointerCapture = () => {};
@@ -277,7 +274,9 @@ try {
       const send = client(ws);
       const valid = await evaluate(send, `Boolean(window.__TAURI__ && document.querySelector('search-view') && document.querySelector('gradient-canvas'))`);
       if (valid) { matches.push({ ws, send }); continue; }
-    } catch { /* Ignore unrelated or inaccessible targets without exposing their details. */ }
+    } catch {
+      // Ignore inaccessible targets without exposing their details.
+    }
     ws?.close();
   }
   if (matches.length !== 1) throw new Error("Expected exactly one matching Tauri WebView");

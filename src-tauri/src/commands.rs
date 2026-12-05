@@ -1217,7 +1217,7 @@ where
                     refill().await;
                     let snapshot = queue.try_state()?;
                     snapshot.validate_dive_current(current_entry_id)?;
-                    // Refill may start a generation. Reserve against the generation it actually published.
+                    // Refill can start a generation. Reserve against the one it publishes.
                     if dive.append_anchor_revision().map_err(|_| Q::LockPoisoned)?
                         != anchor_revision
                     {
@@ -1230,7 +1230,8 @@ where
                     Ok(None) => return Ok(None),
                     Err(R::AlreadyReserved) => {
                         last_retry = Q::ReservationBusy;
-                        continue; // Inspect the actual slot again, never guess its identity.
+                        // Inspect the actual slot again rather than guessing its identity.
+                        continue;
                     }
                     Err(error) => return map_reservation_error(error),
                 }

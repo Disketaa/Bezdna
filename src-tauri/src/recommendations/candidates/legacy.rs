@@ -536,10 +536,10 @@ impl CandidateGenerator {
                             artist_mbid = m.artist_mbid;
                         }
                     }
+                }
             }
-        }
 
-        if budget.try_consume() {
+            if budget.try_consume() {
                 if let Ok(sims) = provider.similar_recordings(rmbid, 25, cancel).await {
                     let hop1_mbid = sims.first().map(|s| s.recording_mbid.clone());
                     for (idx, sim) in sims.into_iter().enumerate() {

@@ -1011,10 +1011,8 @@ impl RecommendationProvider for ListenBrainzClient {
         {
             known_mbid = Some(id);
             if tags_have_compatible_duration(duration_ms, lb_duration) && !tags.is_empty() {
-                // Recording- and release-group-level tags are specific
-                // enough to trust immediately. Artist-level tags are a
-                // weak fallback: keep them, but still ask MusicBrainz
-                // for a more precise recording-level genre.
+                /* Trust recording and release-group tags immediately. Keep artist tags as a
+                fallback while asking MusicBrainz for a more precise recording-level genre. */
                 if source != "listenbrainz_artist" {
                     return Ok(Some(ProviderGenreMeta {
                         recording_mbid: known_mbid,
@@ -1105,7 +1103,7 @@ impl RecommendationProvider for ListenBrainzClient {
             .filter(|s| !s.is_empty())
             .map(str::to_string);
 
-        // Many MusicBrainz recordings lack recording-level tags while the artist carries genre tags.
+        // MusicBrainz artists may have genre tags even when recordings do not.
         if !has_verified_genre_tags(&tags) {
             if let Some(ref ambid) = artist_mbid {
                 let artist_url = format!(

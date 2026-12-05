@@ -761,7 +761,6 @@ fn simulates_500_consecutive_recommendations_and_compares_against_baseline() {
                 let item = engine.select_queue_index(played).unwrap();
                 total_recs += 1;
 
-                // Assert zero same-session repetition, zero explicit dislikes, and valid SoundCloud stream
                 assert!(
                     session_keys.insert(item.canonical_key.clone()),
                     "repeated track in same session: {}",

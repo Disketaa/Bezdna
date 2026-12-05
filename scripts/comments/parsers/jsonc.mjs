@@ -1,4 +1,3 @@
-/* JSONC comment parser. Handles line comments and block comments. Double quoted strings with backslash escapes so comment-like sequences inside strings are not comments. */
 
 import { contentLines, buildLineIndex, lineColFromOffset as offsetToLineCol } from "../config.mjs";
 

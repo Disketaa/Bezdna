@@ -774,8 +774,8 @@ mod tests {
         use crate::recommendations::ranking::scoring::RankingContext;
         use std::collections::HashSet;
 
-        // Synthetic genre labels and pools. Titles identify the motivating cases only.
-        // None means there is insufficient evidence for a binary compatibility label.
+        /* Labels and pools are synthetic; titles identify the motivating cases.
+        None means there is insufficient evidence for a binary compatibility label. */
         #[allow(clippy::type_complexity)]
         let scenarios: &[(&str, &[&str], &[(&[&str], Option<bool>)])] = &[
             (

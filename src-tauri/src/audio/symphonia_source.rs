@@ -371,8 +371,9 @@ mod tests {
         out.extend_from_slice(&(36 + data_len).to_le_bytes());
         out.extend_from_slice(b"WAVEfmt ");
         out.extend_from_slice(&16u32.to_le_bytes());
-        out.extend_from_slice(&1u16.to_le_bytes()); // PCM
-        out.extend_from_slice(&1u16.to_le_bytes()); // mono
+        // WAV format identifier and channel count for mono PCM.
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
         out.extend_from_slice(&sample_rate.to_le_bytes());
         out.extend_from_slice(&(sample_rate * 2).to_le_bytes());
         out.extend_from_slice(&2u16.to_le_bytes());
@@ -388,7 +389,8 @@ mod tests {
 
     #[test]
     fn try_seek_moves_position_and_keeps_samples() {
-        let wav = make_wav(8000, 16000); // 2 seconds
+        // Two seconds at 8 kHz.
+        let wav = make_wav(8000, 16000);
         let mut src = SymphoniaSource::try_new(Box::new(Cursor::new(wav))).unwrap();
         assert_eq!(src.sample_rate().get(), 8000);
         assert_eq!(src.channels().get(), 1);

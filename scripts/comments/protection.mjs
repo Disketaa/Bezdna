@@ -4,26 +4,10 @@ Protection does NOT depend exclusively on explicit uppercase markers. */
 
 import { PROTECT_PATTERNS } from "./config.mjs";
 
-// Protection categories:
-// - doc: Rustdoc (///, //!, /** */) and JSDoc (/** */)
-// - license: License and copyright headers
-// - directive: Compiler, linter, formatter directives
-// - safety: SAFETY and lock-order explanations
-// - invariant: Invariants, transaction boundaries, cancellation contracts
-// - api: Public API guarantees
-// - domain: Mathematical formulas, units, domain constants
-// - workaround: Compatibility and provider workarounds
-// - example: Examples, code fences, documentation links
-
-// Structural markers identify documentation comments from parser text, where
-// the opening delimiter has already been consumed:
-//   block "/** ... */" -> text starts with "*"
-//   line  "/// ..."    -> text starts with "/"
-//   line  "//! ..."    -> text starts with "!"
 const DOC_BLOCK_RE = /^\*/;
 const DOC_LINE_RE = /^\s*[/!]/;
 const DIRECTIVE_RE =
-  /(@ts-(?:ignore|expect-error|nocheck)|eslint[- ]|stylelint[- ]|prettier-ignore|ts-ignore|ts-expect-error|clippy::|rustfmt::|noinspection)/i;
+  /^\s*\*?\s*(?:@ts-(?:ignore|expect-error|check|nocheck)\b|eslint\b|stylelint\b|prettier-ignore\b|ts-(?:ignore|expect-error)\b|(?:#\[allow\()?clippy::|rustfmt::|noinspection\b|[#@]\s*source(?:Mapping)?URL\s*=|type:\s*ignore\b|requires\b(?=\s+-)|region\b|endregion\b)/i;
 const LICENSE_RE = /(copyright|licen[cs]e|spdx|permission is hereby granted)/i;
 const SAFETY_RE = /(safety|lock[ -]order|deadlock|must[ -]never|never[ -]block)/i;
 const INVARIANT_RE =
@@ -44,9 +28,6 @@ useful: redundant docs may still be reported for review. */
 export const PROTECTION_CATEGORIES = [
   {
     name: "doc",
-    // Block documentation (/** */, /*! */) is syntax-protected. Line
-    // documentation (///, //!) is NOT syntax-protected so it can be
-    // converted to block form by the formatter.
     syntax: (comment) => comment?.kind === "block",
     semantic: false,
     test: (text, comment) => {
@@ -117,11 +98,11 @@ export function isProtected(comment) {
 export function isSyntaxProtected(comment) {
   if (comment.syntaxProtected === true) return true;
   if (comment.syntaxProtected === false) return false;
-  return comment.protected === true; // legacy/manual callers
+  return comment.protected === true;
 }
 
 export function isSemanticProtected(comment) {
   if (comment.semanticProtected === true) return true;
   if (comment.semanticProtected === false) return false;
-  return comment.protected === true; // legacy/manual callers
+  return comment.protected === true;
 }

@@ -1,4 +1,5 @@
-/* Read-only semantic comment audit. Lexical overlap is a review signal, not proof of redundancy. */
+/* Read-only semantic comment audit.
+Lexical overlap is a review signal, not proof of redundancy. */
 
 import {
   UNRESOLVED_RE,
@@ -57,8 +58,7 @@ function computeOverlap(commentText, codeText) {
 function auditComment(comment, followingCode) {
   const findings = [];
 
-  // Documentation syntax alone is not semantically protected: redundant docs
-  // should still be reported. Only meaningful contracts/workarounds/etc skip.
+  /* Documentation syntax alone does not exempt a comment from semantic review. */
   if (isSemanticProtected(comment)) {
     // Still report unresolved items even in protected comments
     if (hasUnresolved(comment.text)) {

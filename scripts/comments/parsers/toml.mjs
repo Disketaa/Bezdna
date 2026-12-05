@@ -1,9 +1,5 @@
-/* TOML comment parser.
-Character-by-character state machine that correctly handles:
-- Line comments (# to end of line)
-- Basic strings ("..."), literal strings ('...'), multi-line strings
-("""...""" and '''...''') so # inside strings is not a comment
-- Backslash escapes inside basic strings */
+/* TOML comment parser: line comments (#). Handles strings so # inside
+strings is not a comment. */
 
 import { contentLines, buildLineIndex, lineColFromOffset as offsetToLineCol } from "../config.mjs";
 
@@ -16,8 +12,8 @@ const DOUBLE_QUOTE = '"'.charCodeAt(0);
 
 const STATE_CODE = 0;
 const STATE_LINE_COMMENT = 1;
-const STATE_STRING = 2; // basic string, backslash escapes
-const STATE_LITERAL = 3; // literal string, '' is an escaped quote
+const STATE_STRING = 2;
+const STATE_LITERAL = 3;
 const STATE_TRIPLE_DOUBLE = 4;
 const STATE_TRIPLE_SINGLE = 5;
 

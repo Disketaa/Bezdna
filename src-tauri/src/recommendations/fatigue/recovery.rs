@@ -33,7 +33,7 @@ mod tests {
 
     #[test]
     fn fatigue_recovers_over_hours_days_weeks_and_month() {
-        let hl = 6.0 * 3600.0; // 6h
+        let hl = 6.0 * 3600.0;
         let initial = 4.0;
         let after_6h = recover_load(initial, 1000, 1000 + 6 * 3600, hl);
         let after_24h = recover_load(initial, 1000, 1000 + 24 * 3600, hl);

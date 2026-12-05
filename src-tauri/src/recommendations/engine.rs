@@ -579,8 +579,7 @@ impl RecommendationEngine {
             return Ok(None);
         }
 
-        // Keep the queue populated: if matching exhausted the external pool,
-        // escalate to catalog-aware fallback rather than stalling.
+        /* If matching exhausts the external pool, use the catalog to keep the queue populated. */
         if resolved.len() < REPLENISH_BATCH_TARGET {
             let need = REPLENISH_BATCH_TARGET - resolved.len();
             let tail = new_pending.take().unwrap_or_default();

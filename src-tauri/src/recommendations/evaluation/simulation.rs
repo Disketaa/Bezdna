@@ -37,9 +37,7 @@ use crate::recommendations::ranking::engine::BezdnaRankingEngine;
 use crate::recommendations::ranking::scoring::RankingContext;
 use crate::sources::Track;
 
-
 // Deterministic PRNG (SplitMix64)
-
 
 #[derive(Debug, Clone)]
 struct SeededRng {
@@ -72,9 +70,7 @@ impl SeededRng {
     }
 }
 
-
 // Personas & Baselines
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -144,9 +140,12 @@ pub enum SimulationHorizon {
 impl SimulationHorizon {
     pub fn total_plays(self) -> usize {
         match self {
-            Self::Day1 => 40,    // 10 manual + 30 auto
-            Self::Day7 => 280,   // 70 manual + 210 auto
-            Self::Day30 => 1200, // 300 manual + 900 auto
+            // 10 manual + 30 automatic.
+            Self::Day1 => 40,
+            // 70 manual + 210 automatic.
+            Self::Day7 => 280,
+            // 300 manual + 900 automatic.
+            Self::Day30 => 1200,
         }
     }
 
@@ -159,9 +158,7 @@ impl SimulationHorizon {
     }
 }
 
-
 // Ground-Truth Taste & Catalog
-
 
 #[derive(Debug, Clone)]
 struct PersonaTaste {
@@ -355,11 +352,14 @@ fn build_simulation_catalog(num_artists: usize, tracks_per_artist: usize) -> Vec
             let last = catalog.last_mut().unwrap();
             let tier = a % 5;
             last.monthly_listeners = match tier {
-                0 => None,                                     // unknown popularity
-                1 => Some(1_000 + (a / 5) as u64 * 4_000),     // niche: 1k-50k
-                2 => Some(50_000 + (a / 5) as u64 * 40_000),   // mid: 50k-500k
-                3 => Some(500_000 + (a / 5) as u64 * 100_000), // popular: 500k-5M
-                _ => Some(50_000),                             // default mid
+                0 => None,
+                // Niche: 1k-50k listeners.
+                1 => Some(1_000 + (a / 5) as u64 * 4_000),
+                // Mid: 50k-500k listeners.
+                2 => Some(50_000 + (a / 5) as u64 * 40_000),
+                // Popular: 500k-5M listeners.
+                3 => Some(500_000 + (a / 5) as u64 * 100_000),
+                _ => Some(50_000),
             };
         }
     }
@@ -438,9 +438,7 @@ fn evaluate_ground_truth_utility(
     (utility, primary_match || secondary_match, is_new_artist)
 }
 
-
 // Report Structs
-
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SimulationMetricsRow {
@@ -531,9 +529,7 @@ pub struct SimulationReport {
     pub robustness: RobustnessReport,
 }
 
-
 // Core Fair Simulator
-
 
 fn sim_origin() -> CandidateOrigin {
     CandidateOrigin {
@@ -1005,9 +1001,7 @@ fn simulate_single_run_with_snapshot_mode(
     }
 }
 
-
 // Specialized Evaluations (Genre vs Artist, Calibration, Scaling, Robustness)
-
 
 fn run_genre_vs_artist_eval(catalog: &[TrackIdentity]) -> GenreVsArtistReport {
     let r_genre = simulate_single_run(
@@ -1304,9 +1298,7 @@ async fn run_robustness_suite(catalog: &[TrackIdentity]) -> RobustnessReport {
     }
 }
 
-
 // Full Suite & Report Writers
-
 
 fn report_simulation_progress(completed: usize, total: usize, detail: &str) {
     let percent = completed.saturating_mul(100) / total.max(1);
@@ -1327,7 +1319,7 @@ pub async fn run_simulation_suite(
     out_dir: PathBuf,
     day1_all_algos: bool,
 ) -> SimulationReport {
-    let catalog = build_simulation_catalog(60, 10); // 600 tracks across 60 artists
+    let catalog = build_simulation_catalog(60, 10);
 
     let algos_for = |h: &SimulationHorizon| match h {
         SimulationHorizon::Day7 | SimulationHorizon::Day30 => BaselineAlgorithm::all().len(),
@@ -1567,18 +1559,19 @@ pub async fn run_quick_evaluation_suite() -> SimulationReport {
     run_simulation_suite(&[SimulationHorizon::Day1], &[101u64], quick_dir, true).await
 }
 
-
 // Dive popularity preset evaluation (reuses existing catalog/seed/profile)
-
 
 #[derive(Debug, Clone)]
 pub struct DivePopularityPresetMetrics {
     pub preset: String,
     pub median_listeners: Option<f64>,
-    pub pct_niche: f64,   // < 50k listeners
-    pub pct_mid: f64,     // 50k-500k
-    pub pct_popular: f64, // > 500k
-    pub pct_unknown: f64, // no popularity data
+    // Fewer than 50k listeners.
+    pub pct_niche: f64,
+    // 50k to 500k listeners.
+    pub pct_mid: f64,
+    // More than 500k listeners.
+    pub pct_popular: f64,
+    pub pct_unknown: f64,
     pub genre_match_rate: f64,
     pub buffer_starvation: usize,
     pub avg_next_track_us: u128,
@@ -2212,7 +2205,8 @@ mod tests {
             }
         }
         let mut genre_popularity_vec: Vec<_> = genre_popularity.into_iter().collect();
-        genre_popularity_vec.sort_by_key(|a| std::cmp::Reverse(a.1 .3)); // sort by popular count desc
+        // Sort by popular track count, descending.
+        genre_popularity_vec.sort_by_key(|a| std::cmp::Reverse(a.1 .3));
 
         println!();
         println!("=== GENRE-POPULARITY CORRELATION (tracks per genre by popularity tier) ===");

@@ -1,11 +1,6 @@
-// Rust comment parser.
-// Character-by-character state machine that correctly handles:
-// - Line comments (//) and block comments (/* */)
-// - Nested block comments (/* /* */ */)
-// - Raw strings (r"..." / r#"..."# / r##"..."##)
-// - Byte strings (b"..." / br"...") and raw byte strings (br#"..."#)
-// - Character literals ('a', b'a', '\n') and lifetimes ('a, 'static)
-// - Doc comments (///, //!)
+/* Rust comment parser: line comments and block comments. Handles nested
+block comments, raw strings, byte strings, char literals, lifetimes, and
+doc comments (///, //!). */
 
 import { contentLines, buildLineIndex, lineColFromOffset as offsetToLineCol } from "../config.mjs";
 
@@ -32,12 +27,12 @@ const HASH = "#".charCodeAt(0);
 
 // Helper: is identifier start character (Rust)
 function isIdentStart(ch) {
-  return (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || ch === 95; // A-Z, a-z, _
+  return (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || ch === 95;
 }
 
 // Helper: is identifier character
 function isIdentChar(ch) {
-  return isIdentStart(ch) || (ch >= 48 && ch <= 57); // plus 0-9
+  return isIdentStart(ch) || (ch >= 48 && ch <= 57);
 }
 
 function isLineTerminator(ch) {
@@ -305,7 +300,6 @@ export function parseComments(source) {
   flushLine();
   flushBlock();
 
-  // Determine trailing: comment is trailing if there's non-whitespace code before it on the same line
   for (const comment of comments) {
     const lineText = lines[comment.startLine - 1] || "";
     const lineStart = lineStarts[comment.startLine - 1] ?? 0;

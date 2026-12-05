@@ -200,7 +200,8 @@ fn simulate_variant(
     pool: &CandidatePool,
     intel: &ListeningIntelligenceEngine,
     user: &SimulatedUser,
-    variant: &str, // "no_discovery" | "random_exploration" | "adaptive_discovery"
+    // One of "no_discovery", "random_exploration", or "adaptive_discovery".
+    variant: &str,
     steps: usize,
     now: i64,
 ) -> (DiscoveryVariantMetrics, Vec<DiscoveryExample>, u128) {

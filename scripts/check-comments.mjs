@@ -1,12 +1,3 @@
-/* Comment lint entry point.
-Preserves the original Cyrillic error message/exit behavior (C001) while
-also running the deterministic rule set C001-C007. Only errors make the
-process exit nonzero; warnings and informational findings are summarized.
-
-Usage:
-node scripts/check-comments.mjs            # errors + summary
-node scripts/check-comments.mjs --verbose  # every finding */
-
 import { relative } from "node:path";
 
 import { scanFiles } from "./comments/scanner.mjs";
@@ -17,19 +8,15 @@ const root = process.cwd();
 const verbose = process.argv.slice(2).includes("--verbose");
 
 const results = scanFiles();
-const parserErrors = results.filter((result) => result.parserError);
+const parserErrors = results.filter((result) => result.parserError || result.validationError);
 
 for (const result of results) {
   if (result.parserError || result.comments.length === 0) continue;
   applyProtection(result.comments);
 }
 
-const allComments = [];
-for (const result of results) {
-  for (const comment of result.comments) allComments.push(comment);
-}
-
-const findings = lintComments(allComments);
+const commentCount = results.reduce((count, result) => count + result.comments.length, 0);
+const findings = results.flatMap(({ comments, source }) => lintComments(comments, { source }));
 const summary = summarizeFindings(findings);
 const errors = findings.filter((finding) => finding.severity === "error");
 
@@ -77,6 +64,6 @@ if (verbose) {
 }
 
 console.log(
-  `Comment check passed (${allComments.length} comments across ${results.length} files; ` +
+  `Comment check passed (${commentCount} comments across ${results.length} files; ` +
     `${summary.bySeverity.warning} warnings, ${summary.bySeverity.informational} informational)`,
 );

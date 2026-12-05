@@ -181,7 +181,7 @@ export function parseFile(filePath, language) {
   const normalized = comments.map((c) => ({
     file: filePath,
     language,
-    kind: c.kind, // "line" | "block"
+    kind: c.kind,
     doc: c.doc === true,
     start: c.start,
     end: c.end,
@@ -212,6 +212,7 @@ export function parseFile(filePath, language) {
     error: validation && !validation.ok ? validation.message : null,
     validationError: validation && !validation.ok ? validation.message : null,
     validation,
+    source,
     comments: normalized,
     blocks,
     parserError: false,

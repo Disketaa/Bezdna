@@ -52,8 +52,8 @@ const phases = {
   discovery: measure(() => discoverRepository()),
   readAndExtraction: measure(() => files.map((entry) => parseFile(entry.file, entry.language))),
   protectionAndRules: measure(() => {
-    const { comments } = scanAndProtect();
-    return lintComments(comments);
+    const { results } = scanAndProtect();
+    return results.flatMap(({ comments, source }) => lintComments(comments, { source }));
   }),
   semanticAudit: measure(() => {
     const { results, comments } = scanAndProtect();

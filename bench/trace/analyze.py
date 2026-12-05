@@ -132,10 +132,12 @@ def analyze(path):
     seen, late, cached = set(), set(), {}
     cache_count, caching = 0, True
     bounds = {}
-    frame_events = []  # list of (ts, name) for frame events
-    other_events = defaultdict(lambda: [0, 0])  # name -> [count, total_duration]
-    layout_sources = defaultdict(lambda: [0, 0])  # source_key -> [count, total_duration]
-    function_details = defaultdict(lambda: [0, 0, set()])  # fn -> [count, total_duration, set of (url,line,col)]
+    # Frame events store timestamp and name. The maps store count and total duration.
+    # Function details also store source locations as (URL, line, column) tuples.
+    frame_events = []
+    other_events = defaultdict(lambda: [0, 0])
+    layout_sources = defaultdict(lambda: [0, 0])
+    function_details = defaultdict(lambda: [0, 0, set()])
     for e in events(path):
         key = (e.get('pid'), e.get('tid'))
         if e.get('ph') == 'M' and e.get('name') == 'thread_name':

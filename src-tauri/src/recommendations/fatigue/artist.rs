@@ -11,7 +11,8 @@ use crate::recommendations::models::ArtistIdentity;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ArtistFatigueRecord {
-    pub play_timestamps: VecDeque<(i64, f64)>, // (ts, weight: 1.0 primary, 0.35 guest)
+    // Pairs of timestamp and weight: 1.0 for primary artists, 0.35 for guests.
+    pub play_timestamps: VecDeque<(i64, f64)>,
     pub fatigue_load: f64,
     pub last_updated_at: i64,
 }

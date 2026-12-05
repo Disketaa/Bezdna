@@ -9,7 +9,8 @@ const groups = new Map();
 for (const fields of lines) {
   assert.equal(fields.length, header.length);
   const row = Object.fromEntries(header.map((key, index) => [key, fields[index]]));
-  if (row.anchor.startsWith("Claude Debussy")) continue; // Instrumental anchors bypass mandatory lookups.
+  // Instrumental anchors bypass mandatory lookups.
+  if (row.anchor.startsWith("Claude Debussy")) continue;
   const key = `${row.run}: ${row.anchor}`;
   if (!groups.has(key)) groups.set(key, []);
   groups.get(key).push(row);
@@ -35,7 +36,8 @@ console.log(JSON.stringify({
 }));
 
 const retention = 512;
-const budget = 3; // Identical per-group replay quota; not the production outstanding limit.
+  // Replay uses a fixed per-group quota, not the production outstanding limit.
+  const budget = 3;
 function replay(rows, warm, revised) {
   // Controlled current-queue and cooldown fixtures; not inferred from CSV.
   const excluded = new Set([rows[0].canonical_key, rows[2].canonical_key]);

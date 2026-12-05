@@ -421,7 +421,9 @@ export class SearchView extends Component {
   }
 
   private saveHistory(): void {
-    try { localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(this.history)); } catch { /* Keep history for this session. */ }
+    try { localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(this.history)); } catch {
+      // Keep history for this session if persistence fails.
+    }
   }
 
   private showHistory(): void {

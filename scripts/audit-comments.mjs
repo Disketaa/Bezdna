@@ -1,9 +1,3 @@
-/* Comment audit CLI for the Bezdna comment toolchain.
-Read-only semantic heuristics — does not modify any source files.
-Usage:
-node scripts/audit-comments.mjs           # text report
-node scripts/audit-comments.mjs --json    # JSON report */
-
 import { scanFiles } from "./comments/scanner.mjs";
 import { applyProtection } from "./comments/protection.mjs";
 import { auditComments, summarizeAudit, formatFinding, formatJSON } from "./comments/audit.mjs";

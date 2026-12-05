@@ -171,7 +171,8 @@ impl ListeningIntelligenceEngine {
     }
 
     fn journal_sizes(events: &[RichListeningEvent]) -> Option<(usize, VecDeque<usize>)> {
-        let mut bytes = 2usize; // JSON array brackets
+        // Account for the enclosing JSON array brackets.
+        let mut bytes = 2usize;
         let mut sizes = VecDeque::with_capacity(events.len());
         for event in events {
             let size = serde_json::to_vec(event).ok()?.len();
@@ -881,7 +882,8 @@ mod tests {
             &mut engine,
             make_event("restored", 0, ListeningEventKind::PlaybackEnd, 999, 0.95),
         );
-        engine.journal_sizes = None; // Exercise the full-serialization fallback.
+        // Exercise the full-serialization fallback.
+        engine.journal_sizes = None;
         append(
             &mut engine,
             make_event("fallback", 0, ListeningEventKind::PlaybackEnd, 1000, 0.95),

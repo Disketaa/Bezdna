@@ -1,6 +1,3 @@
-/* Lint rules for the Bezdna comment toolchain (C001-C007).
-Only errors (C001, C002 confirmed) cause a nonzero exit code. */
-
 import {
   CYRILLIC_RE,
   UNRESOLVED_RE,
@@ -8,9 +5,14 @@ import {
   ENCODING_CORRUPTION_UNCERTAIN,
   DEFAULT_BUDGET,
   RULES,
+  COMMENT_STYLE,
+  C_STYLE_LANGUAGES,
+  buildLineIndex,
+  isPlainCommentProse,
+  rustdocLineMarker,
+  simpleRustdocLine,
   groupComments,
   DECORATIVE_RE,
-  COMPACT_STYLE_RE,
 } from "./config.mjs";
 import {
   isSyntaxProtected,
@@ -19,14 +21,11 @@ import {
 
 const CYRILLIC_GLOBAL_RE = new RegExp(CYRILLIC_RE.source, "g");
 
-/* Rule result shape:
-{ ruleId, ruleName, severity, file, line, column, message, text } */
-
 function makeFinding(ruleId, severity, file, line, column, message, text) {
   return {
     ruleId,
     ruleName: RULES[ruleId]?.name ?? ruleId,
-    severity,
+    severity: severity ?? RULES[ruleId].severity,
     file,
     line,
     column: column ?? 1,
@@ -39,7 +38,6 @@ function makeFinding(ruleId, severity, file, line, column, message, text) {
 function ruleC001(comment) {
   const findings = [];
   const lines = comment.text.split(/\r?\n/);
-  // Parser text starts after the opening delimiter ("//" or "/*").
   const delimiterWidth = 2;
   for (let li = 0; li < lines.length; li++) {
     const line = lines[li];
@@ -50,7 +48,6 @@ function ruleC001(comment) {
       li === 0
         ? (comment.startColumn ?? 0) + delimiterWidth + match.index + 1
         : match.index + 1;
-    // One error per comment line, matching the historical deduplicated output.
     findings.push(makeFinding(
       "C001", "error", comment.file, comment.startLine + li, column,
       "Cyrillic text in code comment — write comments in English",
@@ -87,24 +84,25 @@ function ruleC002(comment) {
   return findings;
 }
 
-/* C003: noncanonical comment shape — warning
-Block comments with delimiters on their own lines, or padded gutter lines. */
+function nativeSyntaxReason(comment) {
+  return comment.protectionReasons?.find((reason) => reason === "directive" || reason === "license");
+}
+
 function ruleC003(comment) {
-  if (comment.kind !== "block" || isSyntaxProtected(comment)) return [];
+  if (!C_STYLE_LANGUAGES.has(comment.language) || comment.kind !== "block" ||
+      comment.doc || nativeSyntaxReason(comment)) return [];
   const findings = [];
   const lines = comment.text.split(/\r?\n/);
-  // Parser text excludes the opening "/*" and closing "*/", so a leading or
-  // trailing newline means a delimiter sits on its own line.
   if (/^\r?\n/.test(comment.text)) {
     findings.push(makeFinding(
-      "C003", "warning", comment.file, comment.startLine, 1,
+      "C003", undefined, comment.file, comment.startLine, 1,
       "Noncanonical comment shape: opening delimiter on its own line",
       comment.text.trim().slice(0, 90),
     ));
   }
   if (/\r?\n[ \t]*$/.test(comment.text)) {
     findings.push(makeFinding(
-      "C003", "warning", comment.file, comment.endLine, 1,
+      "C003", undefined, comment.file, comment.endLine, 1,
       "Noncanonical comment shape: closing delimiter on its own line",
       comment.text.trim().slice(0, 90),
     ));
@@ -112,7 +110,7 @@ function ruleC003(comment) {
   for (let li = 1; li < lines.length - 1; li++) {
     if (/^\s*\*\s*$/.test(lines[li])) {
       findings.push(makeFinding(
-        "C003", "warning", comment.file, comment.startLine + li, 1,
+      "C003", undefined, comment.file, comment.startLine + li, 1,
         "Noncanonical comment shape: padded gutter line",
         comment.text.trim().slice(0, 90),
       ));
@@ -123,40 +121,41 @@ function ruleC003(comment) {
 }
 
 function ruleC004(comment) {
-  if (!comment.trailing) return [];
+  if (!comment.trailing || nativeSyntaxReason(comment)) return [];
   return [makeFinding(
-    "C004", "warning", comment.file, comment.startLine, 1,
+    "C004", undefined, comment.file, comment.startLine, (comment.startColumn ?? 0) + 1,
     "Trailing comment — shares its line with code in front of it",
     comment.text.trim().slice(0, 90),
   )];
 }
 
-/* C005: logical comment block length budget — warning.
-Consecutive compatible line comments are one block. Meaningful contracts and
-other semantically protected blocks are excluded; documentation syntax alone
-is not an exemption, so verbose docs can still be flagged. */
-function ruleC005(block, budgetByLanguage) {
+function ruleC005(block, budgetByLanguage, source) {
   if (block.comments.some((comment) => isSemanticProtected(comment))) return [];
-  const budget = budgetByLanguage[block.language] ?? 3;
+  const isHeader = source !== undefined && !source.slice(0, block.start).trim();
+  const budget = isHeader ? COMMENT_STYLE.headerMaxLines : budgetByLanguage[block.language] ?? 3;
   if (block.contentLines <= budget) return [];
   const text = block.comments.map((comment) => comment.text.trim()).join(" ").trim();
   return [makeFinding(
-    "C005", "warning", block.file, block.startLine, 1,
-    `Comment block exceeds ${budget}-line budget (${block.contentLines} content lines, ${block.comments.length} comment(s))`,
+    "C005", undefined, block.file, block.startLine, 1,
+    `${isHeader ? "File header" : "Comment block"} exceeds ${budget}-line budget (${block.contentLines} content lines, ${block.comments.length} comment(s))`,
     text.slice(0, 90),
   )];
 }
 
-/* C006: split logical comment blocks — informational.
+/* C006: split logical comment blocks — error.
 Two line-comment blocks separated by exactly one blank line. */
-function ruleC006(block, nextBlock) {
+function ruleC006(block, nextBlock, source) {
   if (!nextBlock) return [];
   if (block.file !== nextBlock.file) return [];
   if (block.kind !== "line" || nextBlock.kind !== "line") return [];
+  if (block.doc || nextBlock.doc || block.trailing || nextBlock.trailing) return [];
+  if (block.comments.some(nativeSyntaxReason) || nextBlock.comments.some(nativeSyntaxReason)) return [];
   if (nextBlock.startLine !== block.endLine + 2) return [];
+  if (source === undefined || /\S/.test(source.slice(block.end, nextBlock.start))) return [];
+  if (block.comments[0].startColumn !== nextBlock.comments[0].startColumn) return [];
   const text = block.comments.map((comment) => comment.text.trim()).join(" ").trim();
   return [makeFinding(
-    "C006", "informational", block.file, block.startLine, 1,
+    "C006", undefined, block.file, block.startLine, 1,
     `Split comment — only a blank line before next comment block on line ${nextBlock.startLine}`,
     text.slice(0, 90),
   )];
@@ -179,6 +178,7 @@ function ruleC007(comment) {
 }
 
 function ruleC008(comment) {
+  if (comment.doc || nativeSyntaxReason(comment)) return [];
   const findings = [];
   const lines = comment.text.split(/\r?\n/);
   let decorativeLineCount = 0;
@@ -196,7 +196,7 @@ function ruleC008(comment) {
   }
   if (nonEmptyLineCount > 0 && decorativeLineCount === nonEmptyLineCount) {
     findings.push(makeFinding(
-      "C008", "warning", comment.file, comment.startLine, 1,
+      "C008", undefined, comment.file, comment.startLine, 1,
       "Decorative comment — separator or banner without informational content",
       comment.text.trim().slice(0, 90),
     ));
@@ -204,70 +204,47 @@ function ruleC008(comment) {
   return findings;
 }
 
-/* C009: noncanonical comment syntax — warning.
-Detects consecutive ordinary line comments and noncanonical documentation */
-// forms where compact conversion is supported.
-function ruleC009(comment, block) {
-  const findings = [];
-
-  // Noncanonical block comment shape (delimiters on own lines, padded gutters)
-  if (comment.kind === "block" && !isSyntaxProtected(comment)) {
-    const lines = comment.text.split(/\r?\n/);
-    let noncanonical = false;
-    if (/^\r?\n/.test(comment.text)) noncanonical = true;
-    if (/\r?\n[ \t]*$/.test(comment.text)) noncanonical = true;
-    for (let li = 1; li < lines.length - 1; li++) {
-      if (/^\s*\*\s*$/.test(lines[li])) { noncanonical = true; break; }
-    }
-    if (noncanonical) {
-      findings.push(makeFinding(
-        "C009", "warning", comment.file, comment.startLine, 1,
-        "Noncanonical block comment shape — opening/closing delimiters should share lines with content",
-        comment.text.trim().slice(0, 90),
-      ));
-    }
+function ruleC009Block(block, source) {
+  if (!C_STYLE_LANGUAGES.has(block.language) || block.kind !== "line" || block.trailing ||
+      block.comments.length < 2 || block.comments.some(nativeSyntaxReason)) return [];
+  const first = block.comments[0];
+  if (block.doc) {
+    const marker = block.language === "rust" && rustdocLineMarker(source, first);
+    if (!marker || !block.comments.every((c) => rustdocLineMarker(source, c) === marker &&
+        simpleRustdocLine(c.text))) return [];
   }
-
-  return findings;
+  return [makeFinding(
+    "C009", undefined, block.file, block.startLine, (first.startColumn ?? 0) + 1,
+    `Use a compact block for these ${block.doc ? "Rustdoc" : "consecutive comment"} lines`,
+    first.text.trim(),
+  )];
 }
 
-function ruleC009Block(block) {
-  if (block.kind !== "line") return [];
+function ruleC010(comment, index) {
+  if (!index || nativeSyntaxReason(comment)) return [];
   const findings = [];
-
-  const allOrdinary = block.comments.every((c) => c.kind === "line" && !c.doc && !c.trailing);
-  if (allOrdinary && block.comments.length > 1) {
-    const text = block.comments.map((comment) => comment.text.trim()).join(" ");
+  const { printWidth } = COMMENT_STYLE;
+  const lines = comment.text.split(/\r\n|\r|\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const number = comment.startLine + i;
+    const width = (number === comment.endLine ? comment.end : index.lineEnds[number - 1]) -
+      index.lineStarts[number - 1];
+    if (width <= printWidth) continue;
+    const text = lines[i].trim();
+    const prose = !comment.doc && isPlainCommentProse(text) &&
+      text.split(" ").every((word) => word.length <= printWidth - 3);
     findings.push(makeFinding(
-      "C009", "warning", block.file, block.startLine, 1,
-      `Consecutive ordinary line comments — consider compact block comment (${block.comments.length} lines)`,
+      "C010", prose ? undefined : "warning", comment.file, number, printWidth + 1,
+      `Comment line is ${width} columns (limit ${printWidth})${prose ? "" : "; non-prose or documentation, review manually"}`,
       text.slice(0, 90),
     ));
   }
-
-  const rustOuterDocs = block.comments.filter((c) => c.kind === "line" && c.text.startsWith("/") && !c.text.startsWith("///<"));
-  if (rustOuterDocs.length > 1) {
-    findings.push(makeFinding(
-      "C009", "warning", block.file, block.startLine, 1,
-      `Consecutive Rustdoc /// lines — consider compact /** */ block (${rustOuterDocs.length} lines)`,
-      rustOuterDocs.map((c) => c.text.trim()).join(" ").slice(0, 90),
-    ));
-  }
-
-  const rustInnerDocs = block.comments.filter((c) => c.kind === "line" && c.text.startsWith("!"));
-  if (rustInnerDocs.length > 1) {
-    findings.push(makeFinding(
-      "C009", "warning", block.file, block.startLine, 1,
-      `Consecutive Rustdoc //! lines — consider compact /*! */ block (${rustInnerDocs.length} lines)`,
-      rustInnerDocs.map((c) => c.text.trim()).join(" ").slice(0, 90),
-    ));
-  }
-
   return findings;
 }
 
 export function lintComments(comments, options = {}) {
-  const { budgetByLanguage = DEFAULT_BUDGET } = options;
+  const { budgetByLanguage = DEFAULT_BUDGET, source } = options;
+  const index = source === undefined ? null : buildLineIndex(source);
   const findings = [];
   const blocks = groupComments(comments);
 
@@ -278,15 +255,15 @@ export function lintComments(comments, options = {}) {
     findings.push(...ruleC004(comment));
     findings.push(...ruleC007(comment));
     findings.push(...ruleC008(comment));
-    findings.push(...ruleC009(comment, null));
+    findings.push(...ruleC010(comment, index));
   }
 
   for (let i = 0; i < blocks.length; i++) {
     const block = blocks[i];
     const nextBlock = i + 1 < blocks.length ? blocks[i + 1] : null;
-    findings.push(...ruleC005(block, budgetByLanguage));
-    findings.push(...ruleC006(block, nextBlock));
-    findings.push(...ruleC009Block(block));
+    findings.push(...ruleC005(block, budgetByLanguage, source));
+    findings.push(...ruleC006(block, nextBlock, source));
+    findings.push(...ruleC009Block(block, source));
   }
 
   return findings;

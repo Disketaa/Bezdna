@@ -1,7 +1,5 @@
-/* YAML comment parser.
-Character-by-character state machine that correctly handles:
-- Line comments (# to end of line, only when preceded by whitespace or at line start)
-- Single and double quoted strings so # inside strings is not a comment */
+/* YAML comment parser: line comments (#). Handles strings so # inside
+strings is not a comment. */
 
 import { contentLines, buildLineIndex, lineColFromOffset as offsetToLineCol } from "../config.mjs";
 

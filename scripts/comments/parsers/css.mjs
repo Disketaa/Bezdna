@@ -1,4 +1,3 @@
-/* CSS comment parser. Handles block comments — CSS only has block comments. Single and double quoted strings, url() contents; comment-like sequences inside strings are not comments. */
 
 import { contentLines, buildLineIndex, lineColFromOffset as offsetToLineCol } from "../config.mjs";
 
@@ -128,10 +127,10 @@ export function parseComments(source) {
 
     // Check for url( case-insensitively.
     if (
-      (ch === 117 || ch === 85) && // u / U
-      (next === 114 || next === 82) && // r / R
+      (ch === 117 || ch === 85) &&
+      (next === 114 || next === 82) &&
       i + 2 < source.length &&
-      (source.charCodeAt(i + 2) === 108 || source.charCodeAt(i + 2) === 76) && // l / L
+      (source.charCodeAt(i + 2) === 108 || source.charCodeAt(i + 2) === 76) &&
       i + 3 < source.length &&
       source.charCodeAt(i + 3) === LPAREN
     ) {

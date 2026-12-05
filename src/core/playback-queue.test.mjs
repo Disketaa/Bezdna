@@ -570,7 +570,8 @@ test("an empty recommendation is suppressed for the same occurrence and playback
   assert.equal(empty.has("a", 1), false);
   empty.record("a", 1);
   assert.equal(empty.has("a", 1), true);
-  assert.equal(empty.has("a", 1), true); // repeated playing and pause/resume
+  // Repeated playing and pause/resume reuse the same occurrence.
+  assert.equal(empty.has("a", 1), true);
   assert.equal(empty.has("a", 2), false);
   assert.equal(empty.has("b", 1), false);
   empty.record(null, 0);

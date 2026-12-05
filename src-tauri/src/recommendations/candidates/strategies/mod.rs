@@ -23,9 +23,11 @@ use crate::recommendations::providers::{
 #[derive(Debug, Clone)]
 pub struct StrategyContext {
     pub session_id: String,
-    pub seed_tracks: Vec<(String, String)>, // (provider_track_id, label)
+    // Pairs of provider track ID and display label.
+    pub seed_tracks: Vec<(String, String)>,
     pub seed_artists: Vec<(ArtistIdentity, ProfileAffinityLink)>,
-    pub seed_genres: Vec<(String, String)>, // (genre, matched_via)
+    // Pairs of genre and match provenance.
+    pub seed_genres: Vec<(String, String)>,
     pub expanded_artists: Vec<ExpandedArtist>,
     pub russian_radio: bool,
     pub now: i64,

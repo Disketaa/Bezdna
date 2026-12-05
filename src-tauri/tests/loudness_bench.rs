@@ -174,7 +174,8 @@ fn compute_metrics(pcm: &[f32]) -> AudioMetrics {
 
 #[test]
 fn dsp_null_test_stereo_and_dynamic_integrity() {
-    let settings = AudioSettings::default(); // -14 LUFS, -1 dBTP, +12 dB max
+    // Defaults: -14 LUFS, -1 dBTP, +12 dB max.
+    let settings = AudioSettings::default();
 
     let materials: Vec<(&'static str, Vec<f32>)> = vec![
         ("breakcore_bass", make_breakcore(12.0)),
@@ -370,7 +371,7 @@ fn diagnose_dxst_bpill_panorama() {
     println!("Decoded format: sr={sr} Hz, channels={ch}");
 
     let mut orig = Vec::new();
-    let max_samples = sr as usize * ch as usize * 30; // first 30s
+    let max_samples = sr as usize * ch as usize * 30;
     while orig.len() < max_samples {
         let Some(pkt) = dec.next_packet_samples() else {
             break;

@@ -49,7 +49,8 @@ struct CachedStream {
 }
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)] // Fields document the SoundCloud API shape; only a subset are read.
+// Keep the full SoundCloud response shape even though only some fields are read.
+#[allow(dead_code)]
 struct TranscodingEntry {
     index: usize,
     endpoint: String,

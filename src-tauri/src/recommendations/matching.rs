@@ -12,8 +12,8 @@ use crate::recommendations::types::{
 };
 use crate::sources::{MusicSource, Track};
 
-const MATCH_CACHE_TTL_SECS: i64 = 60 * 60 * 24 * 7; // 7 days
-const NEGATIVE_CACHE_TTL_SECS: i64 = 60 * 60 * 12; // 12 hours
+const MATCH_CACHE_TTL_SECS: i64 = 60 * 60 * 24 * 7;
+const NEGATIVE_CACHE_TTL_SECS: i64 = 60 * 60 * 12;
 
 fn track_provider(track: &Track) -> &'static str {
     if track.id.starts_with("ym:") {

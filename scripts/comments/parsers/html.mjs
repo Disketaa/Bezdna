@@ -1,4 +1,3 @@
-/* HTML comment parser. Handles block comments including multi-line. Attribute values so comment-like sequences inside attribute values are not comment starts. */
 
 import { contentLines, buildLineIndex, lineColFromOffset as offsetToLineCol } from "../config.mjs";
 
@@ -6,7 +5,7 @@ const CR = "\r".charCodeAt(0);
 const LF = "\n".charCodeAt(0);
 const LT = "<".charCodeAt(0);
 const GT = ">".charCodeAt(0);
-const HASH = "#".charCodeAt(0); // !
+const HASH = "#".charCodeAt(0);
 const MINUS = "-".charCodeAt(0);
 const BANG = "!".charCodeAt(0);
 const QUESTION = "?".charCodeAt(0);
@@ -34,7 +33,7 @@ function isSpaceTab(ch) {
 }
 
 function isTagStartChar(ch) {
-  return (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || ch === BANG || ch === QUESTION || ch === SLASH; // letter or ! ? /
+  return (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || ch === BANG || ch === QUESTION || ch === SLASH;
 }
 
 export function parseComments(source, filePath) {
@@ -92,7 +91,8 @@ export function parseComments(source, filePath) {
         i++;
         continue;
       }
-      if (ch === LT && next === BANG && next2 === 91 && next3 === 67) { // <![CDATA[
+      // <![CDATA[
+      if (ch === LT && next === BANG && next2 === 91 && next3 === 67) {
         state = STATE_CDATA;
         i += 9;
         continue;
@@ -118,7 +118,7 @@ export function parseComments(source, filePath) {
     }
 
     if (state === STATE_CDATA) {
-      if (ch === MINUS && next === MINUS && next2 === GT) { // ]]>
+      if (ch === MINUS && next === MINUS && next2 === GT) {
         state = STATE_TAG;
         i += 3;
         continue;
@@ -146,7 +146,7 @@ export function parseComments(source, filePath) {
     }
 
     if (ch === LT) {
-      if (next === BANG && next2 === MINUS && next3 === MINUS) { // <!--
+      if (next === BANG && next2 === MINUS && next3 === MINUS) {
         blockStart = i;
         blockBuffer = "";
         state = STATE_COMMENT;

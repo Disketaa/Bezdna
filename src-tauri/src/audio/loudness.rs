@@ -271,8 +271,7 @@ impl LoudnessAnalyzer {
         let frames = (usable / ch) as u64;
         self.total_frames += frames;
 
-        // Track active (non-silent) frames (> -50 dBFS RMS) so silent intros
-        // are not treated as active program material.
+        /* Count frames above -50 dBFS RMS so silent intros do not count as active audio. */
         let mut sum_sq = 0.0f64;
         for &s in slice {
             let v = s as f64;
@@ -426,11 +425,10 @@ mod tests {
         let settings = AudioSettings {
             normalization_strength: 1.0,
             ..AudioSettings::default()
-        }; // -14 LUFS, -1 dBTP, +12 dB max
+        };
 
-        // Quiet dynamic track: -24 LUFS integrated, -3.0 dBTP peak.
-        // Requested = +10 dB, but safe headroom = -1.0 - (-3.0) = +2.0 dB.
-        // Must accept +2.0 dB (quieter result) instead of compressing!
+        /* At -24 LUFS and -3.0 dBTP, the track needs +10 dB, but only +2 dB fits below -1 dBTP.
+        Accept the quieter result instead of compressing. */
         let gain_quiet_dynamic = compute_normalization_gain_db(-24.0, -3.0, 60.0, true, settings);
         assert!(
             (gain_quiet_dynamic - 2.0).abs() < 1e-5,

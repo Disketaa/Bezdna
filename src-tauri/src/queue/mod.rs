@@ -357,7 +357,7 @@ impl PlaybackQueue {
 
     /** Commits a preselected occurrence only if the playback snapshot is current.
     Selection and Dive state validation must happen outside the queue lock. */
-    #[allow(dead_code)] // Used by the transactional Dive integration in the next stage.
+    #[allow(dead_code)]
     pub(crate) fn append_dive_if_revision(
         &self,
         expected_revision: u64,

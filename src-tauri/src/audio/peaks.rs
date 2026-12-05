@@ -274,7 +274,7 @@ impl PeakAnalyzer {
             } else {
                 0.0
             };
-            // Scale flash strength by actual track RMS loudness so quiet parts stay subtle and drops hit hard
+            // Scale flashes by track RMS so quiet passages stay subtle and drops stand out.
             let loudness_ref = self.ref_peak[i].max(rms);
             let abs_loudness = ((loudness_ref - NOISE_GATE) / FULL_SCALE_RMS)
                 .clamp(0.0, 1.0)

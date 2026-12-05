@@ -43,7 +43,7 @@ impl ProgressiveArtistDiscovery {
             if st.positive_reactions >= cfg.artist_adoption_threshold && !st.adopted {
                 st.adopted = true;
                 self.adopted_artists.insert(artist_id.to_string());
-                return true; // newly graduated to FamiliarArtist
+                return true;
             }
         } else if negative {
             st.negative_reactions += 1;

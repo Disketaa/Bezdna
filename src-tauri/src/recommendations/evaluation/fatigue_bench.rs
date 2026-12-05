@@ -155,7 +155,8 @@ fn ev(
 
 fn compute_seq_metrics(
     variant: &str,
-    seq: &[(&str, &str, f64, f64, bool, bool)], // (track_key, artist_id, orig_rel, adj_rel, relaxed, genre_hit)
+    // Track key, artist ID, original relevance, adjusted relevance, relaxed, genre match.
+    seq: &[(&str, &str, f64, f64, bool, bool)],
     base_ndcg_10: f64,
     exhausted: bool,
 ) -> FatigueVariantMetrics {
@@ -240,7 +241,8 @@ fn compute_seq_metrics(
 
 fn simulate_auto_sequence(
     ranked: &[RankedPoolItem],
-    mode: &str, // "none" | "fixed" | "adaptive"
+    // One of "none", "fixed", or "adaptive".
+    mode: &str,
     steps: usize,
     seed_events: &[RichListeningEvent],
     now: i64,

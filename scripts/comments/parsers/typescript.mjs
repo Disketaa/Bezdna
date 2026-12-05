@@ -1,11 +1,6 @@
-// TypeScript / JavaScript comment parser.
-// Character-by-character state machine that correctly handles:
-// - Line comments (//) and block comments (/* */)
-// - Single, double, and template literal strings
-// - Regular expression literals
-// - JSX expressions and comments
-// - Triple-slash directives
-// - Tagged template literals
+/* TypeScript/JavaScript comment parser: line comments and block comments.
+Handles strings, template literals, regex literals, JSX, triple-slash
+directives, and tagged templates. */
 
 import ts from "typescript";
 
@@ -56,11 +51,11 @@ const STATE_JSX_TAG = 7;
 
 // Helper: is identifier character (for regex context detection)
 function isIdentifierChar(ch) {
-  return (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || (ch >= 48 && ch <= 57) || ch === 95 || ch === 36; // _ or $
+  return (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || (ch >= 48 && ch <= 57) || ch === 95 || ch === 36;
 }
 
 function isWhitespace(ch) {
-  return ch === 32 || ch === 9 || ch === CR || ch === LF; // space, tab, CR, LF
+  return ch === 32 || ch === 9 || ch === CR || ch === LF;
 }
 
 function isLineTerminator(ch) {
@@ -85,7 +80,7 @@ function canFollowRegex(source, i, comments = []) {
     if (!enclosing) break;
     j = enclosing.start - 1;
   }
-  if (j < 0) return true; // start of file
+  if (j < 0) return true;
   const prev = source.charCodeAt(j);
 
   // Arrow function body: `=> /regex/`.
@@ -102,9 +97,9 @@ function canFollowRegex(source, i, comments = []) {
     // Keywords are ASCII words; numbers and identifiers divide.
     return false;
   }
-  if (prev === RPAREN || prev === RBRACKET) return false; // closing paren/bracket
-  if (prev === DOUBLE_QUOTE || prev === SINGLE_QUOTE || prev === BACKTICK) return false; // after string
-  if (prev === LT || prev === GT) return false; // comparison
+  if (prev === RPAREN || prev === RBRACKET) return false;
+  if (prev === DOUBLE_QUOTE || prev === SINGLE_QUOTE || prev === BACKTICK) return false;
+  if (prev === LT || prev === GT) return false;
   // After these, / could be regex
   if (prev === LPAREN || prev === LBRACKET || prev === LBRACE) return true;
   if (prev === COMMA || prev === SEMICOLON || prev === COLON) return true;
@@ -132,7 +127,7 @@ function parseCommentsLexical(source) {
   /* Stack of `${ ... }` expressions. Each entry tracks nested braces inside the
   interpolation so `}` only returns to template state at the right depth. */
   const interpolationStack = [];
-  let regexPossible = true; // at start of file, / could be regex
+  let regexPossible = true;
   let i = 0;
 
   while (i < source.length) {
@@ -149,7 +144,7 @@ function parseCommentsLexical(source) {
           end: i,
           startLine: lineColFromOffset(lineCommentStart).line,
           endLine: lineColFromOffset(i).line,
-          trailing: false, // determined later
+          trailing: false,
         });
         lineCommentStart = -1;
         lineCommentText = "";
@@ -189,7 +184,7 @@ function parseCommentsLexical(source) {
     if (state === STATE_SINGLE_QUOTE || state === STATE_DOUBLE_QUOTE) {
       const quote = state === STATE_SINGLE_QUOTE ? SINGLE_QUOTE : DOUBLE_QUOTE;
       if (ch === BACKSLASH) {
-        i += 2; // skip escaped char
+        i += 2;
         continue;
       }
       if (ch === quote) {
@@ -384,7 +379,6 @@ function parseCommentsLexical(source) {
     });
   }
 
-  // Determine trailing: a line comment is trailing if there's non-whitespace code before it on the same line
   for (const comment of comments) {
     if (comment.kind === "line") {
       const lineText = lines[comment.startLine - 1] || "";
@@ -456,8 +450,7 @@ function compilerCommentRanges(source, filePath) {
     add(ts.getLeadingCommentRanges(source, node.getFullStart()));
     add(ts.getTrailingCommentRanges(source, node.end));
     if (node.kind === ts.SyntaxKind.JsxExpression) {
-      // TypeScript does not attach `{/* ... */}` trivia to a child node; ask
-      // the compiler's comment-range API at the start of the expression body.
+      /* JSX-only trivia needs an explicit lookup at the expression's start. */
       let p = node.pos + 1;
       while (p < node.end && /\s/.test(source[p])) p++;
       add(ts.getTrailingCommentRanges(source, p));

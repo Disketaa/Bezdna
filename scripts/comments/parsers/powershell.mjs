@@ -1,9 +1,5 @@
-/* PowerShell comment parser.
-Character-by-character state machine that correctly handles:
-- Line comments (# to end of line)
-- Block comments (<# ... #>) including multi-line
-- Single and double quoted strings (backtick escapes) so # inside strings is not a comment
-- Comment-based help blocks (.SYNOPSIS, .DESCRIPTION, etc.) reported with doc: true */
+/* PowerShell comment parser: line comments (#) and block comments (<# #>).
+Handles strings so # inside strings is not a comment. */
 
 import { contentLines, buildLineIndex, lineColFromOffset as offsetToLineCol } from "../config.mjs";
 
