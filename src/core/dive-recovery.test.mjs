@@ -19,6 +19,7 @@ function coordinator(append) {
     let playbackState = { revision: 1, entries: [{ id: "entry", track: currentTrack }], current_index: 0 };
     const diveEmptyResult = new DiveEmptyResult(), divePendingRetry = new DivePendingRetry();
     const diveSeedReady = Promise.resolve(true);
+    const playbackFeedback = Promise.resolve();
     const dive = { setDiveLoading() {} };
     const player = { diveAppendToPlaybackQueue() {} };
     const queueExecutor = { appendDive: (...args) => append(diveTrackAutoplay, ...args) };

@@ -32,19 +32,24 @@ Keep the original anchor across automatic transitions. Explicit seed changes inv
 ## Storage and Checks
 - `src-tauri/src/config.rs` is the configuration source of truth; `config.example.toml` may lag behind it. `src-tauri/src/db/mod.rs` owns SQLite schema and migrations. Dive, intelligence, fatigue and playback queue have separate persisted state; account for existing data when changing keys or formats. Do not commit credentials.
 - `npm run tauri -- dev`: desktop development. `npm run build`: typecheck, translation/tooltip/token/comment checks, formatting check and Vite build; it does not run tests. `npm run lint`, `npm run format:check`, `npm run format`, `npm run typecheck` are separate commands.
-- `node --test`; `cargo test --manifest-path src-tauri/Cargo.toml` (append a filter for focused checks); `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`. Ignored diagnostics may need credentials/network or run for a long time. `bench/README.md` documents benchmark side effects.
+- `npm test`: frontend and comment tests. Use `npm run test:frontend` or `npm run test:comments` for focused checks.
+- `cargo test --manifest-path src-tauri/Cargo.toml --lib`: Rust tests. Append a filter for focused checks.
+- `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`: strict Rust lint.
+- `npm run audit`, `cargo machete`, `npx knip`: dependency audits. Verify reported findings before removing dependencies or exports.
+- Ignored diagnostics may require credentials, network access or long execution times. `bench/README.md` documents benchmark side effects.
 - Open work: `.kilo/TECHNICAL_DEBT.md`. Release instructions: `.kilo/commands/release.md`; do not run a local Tauri release build by default. Commit messages are single-line, direct and have no Conventional Commits prefix.
 
 ## Engineering Invariants
 - Reuse existing systems before introducing new abstractions.
-- Never change global recommendation weights without
-  regression evidence and measurable justification.
+- Never change global recommendation weights without regression evidence and measurable justification.
 - Automatic recommendations must respect explicit dislikes and manual queue priority. Use `dive/artist_diversity.rs` with projected playback occurrences for artist diversity. Reuse `fatigue/track.rs` and the Dive scheduling checks for composition matching.
 - Every Discovery fallback tier, including `Degraded`, must preserve recording cooldown and scheduled composition restrictions. Leave the buffer short when no eligible candidate remains. Earlier queue entries are governed by timestamped cooldown, and a temporary cooldown must not permanently remove a candidate.
 - Distinguish candidate acceptance from actual queue insertion.
 - Do not treat passing unit tests as proof of live behavior.
-- Close technical debt only after verifying its acceptance
-  criteria. Do not silently expand the task scope.
+- Close technical debt only after verifying its acceptance criteria. Do not silently expand the task scope.
+- Preserve strict SourceLanguage eligibility in production. Evaluation fixtures unrelated to language may explicitly use Flexible affinity.
+- Keep esbuild as a test-only dependency. Production builds use Vite, Rolldown, Oxc and Lightning CSS.
+- Do not upgrade dependencies solely for version freshness. Check compatibility, dependency duplication and security advisories.
 
 ## Comment Policy
 - Explain why, not what. Use English and keep prose within 100 columns including indentation and delimiters.
