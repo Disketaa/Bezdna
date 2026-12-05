@@ -1,4 +1,4 @@
-// Comment formatter for the Bezdna comment toolchain — Phase 2.1 Compact Style.
+// Comment formatter for the Bezdna comment toolchain — Phase 2.3 Compact Style.
 //
 // Implements the Compact Comment Style:
 // - Single-line ordinary comments: `// Preserve the queue revision.`
@@ -22,7 +22,7 @@
 //   /* First explanation.
 //      Second explanation. */
 //
-// Rust documentation conversion:
+// Rust documentation conversion (Rust files only):
 //   /// First explanation.
 //   /// Second explanation.
 //   becomes:
@@ -45,39 +45,23 @@
 // decoration stripping, reflows Markdown/code/formulas, changes directive scope,
 // converts TypeScript triple-slash directives, or modifies protected comments.
 //
-// Safety: overlapping edits are rejected before application. Validation is
-// parser-aware: the output is re-parsed and the comment structure is compared
-// against the original.
+// Safety:
+// - Overlapping edits are rejected before any change is applied.
+// - Validation is parser-aware: the output is re-parsed and non-comment source
+//   segments extracted from actual parser spans are compared.
+// - Embedded delimiter hazards (e.g. `*/` inside a line comment converted to a
+//   block) are rejected.
+// - Line endings are preserved.
 
 import { readFileSync, writeFileSync } from "node:fs";
 
-import { isSyntaxProtected, isSemanticProtected } from "./protection.mjs";
+import { isSyntaxProtected } from "./protection.mjs";
 import { groupComments } from "./config.mjs";
-import { parseComments as parseTS } from "./parsers/typescript.mjs";
+import { parseComments as parseTS, validateCompilerComments } from "./parsers/typescript.mjs";
 import { parseComments as parseRust } from "./parsers/rust.mjs";
 import { parseComments as parseCSS } from "./parsers/css.mjs";
 
-const DOC_LINE_RE = /^\s*\/\//;
 const TRAILING_WS_RE = /[ \t]+$/;
-
-// Decorative heading patterns that carry meaningful text (should be stripped,
-// not deleted).
-const DECORATIVE_HEADING_RE = [
-  /^={3,}\s+(.+?)\s*={3,}\s*$/,   // ===== Heading =====
-  /^-{3,}\s+(.+?)\s*-{3,}\s*$/,   // ----- Heading -----
-  /^\*+\s+(.+?)\s*\*+\s*$/,       // ***** Heading *****
-];
-
-// Purely decorative separators with no text (safe to delete).
-const PURE_SEPARATOR_RE = [
-  /^-{3,}\s*$/,
-  /^={3,}\s*$/,
-  /^\*{3,}\s*$/,
-  /^~{3,}\s*$/,
-  /^_{3,}\s*$/,
-  /^#{3,}\s*$/,
-  /^---\s+Phase\s+\d+\s*$/,       // --- Phase 4.2 regression ---
-];
 
 const PARSERS = {
   typescript: parseTS,
@@ -85,15 +69,22 @@ const PARSERS = {
   css: parseCSS,
 };
 
-function isDocComment(comment) {
-  if (comment.kind === "block") return /^\*/.test(comment.text);
-  if (comment.kind === "line") {
-    const trimmed = comment.text.trimStart();
-    return trimmed.startsWith("/") && !trimmed.startsWith("/ ") && !trimmed.startsWith("/!");
-  }
-  return false;
+// Detect the dominant newline style of a source file.
+function newlineOf(source) {
+  if (source.includes("\r\n")) return "\r\n";
+  if (source.includes("\r")) return "\r";
+  return "\n";
 }
 
+// Base indentation of a source line (0-based line index).
+function baseIndentAt(source, lineIndex) {
+  const lines = source.split(/\r\n|\r|\n/);
+  const line = lines[lineIndex] ?? "";
+  const m = line.match(/^[ \t]*/);
+  return m ? m[0] : "";
+}
+
+// Is this line comment a Rust outer doc (`///`)?
 function isRustOuterDoc(comment, source) {
   const rest = source.slice(comment.start + 3);
   const isDirective = rest.startsWith("<") || rest.startsWith(" <");
@@ -101,22 +92,25 @@ function isRustOuterDoc(comment, source) {
   return source.slice(comment.start, comment.start + 3) === "///";
 }
 
+// Is this line comment a Rust inner doc (`//!`)?
 function isRustInnerDoc(comment, source) {
   return source.slice(comment.start, comment.start + 3) === "//!";
 }
 
-function hasNonReflowableContent(text) {
-  return /```|~~~|https?:\/\/|\$\{|\\\(|\\\[|\\begin\{|<[^>]+>/.test(text);
+function isDocComment(comment) {
+  if (comment.kind === "block") return comment.doc === true;
+  if (comment.kind === "line") return comment.doc === true;
+  return false;
 }
 
 function isProtectedComment(comment) {
   return isSyntaxProtected(comment);
 }
 
-// Strip leading "//" (and optional space) and a stray "/" from /// doc comments.
-// The parser already strips the delimiter, so text starts after "//".
-function stripLineCommentPrefix(text) {
-  return text.replace(/^\s*\/?\s*/, "");
+// Strip leading whitespace after the parser has already removed the `//` /
+// `///` / `//!` delimiter. E.g. parser text ` foo` -> `foo`.
+function stripDocPrefix(text) {
+  return text.replace(/^\s*/, "");
 }
 
 // Check if a comment contains only pure decorative separators (safe to delete).
@@ -128,7 +122,15 @@ function isPurelyDecorative(text) {
     const trimmed = line.trim();
     if (trimmed === "") continue;
     nonEmpty++;
-    for (const pattern of PURE_SEPARATOR_RE) {
+    for (const pattern of [
+      /^-{3,}\s*$/,
+      /^={3,}\s*$/,
+      /^\*{3,}\s*$/,
+      /^~{3,}\s*$/,
+      /^_{3,}\s*$/,
+      /^#{3,}\s*$/,
+      /^---\s+Phase\s+\d+$/,
+    ]) {
       if (pattern.test(trimmed)) { pureSeparator++; break; }
     }
   }
@@ -140,11 +142,25 @@ function extractDecorativeHeading(text) {
   const lines = text.split(/\r?\n/);
   if (lines.length !== 1) return null;
   const trimmed = lines[0].trim();
-  for (const pattern of DECORATIVE_HEADING_RE) {
+  for (const pattern of [
+    /^={3,}\s+(.+?)\s*={3,}\s*$/,
+    /^-{3,}\s+(.+?)\s*-{3,}\s*$/,
+    /^\*+\s+(.+?)\s*\*+\s*$/,
+  ]) {
     const m = pattern.exec(trimmed);
     if (m) return m[1].trim();
   }
   return null;
+}
+
+// Embedded delimiter hazards.
+// A line comment converted into a block comment must not contain `*/` (which
+// would close the block early) nor `/*` in Rust (which would start a nested
+// comment needing a matching `*/`).
+function hasEmbeddedDelimiterHazard(text, language) {
+  if (/\*\//.test(text)) return true;
+  if (language === "rust" && /\/\*/.test(text)) return true;
+  return false;
 }
 
 // Canonicalize one block comment's delimiter alignment.
@@ -155,7 +171,6 @@ function extractDecorativeHeading(text) {
 function canonicalizeBlock(comment) {
   if (isProtectedComment(comment) || isDocComment(comment)) return null;
   if (comment.trailing) return null;
-  if (hasNonReflowableContent(comment.text)) return null;
 
   const text = comment.text;
 
@@ -180,9 +195,7 @@ function canonicalizeBlock(comment) {
   if (nonEmptyStart < 0) return null; // all empty
   const nonEmptyEnd = stripped.lastIndexOf(stripped.findLast((l) => l.trim() !== ""));
 
-  // Check if any change is needed. Trailing whitespace on the last content
-  // line is intentional (it separates content from the closing */), so we
-  // exclude it from the trailing-whitespace check to ensure idempotency.
+  // Check if any change is needed.
   let needsChange = false;
   for (let li = 0; li < lines.length; li++) {
     if (li < nonEmptyStart || li > nonEmptyEnd) {
@@ -200,8 +213,7 @@ function canonicalizeBlock(comment) {
 
   // Rebuild: /* on first content line, */ on last content line.
   // Preserve line breaks and internal whitespace. Trim trailing whitespace
-  // from first/last content lines only (the closing */ is appended with a
-  // single space). Middle lines are preserved as-is.
+  // from first/last content lines only. Middle lines are preserved as-is.
   const result = [];
   for (let li = nonEmptyStart; li <= nonEmptyEnd; li++) {
     const line = stripped[li];
@@ -221,17 +233,19 @@ function canonicalizeBlock(comment) {
 
 // Convert a group of consecutive Rust outer doc comments (///) to a block doc
 // (/** ... */). Preserves line breaks and content.
-// The replacement does NOT include leading indentation: the existing
-// indentation before the first comment's start offset is preserved.
-function convertRustOuterDocToBlock(ordinary, source) {
+// Rust files only. The replacement does NOT include leading indentation on the
+// first line (preserved outside the span); continuation lines get the base
+// indent.
+function convertRustOuterDocToBlock(ordinary, source, baseIndent, newline) {
   if (ordinary.length < 1) return null;
+  if (ordinary.some((c) => hasEmbeddedDelimiterHazard(c.text, "rust") || /^\s*$|^ {2}|^\t|```|~~~/.test(c.text))) return null;
 
   for (let i = 1; i < ordinary.length; i++) {
     const between = source.slice(ordinary[i - 1].end, ordinary[i].start);
     if (!/^\s*$/.test(between)) return null;
   }
 
-  const lines = ordinary.map((c) => stripLineCommentPrefix(c.text));
+  const lines = ordinary.map((c) => stripDocPrefix(c.text));
 
   if (lines.length === 1) {
     return `/** ${lines[0]} */`;
@@ -240,24 +254,25 @@ function convertRustOuterDocToBlock(ordinary, source) {
   const result = [];
   result.push(`/** ${lines[0]}`);
   for (let i = 1; i < lines.length - 1; i++) {
-    result.push(` ${lines[i]}`);
+    result.push(`${baseIndent}${lines[i]}`);
   }
-  result.push(` ${lines[lines.length - 1]} */`);
+  result.push(`${baseIndent}${lines[lines.length - 1]} */`);
 
-  return result.join("\n");
+  return result.join(newline);
 }
 
 // Convert a group of consecutive Rust inner doc comments (//!) to /*! ... */.
-// The replacement does NOT include leading indentation.
-function convertRustInnerDocToBlock(ordinary, source) {
+// Rust files only.
+function convertRustInnerDocToBlock(ordinary, source, baseIndent, newline) {
   if (ordinary.length < 1) return null;
+  if (ordinary.some((c) => hasEmbeddedDelimiterHazard(c.text, "rust") || /^\s*$|^ {2}|^\t|```|~~~/.test(c.text))) return null;
 
   for (let i = 1; i < ordinary.length; i++) {
     const between = source.slice(ordinary[i - 1].end, ordinary[i].start);
     if (!/^\s*$/.test(between)) return null;
   }
 
-  const lines = ordinary.map((c) => c.text.replace(/^\/\/\/\s?/, ""));
+  const lines = ordinary.map((c) => stripDocPrefix(c.text));
 
   if (lines.length === 1) {
     return `/*! ${lines[0]} */`;
@@ -266,17 +281,18 @@ function convertRustInnerDocToBlock(ordinary, source) {
   const result = [];
   result.push(`/*! ${lines[0]}`);
   for (let i = 1; i < lines.length - 1; i++) {
-    result.push(` ${lines[i]}`);
+    result.push(`${baseIndent}${lines[i]}`);
   }
-  result.push(` ${lines[lines.length - 1]} */`);
+  result.push(`${baseIndent}${lines[lines.length - 1]} */`);
 
-  return result.join("\n");
+  return result.join(newline);
 }
 
 // Merge consecutive ordinary line comments into a compact multiline block.
 // Preserves line breaks — never concatenates content onto one line.
-// The replacement does NOT include leading indentation.
-function mergeLineCommentsToBlock(ordinary, source) {
+// The replacement does NOT include leading indentation on the first line
+// (preserved outside the span); continuation lines get the base indent.
+function mergeLineCommentsToBlock(ordinary, source, baseIndent, newline, language) {
   if (ordinary.length < 2) return null;
 
   for (let i = 1; i < ordinary.length; i++) {
@@ -284,7 +300,12 @@ function mergeLineCommentsToBlock(ordinary, source) {
     if (!/^\s*$/.test(between)) return null;
   }
 
-  const texts = ordinary.map((c) => stripLineCommentPrefix(c.text));
+  const texts = ordinary.map((c) => stripDocPrefix(c.text));
+
+  // Reject embedded delimiter hazards.
+  for (const t of texts) {
+    if (hasEmbeddedDelimiterHazard(t, language)) return null;
+  }
 
   if (texts.length === 1) {
     return `/* ${texts[0]} */`;
@@ -293,28 +314,26 @@ function mergeLineCommentsToBlock(ordinary, source) {
   const result = [];
   result.push(`/* ${texts[0]}`);
   for (let i = 1; i < texts.length - 1; i++) {
-    result.push(` ${texts[i]}`);
+    result.push(`${baseIndent}${texts[i]}`);
   }
-  result.push(` ${texts[texts.length - 1]} */`);
+  result.push(`${baseIndent}${texts[texts.length - 1]} */`);
 
-  return result.join("\n");
+  return result.join(newline);
 }
 
 // Reject overlapping edits. Returns true if any two changes overlap.
-function hasOverlappingEdits(changes) {
-  // Sort by start offset ascending
+export function hasOverlappingEdits(changes) {
   const sorted = [...changes].sort((a, b) => a.start - b.start);
   for (let i = 0; i < sorted.length - 1; i++) {
-    if (sorted[i].end > sorted[i + 1].start) {
-      return true;
-    }
+    if (sorted[i].end > sorted[i + 1].start) return true;
   }
   return false;
 }
 
 // Build change spans from comments, sorted by start offset descending.
-function buildChanges(source, comments, blocks) {
+function buildChanges(source, comments, blocks, language) {
   const changes = [];
+  const newline = newlineOf(source);
 
   // 1. Merge consecutive ordinary line comments into compact multiline blocks
   for (const block of blocks) {
@@ -337,7 +356,10 @@ function buildChanges(source, comments, blocks) {
     }
     if (!consecutive) continue;
 
-    const replacement = mergeLineCommentsToBlock(ordinary, source);
+    const baseIndent = baseIndentAt(source, ordinary[0].startLine - 1);
+    const replacement = mergeLineCommentsToBlock(
+      ordinary, source, baseIndent, newline, language
+    );
     if (replacement === null) continue;
 
     changes.push({
@@ -348,56 +370,62 @@ function buildChanges(source, comments, blocks) {
     });
   }
 
-  // 2. Convert Rust outer doc /// groups to /** */ block docs
-  for (const block of blocks) {
-    if (block.kind !== "line") continue;
-    const docs = block.comments.filter(
-      (c) => c.kind === "line" && isRustOuterDoc(c, source) && !isSyntaxProtected(c)
-    );
-    if (docs.length < 1) continue;
+  // 2. Convert Rust outer doc /// groups to /** */ block docs (Rust only)
+  if (language === "rust") {
+    for (const block of blocks) {
+      if (block.kind !== "line") continue;
+      const docs = block.comments.filter(
+        (c) => c.kind === "line" && isRustOuterDoc(c, source)
+      );
+      if (docs.length < 1) continue;
 
-    let consecutive = true;
-    for (let i = 1; i < docs.length; i++) {
-      const between = source.slice(docs[i - 1].end, docs[i].start);
-      if (!/^\s*$/.test(between)) { consecutive = false; break; }
+      let consecutive = true;
+      for (let i = 1; i < docs.length; i++) {
+        const between = source.slice(docs[i - 1].end, docs[i].start);
+        if (!/^\s*$/.test(between)) { consecutive = false; break; }
+      }
+      if (!consecutive) continue;
+
+      const baseIndent = baseIndentAt(source, docs[0].startLine - 1);
+      const replacement = convertRustOuterDocToBlock(docs, source, baseIndent, newline);
+      if (replacement === null) continue;
+
+      changes.push({
+        start: docs[0].start,
+        end: docs[docs.length - 1].end,
+        replacement,
+        type: "rust-outer-doc-to-block",
+      });
     }
-    if (!consecutive) continue;
-
-    const replacement = convertRustOuterDocToBlock(docs, source);
-    if (replacement === null) continue;
-
-    changes.push({
-      start: docs[0].start,
-      end: docs[docs.length - 1].end,
-      replacement,
-      type: "rust-outer-doc-to-block",
-    });
   }
 
-  // 3. Convert Rust inner doc //! groups to /*! */ block docs
-  for (const block of blocks) {
-    if (block.kind !== "line") continue;
-    const docs = block.comments.filter(
-      (c) => c.kind === "line" && isRustInnerDoc(c, source) && !isSyntaxProtected(c)
-    );
-    if (docs.length < 1) continue;
+  // 3. Convert Rust inner doc //! groups to /*! */ block docs (Rust only)
+  if (language === "rust") {
+    for (const block of blocks) {
+      if (block.kind !== "line") continue;
+      const docs = block.comments.filter(
+        (c) => c.kind === "line" && isRustInnerDoc(c, source)
+      );
+      if (docs.length < 1) continue;
 
-    let consecutive = true;
-    for (let i = 1; i < docs.length; i++) {
-      const between = source.slice(docs[i - 1].end, docs[i].start);
-      if (!/^\s*$/.test(between)) { consecutive = false; break; }
+      let consecutive = true;
+      for (let i = 1; i < docs.length; i++) {
+        const between = source.slice(docs[i - 1].end, docs[i].start);
+        if (!/^\s*$/.test(between)) { consecutive = false; break; }
+      }
+      if (!consecutive) continue;
+
+      const baseIndent = baseIndentAt(source, docs[0].startLine - 1);
+      const replacement = convertRustInnerDocToBlock(docs, source, baseIndent, newline);
+      if (replacement === null) continue;
+
+      changes.push({
+        start: docs[0].start,
+        end: docs[docs.length - 1].end,
+        replacement,
+        type: "rust-inner-doc-to-block",
+      });
     }
-    if (!consecutive) continue;
-
-    const replacement = convertRustInnerDocToBlock(docs, source);
-    if (replacement === null) continue;
-
-    changes.push({
-      start: docs[0].start,
-      end: docs[docs.length - 1].end,
-      replacement,
-      type: "rust-inner-doc-to-block",
-    });
   }
 
   // 4. Canonicalize block comment delimiters
@@ -458,47 +486,77 @@ function applyChanges(source, changes) {
 
 // Parser-aware safety validation.
 // Re-parses the output and verifies:
-// - Output parses without errors
-// - Non-comment content is preserved (by comparing non-comment tokens)
-// - No triple-slash directive was converted
-// - Only purely decorative comments were deleted
-// - Balanced lexical structure
-function verifySafety(original, output, language, comments, changes) {
+// - Output parses without errors.
+// - Non-comment source segments (from actual parser spans) are preserved.
+// - No triple-slash directive was converted.
+// - Only purely decorative comments were deleted.
+// - Balanced block comment delimiters.
+export function verifySafety(original, output, language, originalComments, changes) {
   const parser = PARSERS[language];
-  if (parser) {
-    try {
-      parser(output);
-    } catch {
-      return { safe: false, reason: "Output failed to re-parse" };
+  if (!parser) return { safe: false, reason: "No parser for language" };
+  let before;
+  let after;
+  try {
+    before = parser(original);
+    after = parser(output);
+    if (language === "typescript" &&
+        (!validateCompilerComments(original, before, "file.tsx").ok ||
+         !validateCompilerComments(output, after, "file.tsx").ok)) {
+      return { safe: false, reason: "Compiler comment validation mismatch" };
     }
+  } catch {
+    return { safe: false, reason: "Output failed to re-parse" };
   }
 
-  // Verify non-comment content is preserved by comparing lines that are
-  // not comments in either version. A line is considered a comment line
-  // if it contains block comment delimiters or starts with //.
-  const isCommentLine = (line) => {
-    const trimmed = line.trim();
-    return trimmed.includes("/*") ||
-      trimmed.includes("*/") ||
-      trimmed.startsWith("//") ||
-      trimmed.startsWith("*");
-  };
-
-  const originalCode = original.split(/\r?\n/).filter((l) => !isCommentLine(l) && l.trim() !== "");
-  const outputCode = output.split(/\r?\n/).filter((l) => !isCommentLine(l) && l.trim() !== "");
-  if (originalCode.length !== outputCode.length) {
-    return { safe: false, reason: "Non-comment code line count changed" };
-  }
-  for (let i = 0; i < originalCode.length; i++) {
-    if (originalCode[i].trim() !== outputCode[i].trim()) {
-      return { safe: false, reason: `Non-comment code line ${i} changed` };
+  // Match every parsed output span to an unchanged comment or a proposed edit.
+  // Everything outside the edit spans must remain byte-for-byte identical.
+  const edits = [...changes].sort((a, b) => a.start - b.start);
+  let inputOffset = 0;
+  let outputOffset = 0;
+  const expected = [];
+  for (const edit of edits) {
+    if (edit.start < inputOffset || edit.end > original.length || edit.start > edit.end) {
+      return { safe: false, reason: "Invalid or overlapping edit spans" };
     }
+    const gap = original.slice(inputOffset, edit.start);
+    if (output.slice(outputOffset, outputOffset + gap.length) !== gap) {
+      return { safe: false, reason: "Non-comment source content changed" };
+    }
+    for (const c of before.filter((c) => c.start >= inputOffset && c.end <= edit.start)) {
+      expected.push({ start: outputOffset + c.start - inputOffset, end: outputOffset + c.end - inputOffset });
+    }
+    outputOffset += gap.length;
+    const affected = before.filter((c) => c.start >= edit.start && c.end <= edit.end);
+    let remaining = original.slice(edit.start, edit.end);
+    for (const c of [...affected].reverse()) {
+      remaining = remaining.slice(0, c.start - edit.start) + remaining.slice(c.end - edit.start);
+    }
+    if (!affected.length || /\S/.test(remaining)) {
+      return { safe: false, reason: "Edit includes non-comment source" };
+    }
+    if (output.slice(outputOffset, outputOffset + edit.replacement.length) !== edit.replacement) {
+      return { safe: false, reason: "Generated output does not match edit" };
+    }
+    if (edit.replacement.startsWith("/*") && !edit.replacement.endsWith("*/")) {
+      return { safe: false, reason: "Unterminated generated block comment" };
+    }
+    if (edit.replacement) expected.push({ start: outputOffset, end: outputOffset + edit.replacement.length });
+    outputOffset += edit.replacement.length;
+    inputOffset = edit.end;
+  }
+  const tail = original.slice(inputOffset);
+  if (output.slice(outputOffset) !== tail) return { safe: false, reason: "Non-comment source content changed" };
+  for (const c of before.filter((c) => c.start >= inputOffset)) {
+    expected.push({ start: outputOffset + c.start - inputOffset, end: outputOffset + c.end - inputOffset });
+  }
+  if (expected.length !== after.length || expected.some((c, i) => c.start !== after[i].start || c.end !== after[i].end)) {
+    return { safe: false, reason: "Re-parsed comment spans differ from proposed edits" };
   }
 
   // Verify no triple-slash directive was converted
   const directiveChanges = changes.filter((ch) => ch.type === "rust-outer-doc-to-block");
   for (const ch of directiveChanges) {
-    const inSpan = comments.filter((c) => c.start >= ch.start && c.end <= ch.end);
+    const inSpan = originalComments.filter((c) => c.start >= ch.start && c.end <= ch.end);
     for (const c of inSpan) {
       const rest = original.slice(c.start + 3);
       const isDirective = rest.startsWith("<") || rest.startsWith(" <");
@@ -509,7 +567,7 @@ function verifySafety(original, output, language, comments, changes) {
   }
 
   // Verify only purely decorative comments were deleted
-  const deletedComments = comments.filter((c) => {
+  const deletedComments = originalComments.filter((c) => {
     const change = changes.find((ch) => ch.start === c.start && ch.end === c.end);
     return change && change.type === "decorative-remove";
   });
@@ -519,24 +577,11 @@ function verifySafety(original, output, language, comments, changes) {
     }
   }
 
-  // Verify balanced block comment delimiters in output
-  const outputLines = output.split(/\r?\n/);
-  let blockDepth = 0;
-  for (const line of outputLines) {
-    const trimmed = line.trim();
-    const openCount = (trimmed.match(/\/\*/g) || []).length;
-    const closeCount = (trimmed.match(/\*\//g) || []).length;
-    blockDepth += openCount - closeCount;
-  }
-  if (blockDepth !== 0) {
-    return { safe: false, reason: "Unbalanced block comment delimiters" };
-  }
-
   return { safe: true, reason: null };
 }
 
 function formatSource(source, comments, blocks, language) {
-  const changes = buildChanges(source, comments, blocks ?? []);
+  const changes = buildChanges(source, comments, blocks ?? [], language);
   if (changes.length === 0) return { output: source, changed: 0, changes: [] };
 
   // Reject overlapping edits before applying any changes

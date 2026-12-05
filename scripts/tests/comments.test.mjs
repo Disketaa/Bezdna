@@ -11,13 +11,14 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import prettier from "prettier";
 import { parseComments as parseTS } from "../comments/parsers/typescript.mjs";
 import { parseComments as parseRust } from "../comments/parsers/rust.mjs";
 import { parseComments as parseCSS } from "../comments/parsers/css.mjs";
 import { scanFiles, parseFile, allComments, summary } from "../comments/scanner.mjs";
 import { applyProtection } from "../comments/protection.mjs";
 import { lintComments, hasErrors, summarizeFindings } from "../comments/rules.mjs";
-import { formatFile } from "../comments/formatter.mjs";
+import { formatFile, verifySafety } from "../comments/formatter.mjs";
 import { auditComments, summarizeAudit, formatJSON } from "../comments/audit.mjs";
 import { languageForFile, budgetForLanguage } from "../comments/config.mjs";
 import { discoverRepository } from "../comments/scanner.mjs";
@@ -772,10 +773,10 @@ test("formatter: merges consecutive line comments into compact multiline block (
 });
 
 test("formatter: converts Rustdoc /// group to /** */ block doc", (t) => {
-  const src = "/// First explanation.\n/// Second explanation.\nconst x = 1;";
-  const comments = parseTS(src);
+  const src = "/// First explanation.\n/// Second explanation.\nfn main() {}";
+  const comments = parseRust(src);
   applyProtection(comments);
-  const result = formatFile(src, comments);
+  const result = formatFile(src, comments, undefined, "rust");
   assert.strictEqual(result.changed, 1);
   assert.ok(result.output.includes("/** First explanation."));
   assert.ok(result.output.includes("Second explanation. */"));
@@ -783,10 +784,10 @@ test("formatter: converts Rustdoc /// group to /** */ block doc", (t) => {
 });
 
 test("formatter: converts single Rustdoc /// to /** */ block doc", (t) => {
-  const src = "/// Single doc line.\nconst x = 1;";
-  const comments = parseTS(src);
+  const src = "/// Single doc line.\nfn main() {}";
+  const comments = parseRust(src);
   applyProtection(comments);
-  const result = formatFile(src, comments);
+  const result = formatFile(src, comments, undefined, "rust");
   assert.strictEqual(result.changed, 1);
   assert.ok(result.output.includes("/** Single doc line. */"));
 });
@@ -892,33 +893,152 @@ test("formatter: does not duplicate existing indentation", (t) => {
 
 test("formatter: does not duplicate indentation on Rustdoc conversion", (t) => {
   const src = "    /// Doc line one.\n    /// Doc line two.\n    fn main() {}";
-  const comments = parseTS(src);
+  const comments = parseRust(src);
   applyProtection(comments);
-  const result = formatFile(src, comments, undefined, "typescript");
+  const result = formatFile(src, comments, undefined, "rust");
   assert.strictEqual(result.changed, 1);
   assert.ok(result.output.includes("    /** Doc line one."));
   assert.ok(!result.output.includes("        /** Doc line one."));
+  // Continuation line keeps base indent
+  assert.ok(result.output.includes("    Doc line two. */"));
 });
 
-test("formatter: parser-aware validation rejects invalid output", (t) => {
-  // A normal safe transformation should pass parser-aware validation.
-  const src = "// Comment.\nconst x = 1;";
+test("formatter: rejects overlapping edits before applying", (t) => {
+  // Two purely decorative line comments that would be merged into one block
+  // (step 1) AND individually removed (step 5) → overlapping spans on the
+  // same region. The formatter must reject and apply nothing.
+  const src = "// ---\n// ---\nconst x = 1;";
   const comments = parseTS(src);
   applyProtection(comments);
   const result = formatFile(src, comments, undefined, "typescript");
-  assert.ok(!result.error);
-  assert.ok(result.output.includes("const x = 1;"));
+  assert.strictEqual(result.changed, 0);
+  assert.ok(result.error);
+  assert.match(result.error, /Overlapping formatter edits/);
+  assert.strictEqual(result.output, src);
 });
 
-test("formatter: parser-aware validation catches comment count change from merge", (t) => {
-  // Merging 2 line comments into 1 block reduces count — this is valid.
-  // The parser-aware validation should NOT reject this.
-  const src = "// First.\n// Second.\nconst x = 1;";
+test("formatter: rejects embedded delimiter hazard in line-to-block merge", (t) => {
+  // A line comment containing `*/` must not be merged into a block comment,
+  // because `*/` would close the block early. The formatter skips it (no
+  // change, no error) rather than producing broken output.
+  const src = "// see */ here\n// second line\nconst x = 1;";
+  const comments = parseTS(src);
+  applyProtection(comments);
+  const result = formatFile(src, comments, undefined, "typescript");
+  assert.strictEqual(result.changed, 0);
+  assert.ok(!result.error);
+  assert.ok(result.output.includes("// see */ here"));
+  assert.ok(result.output.includes("// second line"));
+});
+
+test("formatter: merges three or more consecutive comment lines", (t) => {
+  const src = "// a\n// b\n// c\nconst x = 1;";
+  const comments = parseTS(src);
+  applyProtection(comments);
+  const result = formatFile(src, comments, undefined, "typescript");
+  assert.strictEqual(result.changed, 1);
+  assert.ok(result.output.includes("/* a"));
+  assert.ok(result.output.includes("\nb\n"));
+  assert.ok(result.output.includes("\nc */"));
+  assert.ok(!result.output.includes("// a"));
+  assert.ok(!result.output.includes("// b"));
+  assert.ok(!result.output.includes("// c"));
+});
+
+test("formatter: parser-aware validation preserves non-comment source", (t) => {
+  const src = "// First.\n// Second.\nconst x = 1;\nlet y = 2;";
   const comments = parseTS(src);
   applyProtection(comments);
   const result = formatFile(src, comments, undefined, "typescript");
   assert.ok(!result.error);
   assert.strictEqual(result.changed, 1);
+  assert.ok(result.output.includes("const x = 1;"));
+  assert.ok(result.output.includes("let y = 2;"));
+});
+
+test("formatter: preserves TypeScript triple-slash directives", (t) => {
+  const src = "/// <reference types=\"node\" />\n/// <reference lib=\"es2020\" />\nconst x = 1;";
+  const comments = parseTS(src);
+  applyProtection(comments);
+  const result = formatFile(src, comments, undefined, "typescript");
+  assert.strictEqual(result.changed, 0);
+  assert.ok(result.output.includes('/// <reference types="node" />'));
+  assert.ok(result.output.includes('/// <reference lib="es2020" />'));
+});
+
+test("formatter: preserves CRLF line endings", (t) => {
+  const src = "// First.\r\n// Second.\r\nconst x = 1;\r\n";
+  const comments = parseTS(src);
+  applyProtection(comments);
+  const result = formatFile(src, comments, undefined, "typescript");
+  assert.strictEqual(result.changed, 1);
+  assert.ok(result.output.includes("/* First.\r\nSecond. */"));
+  assert.ok(result.output.includes("\r\n"));
+});
+
+test("formatter: rejects inner doc //! with wrong prefix handling", (t) => {
+  // Rust inner doc `//!` must become `/*! */`, not keep `//` prefix.
+  const src = "//! Inner doc line.\nfn main() {}";
+  const comments = parseRust(src);
+  applyProtection(comments);
+  const result = formatFile(src, comments, undefined, "rust");
+  assert.strictEqual(result.changed, 1);
+  assert.ok(result.output.includes("/*! Inner doc line. */"));
+  assert.ok(!result.output.includes("//!"));
+});
+
+test("formatter: validation rejects malformed generated comment", () => {
+  const original = "// one\n// two\nconst x = 1;";
+  const before = parseTS(original);
+  const replacement = "/* one\n*/ const hacked = 2; /* two */";
+  const edits = [{ start: before[0].start, end: before[1].end, replacement, type: "line-to-block" }];
+  const output = replacement + original.slice(before[1].end);
+  const result = verifySafety(original, output, "typescript", before, edits);
+  assert.equal(result.safe, false);
+});
+
+test("formatter: does not convert TypeScript triple-slash prose", () => {
+  const src = "/// Prose one\n/// Prose two\nconst x = 1;";
+  const comments = parseTS(src);
+  applyProtection(comments);
+  assert.equal(formatFile(src, comments, undefined, "typescript").output, src);
+});
+
+test("formatter: refuses Rustdoc with embedded closing delimiter", () => {
+  const src = "/// text */ unsafe\nfn main() {}";
+  const comments = parseRust(src);
+  applyProtection(comments);
+  assert.equal(formatFile(src, comments, undefined, "rust").output, src);
+});
+
+test("formatter: preserves three indented CRLF lines exactly", () => {
+  const src = "  // a\r\n  // b\r\n  // c\r\n  const x = 1;\r\n";
+  const comments = parseTS(src);
+  applyProtection(comments);
+  const result = formatFile(src, comments, undefined, "typescript");
+  assert.equal(result.output, "  /* a\r\n  b\r\n  c */\r\n  const x = 1;\r\n");
+});
+
+test("formatter: rustfmt and Prettier compatibility on compact fixtures", async () => {
+  const rust = "fn main() {\n    // first\n    // second\n    let x = 1;\n}\n";
+  const comments = parseRust(rust);
+  applyProtection(comments);
+  const transformed = formatFile(rust, comments, undefined, "rust");
+  assert.equal(transformed.changed, 1);
+  const result = spawnSync("rustfmt", ["--edition", "2021", "--emit", "stdout"], {
+    input: transformed.output, encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const again = parseRust(result.stdout);
+  applyProtection(again);
+  assert.equal(formatFile(result.stdout, again, undefined, "rust").changed, 0);
+  const css = "a {\n  /* first\n  second */\n  color: red;\n}\n";
+  const options = { parser: "css", printWidth: 100, tabWidth: 2, endOfLine: "auto" };
+  const formatted = await prettier.format(css, options);
+  const cssComments = parseCSS(formatted);
+  applyProtection(cssComments);
+  const compact = formatFile(formatted, cssComments, undefined, "css");
+  assert.equal(await prettier.format(compact.output, options), formatted);
 });
 
 
