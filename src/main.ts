@@ -276,6 +276,7 @@ if (app) {
   const divePendingRetry = new DivePendingRetry();
   let diveSeedReady: Promise<boolean> = Promise.resolve(true);
   let currentPlaybackId: string | null = null;
+  let currentPlaybackEntryId: string | null = null;
   const playbackStarts = new Map<string, Promise<void>>();
   let prefetchedForIndex = -1;
   let prefetchedTarget = "";
@@ -873,6 +874,7 @@ if (app) {
     cancelQueuedSkip();
     const playSeq = ++activePlaySeq;
     currentPlaybackId = crypto.randomUUID();
+    currentPlaybackEntryId = playbackEntryId ?? null;
     pendingRestorePlay = false;
     pendingRestoreSeekMs = initialPositionMs > 0 ? initialPositionMs : null;
     currentTrack = track;
@@ -1080,7 +1082,7 @@ if (app) {
         applyConfirmedState(confirmed);
         if (startPlayingFirst && queue.length > 0) {
           syncDiveQueue();
-          playTrackItem(queue[0]!);
+          playTrackItem(queue[0]!, undefined, 0, selectedId ?? undefined);
         } else if (currentTrack) {
           syncDiveQueue();
           prefetchNext();
@@ -1521,7 +1523,7 @@ if (app) {
         prefetchedForIndex = -1;
         if (wasEmpty && queueIndex >= 0 && queue[queueIndex]) {
           syncDiveQueue();
-          playTrackItem(queue[queueIndex]!);
+          playTrackItem(queue[queueIndex]!, undefined, 0, entryIdAt(queueIndex) ?? undefined);
         } else {
           prefetchNext();
           syncDiveQueue();
@@ -1553,7 +1555,7 @@ if (app) {
         applyConfirmedState(confirmed);
         syncDiveQueue();
         if (detail.queue) dive.showQueueNotification(t("playlistStarted"), "profile");
-        playTrackItem(selectedEntry.track);
+        playTrackItem(selectedEntry.track, undefined, 0, selectedEntry.id);
       })
       .catch((error) => console.error("track-select failed", error));
   });
@@ -1571,7 +1573,7 @@ if (app) {
         return;
       }
       if (!isPlaying && currentTrack) {
-        if (pendingRestorePlay) playTrackItem(currentTrack, 0, lastPositionMs);
+        if (pendingRestorePlay) playTrackItem(currentTrack, 0, lastPositionMs, targetId);
         else void player.resume();
       }
       return;
@@ -1718,7 +1720,7 @@ if (app) {
           prefetchedForIndex = -1;
           syncDiveQueue();
           const current = queue[queueIndex];
-          if (current) playTrackItem(current);
+          if (current) playTrackItem(current, undefined, 0, entryIdAt(queueIndex) ?? undefined);
           dive.notifyTracksRemoved(1);
           return;
         }
@@ -1759,7 +1761,7 @@ if (app) {
           applyConfirmedState(confirmed);
           syncDiveQueue();
           const track = queue[queueIndex];
-          if (track) playTrackItem(track);
+          if (track) playTrackItem(track, undefined, 0, entryIdAt(queueIndex) ?? undefined);
         })
         .catch((error) => console.error("radio-select-index failed", error));
       return;
@@ -2594,9 +2596,11 @@ if (app) {
     if (playing && currentTrack && state.play_seq !== loggedPlaySeq) {
       loggedPlaySeq = state.play_seq;
       currentPlaybackId ??= crypto.randomUUID();
-      const start = player.divePlaybackStart(currentTrack, currentPlaybackId).catch((error) => {
-        console.error("playback event failed", error);
-      });
+      const start = player
+        .divePlaybackStart(currentTrack, currentPlaybackId, currentPlaybackEntryId)
+        .catch((error) => {
+          console.error("playback event failed", error);
+        });
       playbackStarts.set(currentPlaybackId, start);
       console.log("Now playing", {
         track: { id: currentTrack.id, title: currentTrack.title, artist: currentTrack.artist },

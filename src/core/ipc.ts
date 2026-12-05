@@ -334,10 +334,11 @@ export const player = {
       artistSeed: artistIds && artistProvider ? { ids: artistIds, provider: artistProvider } : null,
       reason,
     }),
-  divePlaybackStart: (track: Track, playbackId: string) =>
+  divePlaybackStart: (track: Track, playbackId: string, playbackEntryId: string | null = null) =>
     invoke<void>("dive_playback_start", {
       track,
       playbackId,
+      playbackEntryId,
       recommended: Boolean(track.dive_generated),
     }),
   diveDisable: () => invoke<DiveState>("dive_disable"),

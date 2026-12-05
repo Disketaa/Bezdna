@@ -499,6 +499,12 @@ impl std::fmt::Display for DiveCommitError {
     }
 }
 
+struct PlaybackOccurrence {
+    playback_id: String,
+    entry_id: Option<String>,
+    track: crate::recommendations::models::TrackIdentity,
+}
+
 pub(crate) struct DiveInner {
     pub(crate) config: DiveConfig,
     pub(crate) state: DiveState,
@@ -534,6 +540,10 @@ pub(crate) struct DiveInner {
     pub(crate) session_anchor: Option<SessionAnchor>,
     /// Playback that last reported a `PlaybackStart` event.
     pub(crate) last_playback_id: Option<String>,
+    /// TODO: persist or reconstruct accepted playback occurrences across restart.
+    /// The bounded in-memory log cannot recover repeated plays after restart;
+    /// authoritative queue entry IDs alone do not identify playback occurrences.
+    playback_occurrences: std::collections::VecDeque<PlaybackOccurrence>,
     /// Artist monthly listeners cache (24h TTL). Populated during async refill,
     /// consumed synchronously during ranking. Unknown popularity is neutral.
     pub(crate) popularity_cache: HashMap<String, (u64, i64)>,
@@ -652,23 +662,124 @@ fn projected_playback(
     use crate::recommendations::models::{provider_for_track_id, TrackIdentity};
     let mut ids = HashSet::new();
     let mut tracks = Vec::new();
+    if !g.playback_occurrences.is_empty() {
+        let observed: HashSet<&str> = g
+            .playback_occurrences
+            .iter()
+            .filter_map(|occurrence| occurrence.entry_id.as_deref())
+            .collect();
+        // Preserve the pre-existing queue prefix only when no observed
+        // occurrence has superseded that queue item.
+        if let Some(state) = playback {
+            let current = state.current_index.unwrap_or(0);
+            for entry in state.entries.iter().take(current) {
+                if !observed.contains(entry.id.as_str()) && ids.insert(entry.id.clone()) {
+                    tracks.push(TrackIdentity::from_source_track(
+                        &entry.track,
+                        provider_for_track_id(&entry.track.id),
+                    ));
+                }
+            }
+        }
+        tracks.extend(
+            g.playback_occurrences
+                .iter()
+                .map(|occurrence| occurrence.track.clone()),
+        );
+        if let Some(state) = playback {
+            if let Some(index) = state.current_index {
+                if let Some(current) = state.entries.get(index) {
+                    let last = g.playback_occurrences.back().expect("nonempty occurrences");
+                    if last.entry_id.as_deref().is_some_and(|id| id != current.id) {
+                        tracks.push(TrackIdentity::from_source_track(
+                            &current.track,
+                            provider_for_track_id(&current.track.id),
+                        ));
+                    }
+                }
+                for entry in state.entries.iter().skip(index + 1) {
+                    if ids.insert(entry.id.clone()) {
+                        tracks.push(TrackIdentity::from_source_track(
+                            &entry.track,
+                            provider_for_track_id(&entry.track.id),
+                        ));
+                    }
+                }
+            } else {
+                for entry in &state.entries {
+                    if ids.insert(entry.id.clone()) {
+                        tracks.push(TrackIdentity::from_source_track(
+                            &entry.track,
+                            provider_for_track_id(&entry.track.id),
+                        ));
+                    }
+                }
+            }
+        }
+        if include_buffer {
+            let authoritative: HashSet<&str> = playback
+                .into_iter()
+                .flat_map(|state| state.entries.iter())
+                .map(|e| e.id.as_str())
+                .collect();
+            for entry in g.queue.items.iter().filter(|e| {
+                e.origin == QueueItemOrigin::Dive
+                    && !e.pinned
+                    && e.stage == TrackLifecycleStage::Buffered
+            }) {
+                let committed = g.reservation.as_ref().is_some_and(|r| {
+                    r.buffer_entry_id == entry.entry_id
+                        && authoritative.contains(r.playback_entry_id.as_str())
+                });
+                let current_occurrence = g
+                    .playback_occurrences
+                    .back()
+                    .and_then(|o| o.entry_id.as_deref())
+                    == Some(entry.entry_id.as_str());
+                if !current_occurrence
+                    && !committed
+                    && !authoritative.contains(entry.entry_id.as_str())
+                    && ids.insert(entry.entry_id.clone())
+                {
+                    tracks.push(entry.track.clone());
+                }
+            }
+        }
+        return tracks;
+    }
     let authoritative: HashSet<&str> = playback.into_iter().flat_map(|p| p.entries.iter())
         .map(|entry| entry.id.as_str()).collect();
-    for entry in &g.queue.played_history {
-        if !authoritative.contains(entry.entry_id.as_str()) && ids.insert(entry.entry_id.clone()) {
+    let mut recorded_entries = HashSet::new();
+    for (index, entry) in g.queue.played_history.iter().enumerate() {
+        if g.queue
+            .played_occurrence_ids
+            .get(index)
+            .is_some_and(Option::is_some)
+        {
+            recorded_entries.insert(entry.entry_id.clone());
+            tracks.push(entry.track.clone());
+        } else if !authoritative.contains(entry.entry_id.as_str())
+            && ids.insert(entry.entry_id.clone())
+        {
             tracks.push(entry.track.clone());
         }
     }
     if let Some(playback) = playback {
-        for entry in &playback.entries {
-            if ids.insert(entry.id.clone()) {
+        for (index, entry) in playback.entries.iter().enumerate() {
+            let already_played = playback
+                .current_index
+                .is_some_and(|current| index < current)
+                && recorded_entries.contains(&entry.id);
+            if !already_played && ids.insert(entry.id.clone()) {
                 tracks.push(TrackIdentity::from_source_track(&entry.track, provider_for_track_id(&entry.track.id)));
             }
         }
     } else {
         let end = if include_buffer { g.queue.items.len() } else { g.queue.current_index.map_or(0, |i| i + 1) };
-        for entry in g.queue.items.iter().take(end) {
-            if ids.insert(entry.entry_id.clone()) {
+        for (index, entry) in g.queue.items.iter().take(end).enumerate() {
+            let already_played = g.queue.current_index.is_some_and(|current| index < current)
+                && recorded_entries.contains(&entry.entry_id);
+            if !already_played && ids.insert(entry.entry_id.clone()) {
                 tracks.push(entry.track.clone());
             }
         }
@@ -862,6 +973,7 @@ impl DiveController {
                 anchor_revision,
                 session_anchor,
                 last_playback_id: None,
+                playback_occurrences: std::collections::VecDeque::new(),
                 popularity_cache: HashMap::new(),
                 language_cache,
                 language_negative_keys: HashMap::new(),
@@ -4929,7 +5041,7 @@ impl DiveController {
         familiarity_hint: Option<FamiliarityCategory>,
         now: i64,
     ) -> EventAcceptResult {
-        let (res, persist_res) = self.on_playback_event_inner(event, familiarity_hint, now);
+        let (res, persist_res) = self.on_playback_event_inner(event, familiarity_hint, now, None);
         if let Err(error) = persist_res {
             tracing::error!("failed to persist playback state: {error}");
         }
@@ -4942,7 +5054,20 @@ impl DiveController {
         familiarity_hint: Option<FamiliarityCategory>,
         now: i64,
     ) -> Result<EventAcceptResult, crate::error::AppError> {
-        let (res, persist_res) = self.on_playback_event_inner(event, familiarity_hint, now);
+        let (res, persist_res) = self.on_playback_event_inner(event, familiarity_hint, now, None);
+        persist_res?;
+        Ok(res)
+    }
+
+    pub(crate) fn try_on_playback_event_with_entry(
+        &self,
+        event: RichListeningEvent,
+        familiarity_hint: Option<FamiliarityCategory>,
+        now: i64,
+        entry_id: Option<&str>,
+    ) -> Result<EventAcceptResult, crate::error::AppError> {
+        let (res, persist_res) =
+            self.on_playback_event_inner(event, familiarity_hint, now, entry_id);
         persist_res?;
         Ok(res)
     }
@@ -4952,6 +5077,7 @@ impl DiveController {
         event: RichListeningEvent,
         familiarity_hint: Option<FamiliarityCategory>,
         now: i64,
+        entry_id: Option<&str>,
     ) -> (EventAcceptResult, Result<(), crate::error::AppError>) {
         let _transaction = self.transaction_guard.lock().expect("transaction guard");
         let mut intel_guard = self.intelligence.lock().expect("intel lock");
@@ -4980,6 +5106,18 @@ impl DiveController {
                 g.last_playback_id = Some(playback_id);
             }
         }
+        let started = if matches!(
+            event.kind,
+            crate::recommendations::listening::ListeningEventKind::PlaybackStart
+        ) {
+            event.playback_id.as_ref().map(|id| PlaybackOccurrence {
+                playback_id: id.clone(),
+                entry_id: entry_id.map(str::to_string),
+                track: event.track.clone(),
+            })
+        } else {
+            None
+        };
         let inner = &mut *g;
         let res = process_dive_feedback(
             &mut intel_guard,
@@ -5013,6 +5151,18 @@ impl DiveController {
             return (res, persist);
         }
         if matches!(res, EventAcceptResult::Accepted { .. }) {
+            if let Some(occurrence) = started {
+                if !g
+                    .playback_occurrences
+                    .iter()
+                    .any(|item| item.playback_id == occurrence.playback_id)
+                {
+                    if g.playback_occurrences.len() >= 128 {
+                        g.playback_occurrences.pop_front();
+                    }
+                    g.playback_occurrences.push_back(occurrence);
+                }
+            }
             // Fatigue, profile and dislike inputs changed; a reservation created
             // before this event can no longer be trusted.
             Self::invalidate_reservation_locked(&mut g, "playback_feedback_changed");
@@ -6247,6 +6397,154 @@ mod tests {
         };
         assert_eq!(projected_playback(&g, Some(&state), false).len(), 2);
         assert_eq!(projected_playback(&g, Some(&state), true).len(), 4);
+    }
+
+    #[test]
+    fn playback_occurrences_preserve_manual_replay_and_deduplicate_current() {
+        let dive = controller();
+        let source = track("test:replay", "Replay Artist", "Replay", &[]);
+        let first = playback_event("replay-1", &source);
+        let second = playback_event("replay-2", &source);
+        dive.try_on_playback_event_with_entry(first, None, 100, Some("manual-entry"))
+            .unwrap();
+        dive.try_on_playback_event_with_entry(second.clone(), None, 101, Some("manual-entry"))
+            .unwrap();
+        dive.try_on_playback_event_with_entry(second, None, 101, Some("manual-entry"))
+            .unwrap();
+        let state = crate::queue::PlaybackState {
+            revision: 1,
+            entries: vec![crate::queue::PlaybackEntry {
+                id: "manual-entry".into(),
+                origin: crate::queue::QueueOrigin::Manual,
+                track: source,
+            }],
+            current_index: Some(0),
+            exclusions: vec![],
+        };
+        let g = dive.inner.lock().unwrap();
+        let sequence = projected_playback(&g, Some(&state), false);
+        assert_eq!(sequence.len(), 2);
+        assert!(
+            crate::recommendations::dive::artist_diversity::ArtistDiversityPolicy::default()
+                .check(&sequence, &sequence[0])
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn playback_occurrences_keep_repeat_and_previous_next_order() {
+        let dive = controller();
+        let mut g = dive.inner.lock().unwrap();
+        g.queue.push_user_batch(
+            vec![
+                identity("test:a", "A", "A", &[]),
+                identity("test:b", "B", "B", &[]),
+            ],
+            QueueItemOrigin::Manual,
+        );
+        g.queue.advance_next();
+        g.queue.go_previous();
+        g.queue.advance_next();
+        let sequence = projected_playback(&g, None, false);
+        assert_eq!(
+            sequence
+                .iter()
+                .map(|track| track.title.as_str())
+                .collect::<Vec<_>>(),
+            ["A", "B", "A", "B"]
+        );
+        g.queue.repeat_mode = RepeatMode::RepeatTrack;
+        g.queue.advance_next();
+        g.queue.advance_next();
+        let sequence = projected_playback(&g, None, false);
+        assert_eq!(
+            sequence
+                .iter()
+                .map(|track| track.title.as_str())
+                .collect::<Vec<_>>(),
+            ["A", "B", "A", "B", "B", "B"]
+        );
+        assert_eq!(
+            g.queue
+                .played_occurrence_ids
+                .iter()
+                .flatten()
+                .collect::<HashSet<_>>()
+                .len(),
+            5
+        );
+    }
+
+    #[test]
+    fn mixed_replay_occurrences_obey_rolling_window_boundaries() {
+        use crate::recommendations::dive::artist_diversity::{
+            ArtistDiversityPolicy, ArtistDiversityRejection,
+        };
+
+        let dive = controller();
+        let a = track("test:a", "Artist A", "A", &[]);
+        let b = track("test:b", "Artist B", "B", &[]);
+        let candidate = identity("test:other-a", "Artist A", "Other A", &[]);
+        let policy = ArtistDiversityPolicy::default();
+        let record = |index: usize, source: &Track| {
+            dive.try_on_playback_event_with_entry(
+                playback_event(&format!("occurrence-{index}"), source),
+                None,
+                100 + index as i64,
+                Some(if source.id == a.id {
+                    "entry-a"
+                } else {
+                    "entry-b"
+                }),
+            )
+            .unwrap();
+        };
+
+        for (index, source) in [&a, &b, &a, &b].into_iter().enumerate() {
+            record(index, source);
+        }
+        let projected = || projected_playback(&dive.inner.lock().unwrap(), None, false);
+        assert_eq!(
+            policy.check(&projected(), &candidate),
+            Err(ArtistDiversityRejection::ShortWindow)
+        );
+        record(4, &b);
+        assert_eq!(policy.check(&projected(), &candidate), Ok(()));
+
+        dive.inner.lock().unwrap().playback_occurrences.clear();
+        for index in 0..19 {
+            record(index + 10, if index % 4 == 0 { &a } else { &b });
+        }
+        assert_eq!(
+            policy.check(&projected(), &candidate),
+            Err(ArtistDiversityRejection::LongWindow)
+        );
+        record(29, &b);
+        assert_eq!(policy.check(&projected(), &candidate), Ok(()));
+    }
+
+    #[test]
+    fn playback_occurrence_reservation_overlap_is_counted_once() {
+        let (dive, queue, _) = commit_controller();
+        let reservation = dive.prepare_reservation(&queue.state()).unwrap().unwrap();
+        let source = source_for(&reservation.track);
+        let state = queue
+            .append_dive_if_revision(0, None, reservation.playback_entry_id.clone(), source, true)
+            .unwrap();
+        let mut g = dive.inner.lock().unwrap();
+        g.playback_occurrences.push_back(PlaybackOccurrence {
+            playback_id: "play-1".into(),
+            entry_id: Some(reservation.playback_entry_id.clone()),
+            track: reservation.track.clone(),
+        });
+        let sequence = projected_playback(&g, Some(&state), true);
+        assert_eq!(
+            sequence
+                .iter()
+                .filter(|track| track.canonical_key == reservation.track.canonical_key)
+                .count(),
+            1
+        );
     }
 
     #[test]

@@ -34,6 +34,10 @@ pub struct UnifiedQueue {
     pub items: Vec<QueueEntry>,
     pub current_index: Option<usize>,
     pub played_history: Vec<QueueEntry>,
+    /// Occurrence IDs for history created by queue navigation. Legacy entries
+    /// have no occurrence ID; queue-entry IDs remain unchanged.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) played_occurrence_ids: Vec<Option<String>>,
     pub repeat_mode: RepeatMode,
     pub shuffle: bool,
     pub paused: bool,
@@ -229,11 +233,15 @@ impl UnifiedQueue {
     /// Advances playback respecting `RepeatTrack` and `RepeatQueue`.
     pub fn advance_next(&mut self) -> Option<&QueueEntry> {
         let curr = self.current_index?;
+        if let Some(played) = self.items.get(curr).cloned() {
+            self.played_occurrence_ids
+                .resize(self.played_history.len(), None);
+            self.played_history.push(played);
+            self.played_occurrence_ids
+                .push(Some(uuid::Uuid::new_v4().to_string()));
+        }
         if self.repeat_mode == RepeatMode::RepeatTrack {
             return self.items.get(curr);
-        }
-        if let Some(played) = self.items.get(curr).cloned() {
-            self.played_history.push(played);
         }
         if curr + 1 < self.items.len() {
             self.current_index = Some(curr + 1);
@@ -250,11 +258,29 @@ impl UnifiedQueue {
     pub fn go_previous(&mut self) -> Option<&QueueEntry> {
         if let Some(curr) = self.current_index {
             if curr > 0 {
+                if let Some(played) = self.items.get(curr).cloned() {
+                    self.played_occurrence_ids
+                        .resize(self.played_history.len(), None);
+                    self.played_history.push(played);
+                    self.played_occurrence_ids
+                        .push(Some(format!("previous:{}", uuid::Uuid::new_v4())));
+                }
                 self.current_index = Some(curr - 1);
                 return self.items.get(curr - 1);
             }
         }
-        self.played_history.last()
+        self.played_history
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(index, _)| {
+                !self
+                    .played_occurrence_ids
+                    .get(*index)
+                    .and_then(Option::as_deref)
+                    .is_some_and(|id| id.starts_with("previous:"))
+            })
+            .map(|(_, entry)| entry)
     }
 }
 

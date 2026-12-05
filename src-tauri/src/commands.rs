@@ -980,6 +980,7 @@ pub fn dive_playback_start(
     state: State<'_, AppState>,
     track: crate::sources::Track,
     playback_id: String,
+    playback_entry_id: Option<String>,
     recommended: bool,
 ) -> Result<(), AppError> {
     use crate::recommendations::listening::{
@@ -989,29 +990,33 @@ pub fn dive_playback_start(
     let provider = crate::recommendations::models::provider_for_track_id(&track.id);
     let identity =
         crate::recommendations::models::TrackIdentity::from_source_track(&track, provider);
-    state.recommendations.dive().try_on_playback_event(
-        RichListeningEvent {
-            event_id: format!("start-{playback_id}"),
-            playback_id: Some(playback_id),
-            kind: ListeningEventKind::PlaybackStart,
-            artists: identity.artists.clone(),
-            track: identity,
-            origin: if recommended {
-                PlaybackOrigin::Recommendation
-            } else {
-                PlaybackOrigin::ManualSearch
+    state
+        .recommendations
+        .dive()
+        .try_on_playback_event_with_entry(
+            RichListeningEvent {
+                event_id: format!("start-{playback_id}"),
+                playback_id: Some(playback_id),
+                kind: ListeningEventKind::PlaybackStart,
+                artists: identity.artists.clone(),
+                track: identity,
+                origin: if recommended {
+                    PlaybackOrigin::Recommendation
+                } else {
+                    PlaybackOrigin::ManualSearch
+                },
+                session_id: None,
+                started_at: now,
+                ended_at: now,
+                actual_listened_ms: 0,
+                duration_ms: track.duration_ms,
+                completion_ratio: 0.0,
+                interruption: InterruptionReason::None,
             },
-            session_id: None,
-            started_at: now,
-            ended_at: now,
-            actual_listened_ms: 0,
-            duration_ms: track.duration_ms,
-            completion_ratio: 0.0,
-            interruption: InterruptionReason::None,
-        },
-        None,
-        now,
-    )?;
+            None,
+            now,
+            playback_entry_id.as_deref(),
+        )?;
     Ok(())
 }
 
