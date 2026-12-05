@@ -45,3 +45,25 @@ Keep the original anchor across automatic transitions. Explicit seed changes inv
 - Do not treat passing unit tests as proof of live behavior.
 - Close technical debt only after verifying its acceptance
   criteria. Do not silently expand the task scope.
+
+## Comment Policy
+- Comment only if the code cannot explain itself. Prefer clear names and
+  structure over explanatory comments.
+- Protected comments (must not be auto-removed or reformatted): Rustdoc/JSDoc,
+  license/copyright headers, compiler/linter directives, SAFETY and lock-order
+  explanations, invariants and transaction boundaries, public API guarantees,
+  mathematical formulas/units/domain constants, compatibility workarounds,
+  examples and documentation links.
+- Documentation syntax is preserved, but it is not automatically semantically
+  useful: redundant Rustdoc/JSDoc may still be reported by the audit.
+- Consecutive compatible line comments form one logical comment block for the
+  length budget (3 content lines for TS/JS/Rust, 6 for CSS) and split-comment
+  checks.
+- No trailing comments (comment sharing a line with code).
+- No split comments (two comment blocks separated only by a blank line).
+- No Cyrillic in comments - write comments in English.
+- Tooling: `npm run check:comments` (C001-C007 lint), `npm run format:comments:check`
+  (formatter check), `npm run format:comments` (formatter write), `npm run audit:comments`
+  (read-only semantic audit), `npm run test:comments` (toolchain tests).
+- Comments are not general English-language detection; Cyrillic detection is
+  specific to Cyrillic characters only.
