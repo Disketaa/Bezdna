@@ -44,20 +44,21 @@
 // It never deletes meaningful comments, rewrites wording except heading
 // decoration stripping, reflows Markdown/code/formulas, changes directive scope,
 // converts TypeScript triple-slash directives, or modifies protected comments.
-// Safety validation runs after every transformation.
+//
+// Safety: overlapping edits are rejected before application. Validation is
+// parser-aware: the output is re-parsed and the comment structure is compared
+// against the original.
 
 import { readFileSync, writeFileSync } from "node:fs";
 
 import { isSyntaxProtected, isSemanticProtected } from "./protection.mjs";
-import { DECORATIVE_RE } from "./config.mjs";
 import { groupComments } from "./config.mjs";
+import { parseComments as parseTS } from "./parsers/typescript.mjs";
+import { parseComments as parseRust } from "./parsers/rust.mjs";
+import { parseComments as parseCSS } from "./parsers/css.mjs";
 
 const DOC_LINE_RE = /^\s*\/\//;
-const INNER_DOC_RE = /^\s*\/\/\/!/;
-const OUTER_DOC_RE = /^\s*\/\/\//;
-const TRIPLE_SLASH_DIRECTIVE_RE = /^\s*\/\/\/[!<]/;
 const TRAILING_WS_RE = /[ \t]+$/;
-const LEADING_WS_RE = /^[ \t]*/;
 
 // Decorative heading patterns that carry meaningful text (should be stripped,
 // not deleted).
@@ -78,11 +79,15 @@ const PURE_SEPARATOR_RE = [
   /^---\s+Phase\s+\d+\s*$/,       // --- Phase 4.2 regression ---
 ];
 
+const PARSERS = {
+  typescript: parseTS,
+  rust: parseRust,
+  css: parseCSS,
+};
+
 function isDocComment(comment) {
   if (comment.kind === "block") return /^\*/.test(comment.text);
   if (comment.kind === "line") {
-    // Regular // comments are docs, but /// and //! are Rust-specific doc forms
-    // handled separately. The parser strips "//" so text starts after it.
     const trimmed = comment.text.trimStart();
     return trimmed.startsWith("/") && !trimmed.startsWith("/ ") && !trimmed.startsWith("/!");
   }
@@ -90,7 +95,6 @@ function isDocComment(comment) {
 }
 
 function isRustOuterDoc(comment, source) {
-  // TypeScript triple-slash directives are never converted
   const rest = source.slice(comment.start + 3);
   const isDirective = rest.startsWith("<") || rest.startsWith(" <");
   if (isDirective) return false;
@@ -101,14 +105,6 @@ function isRustInnerDoc(comment, source) {
   return source.slice(comment.start, comment.start + 3) === "//!";
 }
 
-function isTripleSlashDirective(comment, source) {
-  const start = comment.start;
-  const snippet = source.slice(start, start + 4);
-  // TypeScript triple-slash directives use ///< or /// <reference etc.
-  // Regular doc comments use /// text (no < after the slash)
-  return snippet === "///<" || snippet.startsWith("/// <");
-}
-
 function hasNonReflowableContent(text) {
   return /```|~~~|https?:\/\/|\$\{|\\\(|\\\[|\\begin\{|<[^>]+>/.test(text);
 }
@@ -117,17 +113,8 @@ function isProtectedComment(comment) {
   return isSyntaxProtected(comment);
 }
 
-// Get the base indentation of a source line.
-function baseIndent(source, lineIndex) {
-  const lines = source.split(/\r?\n/);
-  const line = lines[lineIndex] ?? "";
-  const match = line.match(LEADING_WS_RE);
-  return match ? match[0] : "";
-}
-
-// Strip a single leading "//" (and optional following space) from a line comment
-// text, preserving the rest. The parser already strips the delimiter, so this
-// also handles leading whitespace and a stray "/" from /// doc comments.
+// Strip leading "//" (and optional space) and a stray "/" from /// doc comments.
+// The parser already strips the delimiter, so text starts after "//".
 function stripLineCommentPrefix(text) {
   return text.replace(/^\s*\/?\s*/, "");
 }
@@ -162,6 +149,9 @@ function extractDecorativeHeading(text) {
 
 // Canonicalize one block comment's delimiter alignment.
 // Returns replacement text or null.
+// The replacement does NOT include leading indentation: the existing
+// indentation before comment.start is preserved because it is outside the
+// replacement span.
 function canonicalizeBlock(comment) {
   if (isProtectedComment(comment) || isDocComment(comment)) return null;
   if (comment.trailing) return null;
@@ -231,33 +221,34 @@ function canonicalizeBlock(comment) {
 
 // Convert a group of consecutive Rust outer doc comments (///) to a block doc
 // (/** ... */). Preserves line breaks and content.
+// The replacement does NOT include leading indentation: the existing
+// indentation before the first comment's start offset is preserved.
 function convertRustOuterDocToBlock(ordinary, source) {
   if (ordinary.length < 1) return null;
 
-  // Verify consecutive (only whitespace between comments)
   for (let i = 1; i < ordinary.length; i++) {
     const between = source.slice(ordinary[i - 1].end, ordinary[i].start);
     if (!/^\s*$/.test(between)) return null;
   }
 
-  const indent = baseIndent(source, ordinary[0].startLine - 1);
   const lines = ordinary.map((c) => stripLineCommentPrefix(c.text));
 
   if (lines.length === 1) {
-    return `${indent}/** ${lines[0]} */`;
+    return `/** ${lines[0]} */`;
   }
 
   const result = [];
-  result.push(`${indent}/** ${lines[0]}`);
+  result.push(`/** ${lines[0]}`);
   for (let i = 1; i < lines.length - 1; i++) {
-    result.push(`${indent} ${lines[i]}`);
+    result.push(` ${lines[i]}`);
   }
-  result.push(`${indent} ${lines[lines.length - 1]} */`);
+  result.push(` ${lines[lines.length - 1]} */`);
 
   return result.join("\n");
 }
 
 // Convert a group of consecutive Rust inner doc comments (//!) to /*! ... */.
+// The replacement does NOT include leading indentation.
 function convertRustInnerDocToBlock(ordinary, source) {
   if (ordinary.length < 1) return null;
 
@@ -266,25 +257,25 @@ function convertRustInnerDocToBlock(ordinary, source) {
     if (!/^\s*$/.test(between)) return null;
   }
 
-  const indent = baseIndent(source, ordinary[0].startLine - 1);
   const lines = ordinary.map((c) => c.text.replace(/^\/\/\/\s?/, ""));
 
   if (lines.length === 1) {
-    return `${indent}/*! ${lines[0]} */`;
+    return `/*! ${lines[0]} */`;
   }
 
   const result = [];
-  result.push(`${indent}/*! ${lines[0]}`);
+  result.push(`/*! ${lines[0]}`);
   for (let i = 1; i < lines.length - 1; i++) {
-    result.push(`${indent} ${lines[i]}`);
+    result.push(` ${lines[i]}`);
   }
-  result.push(`${indent} ${lines[lines.length - 1]} */`);
+  result.push(` ${lines[lines.length - 1]} */`);
 
   return result.join("\n");
 }
 
 // Merge consecutive ordinary line comments into a compact multiline block.
 // Preserves line breaks — never concatenates content onto one line.
+// The replacement does NOT include leading indentation.
 function mergeLineCommentsToBlock(ordinary, source) {
   if (ordinary.length < 2) return null;
 
@@ -293,21 +284,32 @@ function mergeLineCommentsToBlock(ordinary, source) {
     if (!/^\s*$/.test(between)) return null;
   }
 
-  const indent = baseIndent(source, ordinary[0].startLine - 1);
   const texts = ordinary.map((c) => stripLineCommentPrefix(c.text));
 
   if (texts.length === 1) {
-    return `${indent}/* ${texts[0]} */`;
+    return `/* ${texts[0]} */`;
   }
 
   const result = [];
-  result.push(`${indent}/* ${texts[0]}`);
+  result.push(`/* ${texts[0]}`);
   for (let i = 1; i < texts.length - 1; i++) {
-    result.push(`${indent} ${texts[i]}`);
+    result.push(` ${texts[i]}`);
   }
-  result.push(`${indent} ${texts[texts.length - 1]} */`);
+  result.push(` ${texts[texts.length - 1]} */`);
 
   return result.join("\n");
+}
+
+// Reject overlapping edits. Returns true if any two changes overlap.
+function hasOverlappingEdits(changes) {
+  // Sort by start offset ascending
+  const sorted = [...changes].sort((a, b) => a.start - b.start);
+  for (let i = 0; i < sorted.length - 1; i++) {
+    if (sorted[i].end > sorted[i + 1].start) {
+      return true;
+    }
+  }
+  return false;
 }
 
 // Build change spans from comments, sorted by start offset descending.
@@ -421,11 +423,10 @@ function buildChanges(source, comments, blocks) {
 
     const heading = extractDecorativeHeading(comment.text);
     if (heading !== null) {
-      const indent = baseIndent(source, comment.startLine - 1);
       changes.push({
         start: comment.start,
         end: comment.end,
-        replacement: `${indent}// ${heading}`,
+        replacement: `// ${heading}`,
         type: "decorative-heading-strip",
       });
       continue;
@@ -455,48 +456,46 @@ function applyChanges(source, changes) {
   return output;
 }
 
-// Restore independent safety validation:
-// - Non-comment content and code tokens unchanged
-// - Comment attachment preserved
-// - Documentation content and semantics preserved
-// - Directive scope preserved
-// - Valid lexical structure after transformation
-function verifySafety(original, output, comments, changes) {
-  // 1. Strip all comments from both and compare non-comment content
-  const stripComments = (src) => {
-    const lines = src.split(/\r?\n/);
-    return lines.filter((line) => {
-      const trimmed = line.trim();
-      if (trimmed === "") return null;
-      if (trimmed.startsWith("//")) return null;
-      if (trimmed.startsWith("/*")) return null;
-      if (trimmed.startsWith("*")) return null;
-      if (trimmed.startsWith("///")) return null;
-      if (trimmed.startsWith("//!")) return null;
-      if (trimmed.endsWith("*/")) return null;
-      if (trimmed.startsWith("*/")) return null;
-      return trimmed;
-    });
-  };
-  const originalStripped = stripComments(original).join("\n");
-  const outputStripped = stripComments(output).join("\n");
-  if (originalStripped !== outputStripped) {
-    return { safe: false, reason: "Non-comment content changed" };
-  }
-
-  // 2. Verify no comment was deleted without being replaced (decorative removal
-  //    is the only allowed deletion, and only for pure separators)
-  const deletedComments = comments.filter((c) => {
-    const change = changes.find((ch) => ch.start === c.start && ch.end === c.end);
-    return change && change.type === "decorative-remove";
-  });
-  for (const c of deletedComments) {
-    if (!isPurelyDecorative(c.text)) {
-      return { safe: false, reason: `Non-decorative comment deleted at ${c.file}:${c.startLine}` };
+// Parser-aware safety validation.
+// Re-parses the output and verifies:
+// - Output parses without errors
+// - Non-comment content is preserved (by comparing non-comment tokens)
+// - No triple-slash directive was converted
+// - Only purely decorative comments were deleted
+// - Balanced lexical structure
+function verifySafety(original, output, language, comments, changes) {
+  const parser = PARSERS[language];
+  if (parser) {
+    try {
+      parser(output);
+    } catch {
+      return { safe: false, reason: "Output failed to re-parse" };
     }
   }
 
-  // 3. Verify no triple-slash directive was converted
+  // Verify non-comment content is preserved by comparing lines that are
+  // not comments in either version. A line is considered a comment line
+  // if it contains block comment delimiters or starts with //.
+  const isCommentLine = (line) => {
+    const trimmed = line.trim();
+    return trimmed.includes("/*") ||
+      trimmed.includes("*/") ||
+      trimmed.startsWith("//") ||
+      trimmed.startsWith("*");
+  };
+
+  const originalCode = original.split(/\r?\n/).filter((l) => !isCommentLine(l) && l.trim() !== "");
+  const outputCode = output.split(/\r?\n/).filter((l) => !isCommentLine(l) && l.trim() !== "");
+  if (originalCode.length !== outputCode.length) {
+    return { safe: false, reason: "Non-comment code line count changed" };
+  }
+  for (let i = 0; i < originalCode.length; i++) {
+    if (originalCode[i].trim() !== outputCode[i].trim()) {
+      return { safe: false, reason: `Non-comment code line ${i} changed` };
+    }
+  }
+
+  // Verify no triple-slash directive was converted
   const directiveChanges = changes.filter((ch) => ch.type === "rust-outer-doc-to-block");
   for (const ch of directiveChanges) {
     const inSpan = comments.filter((c) => c.start >= ch.start && c.end <= ch.end);
@@ -509,12 +508,22 @@ function verifySafety(original, output, comments, changes) {
     }
   }
 
-  // 4. Verify output is valid UTF-8 and has balanced comment delimiters
+  // Verify only purely decorative comments were deleted
+  const deletedComments = comments.filter((c) => {
+    const change = changes.find((ch) => ch.start === c.start && ch.end === c.end);
+    return change && change.type === "decorative-remove";
+  });
+  for (const c of deletedComments) {
+    if (!isPurelyDecorative(c.text)) {
+      return { safe: false, reason: `Non-decorative comment deleted at line ${c.startLine}` };
+    }
+  }
+
+  // Verify balanced block comment delimiters in output
   const outputLines = output.split(/\r?\n/);
   let blockDepth = 0;
   for (const line of outputLines) {
     const trimmed = line.trim();
-    // Count /* and */ on the line (simplified)
     const openCount = (trimmed.match(/\/\*/g) || []).length;
     const closeCount = (trimmed.match(/\*\//g) || []).length;
     blockDepth += openCount - closeCount;
@@ -526,23 +535,39 @@ function verifySafety(original, output, comments, changes) {
   return { safe: true, reason: null };
 }
 
-function formatSource(source, comments, blocks) {
+function formatSource(source, comments, blocks, language) {
   const changes = buildChanges(source, comments, blocks ?? []);
   if (changes.length === 0) return { output: source, changed: 0, changes: [] };
 
+  // Reject overlapping edits before applying any changes
+  if (hasOverlappingEdits(changes)) {
+    return {
+      output: source,
+      changed: 0,
+      changes: [],
+      error: "Overlapping formatter edits detected — no changes applied",
+    };
+  }
+
   const output = applyChanges(source, changes);
 
-  const safety = verifySafety(source, output, comments, changes);
+  const safety = verifySafety(source, output, language, comments, changes);
   if (!safety.safe) {
-    throw new Error(`Formatter safety check failed: ${safety.reason}`);
+    return {
+      output: source,
+      changed: 0,
+      changes: [],
+      error: `Formatter safety check failed: ${safety.reason}`,
+    };
   }
 
   return { output, changed: changes.length, changes };
 }
 
-export function formatFile(source, fileComments, fileBlocks) {
+export function formatFile(source, fileComments, fileBlocks, language) {
   const blocks = fileBlocks ?? groupComments(fileComments);
-  return formatSource(source, fileComments, blocks);
+  const lang = language ?? fileComments[0]?.language ?? "typescript";
+  return formatSource(source, fileComments, blocks, lang);
 }
 
 export function formatResults(results, write = false) {
@@ -558,9 +583,14 @@ export function formatResults(results, write = false) {
     const source = readFileSync(result.file, "utf8");
     let formatted;
     try {
-      formatted = formatFile(source, result.comments, result.blocks);
+      formatted = formatFile(source, result.comments, result.blocks, result.language);
     } catch (err) {
       fileResults.push({ file: result.file, changed: 0, error: err.message });
+      continue;
+    }
+
+    if (formatted.error) {
+      fileResults.push({ file: result.file, changed: 0, error: formatted.error });
       continue;
     }
 

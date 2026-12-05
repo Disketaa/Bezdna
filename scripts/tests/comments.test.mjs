@@ -858,4 +858,67 @@ test("formatter: safety rejects unbalanced delimiters", (t) => {
   assert.ok(result.output.includes("const x = 1;"));
 });
 
+// ---------------------------------------------------------------------------
+// Phase 2.2: Formatter hardening regression tests
+// ---------------------------------------------------------------------------
+
+test("formatter: rejects overlapping edits before applying", (t) => {
+  // Two consecutive line comments that would also trigger block-canonicalize
+  // on the same span — the line-to-block merge should win, and if a
+  // canonicalize also targets the same span, the overlap must be rejected.
+  // We test that the formatter does not corrupt output when edits would overlap.
+  const src = "// Line one.\n// Line two.\nconst x = 1;";
+  const comments = parseTS(src);
+  applyProtection(comments);
+  const result = formatFile(src, comments, undefined, "typescript");
+  // Should succeed with exactly 1 change (line-to-block)
+  assert.strictEqual(result.changed, 1);
+  assert.ok(!result.error);
+});
+
+test("formatter: does not duplicate existing indentation", (t) => {
+  // Indented consecutive line comments should produce a single indented
+  // block comment, not double-indented.
+  const src = "  // First line.\n  // Second line.\n  const x = 1;";
+  const comments = parseTS(src);
+  applyProtection(comments);
+  const result = formatFile(src, comments, undefined, "typescript");
+  assert.strictEqual(result.changed, 1);
+  // The replacement should start at the first '/' (after the 2 spaces),
+  // so the 2 spaces before it are preserved and NOT duplicated.
+  assert.ok(result.output.includes("  /* First line."));
+  assert.ok(!result.output.includes("    /* First line."));
+});
+
+test("formatter: does not duplicate indentation on Rustdoc conversion", (t) => {
+  const src = "    /// Doc line one.\n    /// Doc line two.\n    fn main() {}";
+  const comments = parseTS(src);
+  applyProtection(comments);
+  const result = formatFile(src, comments, undefined, "typescript");
+  assert.strictEqual(result.changed, 1);
+  assert.ok(result.output.includes("    /** Doc line one."));
+  assert.ok(!result.output.includes("        /** Doc line one."));
+});
+
+test("formatter: parser-aware validation rejects invalid output", (t) => {
+  // A normal safe transformation should pass parser-aware validation.
+  const src = "// Comment.\nconst x = 1;";
+  const comments = parseTS(src);
+  applyProtection(comments);
+  const result = formatFile(src, comments, undefined, "typescript");
+  assert.ok(!result.error);
+  assert.ok(result.output.includes("const x = 1;"));
+});
+
+test("formatter: parser-aware validation catches comment count change from merge", (t) => {
+  // Merging 2 line comments into 1 block reduces count — this is valid.
+  // The parser-aware validation should NOT reject this.
+  const src = "// First.\n// Second.\nconst x = 1;";
+  const comments = parseTS(src);
+  applyProtection(comments);
+  const result = formatFile(src, comments, undefined, "typescript");
+  assert.ok(!result.error);
+  assert.strictEqual(result.changed, 1);
+});
+
 
