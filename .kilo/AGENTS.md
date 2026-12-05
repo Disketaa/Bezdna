@@ -47,7 +47,6 @@ Keep the original anchor across automatic transitions. Explicit seed changes inv
   criteria. Do not silently expand the task scope.
 
 ## Comment Policy
-
 - Comment only if the code cannot explain itself. Prefer clear names and
   structure over explanatory comments.
 - Protected comments (must not be auto-removed or reformatted): Rustdoc/JSDoc,
@@ -59,7 +58,6 @@ Keep the original anchor across automatic transitions. Explicit seed changes inv
   useful: redundant Rustdoc/JSDoc may still be reported by the audit.
 
 ### Compact Comment Style (Phase 2)
-
 Single-line ordinary comments:
 ```
 // Preserve the queue revision.

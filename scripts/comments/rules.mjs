@@ -240,16 +240,39 @@ function ruleC009(comment, block) {
 // C009-block: consecutive ordinary line comments that could be one compact block
 function ruleC009Block(block) {
   if (block.kind !== "line") return [];
+  const findings = [];
+
   const allOrdinary = block.comments.every((c) => c.kind === "line" && !c.doc && !c.trailing);
   if (allOrdinary && block.comments.length > 1) {
-    const text = block.comments.map((comment) => comment.text.trim()).join(" ").trim();
-    return [makeFinding(
+    const text = block.comments.map((comment) => comment.text.trim()).join(" ");
+    findings.push(makeFinding(
       "C009", "warning", block.file, block.startLine, 1,
       `Consecutive ordinary line comments — consider compact block comment (${block.comments.length} lines)`,
       text.slice(0, 90),
-    )];
+    ));
   }
-  return [];
+
+  // Consecutive Rust outer doc /// lines that could be /** */ block doc
+  const rustOuterDocs = block.comments.filter((c) => c.kind === "line" && c.text.startsWith("///") && !c.text.startsWith("///<"));
+  if (rustOuterDocs.length > 1) {
+    findings.push(makeFinding(
+      "C009", "warning", block.file, block.startLine, 1,
+      `Consecutive Rustdoc /// lines — consider compact /** */ block (${rustOuterDocs.length} lines)`,
+      rustOuterDocs.map((c) => c.text.trim()).join(" ").slice(0, 90),
+    ));
+  }
+
+  // Consecutive Rust inner doc //! lines that could be /*! */ block doc
+  const rustInnerDocs = block.comments.filter((c) => c.kind === "line" && c.text.startsWith("//!"));
+  if (rustInnerDocs.length > 1) {
+    findings.push(makeFinding(
+      "C009", "warning", block.file, block.startLine, 1,
+      `Consecutive Rustdoc //! lines — consider compact /*! */ block (${rustInnerDocs.length} lines)`,
+      rustInnerDocs.map((c) => c.text.trim()).join(" ").slice(0, 90),
+    ));
+  }
+
+  return findings;
 }
 
 export function lintComments(comments, options = {}) {

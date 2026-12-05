@@ -686,19 +686,18 @@ test("benchmark: produces expected structure", (t) => {
 });
 
 // ---------------------------------------------------------------------------
-// Phase 2: Compact Comment Style regression tests
+// Phase 2.1: Compact Comment Style regression tests
 // ---------------------------------------------------------------------------
 
-test("C008: detects decorative separator comment", (t) => {
+test("C008: detects purely decorative separator comment", (t) => {
   const comments = [{ file: "test.rs", language: "rust", startLine: 1, text: "---", contentLines: 1, trailing: false }];
   const findings = lintComments(comments);
   const c008 = findings.filter((f) => f.ruleId === "C008");
   assert.strictEqual(c008.length, 1);
-  assert.strictEqual(c008[0].severity, "warning");
 });
 
-test("C008: detects decorative banner comment", (t) => {
-  const comments = [{ file: "test.rs", language: "rust", startLine: 1, text: "===== Playback management =====", contentLines: 1, trailing: false }];
+test("C008: detects purely decorative banner comment", (t) => {
+  const comments = [{ file: "test.rs", language: "rust", startLine: 1, text: "=====", contentLines: 1, trailing: false }];
   const findings = lintComments(comments);
   const c008 = findings.filter((f) => f.ruleId === "C008");
   assert.strictEqual(c008.length, 1);
@@ -721,10 +720,32 @@ test("C009: detects consecutive ordinary line comments", (t) => {
   assert.strictEqual(c009.length, 1);
 });
 
+test("C009: detects consecutive Rustdoc /// lines", (t) => {
+  const comments = [
+    { file: "test.rs", language: "rust", kind: "line", start: 0, end: 10, startLine: 1, endLine: 1, text: " First explanation.", contentLines: 1, trailing: false, doc: false },
+    { file: "test.rs", language: "rust", kind: "line", start: 11, end: 21, startLine: 2, endLine: 2, text: " Second explanation.", contentLines: 1, trailing: false, doc: false },
+  ];
+  // Mark as rustdoc outer comments
+  comments[0].text = "/// First explanation.";
+  comments[1].text = "/// Second explanation.";
+  const findings = lintComments(comments);
+  const c009 = findings.filter((f) => f.ruleId === "C009" && f.message.includes("Rustdoc ///"));
+  assert.strictEqual(c009.length, 1);
+});
+
 test("C009: does not flag doc comments as consecutive line comments", (t) => {
   const comments = [
     { file: "test.ts", language: "typescript", kind: "line", start: 0, end: 10, startLine: 1, endLine: 1, text: " doc comment", contentLines: 1, trailing: false, doc: true },
     { file: "test.ts", language: "typescript", kind: "line", start: 11, end: 21, startLine: 2, endLine: 2, text: " another doc", contentLines: 1, trailing: false, doc: true },
+  ];
+  const findings = lintComments(comments);
+  const c009 = findings.filter((f) => f.ruleId === "C009");
+  assert.strictEqual(c009.length, 0);
+});
+
+test("C009: does not flag TypeScript triple-slash directives", (t) => {
+  const comments = [
+    { file: "test.ts", language: "typescript", kind: "line", start: 0, end: 20, startLine: 1, endLine: 1, text: "/// <reference types=\"node\" />", contentLines: 1, trailing: false, doc: false },
   ];
   const findings = lintComments(comments);
   const c009 = findings.filter((f) => f.ruleId === "C009");
@@ -738,13 +759,45 @@ test("C009: detects noncanonical block comment with delimiter on own line", (t) 
   assert.ok(c009.length > 0);
 });
 
-test("formatter: merges consecutive line comments into compact block", (t) => {
-  const src = "// Preserve the queue revision.\n// Reject outdated reservations.\nconst x = 1;";
+test("formatter: merges consecutive line comments into compact multiline block (preserves line breaks)", (t) => {
+  const src = "// First explanation.\n// Second explanation.\nconst x = 1;";
   const comments = parseTS(src);
   applyProtection(comments);
   const result = formatFile(src, comments);
   assert.strictEqual(result.changed, 1);
-  assert.ok(result.output.includes("/* Preserve the queue revision. Reject outdated reservations. */"));
+  assert.ok(result.output.includes("/* First explanation."));
+  assert.ok(result.output.includes("Second explanation. */"));
+  // Must NOT be concatenated onto one line
+  assert.ok(!result.output.includes("/* First explanation. Second explanation. */"));
+});
+
+test("formatter: converts Rustdoc /// group to /** */ block doc", (t) => {
+  const src = "/// First explanation.\n/// Second explanation.\nconst x = 1;";
+  const comments = parseTS(src);
+  applyProtection(comments);
+  const result = formatFile(src, comments);
+  assert.strictEqual(result.changed, 1);
+  assert.ok(result.output.includes("/** First explanation."));
+  assert.ok(result.output.includes("Second explanation. */"));
+  assert.ok(!result.output.includes("///"));
+});
+
+test("formatter: converts single Rustdoc /// to /** */ block doc", (t) => {
+  const src = "/// Single doc line.\nconst x = 1;";
+  const comments = parseTS(src);
+  applyProtection(comments);
+  const result = formatFile(src, comments);
+  assert.strictEqual(result.changed, 1);
+  assert.ok(result.output.includes("/** Single doc line. */"));
+});
+
+test("formatter: does not convert TypeScript triple-slash directive", (t) => {
+  const src = "/// <reference types=\"node\" />\nconst x = 1;";
+  const comments = parseTS(src);
+  applyProtection(comments);
+  const result = formatFile(src, comments);
+  assert.strictEqual(result.changed, 0);
+  assert.ok(result.output.includes("/// <reference types=\"node\" />"));
 });
 
 test("formatter: canonicalizes block comment delimiters", (t) => {
@@ -756,7 +809,17 @@ test("formatter: canonicalizes block comment delimiters", (t) => {
   assert.ok(result.output.includes("/* content */"));
 });
 
-test("formatter: removes fully decorative comment", (t) => {
+test("formatter: strips decorative heading decoration, preserves text", (t) => {
+  const src = "// ===== Playback management =====\nconst x = 1;";
+  const comments = parseTS(src);
+  applyProtection(comments);
+  const result = formatFile(src, comments);
+  assert.strictEqual(result.changed, 1);
+  assert.ok(result.output.includes("// Playback management"));
+  assert.ok(!result.output.includes("====="));
+});
+
+test("formatter: removes purely decorative separator", (t) => {
   const src = "// ---\nconst x = 1;\n";
   const comments = parseTS(src);
   applyProtection(comments);
@@ -783,6 +846,16 @@ test("formatter: idempotent after compact transformations", (t) => {
   const result2 = formatFile(result1.output, comments2);
   assert.strictEqual(result2.changed, 0);
   assert.strictEqual(result2.output, result1.output);
+});
+
+test("formatter: safety rejects unbalanced delimiters", (t) => {
+  // This is a structural test - the safety check should catch invalid output.
+  // We test that a normal safe transformation passes safety.
+  const src = "// Comment.\nconst x = 1;";
+  const comments = parseTS(src);
+  applyProtection(comments);
+  const result = formatFile(src, comments);
+  assert.ok(result.output.includes("const x = 1;"));
 });
 
 

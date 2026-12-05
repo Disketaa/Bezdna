@@ -44,7 +44,10 @@ const EXAMPLE_RE = /(```|~~~|https?:\/\/|@example|for example|e\.g\.)/i;
 export const PROTECTION_CATEGORIES = [
   {
     name: "doc",
-    syntax: true,
+    // Block documentation (/** */, /*! */) is syntax-protected. Line
+    // documentation (///, //!) is NOT syntax-protected so it can be
+    // converted to block form by the formatter.
+    syntax: (comment) => comment?.kind === "block",
     semantic: false,
     test: (text, comment) => {
       if (comment?.doc === true) return true;
@@ -75,8 +78,10 @@ export function isProtectedComment(text, comment) {
   for (const { name, syntax, semantic, test } of PROTECTION_CATEGORIES) {
     if (!test(text, comment)) continue;
     reasons.push(name);
-    if (syntax) syntaxReasons.push(name);
-    if (semantic) semanticReasons.push(name);
+    const syntaxFlag = typeof syntax === "function" ? syntax(comment) : !!syntax;
+    const semanticFlag = typeof semantic === "function" ? semantic(comment) : !!semantic;
+    if (syntaxFlag) syntaxReasons.push(name);
+    if (semanticFlag) semanticReasons.push(name);
   }
   if (CONFIG_PROTECT_RE.test(text)) {
     reasons.push("config");

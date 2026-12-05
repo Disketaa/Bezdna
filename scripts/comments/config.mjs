@@ -49,14 +49,11 @@ export const EXCLUDED_DIRS = new Set([
   "generated",
   "gen",
   ".git",
-  ".kilo",
   ".cache",
 ]);
 
 // Ignored files.
-export const IGNORED_FILES = new Set([
-  join(root, "src", "assets", "translations.ts"),
-]);
+export const IGNORED_FILES = new Set([]);
 
 // Cyrillic character range (C001).
 export const CYRILLIC_RE = /[а-яА-ЯёЁ]/;
