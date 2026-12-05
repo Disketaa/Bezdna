@@ -348,6 +348,20 @@ impl DiscoveryEngine {
         genre_preset: GenreAffinityPreset,
         discovery_preset: DiscoveryPreset,
     ) -> DiscoveryResult {
+        self.select_with_projected_artists(fatigue_res, snap, limit, genre_preset, discovery_preset, None)
+    }
+
+    pub(crate) fn select_with_projected_artists(
+        &mut self,
+        fatigue_res: FatigueResult,
+        snap: &UserTasteSnapshot,
+        limit: usize,
+        genre_preset: GenreAffinityPreset,
+        discovery_preset: DiscoveryPreset,
+        mut projected: Option<Vec<crate::recommendations::models::TrackIdentity>>,
+    ) -> DiscoveryResult {
+        use crate::recommendations::dive::artist_diversity::ArtistDiversityPolicy;
+        let diversity = ArtistDiversityPolicy::default();
         let seed_artist_ids: Vec<String> = snap
             .artists
             .artists
@@ -504,6 +518,7 @@ impl DiscoveryEngine {
 
         while selected.len() < limit && !pool.is_empty() {
             let has_familiar_left = pool.iter().any(|c| {
+                projected.as_ref().is_none_or(|previous| diversity.check(previous, &c.item.item.candidate.track).is_ok()) &&
                 matches!(
                     c.cat,
                     FamiliarityCategory::FamiliarTrack
@@ -518,6 +533,9 @@ impl DiscoveryEngine {
                 .iter()
                 .enumerate()
                 .filter(|(_, c)| {
+                    if projected.as_ref().is_some_and(|previous| diversity.check(previous, &c.item.item.candidate.track).is_err()) {
+                        return false;
+                    }
                     let is_new_art = matches!(
                         c.cat,
                         FamiliarityCategory::RelatedArtist
@@ -559,6 +577,9 @@ impl DiscoveryEngine {
 
             let Some(idx) = best_idx else { break };
             let chosen = pool.remove(idx);
+            if let Some(previous) = &mut projected {
+                previous.push(chosen.item.item.candidate.track.clone());
+            }
             let mut remaining = Vec::with_capacity(pool.len());
             for candidate in pool.drain(..) {
                 if crate::recommendations::fatigue::track::TrackFatigueStore::same_recording(
@@ -647,9 +668,14 @@ impl DiscoveryEngine {
             });
         }
         rejections.extend(pool.into_iter().map(|candidate| DiscoveryRejection {
+            reason: match projected.as_ref().and_then(|previous| diversity.check(previous, &candidate.item.item.candidate.track).err()) {
+                Some(crate::recommendations::dive::artist_diversity::ArtistDiversityRejection::Consecutive) => DiscoveryRejectionReason::ArtistDiversityConsecutive,
+                Some(crate::recommendations::dive::artist_diversity::ArtistDiversityRejection::ShortWindow) => DiscoveryRejectionReason::ArtistDiversityShortWindow,
+                Some(crate::recommendations::dive::artist_diversity::ArtistDiversityRejection::LongWindow) => DiscoveryRejectionReason::ArtistDiversityLongWindow,
+                None => DiscoveryRejectionReason::BufferLimit,
+            },
             item: candidate.item,
             category: candidate.cat,
-            reason: DiscoveryRejectionReason::BufferLimit,
             fallback_state: Some(format!("{:?}", candidate.fallback_tier)),
         }));
 
@@ -684,6 +710,72 @@ impl Default for DiscoveryEngine {
 mod tests {
     use super::*;
     use crate::recommendations::ranking::scorers::genre::GenreMatch;
+
+    #[test]
+    fn diversity_in_discovery_and_fallback_comparison() {
+        use crate::recommendations::candidates::pool::{CandidatePool, PooledCandidate};
+        use crate::recommendations::config::RecommendationEngineConfig;
+        use crate::recommendations::fatigue::{FatigueConfig, FatigueEngine};
+        use crate::recommendations::intelligence::ListeningIntelligenceEngine;
+        use crate::recommendations::models::{ArtistIdentity, CandidateOrigin, CandidateSourceKind};
+        use crate::recommendations::ranking::{config::RankingV2Config, engine::BezdnaRankingEngine, scoring::RankingContext};
+        use std::collections::{HashMap, HashSet};
+        for scenario in ["A", "B", "C", "E"] {
+        let template = crate::recommendations::evaluation::fixtures::offline_catalog_tracks().remove(0);
+        let origin = CandidateOrigin { provider: "test".into(), source_kind: CandidateSourceKind::TrackRadio, station_id: None, seed_ref: None, raw_score: None, requested_language_constraint: None };
+        let items = (0..20).map(|i| {
+            let mut track = template.clone();
+            let artist = if scenario == "C" || i < 8 { "A".to_string() }
+                else if scenario == "B" && i < 16 { "B".to_string() }
+                else { format!("tail-{i}") };
+            track.artists = vec![ArtistIdentity::from_provider("test", Some(&artist), &artist)];
+            if scenario == "E" && (i == 8 || i == 9) {
+                let mut collaborator = ArtistIdentity::from_provider("other", Some("linked-a"), "alias A");
+                collaborator.link_external_ref(crate::recommendations::models::ExternalRef::new("test", "A"));
+                track.artists.push(collaborator.clone());
+                track.artists.push(collaborator);
+            }
+            track.title = format!("Song {i}");
+            track.canonical_key = format!("track-{i}");
+            PooledCandidate { track, primary_origin: origin.clone(), all_origins: vec![origin.clone()], seed_label: None, fetched_at: 100, source_rank: i, profile_link: None, playable: true, cache_hit: false }
+        }).collect();
+        let pool = CandidatePool { items, target_size: 20, created_at: 100 };
+        let snap = ListeningIntelligenceEngine::new(RecommendationEngineConfig::default()).snapshot();
+        let mut ranked = BezdnaRankingEngine::new(RankingV2Config::default()).rank(&pool, &snap, &RankingContext::default());
+        for item in &mut ranked { item.breakdown.final_score = 0.95 - item.candidate.source_rank as f64 * 0.02; }
+        let config = FatigueConfig { forbid_consecutive_primary_artist: false, max_artist_in_last_5: usize::MAX, max_artist_in_last_20: usize::MAX, ..FatigueConfig::default() };
+        let adjusted = FatigueEngine::new(config).apply(ranked, &HashSet::new(), &HashSet::new(), 20, 100);
+        let anchor = pool.items[0].track.clone();
+        let before_input = FatigueResult { items: adjusted.items.clone(), diagnostics: adjusted.diagnostics.clone() };
+        let mut baseline_engine = DiscoveryEngine::default();
+        baseline_engine.progressive.adopted_artists.extend(pool.items.iter().flat_map(|item| item.track.artists.iter().map(|artist| artist.id.0.clone())));
+        let mut modified_engine = baseline_engine.clone();
+        let before = baseline_engine.select_with_projected_artists(before_input, &snap, 10, GenreAffinityPreset::Balanced, DiscoveryPreset::Balanced, None);
+        let after = modified_engine.select_with_projected_artists(adjusted, &snap, 10, GenreAffinityPreset::Balanced, DiscoveryPreset::Balanced, Some(vec![anchor.clone()]));
+        let mut history = vec![anchor];
+        let policy = crate::recommendations::dive::artist_diversity::ArtistDiversityPolicy::default();
+        for decision in &after.decisions {
+            assert!(policy.check(&history, &decision.item.item.candidate.track).is_ok());
+            history.push(decision.item.item.candidate.track.clone());
+        }
+        if scenario == "A" { assert_eq!(after.decisions.len(), 10); }
+        if scenario == "C" { assert!(after.decisions.is_empty()); assert!(after.diagnostics.needs_candidate_replenishment); }
+        assert!(before.decisions.windows(2).any(|w| w[0].item.item.candidate.track.primary_artist_id() == w[1].item.item.candidate.track.primary_artist_id()));
+        assert!(after.rejections.iter().any(|r| matches!(r.reason, DiscoveryRejectionReason::ArtistDiversityConsecutive | DiscoveryRejectionReason::ArtistDiversityShortWindow | DiscoveryRejectionReason::ArtistDiversityLongWindow)));
+        for (name, result) in [("before", &before), ("after", &after)] {
+            let mut counts = HashMap::<String, usize>::new();
+            let mut streak = 0; let mut longest = 0; let mut last = String::new();
+            let mut relevance = 0.0;
+            for d in &result.decisions {
+                let artist = d.item.item.candidate.track.primary_artist_name().to_owned();
+                *counts.entry(artist.clone()).or_default() += 1;
+                streak = if last == artist { streak + 1 } else { 1 }; longest = longest.max(streak); last = artist;
+                relevance += d.item.item.breakdown.final_score;
+            }
+            println!("{scenario} {name}: selected={} unique={} concentration={} longest={} mean_relevance={:.3} fill={}/10 starvation={} requests=0", result.decisions.len(), counts.len(), counts.values().max().copied().unwrap_or(0), longest, relevance / result.decisions.len().max(1) as f64, result.decisions.len(), result.diagnostics.needs_candidate_replenishment);
+        }
+        }
+    }
 
     #[test]
     fn discovery_respects_artist_cap_and_actual_buffer_need() {

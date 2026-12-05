@@ -1,6 +1,7 @@
 //! Infinite Dive orchestration subsystem.
 
 pub mod buffer;
+pub(crate) mod artist_diversity;
 pub mod config;
 pub mod controller;
 pub mod diagnostics;

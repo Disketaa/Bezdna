@@ -30,6 +30,10 @@ pub struct EligibilityDiagnostics {
     pub inserted: usize,
     pub anchor_language_blocked: bool,
     #[serde(default)]
+    pub artist_diversity_rejected: usize,
+    #[serde(default)]
+    pub starvation_reason: Option<String>,
+    #[serde(default)]
     pub sources: BTreeMap<String, SourceEligibility>,
 }
 

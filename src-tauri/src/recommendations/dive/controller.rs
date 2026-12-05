@@ -160,6 +160,9 @@ fn decision_reason_label(reason: CandidateDecisionReason) -> &'static str {
         CandidateDecisionReason::ContextGate => "context_gate",
         CandidateDecisionReason::RelevanceFloor => "relevance_floor",
         CandidateDecisionReason::BufferLimit => "buffer_limit",
+        CandidateDecisionReason::ArtistDiversityConsecutive => "artist_diversity:consecutive",
+        CandidateDecisionReason::ArtistDiversityShortWindow => "artist_diversity:short_window",
+        CandidateDecisionReason::ArtistDiversityLongWindow => "artist_diversity:long_window",
     }
 }
 
@@ -639,6 +642,47 @@ fn playback_entry_exclusions(entries: &[crate::queue::PlaybackEntry]) -> HashSet
             ]
         })
         .collect()
+}
+
+fn projected_playback(
+    g: &DiveInner,
+    playback: Option<&crate::queue::PlaybackState>,
+    include_buffer: bool,
+) -> Vec<crate::recommendations::models::TrackIdentity> {
+    use crate::recommendations::models::{provider_for_track_id, TrackIdentity};
+    let mut ids = HashSet::new();
+    let mut tracks = Vec::new();
+    let authoritative: HashSet<&str> = playback.into_iter().flat_map(|p| p.entries.iter())
+        .map(|entry| entry.id.as_str()).collect();
+    for entry in &g.queue.played_history {
+        if !authoritative.contains(entry.entry_id.as_str()) && ids.insert(entry.entry_id.clone()) {
+            tracks.push(entry.track.clone());
+        }
+    }
+    if let Some(playback) = playback {
+        for entry in &playback.entries {
+            if ids.insert(entry.id.clone()) {
+                tracks.push(TrackIdentity::from_source_track(&entry.track, provider_for_track_id(&entry.track.id)));
+            }
+        }
+    } else {
+        let end = if include_buffer { g.queue.items.len() } else { g.queue.current_index.map_or(0, |i| i + 1) };
+        for entry in g.queue.items.iter().take(end) {
+            if ids.insert(entry.entry_id.clone()) {
+                tracks.push(entry.track.clone());
+            }
+        }
+        return tracks;
+    }
+    if include_buffer {
+        for entry in g.queue.items.iter().filter(|e| e.origin == QueueItemOrigin::Dive && !e.pinned && e.stage == TrackLifecycleStage::Buffered) {
+            let committed = g.reservation.as_ref().is_some_and(|r| r.buffer_entry_id == entry.entry_id && authoritative.contains(r.playback_entry_id.as_str()));
+            if !committed && ids.insert(entry.entry_id.clone()) {
+                tracks.push(entry.track.clone());
+            }
+        }
+    }
+    tracks
 }
 
 /// Shared queue/cooldown exclusion predicate used by the buffer builder and
@@ -1515,9 +1559,10 @@ impl DiveController {
     pub fn rebuild_after_manual_reselection(&self, now: i64) {
         let _transaction = self.transaction_guard.lock().expect("transaction guard");
         let snap = self.intelligence.lock().expect("intel lock").snapshot();
+        let playback = self.language_playback_snapshot();
         let mut g = self.inner.lock().expect("wave lock");
         Self::invalidate_reservation_locked(&mut g, "buffer_replaced");
-        self.refresh_buffer_locked(&mut g, &snap, now);
+        self.refresh_buffer_for_exclusions_locked(&mut g, &snap, now, None, playback.as_ref());
     }
 
     pub fn restore_missing_anchor(&self, mut seed: DiveSeedContext) {
@@ -1629,7 +1674,10 @@ impl DiveController {
     fn reservation_candidate_locked(
         inner: &DiveInner,
         excluded_keys: &HashSet<String>,
+        snapshot: &crate::queue::PlaybackState,
     ) -> Option<QueueEntry> {
+        let previous = projected_playback(inner, Some(snapshot), false);
+        let policy = crate::recommendations::dive::artist_diversity::ArtistDiversityPolicy::default();
         let after_current = inner.queue.current_index.map(|index| index + 1).unwrap_or(0);
         inner
             .queue
@@ -1641,6 +1689,7 @@ impl DiveController {
                     && !entry.pinned
                     && entry.stage == TrackLifecycleStage::Buffered
                     && !track_matches_exclusions(&entry.track, excluded_keys)
+                    && policy.check(&previous, &entry.track).is_ok()
             })
             .cloned()
     }
@@ -1683,7 +1732,7 @@ impl DiveController {
             return Err(ReservationError::AlreadyReserved);
         }
         let excluded_keys = playback_entry_exclusions(&snapshot.entries);
-        let mut entry = Self::reservation_candidate_locked(&inner, &excluded_keys);
+        let mut entry = Self::reservation_candidate_locked(&inner, &excluded_keys, snapshot);
         if entry.is_none() {
             let now = crate::db::now_epoch();
             self.refresh_buffer_for_exclusions_locked(
@@ -1691,10 +1740,30 @@ impl DiveController {
                 &intelligence_snapshot,
                 now,
                 Some(&excluded_keys),
+                Some(snapshot),
             );
-            entry = Self::reservation_candidate_locked(&inner, &excluded_keys);
+            entry = Self::reservation_candidate_locked(&inner, &excluded_keys, snapshot);
         }
         let Some(entry) = entry else {
+            let previous = projected_playback(&inner, Some(snapshot), false);
+            let policy = crate::recommendations::dive::artist_diversity::ArtistDiversityPolicy::default();
+            let rejected: Vec<_> = inner.queue.items.iter()
+                .skip(inner.queue.current_index.map_or(0, |index| index + 1))
+                .filter(|entry| entry.origin == QueueItemOrigin::Dive && !entry.pinned && entry.stage == TrackLifecycleStage::Buffered && !track_matches_exclusions(&entry.track, &excluded_keys))
+                .filter_map(|entry| policy.check(&previous, &entry.track).err()).collect();
+            if !rejected.is_empty() {
+                inner.eligibility.artist_diversity_rejected += rejected.len();
+                inner.eligibility.starvation_reason = Some("artist_diversity".into());
+                inner.state = DiveState::Degraded;
+                for reason in rejected {
+                    let label = match reason {
+                        crate::recommendations::dive::artist_diversity::ArtistDiversityRejection::Consecutive => "artist_diversity:consecutive",
+                        crate::recommendations::dive::artist_diversity::ArtistDiversityRejection::ShortWindow => "artist_diversity:short_window",
+                        crate::recommendations::dive::artist_diversity::ArtistDiversityRejection::LongWindow => "artist_diversity:long_window",
+                    };
+                    tracing::info!(target: "dive", reason = label, "[DIVERSITY_REJECTED]");
+                }
+            }
             return Ok(None);
         };
 
@@ -2004,6 +2073,28 @@ impl DiveController {
         };
 
         let generation = reservation.generation;
+        let current = match queue.try_state() {
+            Ok(current) => current,
+            Err(error) => {
+                let mut inner = self.inner.lock().map_err(|_| ReservationError::LockPoisoned)?;
+                Self::cancel_reservation_locked(&mut inner, reservation_id);
+                return Err(DiveCommitError::Queue(error));
+            }
+        };
+        if current.revision != reservation.queue_revision {
+            let mut inner = self.inner.lock().map_err(|_| ReservationError::LockPoisoned)?;
+            Self::cancel_reservation_locked(&mut inner, reservation_id);
+            return Err(DiveCommitError::Queue(crate::queue::PlaybackQueueError::RevisionConflict { expected: reservation.queue_revision, actual: current.revision }));
+        }
+        {
+            let mut inner = self.inner.lock().map_err(|_| ReservationError::LockPoisoned)?;
+            let previous = projected_playback(&inner, Some(&current), false);
+            if let Err(reason) = crate::recommendations::dive::artist_diversity::ArtistDiversityPolicy::default().check(&previous, &reservation.track) {
+                tracing::info!(target: "dive", ?reason, "artist_diversity reservation rejected");
+                Self::cancel_reservation_locked(&mut inner, reservation_id);
+                return Err(DiveCommitError::Reservation(ReservationError::CandidateIneligible));
+            }
+        }
         let (rid, pid, anchor_revision, gen_id, _reserved_rev, snapshot_rev) =
             Self::reservation_diag(&reservation, generation, reservation.queue_revision);
         tracing::debug!(
@@ -2588,7 +2679,7 @@ impl DiveController {
         }
 
         self.schedule_language_enrichment(&mut g, &provider, now, Some(&snap.explicit_dislikes), playback.as_ref());
-        self.refresh_buffer_locked(&mut g, &snap, now);
+        self.refresh_buffer_for_exclusions_locked(&mut g, &snap, now, None, playback.as_ref());
         if schedule_on_deficit && !g.eligibility.anchor_language_blocked
             && g.queue.future_dive_count() < g.config.buffer_size.clamp(3, 5)
             && (g.pool.items.is_empty() || g.eligibility.requested > g.eligibility.discovery_eligible)
@@ -3265,6 +3356,7 @@ impl DiveController {
             Ok(intel) => intel.snapshot(),
             Err(_) => return,
         };
+        let playback = self.language_playback_snapshot();
         let Ok(mut g) = self.inner.lock() else { return };
         if g.anchor_revision != revision || epoch.is_some_and(|epoch| *g.language_epoch.borrow() != epoch)
             || g.config.language_affinity_preset == LanguageAffinityPreset::Flexible
@@ -3275,7 +3367,7 @@ impl DiveController {
         Self::invalidate_reservation_locked(&mut g, "language_changed");
         let before = g.queue.future_dive_count();
         g.queue.remove_future_dive_items();
-        self.refresh_buffer_locked(&mut g, &snapshot, crate::db::now_epoch());
+        self.refresh_buffer_for_exclusions_locked(&mut g, &snapshot, crate::db::now_epoch(), None, playback.as_ref());
         tracing::info!(
             target: "dive",
             before,
@@ -3295,6 +3387,7 @@ impl DiveController {
             Ok(intel) => intel.snapshot(),
             Err(_) => return,
         };
+        let playback = self.language_playback_snapshot();
         let Ok(mut g) = self.inner.lock() else { return };
         if g.anchor_revision != revision || epoch.is_some_and(|epoch| *g.language_epoch.borrow() != epoch)
             || g.config.language_affinity_preset != LanguageAffinityPreset::SourceLanguage
@@ -3357,7 +3450,7 @@ impl DiveController {
             g.queue
                 .remove_future_dive_items_where(|entry| stale.contains(&entry.entry_id));
         }
-        self.refresh_buffer_locked(&mut g, &snapshot, now);
+        self.refresh_buffer_for_exclusions_locked(&mut g, &snapshot, now, None, playback.as_ref());
         tracing::info!(
             target: "dive",
             anchor_language = anchor_lang,
@@ -3840,7 +3933,7 @@ impl DiveController {
         snap: &crate::recommendations::intelligence::persistence::UserTasteSnapshot,
         now: i64,
     ) {
-        self.refresh_buffer_for_exclusions_locked(g, snap, now, None);
+        self.refresh_buffer_for_exclusions_locked(g, snap, now, None, None);
     }
 
     fn bound_language_cache(g: &mut DiveInner, playback: Option<&crate::queue::PlaybackState>, published: &str) {
@@ -3899,6 +3992,7 @@ impl DiveController {
         snap: &crate::recommendations::intelligence::persistence::UserTasteSnapshot,
         now: i64,
         excluded_keys: Option<&HashSet<String>>,
+        playback: Option<&crate::queue::PlaybackState>,
     ) {
         use crate::recommendations::dive::LanguageAffinityPreset;
         if matches!(g.state, DiveState::Disabled) || g.pool.items.is_empty() {
@@ -4180,7 +4274,11 @@ impl DiveController {
         }
         let genre_preset = g.config.genre_affinity_preset;
         let discovery_preset = g.config.discovery_preset;
-        let dres = g.discovery.select_with_presets(fat_res, snap, needed, genre_preset, discovery_preset);
+        // A reservation refill chooses an item to append to the authoritative
+        // queue *before* all still-uncommitted buffer entries. Those alternatives
+        // must not be treated as predecessors of the candidate being reserved.
+        let projected = projected_playback(g, playback, excluded_keys.is_none());
+        let dres = g.discovery.select_with_projected_artists(fat_res, snap, needed, genre_preset, discovery_preset, Some(projected));
         for decision in &dres.decisions {
             for source in candidate_source_names(&decision.item.item.candidate) { g.eligibility.sources.entry(source.into()).or_default().discovery_selected += 1; }
         }
@@ -4232,7 +4330,14 @@ impl DiveController {
                 DiscoveryRejectionReason::ContextGate => CandidateDecisionReason::ContextGate,
                 DiscoveryRejectionReason::RelevanceFloor => CandidateDecisionReason::RelevanceFloor,
                 DiscoveryRejectionReason::BufferLimit => CandidateDecisionReason::BufferLimit,
+                DiscoveryRejectionReason::ArtistDiversityConsecutive => CandidateDecisionReason::ArtistDiversityConsecutive,
+                DiscoveryRejectionReason::ArtistDiversityShortWindow => CandidateDecisionReason::ArtistDiversityShortWindow,
+                DiscoveryRejectionReason::ArtistDiversityLongWindow => CandidateDecisionReason::ArtistDiversityLongWindow,
             };
+            if matches!(reason, CandidateDecisionReason::ArtistDiversityConsecutive | CandidateDecisionReason::ArtistDiversityShortWindow | CandidateDecisionReason::ArtistDiversityLongWindow) {
+                g.eligibility.artist_diversity_rejected += 1;
+                tracing::info!(target: "dive", reason = decision_reason_label(reason), "[DIVERSITY_REJECTED]");
+            }
             self.trace_candidate(
                 g,
                 &rejection.item.item,
@@ -4252,6 +4357,7 @@ impl DiveController {
                     trace::ExclusionReason::BelowThreshold
                 }
                 DiscoveryRejectionReason::BufferLimit => trace::ExclusionReason::Other,
+                DiscoveryRejectionReason::ArtistDiversityConsecutive | DiscoveryRejectionReason::ArtistDiversityShortWindow | DiscoveryRejectionReason::ArtistDiversityLongWindow => trace::ExclusionReason::Other,
             };
             self.trace_exclusion(g, key, exclusion);
             if logged_rejections < 3 {
@@ -4270,7 +4376,10 @@ impl DiveController {
             );
         }
         let eligible_count = dres.diagnostics.eligible_count;
-        g.eligibility.discovery_eligible = eligible_count;
+        g.eligibility.discovery_eligible = if dres.diagnostics.needs_candidate_replenishment && g.eligibility.artist_diversity_rejected > 0 { dres.decisions.len() } else { eligible_count };
+        if dres.diagnostics.needs_candidate_replenishment && g.eligibility.artist_diversity_rejected > 0 {
+            g.eligibility.starvation_reason = Some("artist_diversity".into());
+        }
         let needs_replenishment = dres.diagnostics.needs_candidate_replenishment;
         if !dres.decisions.is_empty() {
             // The buffer is about to gain entries. This also covers the legacy
@@ -4372,6 +4481,7 @@ impl DiveController {
         // race a reservation.
         let _transaction = self.transaction_guard.lock().expect("transaction guard");
         let mut intel = self.intelligence.lock().expect("intel lock");
+        let playback = self.language_playback_snapshot();
         let mut g = self.inner.lock().expect("wave lock");
 
         let revision_fresh = ctx
@@ -4504,7 +4614,7 @@ impl DiveController {
                     .map(|entry| entry.entry_id.clone())
                     .collect();
                 g.queue.remove_future_dive_items();
-                self.refresh_buffer_locked(&mut g, &snap, now);
+                self.refresh_buffer_for_exclusions_locked(&mut g, &snap, now, None, playback.as_ref());
                 if g.queue.future_dive_count() < g.config.buffer_size.clamp(3, 5) {
                     g.state = DiveState::Degraded;
                 }
@@ -4515,7 +4625,7 @@ impl DiveController {
                 });
             } else if result.pool_updated > 0 {
                 let snap = intel.snapshot();
-                self.refresh_buffer_locked(&mut g, &snap, now);
+                self.refresh_buffer_for_exclusions_locked(&mut g, &snap, now, None, playback.as_ref());
             }
         }
 
@@ -4845,6 +4955,7 @@ impl DiveController {
     ) -> (EventAcceptResult, Result<(), crate::error::AppError>) {
         let _transaction = self.transaction_guard.lock().expect("transaction guard");
         let mut intel_guard = self.intelligence.lock().expect("intel lock");
+        let playback = self.language_playback_snapshot();
         let mut g = self.inner.lock().expect("wave lock");
         let manual_selection = matches!(
             event.kind,
@@ -4907,7 +5018,7 @@ impl DiveController {
             Self::invalidate_reservation_locked(&mut g, "playback_feedback_changed");
             if !manual_selection && !matches!(g.state, DiveState::Disabled) {
                 let snap = intel_guard.snapshot();
-                self.refresh_buffer_locked(&mut g, &snap, now);
+                self.refresh_buffer_for_exclusions_locked(&mut g, &snap, now, None, playback.as_ref());
             }
             let persist = self.persist_playback_state(&intel_guard, &g.fatigue);
             return (res, persist);
@@ -4992,6 +5103,7 @@ impl DiveController {
     pub fn next_track(&self, now: i64) -> Option<QueueEntry> {
         let _transaction = self.transaction_guard.lock().expect("transaction guard");
         let snap = self.intelligence.lock().expect("intel lock").snapshot();
+        let playback = self.language_playback_snapshot();
         let mut g = self.inner.lock().expect("wave lock");
         let before_current = g.queue.current_index;
         let before_history = g.queue.played_history.len();
@@ -5000,7 +5112,7 @@ impl DiveController {
             Self::invalidate_reservation_locked(&mut g, "queue_advanced");
         }
         if !matches!(g.state, DiveState::Disabled) {
-            self.refresh_buffer_locked(&mut g, &snap, now);
+            self.refresh_buffer_for_exclusions_locked(&mut g, &snap, now, None, playback.as_ref());
         }
         next
     }
@@ -5048,7 +5160,7 @@ impl DiveController {
                 g.state.clone(),
                 g.buffer_starvation_count,
             );
-            self.refresh_buffer_for_exclusions_locked(&mut g, &snap, now, Some(excluded_keys));
+            self.refresh_buffer_for_exclusions_locked(&mut g, &snap, now, Some(excluded_keys), None);
             Some(backup)
         } else {
             None
@@ -5195,6 +5307,14 @@ mod tests {
 
     fn identity(id: &str, artist: &str, title: &str, genres: &[&str]) -> TrackIdentity {
         TrackIdentity::from_source_track(&track(id, artist, title, genres), "test")
+    }
+
+    // Language fixtures exercise independently eligible tracks; retaining the
+    // shared display name keeps their lookup assertions unchanged.
+    fn distinct_yandex_artist(id: &str, title: &str, genres: &[&str]) -> TrackIdentity {
+        let mut source = track(id, "Artist", title, genres);
+        source.artist_id = Some(format!("artist-{id}"));
+        TrackIdentity::from_source_track(&source, "yandex")
     }
 
     fn candidate(id: &str, title: &str, genres: &[&str]) -> PooledCandidate {
@@ -5388,7 +5508,7 @@ mod tests {
                 entry_id: format!("dive-test-{index}"),
                 track: identity(
                     &format!("test:reservation-{index}"),
-                    "Candidate Artist",
+                    if index == 0 { "Candidate Artist" } else { "Alternative Artist" },
                     &format!("Reservation Track {index}"),
                     &["electronic"],
                 ),
@@ -6114,6 +6234,57 @@ mod tests {
     }
 
     #[test]
+    fn diversity_projection_counts_occurrences_and_excludes_overlap() {
+        let dive = controller_with_reservable_buffer();
+        let mut g = dive.inner.lock().unwrap();
+        let shared = g.queue.items[0].clone();
+        g.queue.played_history.push(shared.clone());
+        let state = crate::queue::PlaybackState {
+            revision: 1,
+            entries: vec![crate::queue::PlaybackEntry { id: shared.entry_id.clone(), origin: crate::queue::QueueOrigin::Manual, track: source_for(&shared.track) },
+                          crate::queue::PlaybackEntry { id: "second-occurrence".into(), origin: crate::queue::QueueOrigin::Pinned, track: source_for(&shared.track) }],
+            current_index: Some(0), exclusions: vec![],
+        };
+        assert_eq!(projected_playback(&g, Some(&state), false).len(), 2);
+        assert_eq!(projected_playback(&g, Some(&state), true).len(), 4);
+    }
+
+    #[test]
+    fn diversity_reservation_skips_same_artist_without_touching_manual_queue() {
+        let (dive, queue, _) = commit_controller();
+        {
+            let mut g = dive.inner.lock().unwrap();
+            let artists = g.queue.items[0].track.artists.clone();
+            for entry in &mut g.queue.items { entry.track.artists = artists.clone(); }
+        }
+        let same = source_for(&dive.inner.lock().unwrap().queue.items[0].track);
+        let state = queue.replace(0, crate::queue::PlaybackReplacement {
+            entries: vec![crate::queue::PlaybackEntry { id: "manual-current".into(), origin: crate::queue::QueueOrigin::Manual, track: same }],
+            current_index: Some(0), exclusions: vec![],
+        }).unwrap();
+        assert!(dive.prepare_reservation(&state).unwrap().is_none());
+        assert_eq!(queue.state(), state);
+    }
+
+    #[test]
+    fn diversity_commit_rejects_concurrent_queue_change() {
+        let (dive, queue, _) = commit_controller();
+        {
+            let mut g = dive.inner.lock().unwrap();
+            let artists = g.queue.items[0].track.artists.clone();
+            for entry in &mut g.queue.items { entry.track.artists = artists.clone(); }
+        }
+        let reservation = dive.prepare_reservation(&queue.state()).unwrap().unwrap();
+        let state = queue.replace(0, crate::queue::PlaybackReplacement {
+            entries: vec![crate::queue::PlaybackEntry { id: "manual-current".into(), origin: crate::queue::QueueOrigin::Manual,
+                track: source_for(&reservation.track) }], current_index: Some(0), exclusions: vec![],
+        }).unwrap();
+        assert!(matches!(dive.commit_reservation(&queue, reservation.reservation_id, false), Err(DiveCommitError::Queue(crate::queue::PlaybackQueueError::RevisionConflict { .. }))));
+        assert_eq!(queue.state(), state);
+        assert!(dive.prepare_reservation(&state).unwrap().is_none());
+    }
+
+    #[test]
     fn reservation_commit_reports_a_poisoned_guard() {
         let (dive, queue, _) = commit_controller();
         let reservation = dive.prepare_reservation(&queue.state()).unwrap().unwrap();
@@ -6808,7 +6979,7 @@ mod tests {
             &["electronic"],
         ))));
         let yandex_track = |id: &str| {
-            TrackIdentity::from_source_track(&track(id, "Artist", id, &["electronic"]), "yandex")
+            distinct_yandex_artist(id, id, &["electronic"])
         };
         {
             let mut g = dive.inner.lock().unwrap();
@@ -6932,7 +7103,7 @@ mod tests {
         }
 
         let yandex_track =
-            |id: &str, title: &str| TrackIdentity::from_source_track(&track(id, "Artist", title, &[]), "yandex");
+            |id: &str, title: &str| distinct_yandex_artist(id, title, &[]);
         let started = Arc::new(tokio::sync::Notify::new());
         let release = Arc::new(tokio::sync::Notify::new());
         let db = Database::open_in_memory().unwrap();
@@ -7091,7 +7262,7 @@ mod tests {
             }),
         );
         let yandex_track = |id: &str, title: &str| {
-            TrackIdentity::from_source_track(&track(id, "Artist", title, &[]), "yandex")
+            distinct_yandex_artist(id, title, &[])
         };
         dive.set_seed_context(DiveSeedContext::from_track(Some(&track(
             "ym:100", "Anchor", "Anchor", &[],
@@ -7262,7 +7433,7 @@ mod tests {
         }
 
         let yandex_track = |id: &str, title: &str| {
-            TrackIdentity::from_source_track(&track(id, "Artist", title, &[]), "yandex")
+            distinct_yandex_artist(id, title, &[])
         };
         let started = Arc::new(tokio::sync::Notify::new());
         let release = Arc::new(tokio::sync::Notify::new());
@@ -7554,9 +7725,9 @@ mod tests {
             let blocked = candidate("test:blocked", "Blocked", &["rock"]);
             excluded.insert("provider:test:test:blocked".into());
             g.pool.items.push(blocked);
-            g.pool
-                .items
-                .push(candidate("test:available", "Available", &["rock"]));
+            let mut available = candidate("test:available", "Available", &["rock"]);
+            available.track = identity("test:available", "Alternative Artist", "Available", &["rock"]);
+            g.pool.items.push(available);
         }
         entries.push(crate::queue::PlaybackEntry {
             id: "current".into(),
@@ -7789,11 +7960,9 @@ mod tests {
                 false,
                 || async {
                     called.set(called.get() + 1);
-                    dive.inner.lock().unwrap().pool.items.push(candidate(
-                        "test:fresh",
-                        "Fresh",
-                        &["rock"],
-                    ));
+                    let mut fresh = candidate("test:fresh", "Fresh", &["rock"]);
+                    fresh.track = identity("test:fresh", "Alternative Artist", "Fresh", &["rock"]);
+                    dive.inner.lock().unwrap().pool.items.push(fresh);
                 },
             )
             .await
@@ -7823,6 +7992,52 @@ mod tests {
             .unwrap();
             assert_eq!(result.state.entries.last().unwrap().track.title, "Available");
         });
+    }
+
+    #[test]
+    fn diversity_reservation_refill_excludes_later_buffer_alternatives() {
+        let (dive, queue, _) = full_excluded_dive_buffer();
+        {
+            let mut g = dive.inner.lock().unwrap();
+            let artists = g.pool.items.iter().find(|item| item.track.title == "Available").unwrap().track.artists.clone();
+            g.queue.items.last_mut().unwrap().track.artists = artists;
+        }
+        let before = dive.queue_snapshot();
+        let reservation = dive.prepare_reservation(&queue.state()).unwrap().expect("later buffer entries do not precede the append");
+        assert_eq!(reservation.track.title, "Available");
+        assert!(before.items.iter().all(|entry| dive.queue_snapshot().items.iter().any(|after| after.entry_id == entry.entry_id)));
+    }
+
+    #[tokio::test]
+    async fn diversity_starvation_recovery_is_coalesced_and_throttled() {
+        use crate::recommendations::providers::mock::{MockMusicProvider, MOCK_PROVIDER_ID};
+        let (dive, queue, _) = commit_controller();
+        let mock = Arc::new(MockMusicProvider::new(vec![], vec![]));
+        dive.set_provider(Some(Arc::new(RegisteredProvider { id: MOCK_PROVIDER_ID, enabled: true,
+            catalog: mock.clone(), recommendations: mock.clone(), resolver: mock.clone() })));
+        let same = {
+            let mut g = dive.inner.lock().unwrap();
+            let artists = g.queue.items[0].track.artists.clone();
+            for entry in &mut g.queue.items { entry.track.artists = artists.clone(); }
+            g.config.min_refill_cooldown_secs = 60;
+            g.seed = DiveSeedContext::from_legacy(None, Some("electronic".into()));
+            source_for(&g.queue.items[0].track)
+        };
+        let state = queue.replace(0, crate::queue::PlaybackReplacement {
+            entries: vec![crate::queue::PlaybackEntry { id: "manual-current".into(), origin: crate::queue::QueueOrigin::Manual, track: same }],
+            current_index: Some(0), exclusions: vec![],
+        }).unwrap();
+        assert!(dive.prepare_reservation(&state).unwrap().is_none());
+        assert_eq!(dive.get_diagnostics().eligibility.starvation_reason.as_deref(), Some("artist_diversity"));
+        let now = crate::db::now_epoch();
+        dive.refill_after_unsuccessful_append(now).await;
+        let requests = mock.request_count();
+        assert!(requests > 0);
+        dive.refill_after_unsuccessful_append(now + 1).await;
+        assert_eq!(mock.request_count(), requests);
+        assert_eq!(queue.state(), state);
+        println!("diversity recovery: requests={requests}, repeated_attempt_additional_requests=0");
+        dive.invalidate();
     }
 
     #[test]
@@ -9260,10 +9475,7 @@ mod tests {
             // Pool: 201=rus(match), 202=eng(mismatch), 203=instrumental, 204=unknown(uncached).
             for id in 201..=204 {
                 let mut item = candidate(&format!("ym:{id}"), &format!("Track {id}"), &["electronic"]);
-                item.track = TrackIdentity::from_source_track(
-                    &track(&format!("ym:{id}"), "Artist", &format!("Track {id}"), &["electronic"]),
-                    "yandex",
-                );
+                item.track = distinct_yandex_artist(&format!("ym:{id}"), &format!("Track {id}"), &["electronic"]);
                 g.pool.items.push(item);
             }
             g.queue.current_index = Some(0);

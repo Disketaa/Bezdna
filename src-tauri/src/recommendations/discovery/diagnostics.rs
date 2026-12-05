@@ -35,6 +35,12 @@ pub enum DiscoveryRejectionReason {
     ContextGate,
     RelevanceFloor,
     BufferLimit,
+    #[serde(rename = "artist_diversity:consecutive")]
+    ArtistDiversityConsecutive,
+    #[serde(rename = "artist_diversity:short_window")]
+    ArtistDiversityShortWindow,
+    #[serde(rename = "artist_diversity:long_window")]
+    ArtistDiversityLongWindow,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

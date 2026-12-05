@@ -44,6 +44,7 @@ rusqlite = { version = "0.43.0", features = ["bundled"] }
 whatlang = "0.16"
 
 [profile.dev.package."*"]
+debug = false
 opt-level = 1
 
 [profile.dev.package.bezdna]
