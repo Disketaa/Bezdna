@@ -12,7 +12,7 @@ import settingsUrl from "./assets/icons/settings.svg?url";
 import "./styles/base.css";
 import "./core/tooltip";
 import { t } from "./core/i18n";
-import { isHistoryNavigation, stepQueuedSkip } from "./core/queue-navigation";
+import { isHistoryNavigation, SKIP_SETTLE_MS, stepQueuedSkip } from "./core/queue-navigation";
 import {
   PlaybackQueueExecutor,
   DiveEmptyResult,
@@ -26,6 +26,7 @@ import {
   replaceQueue,
   restoreInitialQueue,
   canPrepareDive,
+  preservesNavigationIndices,
   selectEntry,
   shuffleUpcomingEntries,
 } from "./core/playback-queue";
@@ -144,6 +145,21 @@ function loadSavedSession(): SavedSession | null {
 
 const DIVE_DEBUG_ENABLED = false;
 
+type PlaybackTransition = {
+  origin: "next" | "previous" | "queue" | "manual" | "direct";
+  inputAt: number;
+  transactionAt?: number;
+  transactionDoneAt?: number;
+};
+
+function playbackLatencyEnabled(): boolean {
+  try {
+    return localStorage.getItem("bezdna:playback-latency") === "1";
+  } catch {
+    return false;
+  }
+}
+
 const diveDebug = (event: string, details: Record<string, unknown> = {}): void => {
   if (!DIVE_DEBUG_ENABLED) return;
   let payload: string;
@@ -157,6 +173,7 @@ const diveDebug = (event: string, details: Record<string, unknown> = {}): void =
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (app) {
+  const tracePlaybackTransitions = playbackLatencyEnabled();
   const saved = loadSavedSession();
   const gradientCanvas = document.createElement("gradient-canvas") as GradientCanvas;
   const layout = document.createElement("div");
@@ -863,6 +880,7 @@ if (app) {
   let crossfadeTriggeredForId: string | null = null;
   let activePlaySeq = 0;
   let loggedPlaySeq = -1;
+  let activeTransition: (PlaybackTransition & { submittedAt: number }) | null = null;
 
   const playTrackItem = (
     track: Track,
@@ -870,6 +888,7 @@ if (app) {
     initialPositionMs = 0,
     playbackEntryId?: string,
     automatic = false,
+    transition: PlaybackTransition = { origin: "direct", inputAt: performance.now() },
   ): void => {
     cancelQueuedSkip();
     const playSeq = ++activePlaySeq;
@@ -898,6 +917,9 @@ if (app) {
     }
     transport.toggleAttribute("error", false);
     transport.removeAttribute("error-message");
+    activeTransition = tracePlaybackTransitions
+      ? { ...transition, submittedAt: performance.now() }
+      : null;
     void player.playTrack(track.id, track.duration_ms, crossfadeMs, playSeq, playbackEntryId, automatic).catch((error) => {
       if (playSeq !== activePlaySeq) return;
       const reason = String(error);
@@ -923,6 +945,7 @@ if (app) {
     crossfadeMs?: number,
     initialPositionMs = 0,
     automatic = false,
+    transition: PlaybackTransition = { origin: "queue", inputAt: performance.now() },
   ): Promise<void> => {
     const targetId = entryIdAt(index);
     diveDebug("playAtIndex:call", {
@@ -942,7 +965,9 @@ if (app) {
     pendingNavigationId = targetId;
     const prevId = entryIdAt(queueIndex);
     try {
+      transition.transactionAt = performance.now();
       const confirmed = await queueExecutor.execute(selectEntry(targetId));
+      transition.transactionDoneAt = performance.now();
       if (navigationId !== navigationSequence) return;
       const confirmedIdx = indexForEntryIdInState(confirmed, targetId);
       if (confirmedIdx < 0) return;
@@ -971,6 +996,10 @@ if (app) {
       }
       playbackQueueUncertain = false;
       applyConfirmedState(confirmed);
+      if (pendingSkip) {
+        renderDiveQueue(pendingSkip.index);
+        return;
+      }
       if (nextIndex(false) >= 0) {
         diveDebug("playAtIndex:future-exists-clear-loading", {
           targetId,
@@ -989,7 +1018,7 @@ if (app) {
           exploreView.setSnapshot(radioSnapshot);
         }
       }
-      playTrackItem(track, crossfadeMs, initialPositionMs, targetId, automatic);
+      playTrackItem(track, crossfadeMs, initialPositionMs, targetId, automatic, transition);
     } catch (error) {
       console.error("playAtIndex failed", error);
     } finally {
@@ -1537,6 +1566,7 @@ if (app) {
   searchView.addEventListener("track-select", (event) => {
     const detail = (event as CustomEvent<{ track: Track; queue?: Track[] }>).detail;
     if (detail.track.playable === false) return;
+    const transition: PlaybackTransition = { origin: "manual", inputAt: performance.now() };
     setManualDiveSeed(detail.track, true, null, null, "manual_search");
     if (currentTrack) {
       submitCurrentListen(true, currentTrackFailed);
@@ -1547,15 +1577,17 @@ if (app) {
     const idx = list.findIndex((item) => item.id === detail.track.id);
     const entries = (idx >= 0 ? list : [detail.track]).map((item) => makeEntry(item, "manual"));
     const selectedEntry = entries[idx >= 0 ? idx : 0]!;
+    transition.transactionAt = performance.now();
     void queueExecutor
       .execute(replaceQueue(entries, selectedEntry.id))
       .then((confirmed) => {
+        transition.transactionDoneAt = performance.now();
         historyIds = [];
         playbackQueueUncertain = false;
         applyConfirmedState(confirmed);
         syncDiveQueue();
         if (detail.queue) dive.showQueueNotification(t("playlistStarted"), "profile");
-        playTrackItem(selectedEntry.track, undefined, 0, selectedEntry.id);
+        playTrackItem(selectedEntry.track, undefined, 0, selectedEntry.id, false, transition);
       })
       .catch((error) => console.error("track-select failed", error));
   });
@@ -1906,6 +1938,10 @@ if (app) {
   }
 
   const queueSkip = (dir: 1 | -1): void => {
+    const transition: PlaybackTransition = {
+      origin: dir === 1 ? "next" : "previous",
+      inputAt: performance.now(),
+    };
     if (dir === 1 && diveEnabled && !pendingSkip && nextIndex(false) < 0) {
       dive.showQueueNotification(t("nextTrack"), "skip_next");
       prepareDiveTrack(true, false, true);
@@ -1916,10 +1952,11 @@ if (app) {
       cancelQueuedSkip();
       submitCurrentListen(true, currentTrackFailed);
       sendTrackFeedback("manual_replay", false);
-      void playAtIndex(queueIndex, false, 0);
+      void playAtIndex(queueIndex, false, 0, 0, false, transition);
       return;
     }
-    const index = pendingSkip?.index ?? queueIndex;
+    const navigatingIndex = pendingNavigationId ? indexForEntryIdInState(playbackState, pendingNavigationId) : -1;
+    const index = pendingSkip?.index ?? (navigatingIndex >= 0 ? navigatingIndex : queueIndex);
     if (!queue.some((track, i) => (dir === 1 ? i > index : i < index) && track.playable !== false))
       return;
     dive.showQueueNotification(
@@ -1928,7 +1965,7 @@ if (app) {
     );
     pendingSkip = stepQueuedSkip(
       queue,
-      pendingSkip ?? { index: queueIndex, history: computeHistoryIndices(), seekToStart: false },
+      pendingSkip ?? { index, history: computeHistoryIndices(), seekToStart: false },
       dir,
       repeat,
     );
@@ -1939,10 +1976,12 @@ if (app) {
       skipTimer = 0;
       pendingSkip = null;
       if (!target) return;
-      if (target.index !== queueIndex && queue[target.index]) {
+      const targetId = entryIdAt(target.index);
+      if (targetId && (target.index !== queueIndex || pendingNavigationId ||
+          (currentPlaybackEntryId !== null && targetId !== currentPlaybackEntryId))) {
         if (currentTrack) submitCurrentListen(true, currentTrackFailed);
         setHistoryFromIndices(target.history);
-        void playAtIndex(target.index, false, undefined, 0, dir === 1);
+        void playAtIndex(target.index, false, undefined, 0, dir === 1, transition);
       } else if (target.seekToStart) {
         sendTrackFeedback("manual_replay", false);
         lastPositionMs = 0;
@@ -1952,7 +1991,7 @@ if (app) {
       } else {
         dive.setPosition(lastPositionMs);
       }
-    }, 250);
+    }, SKIP_SETTLE_MS);
   };
 
   const adjustVolume = (delta: number): void => {
@@ -2519,14 +2558,18 @@ if (app) {
   });
   const unlistenPlaybackQueue = onPlaybackQueueUpdated((state) => {
     if (state.revision <= playbackState.revision) return;
-    prefetchedForIndex = -1;
-    prefetchedTarget = "";
+    const stableNavigation = preservesNavigationIndices(playbackState, state);
+    if (!stableNavigation) {
+      prefetchedForIndex = -1;
+      prefetchedTarget = "";
+    }
     if (managedDivePreload && !state.entries.some((entry) => entry.id === managedDivePreload)) {
       managedDivePreload = null;
     }
     applyConfirmedState(state);
-    syncDiveQueue();
-    prefetchNext();
+    if (pendingSkip && stableNavigation) renderDiveQueue(pendingSkip.index);
+    else syncDiveQueue();
+    if (!pendingNavigationId) prefetchNext();
   });
   const unlistenRadio = onRadioUpdated((snap) => {
     applyRadioSnapshot(snap, false);
@@ -2596,8 +2639,35 @@ if (app) {
     if (playing && currentTrack && state.play_seq !== loggedPlaySeq) {
       loggedPlaySeq = state.play_seq;
       currentPlaybackId ??= crypto.randomUUID();
+      const timing = activeTransition;
+      activeTransition = null;
+      const playingAt = performance.now();
+      const correlation = {
+        play_seq: state.play_seq,
+        playback_id: currentPlaybackId,
+        playback_entry_id: currentPlaybackEntryId,
+      };
+      if (timing) {
+        console.info("[playback-latency]", {
+          ...correlation,
+          origin: timing.origin,
+          navigation_ms: (timing.transactionAt ?? timing.inputAt) - timing.inputAt,
+          queue_ms: timing.transactionAt !== undefined && timing.transactionDoneAt !== undefined
+            ? timing.transactionDoneAt - timing.transactionAt : null,
+          frontend_dispatch_ms: timing.submittedAt - (timing.transactionDoneAt ?? timing.inputAt),
+          invoke_to_playing_ms: playingAt - timing.submittedAt,
+          input_to_playing_ms: playingAt - timing.inputAt,
+        });
+      }
       const start = player
         .divePlaybackStart(currentTrack, currentPlaybackId, currentPlaybackEntryId)
+        .then(() => {
+          if (timing) console.info("[playback-start-confirmed]", {
+            ...correlation,
+            input_to_confirmed_ms: performance.now() - timing.inputAt,
+            playback_start_ipc_ms: performance.now() - playingAt,
+          });
+        })
         .catch((error) => {
           console.error("playback event failed", error);
         });

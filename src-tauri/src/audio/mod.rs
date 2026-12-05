@@ -7,7 +7,7 @@
 //! 3. Audio Output: [`RingOutputSource`] feeding Rodio's mixer without ever
 //!    performing blocking network I/O on the audio callback thread.
 
-mod diagnostics;
+pub(crate) mod diagnostics;
 pub mod hls_reader;
 pub mod http_reader;
 pub mod loudness;
@@ -493,6 +493,7 @@ impl EngineState {
 
     fn start_playback(
         &mut self,
+        command_started: Instant,
         prefetched: Option<Arc<HlsSession>>,
         prefetched_bytes: Option<Vec<u8>>,
         crossfade_ms: u64,
@@ -607,6 +608,9 @@ impl EngineState {
                 self.player = Some(player);
                 self.session = Some(session);
                 self.status = PlaybackStatus::Playing;
+                diagnostics::diagnostic!({"event": "playback_audio_initialized",
+                    "play_seq": self.play_seq,
+                    "elapsed_ms": command_started.elapsed().as_secs_f64() * 1000.0});
                 tracing::info!(
                     startup_ms = t_total.elapsed().as_millis(),
                     is_hls = use_hls,
@@ -645,6 +649,7 @@ impl EngineState {
                 crossfade_ms,
                 play_seq,
             } => {
+                let command_started = Instant::now();
                 let will_crossfade = crossfade_ms > 0
                     && self.status == PlaybackStatus::Playing
                     && self.player.is_some()
@@ -661,6 +666,7 @@ impl EngineState {
                 self.is_hls = is_hls;
                 self.play_seq = play_seq;
                 self.start_playback(
+                    command_started,
                     prefetched,
                     prefetched_bytes,
                     crossfade_ms,

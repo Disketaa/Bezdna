@@ -11,12 +11,32 @@ import {
   insertEntriesAfterCurrent,
   insertEntriesBefore,
   moveEntryBefore,
+  preservesNavigationIndices,
   removeEntry,
   replaceQueue,
   restoreInitialQueue,
   selectEntry,
   shuffleUpcomingEntries,
 } from "./playback-queue.ts";
+
+test("background appends preserve pending skip indices, but cursor and prefix changes do not", () => {
+  const before = { current_index: 0, entries: [entry("a"), entry("b")] };
+  assert.equal(preservesNavigationIndices(before, {
+    ...before, entries: [...before.entries, entry("dive")],
+  }), true);
+  assert.equal(preservesNavigationIndices(before, { ...before, current_index: 1 }), false);
+  assert.equal(preservesNavigationIndices(before, {
+    ...before, entries: [before.entries[0], entry("b", "replacement")],
+  }), false);
+  const unavailable = entry("b");
+  unavailable.track.playable = false;
+  assert.equal(preservesNavigationIndices(before, {
+    ...before, entries: [before.entries[0], unavailable],
+  }), false);
+  assert.equal(preservesNavigationIndices(before, {
+    ...before, entries: before.entries.slice(0, 1),
+  }), false);
+});
 
 const entry = (id, trackId = id) => ({
   id,

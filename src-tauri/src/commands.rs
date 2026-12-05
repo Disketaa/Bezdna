@@ -1,4 +1,5 @@
 use std::sync::atomic::Ordering;
+use std::time::Instant;
 
 use serde::Serialize;
 use tauri::{Emitter, State};
@@ -166,6 +167,12 @@ pub async fn play_track(
     let crossfade_ms = crossfade_ms.unwrap_or(0);
     let play_seq = play_seq.unwrap_or(0);
     let automatic = automatic.unwrap_or(false);
+    let request_started = Instant::now();
+    let trace_stage = |stage: &str, started: Instant| {
+        crate::audio::diagnostics::diagnostic!({"event": "playback_transition", "play_seq": play_seq,
+            "playback_entry_id": playback_entry_id, "stage": stage,
+            "elapsed_ms": started.elapsed().as_secs_f64() * 1000.0});
+    };
     let dive = state.recommendations.dive();
     let rejected = || AppError::Audio("queue playback target no longer authorized".into());
     let authorize = |entry_id: &str, publish: &mut dyn FnMut()| -> Result<(), AppError> {
@@ -179,12 +186,14 @@ pub async fn play_track(
     } else if automatic {
         return Err(rejected());
     }
+    trace_stage("authorize_entry", request_started);
     let generation = state.engine.begin_play();
     state.recommendations.begin_playback(&track_id);
     let is_superseded = || !state.engine.is_current_play(generation);
     let dispatch = |command| {
         if is_superseded() { return Ok(()); }
-        if let Some(entry_id) = playback_entry_id.as_deref() {
+        let started = Instant::now();
+        let result = if let Some(entry_id) = playback_entry_id.as_deref() {
             let mut command = Some(command);
             authorize(entry_id, &mut || {
                 if let Some(command) = command.take() { state.engine.send_play(command, generation); }
@@ -192,10 +201,15 @@ pub async fn play_track(
         } else {
             state.engine.send_play(command, generation);
             Ok(())
-        }
+        };
+        trace_stage("authorize_and_dispatch_audio", started);
+        result
     };
 
-    if let Some(hit) = state.prefetch.take_if_matches(&track_id, playback_entry_id.as_deref()) {
+    let started = Instant::now();
+    let prefetched = state.prefetch.take_if_matches(&track_id, playback_entry_id.as_deref());
+    trace_stage(if prefetched.is_some() { "prefetch_hit" } else { "prefetch_miss" }, started);
+    if let Some(hit) = prefetched {
         if is_superseded() {
             return Ok(());
         }
@@ -214,7 +228,9 @@ pub async fn play_track(
         );
     }
 
+    let started = Instant::now();
     let info = state.source.resolve(&track_id).await;
+    trace_stage("resolve_stream", started);
     if is_superseded() {
         return Ok(());
     }
@@ -224,8 +240,10 @@ pub async fn play_track(
     if is_hls {
         let pool = state.pool.clone();
         let url = info.url.clone();
+        let started = Instant::now();
         let opened =
             tauri::async_runtime::spawn_blocking(move || HlsSession::open(pool, url, false)).await;
+        trace_stage("open_hls", started);
         if is_superseded() {
             return Ok(());
         }
@@ -248,7 +266,9 @@ pub async fn play_track(
             Err(err) => {
                 tracing::warn!(track_id = %track_id, error = %err, "hls open failed; refreshing stream url");
                 state.source.invalidate_stream(&track_id);
+                let started = Instant::now();
                 let fresh = state.source.resolve(&track_id).await;
+                trace_stage("resolve_stream_retry", started);
                 if is_superseded() {
                     return Ok(());
                 }

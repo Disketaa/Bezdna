@@ -28,6 +28,14 @@ export interface PlaybackQueueTransport {
 
 export type QueueIntent = (state: PlaybackState) => PlaybackReplacement | null;
 
+export function preservesNavigationIndices(before: PlaybackState, after: PlaybackState): boolean {
+  return before.current_index === after.current_index && before.entries.every((entry, index) => {
+    const next = after.entries[index];
+    return next?.id === entry.id && next.track.id === entry.track.id &&
+      next.track.playable === entry.track.playable;
+  });
+}
+
 export function canPrepareDive(state: PlaybackState, confirmedEntryId: string | null): boolean {
   if (state.entries.length === 0) return true;
   return state.current_index === state.entries.length - 1 &&

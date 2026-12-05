@@ -6816,6 +6816,33 @@ mod tests {
     }
 
     #[test]
+    fn queued_dive_playback_authorizes_while_refill_gate_is_held() {
+        use crate::queue::PlaybackTarget;
+
+        let (dive, queue, _) = commit_controller();
+        let reservation = dive.prepare_reservation(&queue.state()).unwrap().unwrap();
+        let state = dive
+            .commit_reservation(&queue, reservation.reservation_id, true)
+            .unwrap();
+        let entry = &state.entries[state.current_index.unwrap()];
+        assert_eq!(entry.id, reservation.playback_entry_id);
+        let _refill = dive.refill_gate.try_lock().unwrap();
+
+        assert_eq!(
+            dive.with_authorized_playback(
+                &queue,
+                PlaybackTarget::Current,
+                &entry.id,
+                &entry.track.id,
+                true,
+                || "published",
+            )
+            .unwrap(),
+            Some("published")
+        );
+    }
+
+    #[test]
     fn reservation_commit_consumes_exact_buffer_entry() {
         let (dive, queue, _db) = commit_controller();
         // An earlier manual item makes it the current track; the three Dive

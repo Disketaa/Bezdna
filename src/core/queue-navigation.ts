@@ -1,3 +1,6 @@
+// Keep short bursts coalesced without making a single skip wait a quarter second.
+export const SKIP_SETTLE_MS = 50;
+
 export function isHistoryNavigation(
   entries: ReadonlyArray<{ id: string }>,
   currentId: string | null,

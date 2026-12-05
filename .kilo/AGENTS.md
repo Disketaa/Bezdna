@@ -18,8 +18,8 @@ Desktop music player: TypeScript + Vite frontend and Tauri + Rust backend. Recom
 - `src-tauri/src/lib.rs`: configuration, `AppState`, SQLite, providers, audio and Tauri command registration. `commands.rs`: IPC boundary. `http_pool.rs`: shared HTTP clients; `error.rs`: backend errors.
 - `src-tauri/src/sources/mod.rs`: `MusicSource`, `Track` and stream metadata. `router.rs` routes `ym:` to Yandex and `sc:` to SoundCloud; implementations are `yandex.rs` and `soundcloud.rs`. `auth.rs` stores Yandex credentials in the OS keyring.
 - `src-tauri/src/audio/mod.rs`: audio commands, playback state, prefetch slot, decoder setup and crossfade. `http_reader.rs`: progressive HTTP range reader; `hls_reader.rs`: HLS sessions and segments; `symphonia_source.rs`: decoding; `ring_buffer.rs`: PCM buffering; `loudness.rs`, `peaks.rs`, `diagnostics.rs`: loudness, visualizer and diagnostics.
-- Flow: `play_track` resolves provider ID or consumes a matching prefetch -> decoder -> PCM ring -> audio output -> `player:state` / `player:peaks`. Prefetch generations reject stale results; progressive playback can reuse initial bytes, and Yandex URLs have a bounded lifetime. `play_seq` rejects superseded playback requests. Never block the audio callback on network I/O. Check `commands.rs` before changing prefetch or URL expiry rules.
-- `src-tauri/src/queue/mod.rs`: authoritative playback queue with occurrence IDs and revisions. It is separate from legacy radio and Dive's internal buffer. Preserve manual queue priority; never conflate track identity and queue entry ID.
+- Flow: `play_track` resolves the stream or consumes a prefetch matching the track and queue entry -> decoder -> PCM ring -> audio output -> `player:state` / `player:peaks`. Backend generations reject stale play/prefetch work; the frontend uses `play_seq` to ignore stale player events. Progressive playback can reuse initial bytes, and Yandex URLs have a bounded lifetime. Never block the audio callback on network I/O. Check `commands.rs` before changing authorization, prefetch or URL expiry.
+- `src-tauri/src/queue/mod.rs`: authoritative playback queue with entry IDs and revisions. It is separate from legacy radio and Dive's internal buffer. Preserve manual queue priority. Keep track identity, queue entry ID and playback occurrence ID distinct. Replaying a single queue entry can produce multiple valid playback occurrences.
 
 ## Dive Pipeline
 1. IPC in `commands.rs` builds a seed; `recommendations/dive/state.rs` defines seed, session anchor and lifecycle. `dive/controller.rs` owns orchestration, state and asynchronous generation; `dive/persistence.rs` restores state.
@@ -27,7 +27,7 @@ Desktop music player: TypeScript + Vite frontend and Tauri + Rust backend. Recom
 3. `ranking/` scores candidates; `fatigue/` applies listening fatigue and cooldowns; `discovery/` applies context gates and selection. `dive/buffer.rs` manages the internal recommendation buffer. Playback events and feedback feed `intelligence/` and persistence.
 4. `recommendations/enrich.rs` and `listenbrainz.rs` enrich metadata; `genre.rs` and `recommendations/intelligence/genre.rs` normalize/classify genres. `trace.rs` and `dive/diagnostics.rs` aid diagnosis; `evaluation/` contains fixtures and simulations.
 
-Keep the original anchor across automatic transitions; explicit seed changes invalidate stale results. Guard async enrichment with revision/playback context. Unknown genre or provider must remain unknown rather than being inferred from a station or active service. Avoid removing candidates permanently merely because cooldown is temporary.
+Keep the original anchor across automatic transitions. Explicit seed changes invalidate stale results. Guard async enrichment with revision/playback context. Provider identity must come from verified metadata. Preserve raw tags for enrichment and future taxonomy updates. Ranking, including GenreRadio relationship scoring, requires taxonomy recognition before a label can serve as genre evidence. Keep thematic categories distinct from musical genres.
 
 ## Storage and Checks
 - `src-tauri/src/config.rs` is the configuration source of truth; `config.example.toml` may lag behind it. `src-tauri/src/db/mod.rs` owns SQLite schema and migrations. Dive, intelligence, fatigue and playback queue have separate persisted state; account for existing data when changing keys or formats. Do not commit credentials.
@@ -39,10 +39,9 @@ Keep the original anchor across automatic transitions; explicit seed changes inv
 - Reuse existing systems before introducing new abstractions.
 - Never change global recommendation weights without
   regression evidence and measurable justification.
-- Automatic recommendations must respect explicit dislikes,
-  composition cooldowns and manual queue priority.
+- Automatic recommendations must respect explicit dislikes and manual queue priority. Use `dive/artist_diversity.rs` with projected playback occurrences for artist diversity. Reuse `fatigue/track.rs` and the Dive scheduling checks for composition matching.
+- Every Discovery fallback tier, including `Degraded`, must preserve recording cooldown and scheduled composition restrictions. Leave the buffer short when no eligible candidate remains. Earlier queue entries are governed by timestamped cooldown, and a temporary cooldown must not permanently remove a candidate.
 - Distinguish candidate acceptance from actual queue insertion.
 - Do not treat passing unit tests as proof of live behavior.
 - Close technical debt only after verifying its acceptance
   criteria. Do not silently expand the task scope.
-  

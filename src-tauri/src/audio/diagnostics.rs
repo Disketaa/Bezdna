@@ -19,7 +19,7 @@ pub(super) fn safe_track_id(id: &str) -> Option<&str> {
     }
 }
 
-pub(super) fn sender() -> Option<&'static SyncSender<serde_json::Value>> {
+pub(crate) fn sender() -> Option<&'static SyncSender<serde_json::Value>> {
     SENDER
         .get_or_init(|| {
             let path = std::env::var_os("BEZDNA_DIAGNOSTICS_JSONL")?;
@@ -51,7 +51,7 @@ pub(super) fn sender() -> Option<&'static SyncSender<serde_json::Value>> {
         .as_ref()
 }
 
-pub(super) fn emit(sender: &SyncSender<serde_json::Value>, mut event: serde_json::Value) {
+pub(crate) fn emit(sender: &SyncSender<serde_json::Value>, mut event: serde_json::Value) {
     let timestamp_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -67,7 +67,7 @@ macro_rules! diagnostic {
         }
     };
 }
-pub(super) use diagnostic;
+pub(crate) use diagnostic;
 
 #[cfg(test)]
 mod tests {
