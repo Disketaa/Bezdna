@@ -96,7 +96,6 @@ function isRustOuterDoc(comment, source) {
   return source.slice(comment.start, comment.start + 3) === "///";
 }
 
-// Is this line comment a Rust inner doc (`//!`)?
 function isRustInnerDoc(comment, source) {
   return source.slice(comment.start, comment.start + 3) === "//!";
 }
@@ -120,10 +119,8 @@ function isInlineBlockComment(comment, source) {
   const index = buildLineIndex(source);
   const { lineStarts, lineEnds } = index;
 
-  // Text before the comment on its starting line.
   const startLine = comment.startLine;
   const startBefore = source.slice(lineStarts[startLine - 1], comment.start);
-  // Text after the comment on its ending line.
   const endLine = comment.endLine;
   const endAfter = source.slice(comment.end, lineEnds[endLine - 1]);
 
@@ -213,7 +210,6 @@ function canonicalizeBlock(comment) {
   // Strip gutter star and leading whitespace from each line
   const stripped = lines.map((line) => line.replace(/^\s*\*[ \t]?/, ""));
 
-  // Find first and last non-empty lines
   const nonEmptyStart = stripped.findIndex((l) => l.trim() !== "");
   if (nonEmptyStart < 0) return null; // all empty
   const nonEmptyEnd = stripped.lastIndexOf(stripped.findLast((l) => l.trim() !== ""));
@@ -284,8 +280,6 @@ function convertRustOuterDocToBlock(ordinary, source, baseIndent, newline) {
   return result.join(newline);
 }
 
-// Convert a group of consecutive Rust inner doc comments (//!) to /*! ... */.
-// Rust files only.
 function convertRustInnerDocToBlock(ordinary, source, baseIndent, newline) {
   if (ordinary.length < 1) return null;
   if (ordinary.some((c) => hasEmbeddedDelimiterHazard(c.text, "rust") || /^\s*$|^ {2}|^\t|```|~~~/.test(c.text))) return null;
@@ -325,7 +319,6 @@ function mergeLineCommentsToBlock(ordinary, source, baseIndent, newline, languag
 
   const texts = ordinary.map((c) => stripDocPrefix(c.text));
 
-  // Reject embedded delimiter hazards.
   for (const t of texts) {
     if (hasEmbeddedDelimiterHazard(t, language)) return null;
   }
@@ -344,7 +337,6 @@ function mergeLineCommentsToBlock(ordinary, source, baseIndent, newline, languag
   return result.join(newline);
 }
 
-// Reject overlapping edits. Returns true if any two changes overlap.
 export function hasOverlappingEdits(changes) {
   const sorted = [...changes].sort((a, b) => a.start - b.start);
   for (let i = 0; i < sorted.length - 1; i++) {
@@ -372,7 +364,6 @@ function buildChanges(source, comments, blocks, language, file) {
     skipped.push({ file, line: comment.startLine, type, reason });
   }
 
-  // 1. Merge consecutive ordinary line comments into compact multiline blocks
   for (const block of blocks) {
     if (block.kind !== "line") continue;
     const ordinary = block.comments.filter(
@@ -411,7 +402,6 @@ function buildChanges(source, comments, blocks, language, file) {
     });
   }
 
-  // 2. Convert Rust outer doc /// groups to /** */ block docs (Rust only)
   if (language === "rust") {
     for (const block of blocks) {
       if (block.kind !== "line") continue;
@@ -444,7 +434,6 @@ function buildChanges(source, comments, blocks, language, file) {
     }
   }
 
-  // 3. Convert Rust inner doc //! groups to /*! */ block docs (Rust only)
   if (language === "rust") {
     for (const block of blocks) {
       if (block.kind !== "line") continue;
@@ -477,7 +466,6 @@ function buildChanges(source, comments, blocks, language, file) {
     }
   }
 
-  // 4. Canonicalize block comment delimiters
   for (const comment of comments) {
     if (comment.kind !== "block") continue;
     if (isUsed(comment)) continue;
@@ -540,7 +528,6 @@ function buildChanges(source, comments, blocks, language, file) {
   return { changes, skipped };
 }
 
-// Apply changes to source.
 function applyChanges(source, changes) {
   let output = source;
   for (const change of changes) {
@@ -618,7 +605,6 @@ export function verifySafety(original, output, language, originalComments, chang
     return { safe: false, reason: "Re-parsed comment spans differ from proposed edits" };
   }
 
-  // Verify no triple-slash directive was converted
   const directiveChanges = changes.filter((ch) => ch.type === "rust-outer-doc-to-block");
   for (const ch of directiveChanges) {
     const inSpan = originalComments.filter((c) => c.start >= ch.start && c.end <= ch.end);
@@ -631,7 +617,6 @@ export function verifySafety(original, output, language, originalComments, chang
     }
   }
 
-  // Verify only purely decorative comments were deleted
   const deletedComments = originalComments.filter((c) => {
     const change = changes.find((ch) => ch.start === c.start && ch.end === c.end);
     return change && change.type === "decorative-remove";
@@ -649,7 +634,6 @@ function formatSource(source, comments, blocks, language, file) {
   const { changes, skipped } = buildChanges(source, comments, blocks ?? [], language, file);
   if (changes.length === 0) return { output: source, changed: 0, changes: [], skipped };
 
-  // Reject overlapping edits before applying any changes
   if (hasOverlappingEdits(changes)) {
     return {
       output: source,

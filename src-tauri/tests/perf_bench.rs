@@ -197,7 +197,6 @@ fn optimized_10_tracks_validation() {
     // Measure warm resolve + prefetched next-track switch latency on up to 3 pairs.
     for pair in resolved_tracks.windows(2).take(3) {
         let (_, next_track, _, _) = &pair[1];
-        // Warm resolve (cache hit)
         let t_warm = Instant::now();
         let warm_info = pool
             .runtime()

@@ -124,7 +124,6 @@ export function parseComments(source) {
       continue;
     }
 
-    // STATE_CODE
     if (ch === SINGLE_QUOTE || ch === DOUBLE_QUOTE) {
       stringQuote = ch;
       state = STATE_STRING;

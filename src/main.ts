@@ -327,8 +327,6 @@ if (app) {
     }
     pendingSkip = null;
   };
-
-  // Radio & actual listening-time tracking
   let isRadioQueue = false;
   let radioSnapshot: RadioQueueSnapshot | null = null;
   let actualListenedMs = 0;

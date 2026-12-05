@@ -363,7 +363,7 @@ pub struct EnrichmentApplyResult {
     pub buffer_replaced: bool,
 }
 
-/** Writes resolved metadata onto a track without dropping existing tags. */
+/** Writes resolved metadata onto a track, preserving existing tags. */
 fn apply_resolved_metadata(
     track: &mut crate::recommendations::models::TrackIdentity,
     resolved: &ResolvedGenre,
@@ -570,7 +570,6 @@ pub(crate) struct DiveInner {
     asynchronous results that belong to an older context. */
     pub(crate) anchor_revision: u64,
     pub(crate) session_anchor: Option<SessionAnchor>,
-    /** Playback that last reported a `PlaybackStart` event. */
     pub(crate) last_playback_id: Option<String>,
     /** TODO: persist or reconstruct accepted playback occurrences across restart.
     The bounded in-memory log cannot recover repeated plays after restart;
@@ -2128,10 +2127,8 @@ impl DiveController {
 
     /** Validates structural reservation freshness while the caller already holds
     the Dive lock. Ranking, Fatigue, Language and Discovery eligibility are
-    deliberately not duplicated here. Full eligibility protection and
-    reservation invalidation on context changes land in B2. The authoritative
-    playback queue is not locked here either; its revision is checked by the
-    conditional commit in B2. */
+    deliberately not duplicated here. The authoritative playback queue is not
+    locked here either; its revision is checked by the conditional commit. */
     #[allow(dead_code)] // Wired into the transactional append in the next stage.
     fn validate_reservation_locked(
         inner: &DiveInner,
@@ -2507,7 +2504,6 @@ impl DiveController {
             "Dive reservation validated"
         );
 
-        // 2. Convert identity outside every Dive lock.
         let Some(track) = Self::reservation_track(&reservation) else {
             let mut inner = self
                 .inner
@@ -2525,7 +2521,6 @@ impl DiveController {
             ));
         };
 
-        // 3. Queue CAS under the queue lock but outside `DiveInner`.
         let append = cas(
             queue,
             reservation.queue_revision,
@@ -4237,7 +4232,6 @@ impl DiveController {
             }
         }
 
-        // Store results in the cache.
         let mut g = self.inner.lock().expect("wave lock");
         for (aid, listeners) in results {
             g.popularity_cache
@@ -4301,9 +4295,6 @@ impl DiveController {
         }
     }
 
-    
-    // Diagnostic: popularity distribution at each pipeline stage
-    
 
     fn popularity_distribution_of_items(
         items: &[crate::recommendations::candidates::pool::PooledCandidate],
@@ -4384,7 +4375,6 @@ impl DiveController {
     ) -> Vec<PopularityStageDiagnostic> {
         let mut stages = Vec::new();
 
-        // Stage 1: Candidate Pool
         let (u, n, m, p) = Self::popularity_distribution_of_items(&g.pool.items, g, now);
         stages.push(PopularityStageDiagnostic {
             stage: "Candidate Pool".to_string(),
@@ -4418,7 +4408,6 @@ impl DiveController {
             popular: p,
         });
 
-        // Stage 3: After Ranking
         let ranking_ctx = ranking_context_for_seed(&g.seed);
         let mut ranked = if rankable_pool.items.is_empty() {
             Vec::new()
@@ -4435,7 +4424,6 @@ impl DiveController {
             popular: p,
         });
 
-        // Stage 4: After Popularity Adjustment
         Self::apply_popularity_adjustment(&mut ranked, g, now);
         Self::apply_language_adjustment(&mut ranked, g, now);
         ranked.sort_by(|a, b| {
@@ -7662,7 +7650,6 @@ mod tests {
             .collect();
         let actual: Vec<_> = after.iter().map(|entry| entry.entry_id.clone()).collect();
         assert_eq!(actual, expected);
-        // Current index still points at the manual item, history is untouched.
         let current = g.queue.current_track().unwrap();
         assert_eq!(current.entry_id, "user-1");
         assert!(g.queue.played_history.is_empty());
@@ -9041,7 +9028,6 @@ mod tests {
         .await
         .unwrap();
         let g = dive.inner.lock().unwrap();
-        // Current track is preserved.
         assert_eq!(g.queue.items[0].entry_id, "current");
         assert_eq!(
             g.queue.items[0].track.provider_track_id("yandex"),
@@ -11206,7 +11192,6 @@ mod tests {
             assert_eq!(g.queue.future_dive_count(), 0);
         }
 
-        // Resolve anchor to rus.
         lookup
             .results
             .lock()
@@ -11284,7 +11269,6 @@ mod tests {
         let (dive, _lookup, now) = setup_source_language_dive(lookup.clone());
         let provider = yandex_provider();
 
-        // Resolve anchor to Unknown.
         lookup
             .results
             .lock()
@@ -11504,7 +11488,6 @@ mod tests {
             observed.fetch_add(1, Ordering::SeqCst);
         }));
 
-        // Start anchor lookup for "ym:100".
         {
             let mut g = dive.inner.lock().unwrap();
             dive.schedule_language_enrichment_locked(&mut g, &provider, now);
@@ -11709,7 +11692,6 @@ mod tests {
         let mut revisions: Vec<u64> = Vec::new();
 
         for run in 0..5 {
-            // Explicit manual re-selection of the same anchor.
             assert!(dive.set_seed_context_explicit(seed.clone(), "manual_search", true));
             dive.rebuild_after_manual_reselection(now);
 

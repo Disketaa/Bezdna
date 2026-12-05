@@ -40,7 +40,6 @@ function isIdentChar(ch) {
   return isIdentStart(ch) || (ch >= 48 && ch <= 57); // plus 0-9
 }
 
-// Helper: is line terminator
 function isLineTerminator(ch) {
   return ch === CR || ch === LF;
 }

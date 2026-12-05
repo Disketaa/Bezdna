@@ -13,7 +13,6 @@ const json = args.includes("--json");
 
 const results = scanFiles();
 
-// Apply protection
 for (const result of results) {
   if (result.parserError || result.comments.length === 0) continue;
   applyProtection(result.comments);

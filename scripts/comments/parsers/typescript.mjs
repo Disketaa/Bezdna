@@ -59,12 +59,10 @@ function isIdentifierChar(ch) {
   return (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || (ch >= 48 && ch <= 57) || ch === 95 || ch === 36; // _ or $
 }
 
-// Helper: is whitespace
 function isWhitespace(ch) {
   return ch === 32 || ch === 9 || ch === CR || ch === LF; // space, tab, CR, LF
 }
 
-// Helper: is line terminator
 function isLineTerminator(ch) {
   return ch === CR || ch === LF;
 }
@@ -229,7 +227,6 @@ function parseCommentsLexical(source) {
         continue;
       }
       if (ch === SLASH) {
-        // Consume regex flags
         let flagsEnd = i + 1;
         while (flagsEnd < source.length && isIdentifierChar(source.charCodeAt(flagsEnd))) flagsEnd++;
         state = STATE_CODE;
@@ -253,7 +250,6 @@ function parseCommentsLexical(source) {
       continue;
     }
 
-    // STATE_CODE
     if (interpolationStack.length > 0) {
       const top = interpolationStack[interpolationStack.length - 1];
       if (ch === LBRACE) {

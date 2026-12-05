@@ -246,7 +246,6 @@ impl CandidateGenerator {
             }
         }
 
-        // 1. Recording discovery from liked/top tracks
         for st in seed_tracks.iter().take(2) {
             if budget.cancelled() {
                 break;
@@ -296,7 +295,6 @@ impl CandidateGenerator {
             }
         }
 
-        // 2. Artist discovery from favorite artists
         let (pop_begin, pop_end) = depth_to_pop_range(depth);
         let lb_mode = depth_to_lb_mode(depth);
         for sa in seed_artists.iter().take(2) {
@@ -410,7 +408,6 @@ impl CandidateGenerator {
     ) {
         let (pop_begin, pop_end) = depth_to_pop_range(depth);
 
-        // 1. Primary genre tag recordings via LB Radio Tags
         if budget.try_consume() {
             if let Ok(mut rows) = provider
                 .tag_radio_recordings(&[genre.to_string()], pop_begin, pop_end, 40, cancel)
@@ -539,11 +536,10 @@ impl CandidateGenerator {
                             artist_mbid = m.artist_mbid;
                         }
                     }
-                }
             }
+        }
 
-            // Hop 1: similar recordings via Labs
-            if budget.try_consume() {
+        if budget.try_consume() {
                 if let Ok(sims) = provider.similar_recordings(rmbid, 25, cancel).await {
                     let hop1_mbid = sims.first().map(|s| s.recording_mbid.clone());
                     for (idx, sim) in sims.into_iter().enumerate() {
@@ -570,7 +566,6 @@ impl CandidateGenerator {
                         });
                     }
 
-                    // Hop 2: graph walk from top similar recording -> similar recordings
                     if depth >= 35 {
                         if let Some(h1) = hop1_mbid {
                             if budget.try_consume() {

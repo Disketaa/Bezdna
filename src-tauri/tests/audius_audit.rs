@@ -379,8 +379,6 @@ async fn live_audius_genre_audit() {
         all_tracks.extend(tracks);
     }
     println!("AUDIUS_COLLECT_END");
-
-    // Run genre audit on collected tracks.
     println!("AUDIUS_GENRE_AUDIT_START");
     let mut results = Vec::new();
     for (label, _) in GENRE_QUERIES {

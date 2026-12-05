@@ -192,7 +192,6 @@ export function buildLineIndex(source) {
   return { lineStarts, lineEnds, lines: source.split(/\r\n|\r|\n/) };
 }
 
-// Convert an absolute source offset to a 1-based line and 0-based column.
 export function lineColFromOffset(index, pos) {
   const { lineStarts } = index;
   let lo = 0;

@@ -60,7 +60,6 @@ function ruleC001(comment) {
   return findings;
 }
 
-// C002: encoding corruption — confirmed = error, uncertain = warning
 function ruleC002(comment) {
   const findings = [];
   for (const pattern of ENCODING_CORRUPTION_CONFIDENT) {
@@ -70,7 +69,7 @@ function ruleC002(comment) {
         "Confirmed encoding corruption in comment",
         comment.text.trim().slice(0, 90),
       ));
-      break; // one confirmed finding per comment
+      break;
     }
   }
   if (findings.length === 0) {
@@ -110,7 +109,6 @@ function ruleC003(comment) {
       comment.text.trim().slice(0, 90),
     ));
   }
-  // Check for padded gutter lines (blank lines with just *)
   for (let li = 1; li < lines.length - 1; li++) {
     if (/^\s*\*\s*$/.test(lines[li])) {
       findings.push(makeFinding(
@@ -124,7 +122,6 @@ function ruleC003(comment) {
   return findings;
 }
 
-// C004: trailing comments — warning
 function ruleC004(comment) {
   if (!comment.trailing) return [];
   return [makeFinding(
@@ -165,7 +162,6 @@ function ruleC006(block, nextBlock) {
   )];
 }
 
-// C007: unresolved-work inventory — informational
 function ruleC007(comment) {
   const findings = [];
   const lines = comment.text.split(/\r?\n/);
@@ -182,8 +178,6 @@ function ruleC007(comment) {
   return findings;
 }
 
-/* C008: decorative comments — warning.
-Detects separators, banners, dividers without informational content. */
 function ruleC008(comment) {
   const findings = [];
   const lines = comment.text.split(/\r?\n/);
@@ -237,7 +231,6 @@ function ruleC009(comment, block) {
   return findings;
 }
 
-// C009-block: consecutive ordinary line comments that could be one compact block
 function ruleC009Block(block) {
   if (block.kind !== "line") return [];
   const findings = [];
@@ -252,7 +245,6 @@ function ruleC009Block(block) {
     ));
   }
 
-  // Consecutive Rust outer doc /// lines that could be /** */ block doc
   const rustOuterDocs = block.comments.filter((c) => c.kind === "line" && c.text.startsWith("///") && !c.text.startsWith("///<"));
   if (rustOuterDocs.length > 1) {
     findings.push(makeFinding(
@@ -262,7 +254,6 @@ function ruleC009Block(block) {
     ));
   }
 
-  // Consecutive Rust inner doc //! lines that could be /*! */ block doc
   const rustInnerDocs = block.comments.filter((c) => c.kind === "line" && c.text.startsWith("//!"));
   if (rustInnerDocs.length > 1) {
     findings.push(makeFinding(

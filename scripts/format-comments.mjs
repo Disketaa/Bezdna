@@ -11,12 +11,10 @@ const args = process.argv.slice(2);
 const write = args.includes("--write");
 const check = args.includes("--check");
 
-// Default to check-only behavior
 const shouldWrite = write && !check;
 
 const results = scanFiles();
 
-// Apply protection
 for (const result of results) {
   if (result.parserError || result.comments.length === 0) continue;
   applyProtection(result.comments);

@@ -66,12 +66,10 @@ function hasQuestionOrHedge(text) {
   return QUESTION_RE.test(text) || HEDGE_RE.test(text);
 }
 
-// Compute lexical overlap between comment and following code
 function computeOverlap(commentText, codeText) {
   return overlapScore(commentText, codeText);
 }
 
-// Audit a single comment against its following code
 function auditComment(comment, followingCode) {
   const findings = [];
 
@@ -117,7 +115,6 @@ function auditComment(comment, followingCode) {
     ));
   }
 
-  // 2. Scaffolding / temporary implementation narration
   if (isScaffolding(commentText)) {
     findings.push(makeFinding(
       "scaffolding", "informational", comment.file, comment.startLine, 1,
@@ -194,7 +191,6 @@ export function auditComments(comments, codeContext = {}) {
     findings.push(...auditComment(comment, followingCode));
   }
 
-  // Sort deterministically by file, line, category, then text.
   findings.sort((a, b) => {
     if (a.file !== b.file) return a.file.localeCompare(b.file);
     if (a.line !== b.line) return a.line - b.line;

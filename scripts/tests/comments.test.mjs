@@ -77,9 +77,6 @@ test("TS parser: triple-slash directive", (t) => {
 });
 
 
-// Parser: Rust
-
-
 test("Rust parser: nested block comments", (t) => {
   const src = `/* outer /* inner */ outer end */`;
   const comments = parseRust(src);
@@ -120,9 +117,6 @@ test("Rust parser: doc comments", (t) => {
   const comments = parseRust(src);
   assert.strictEqual(comments.length, 3);
 });
-
-
-// Parser: CSS
 
 
 test("CSS parser: block comments only", (t) => {
