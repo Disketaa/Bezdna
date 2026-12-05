@@ -24,7 +24,7 @@ serde_json = "1"
 thiserror = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-toml = "0.8"
+toml = "1.2.3"
 directories = "6"
 async-trait = "0.1"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
@@ -33,10 +33,10 @@ ebur128 = "0.1"
 reqwest = { version = "0.13", features = ["json", "gzip", "brotli", "form", "query"] }
 keyring = { version = "3", features = ["windows-native"] }
 uuid = { version = "1", features = ["v4"] }
-md5 = "0.7"
+md5 = "0.8.1"
 open = "5"
 symphonia = { version = "0.5", features = ["all"] }
-scraper = "0.20"
+scraper = "0.29.0"
 url = "2"
 urlencoding = "2"
 unicode-normalization = "0.1"
