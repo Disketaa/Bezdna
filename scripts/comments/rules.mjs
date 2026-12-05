@@ -9,6 +9,8 @@ import {
   DEFAULT_BUDGET,
   RULES,
   groupComments,
+  DECORATIVE_RE,
+  COMPACT_STYLE_RE,
 } from "./config.mjs";
 import {
   isSyntaxProtected,
@@ -180,6 +182,76 @@ function ruleC007(comment) {
   return findings;
 }
 
+// C008: decorative comments — warning.
+// Detects separators, banners, dividers without informational content.
+function ruleC008(comment) {
+  const findings = [];
+  const lines = comment.text.split(/\r?\n/);
+  let decorativeLineCount = 0;
+  let nonEmptyLineCount = 0;
+  for (let li = 0; li < lines.length; li++) {
+    const line = lines[li].trim();
+    if (line === "") continue;
+    nonEmptyLineCount++;
+    for (const pattern of DECORATIVE_RE) {
+      if (pattern.test(line)) {
+        decorativeLineCount++;
+        break;
+      }
+    }
+  }
+  if (nonEmptyLineCount > 0 && decorativeLineCount === nonEmptyLineCount) {
+    findings.push(makeFinding(
+      "C008", "warning", comment.file, comment.startLine, 1,
+      "Decorative comment — separator or banner without informational content",
+      comment.text.trim().slice(0, 90),
+    ));
+  }
+  return findings;
+}
+
+// C009: noncanonical comment syntax — warning.
+// Detects consecutive ordinary line comments and noncanonical documentation
+// forms where compact conversion is supported.
+function ruleC009(comment, block) {
+  const findings = [];
+
+  // Noncanonical block comment shape (delimiters on own lines, padded gutters)
+  if (comment.kind === "block" && !isSyntaxProtected(comment)) {
+    const lines = comment.text.split(/\r?\n/);
+    let noncanonical = false;
+    if (/^\r?\n/.test(comment.text)) noncanonical = true;
+    if (/\r?\n[ \t]*$/.test(comment.text)) noncanonical = true;
+    for (let li = 1; li < lines.length - 1; li++) {
+      if (/^\s*\*\s*$/.test(lines[li])) { noncanonical = true; break; }
+    }
+    if (noncanonical) {
+      findings.push(makeFinding(
+        "C009", "warning", comment.file, comment.startLine, 1,
+        "Noncanonical block comment shape — opening/closing delimiters should share lines with content",
+        comment.text.trim().slice(0, 90),
+      ));
+    }
+  }
+
+  return findings;
+}
+
+// C009-block: consecutive ordinary line comments that could be one compact block
+function ruleC009Block(block) {
+  if (block.kind !== "line") return [];
+  const allOrdinary = block.comments.every((c) => c.kind === "line" && !c.doc && !c.trailing);
+  if (allOrdinary && block.comments.length > 1) {
+    const text = block.comments.map((comment) => comment.text.trim()).join(" ").trim();
+    return [makeFinding(
+      "C009", "warning", block.file, block.startLine, 1,
+      `Consecutive ordinary line comments — consider compact block comment (${block.comments.length} lines)`,
+      text.slice(0, 90),
+    )];
+  }
+  return [];
+}
+
 export function lintComments(comments, options = {}) {
   const { budgetByLanguage = DEFAULT_BUDGET } = options;
   const findings = [];
@@ -191,6 +263,8 @@ export function lintComments(comments, options = {}) {
     findings.push(...ruleC003(comment));
     findings.push(...ruleC004(comment));
     findings.push(...ruleC007(comment));
+    findings.push(...ruleC008(comment));
+    findings.push(...ruleC009(comment, null));
   }
 
   for (let i = 0; i < blocks.length; i++) {
@@ -198,6 +272,7 @@ export function lintComments(comments, options = {}) {
     const nextBlock = i + 1 < blocks.length ? blocks[i + 1] : null;
     findings.push(...ruleC005(block, budgetByLanguage));
     findings.push(...ruleC006(block, nextBlock));
+    findings.push(...ruleC009Block(block));
   }
 
   return findings;

@@ -19,6 +19,8 @@ export const RULES = {
   C005: { id: "C005", name: "comment-length-budget", severity: "warning" },
   C006: { id: "C006", name: "split-comment", severity: "informational" },
   C007: { id: "C007", name: "todo-inventory", severity: "informational" },
+  C008: { id: "C008", name: "decorative-comment", severity: "warning" },
+  C009: { id: "C009", name: "noncanonical-syntax", severity: "warning" },
 };
 
 export const DEFAULT_BUDGET = {
@@ -143,6 +145,33 @@ export const PROTECT_PATTERNS = [
 // Overlap thresholds for audit redundancy signal.
 export const OVERLAP_HIGH = 0.6;
 export const OVERLAP_MEDIUM = 0.4;
+
+// Decorative comment patterns (C008): separators, banners, dividers without
+// informational content. These are safe to remove when unequivocally decorative.
+export const DECORATIVE_RE = [
+  /^-{3,}\s*$/,           // -----
+  /^={3,}\s*$/,           // =====
+  /^\*{3,}\s*$/,          // *****
+  /^~{3,}\s*$/,           // ~~~~~
+  /^_{3,}\s*$/,           // _____
+  /^#{3,}\s*$/,           // ####
+  /^---\s+Phase\s+\d+/,   // --- Phase 4.2 regression ---
+  /^={3,}\s+.+\s+={3,}\s*$/, // ===== Heading =====
+  /^\*+\s+.+\s*\*+\s*$/,   // ***** Heading *****
+];
+
+// Compact style rules (C009): detects consecutive ordinary line comments and
+// noncanonical documentation forms where compact conversion is supported.
+export const COMPACT_STYLE_RE = {
+  // A block comment whose delimiters share lines with content (canonical).
+  canonicalBlock: /^\s*\/\*[^*].*\*\/\s*$/,
+  // A block comment with content on delimiter lines (noncanonical).
+  delimiterOnOwnLine: /^\s*\/\*\s*$|\*\/\s*$/,
+  // Padded gutter star lines inside block comments.
+  paddedGutter: /^\s*\*\s*$/m,
+  // Consecutive ordinary // lines that could be one compact block.
+  consecutiveLineComments: /^\s*\/\/[^/]/,
+};
 
 // Build a source-offset index for a file. Handles LF, CRLF and lone CR so that
 // offsets and line/column numbers stay correct for every supported line ending.

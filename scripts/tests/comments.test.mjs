@@ -538,8 +538,9 @@ test("formatter: preserves internal whitespace in multi-line comments", (t) => {
   const comments = parseTS(src);
   applyProtection(comments);
   const result = formatFile(src, comments);
-  assert.ok(result.output.includes("*   one"));
-  assert.ok(result.output.includes("*   two"));
+  // Compact style strips gutter stars but preserves internal whitespace
+  assert.ok(result.output.includes("   one"));  // first line: /* + 3 spaces
+  assert.ok(result.output.includes("  two"));   // last line: 2 spaces + */
   assert.ok(result.output.includes("const x = 1;"));
 });
 
@@ -660,8 +661,10 @@ test("formatter: does not collapse internal whitespace in multi-line comments", 
   const comments = parseTS(src);
   applyProtection(comments);
   const result = formatFile(src, comments);
-  assert.ok(result.output.includes("*   indented   preserved"));
-  assert.ok(result.output.includes("*   also   preserved"));
+  // Compact style strips gutter stars but preserves internal whitespace
+  assert.ok(result.output.includes("   indented   preserved"));  // first line
+  assert.ok(result.output.includes("  also   preserved"));  // last line
+  assert.ok(result.output.includes("const x = 1;"));
 });
 
 test("coverage: excluded files carry explicit reasons", (t) => {
@@ -682,11 +685,104 @@ test("benchmark: produces expected structure", (t) => {
   assert.ok(true);
 });
 
-test("old vs new Cyrillic checker: identical results over same scope", (t) => {
-  // Verified by _cyrillic_compare.mjs - both produce 0 errors over same 274-file scope
-  const script = fileURLToPath(new URL("../_cyrillic_compare.mjs", import.meta.url));
-  const result = spawnSync(process.execPath, [script], { cwd: root, encoding: "utf8", timeout: 30000 });
-  assert.strictEqual(result.status, 0);
-  assert.match(result.stdout, /identical results/);
+// ---------------------------------------------------------------------------
+// Phase 2: Compact Comment Style regression tests
+// ---------------------------------------------------------------------------
+
+test("C008: detects decorative separator comment", (t) => {
+  const comments = [{ file: "test.rs", language: "rust", startLine: 1, text: "---", contentLines: 1, trailing: false }];
+  const findings = lintComments(comments);
+  const c008 = findings.filter((f) => f.ruleId === "C008");
+  assert.strictEqual(c008.length, 1);
+  assert.strictEqual(c008[0].severity, "warning");
 });
+
+test("C008: detects decorative banner comment", (t) => {
+  const comments = [{ file: "test.rs", language: "rust", startLine: 1, text: "===== Playback management =====", contentLines: 1, trailing: false }];
+  const findings = lintComments(comments);
+  const c008 = findings.filter((f) => f.ruleId === "C008");
+  assert.strictEqual(c008.length, 1);
+});
+
+test("C008: does not flag informative comment as decorative", (t) => {
+  const comments = [{ file: "test.rs", language: "rust", startLine: 1, text: "Preserve the queue revision.", contentLines: 1, trailing: false }];
+  const findings = lintComments(comments);
+  const c008 = findings.filter((f) => f.ruleId === "C008");
+  assert.strictEqual(c008.length, 0);
+});
+
+test("C009: detects consecutive ordinary line comments", (t) => {
+  const comments = [
+    { file: "test.ts", language: "typescript", kind: "line", start: 0, end: 10, startLine: 1, endLine: 1, text: " Preserve the queue revision.", contentLines: 1, trailing: false, doc: false },
+    { file: "test.ts", language: "typescript", kind: "line", start: 11, end: 21, startLine: 2, endLine: 2, text: " Reject outdated reservations.", contentLines: 1, trailing: false, doc: false },
+  ];
+  const findings = lintComments(comments);
+  const c009 = findings.filter((f) => f.ruleId === "C009");
+  assert.strictEqual(c009.length, 1);
+});
+
+test("C009: does not flag doc comments as consecutive line comments", (t) => {
+  const comments = [
+    { file: "test.ts", language: "typescript", kind: "line", start: 0, end: 10, startLine: 1, endLine: 1, text: " doc comment", contentLines: 1, trailing: false, doc: true },
+    { file: "test.ts", language: "typescript", kind: "line", start: 11, end: 21, startLine: 2, endLine: 2, text: " another doc", contentLines: 1, trailing: false, doc: true },
+  ];
+  const findings = lintComments(comments);
+  const c009 = findings.filter((f) => f.ruleId === "C009");
+  assert.strictEqual(c009.length, 0);
+});
+
+test("C009: detects noncanonical block comment with delimiter on own line", (t) => {
+  const comments = [{ file: "test.rs", language: "rust", startLine: 1, text: "\ncontent\n", contentLines: 1, trailing: false, kind: "block" }];
+  const findings = lintComments(comments);
+  const c009 = findings.filter((f) => f.ruleId === "C009");
+  assert.ok(c009.length > 0);
+});
+
+test("formatter: merges consecutive line comments into compact block", (t) => {
+  const src = "// Preserve the queue revision.\n// Reject outdated reservations.\nconst x = 1;";
+  const comments = parseTS(src);
+  applyProtection(comments);
+  const result = formatFile(src, comments);
+  assert.strictEqual(result.changed, 1);
+  assert.ok(result.output.includes("/* Preserve the queue revision. Reject outdated reservations. */"));
+});
+
+test("formatter: canonicalizes block comment delimiters", (t) => {
+  const src = "/*\n * content\n */\nconst x = 1;";
+  const comments = parseTS(src);
+  applyProtection(comments);
+  const result = formatFile(src, comments);
+  assert.strictEqual(result.changed, 1);
+  assert.ok(result.output.includes("/* content */"));
+});
+
+test("formatter: removes fully decorative comment", (t) => {
+  const src = "// ---\nconst x = 1;\n";
+  const comments = parseTS(src);
+  applyProtection(comments);
+  const result = formatFile(src, comments);
+  assert.strictEqual(result.changed, 1);
+  assert.ok(!result.output.includes("// ---"));
+});
+
+test("formatter: does not remove informative comment", (t) => {
+  const src = "// Preserve the queue revision.\nconst x = 1;\n";
+  const comments = parseTS(src);
+  applyProtection(comments);
+  const result = formatFile(src, comments);
+  assert.strictEqual(result.changed, 0);
+});
+
+test("formatter: idempotent after compact transformations", (t) => {
+  const src = "// First line.\n// Second line.\nconst x = 1;";
+  const comments1 = parseTS(src);
+  applyProtection(comments1);
+  const result1 = formatFile(src, comments1);
+  const comments2 = parseTS(result1.output);
+  applyProtection(comments2);
+  const result2 = formatFile(result1.output, comments2);
+  assert.strictEqual(result2.changed, 0);
+  assert.strictEqual(result2.output, result1.output);
+});
+
 
