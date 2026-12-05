@@ -1,4 +1,4 @@
-// Comment formatter for the Bezdna comment toolchain — Phase 2.3 Compact Style.
+// Comment formatter for the Bezdna comment toolchain — Phase 2.4 Compact Style.
 //
 // Implements the Compact Comment Style:
 // - Single-line ordinary comments: `// Preserve the queue revision.`
@@ -105,6 +105,26 @@ function isDocComment(comment) {
 
 function isProtectedComment(comment) {
   return isSyntaxProtected(comment);
+}
+
+// True when a block comment shares its line with code before or after it.
+// Such inline comments must never be auto-removed: deleting them would fuse
+// adjacent tokens (e.g. `return/* --- */value;` -> `returnvalue;`).
+function isInlineBlockComment(comment, source) {
+  if (comment.kind !== "block") return false;
+  const lines = source.split(/\r\n|\r|\n/);
+  const line = lines[comment.startLine - 1] ?? "";
+  const before = line.slice(0, comment.start - lineStartOffset(source, comment.startLine - 1));
+  const after = line.slice(comment.end - lineStartOffset(source, comment.startLine - 1));
+  return /\S/.test(before) || /\S/.test(after);
+}
+
+// Line start offset for a 0-based line index.
+function lineStartOffset(source, lineIndex) {
+  const lines = source.split(/\r\n|\r|\n/);
+  let offset = 0;
+  for (let i = 0; i < lineIndex; i++) offset += lines[i].length + 1;
+  return offset;
 }
 
 // Strip leading whitespace after the parser has already removed the `//` /
@@ -331,9 +351,23 @@ export function hasOverlappingEdits(changes) {
 }
 
 // Build change spans from comments, sorted by start offset descending.
-function buildChanges(source, comments, blocks, language) {
+// Each comment span may belong to at most one transformation. Returns
+// { changes, skipped } where skipped entries carry file, line, type and reason.
+function buildChanges(source, comments, blocks, language, file) {
   const changes = [];
+  const skipped = [];
   const newline = newlineOf(source);
+  const used = new Set(); // comment start offsets already consumed by a transform
+
+  function markUsed(comment) {
+    used.add(comment.start);
+  }
+  function isUsed(comment) {
+    return used.has(comment.start);
+  }
+  function skip(comment, type, reason) {
+    skipped.push({ file, line: comment.startLine, type, reason });
+  }
 
   // 1. Merge consecutive ordinary line comments into compact multiline blocks
   for (const block of blocks) {
@@ -345,7 +379,9 @@ function buildChanges(source, comments, blocks, language) {
         !c.trailing &&
         !isSyntaxProtected(c) &&
         !isRustOuterDoc(c, source) &&
-        !isRustInnerDoc(c, source)
+        !isRustInnerDoc(c, source) &&
+        !isUsed(c) &&
+        extractDecorativeHeading(c.text) === null
     );
     if (ordinary.length < 2) continue;
 
@@ -362,6 +398,7 @@ function buildChanges(source, comments, blocks, language) {
     );
     if (replacement === null) continue;
 
+    for (const c of ordinary) markUsed(c);
     changes.push({
       start: ordinary[0].start,
       end: ordinary[ordinary.length - 1].end,
@@ -375,7 +412,7 @@ function buildChanges(source, comments, blocks, language) {
     for (const block of blocks) {
       if (block.kind !== "line") continue;
       const docs = block.comments.filter(
-        (c) => c.kind === "line" && isRustOuterDoc(c, source)
+        (c) => c.kind === "line" && isRustOuterDoc(c, source) && !isUsed(c)
       );
       if (docs.length < 1) continue;
 
@@ -388,8 +425,12 @@ function buildChanges(source, comments, blocks, language) {
 
       const baseIndent = baseIndentAt(source, docs[0].startLine - 1);
       const replacement = convertRustOuterDocToBlock(docs, source, baseIndent, newline);
-      if (replacement === null) continue;
+      if (replacement === null) {
+        for (const c of docs) skip(c, "rust-outer-doc-to-block", "uncertain rustdoc conversion skipped");
+        continue;
+      }
 
+      for (const c of docs) markUsed(c);
       changes.push({
         start: docs[0].start,
         end: docs[docs.length - 1].end,
@@ -404,7 +445,7 @@ function buildChanges(source, comments, blocks, language) {
     for (const block of blocks) {
       if (block.kind !== "line") continue;
       const docs = block.comments.filter(
-        (c) => c.kind === "line" && isRustInnerDoc(c, source)
+        (c) => c.kind === "line" && isRustInnerDoc(c, source) && !isUsed(c)
       );
       if (docs.length < 1) continue;
 
@@ -417,8 +458,12 @@ function buildChanges(source, comments, blocks, language) {
 
       const baseIndent = baseIndentAt(source, docs[0].startLine - 1);
       const replacement = convertRustInnerDocToBlock(docs, source, baseIndent, newline);
-      if (replacement === null) continue;
+      if (replacement === null) {
+        for (const c of docs) skip(c, "rust-inner-doc-to-block", "uncertain rustdoc conversion skipped");
+        continue;
+      }
 
+      for (const c of docs) markUsed(c);
       changes.push({
         start: docs[0].start,
         end: docs[docs.length - 1].end,
@@ -431,10 +476,12 @@ function buildChanges(source, comments, blocks, language) {
   // 4. Canonicalize block comment delimiters
   for (const comment of comments) {
     if (comment.kind !== "block") continue;
+    if (isUsed(comment)) continue;
     const replacement = canonicalizeBlock(comment);
     if (replacement === null) continue;
     if (replacement === source.slice(comment.start, comment.end)) continue;
 
+    markUsed(comment);
     changes.push({
       start: comment.start,
       end: comment.end,
@@ -446,11 +493,20 @@ function buildChanges(source, comments, blocks, language) {
   // 5. Convert decorative headings to plain comments, remove pure separators
   for (const comment of comments) {
     if (comment.kind !== "line" && comment.kind !== "block") continue;
+    if (isUsed(comment)) continue;
     if (isProtectedComment(comment)) continue;
     if (isDocComment(comment)) continue;
 
+    // Never auto-delete inline block comments: removing them would fuse
+    // adjacent tokens (e.g. `return/* --- */value;` -> `returnvalue;`).
+    if (comment.kind === "block" && isInlineBlockComment(comment, source)) {
+      skip(comment, "decorative-remove", "inline block comment between tokens, not auto-removed");
+      continue;
+    }
+
     const heading = extractDecorativeHeading(comment.text);
     if (heading !== null) {
+      markUsed(comment);
       changes.push({
         start: comment.start,
         end: comment.end,
@@ -461,6 +517,7 @@ function buildChanges(source, comments, blocks, language) {
     }
 
     if (isPurelyDecorative(comment.text)) {
+      markUsed(comment);
       changes.push({
         start: comment.start,
         end: comment.end,
@@ -472,7 +529,7 @@ function buildChanges(source, comments, blocks, language) {
 
   // Sort by start offset descending so edits don't invalidate earlier offsets
   changes.sort((a, b) => b.start - a.start);
-  return changes;
+  return { changes, skipped };
 }
 
 // Apply changes to source.
@@ -580,9 +637,9 @@ export function verifySafety(original, output, language, originalComments, chang
   return { safe: true, reason: null };
 }
 
-function formatSource(source, comments, blocks, language) {
-  const changes = buildChanges(source, comments, blocks ?? [], language);
-  if (changes.length === 0) return { output: source, changed: 0, changes: [] };
+function formatSource(source, comments, blocks, language, file) {
+  const { changes, skipped } = buildChanges(source, comments, blocks ?? [], language, file);
+  if (changes.length === 0) return { output: source, changed: 0, changes: [], skipped };
 
   // Reject overlapping edits before applying any changes
   if (hasOverlappingEdits(changes)) {
@@ -590,6 +647,7 @@ function formatSource(source, comments, blocks, language) {
       output: source,
       changed: 0,
       changes: [],
+      skipped,
       error: "Overlapping formatter edits detected — no changes applied",
     };
   }
@@ -602,21 +660,23 @@ function formatSource(source, comments, blocks, language) {
       output: source,
       changed: 0,
       changes: [],
+      skipped,
       error: `Formatter safety check failed: ${safety.reason}`,
     };
   }
 
-  return { output, changed: changes.length, changes };
+  return { output, changed: changes.length, changes, skipped };
 }
 
-export function formatFile(source, fileComments, fileBlocks, language) {
+export function formatFile(source, fileComments, fileBlocks, language, file) {
   const blocks = fileBlocks ?? groupComments(fileComments);
   const lang = language ?? fileComments[0]?.language ?? "typescript";
-  return formatSource(source, fileComments, blocks, lang);
+  return formatSource(source, fileComments, blocks, lang, file);
 }
 
 export function formatResults(results, write = false) {
   let totalChanged = 0;
+  let totalSkipped = 0;
   const fileResults = [];
 
   for (const result of results) {
@@ -628,22 +688,25 @@ export function formatResults(results, write = false) {
     const source = readFileSync(result.file, "utf8");
     let formatted;
     try {
-      formatted = formatFile(source, result.comments, result.blocks, result.language);
+      formatted = formatFile(source, result.comments, result.blocks, result.language, result.file);
     } catch (err) {
       fileResults.push({ file: result.file, changed: 0, error: err.message });
       continue;
     }
 
     if (formatted.error) {
-      fileResults.push({ file: result.file, changed: 0, error: formatted.error });
+      fileResults.push({ file: result.file, changed: 0, error: formatted.error, skipped: formatted.skipped });
+      totalSkipped += formatted.skipped.length;
       continue;
     }
 
     totalChanged += formatted.changed;
+    totalSkipped += formatted.skipped.length;
     fileResults.push({
       file: result.file,
       changed: formatted.changed,
       changes: formatted.changes,
+      skipped: formatted.skipped,
     });
 
     if (write && formatted.changed > 0) {
@@ -651,5 +714,5 @@ export function formatResults(results, write = false) {
     }
   }
 
-  return { totalChanged, fileResults };
+  return { totalChanged, totalSkipped, fileResults };
 }

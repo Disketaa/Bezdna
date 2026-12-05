@@ -18,7 +18,7 @@ import { parseComments as parseCSS } from "../comments/parsers/css.mjs";
 import { scanFiles, parseFile, allComments, summary } from "../comments/scanner.mjs";
 import { applyProtection } from "../comments/protection.mjs";
 import { lintComments, hasErrors, summarizeFindings } from "../comments/rules.mjs";
-import { formatFile, verifySafety } from "../comments/formatter.mjs";
+import { formatFile, verifySafety, hasOverlappingEdits } from "../comments/formatter.mjs";
 import { auditComments, summarizeAudit, formatJSON } from "../comments/audit.mjs";
 import { languageForFile, budgetForLanguage } from "../comments/config.mjs";
 import { discoverRepository } from "../comments/scanner.mjs";
@@ -904,17 +904,64 @@ test("formatter: does not duplicate indentation on Rustdoc conversion", (t) => {
 });
 
 test("formatter: rejects overlapping edits before applying", (t) => {
-  // Two purely decorative line comments that would be merged into one block
-  // (step 1) AND individually removed (step 5) → overlapping spans on the
-  // same region. The formatter must reject and apply nothing.
+  // hasOverlappingEdits() is the final defensive check: synthetic overlapping
+  // spans are detected and rejected before any change is applied.
+  assert.equal(hasOverlappingEdits([
+    { start: 0, end: 10, replacement: "/* a */", type: "line-to-block" },
+    { start: 5, end: 15, replacement: "/* b */", type: "decorative-remove" },
+  ]), true);
+  assert.equal(hasOverlappingEdits([
+    { start: 0, end: 10, replacement: "/* a */", type: "line-to-block" },
+    { start: 10, end: 20, replacement: "/* b */", type: "decorative-remove" },
+  ]), false);
+});
+
+test("formatter: consecutive decorative separators merge cleanly (no overlap)", (t) => {
+  // Two purely decorative line comments are merged into ONE compact block by
+  // step 1, so step 5 does not try to remove them individually → no overlap.
   const src = "// ---\n// ---\nconst x = 1;";
   const comments = parseTS(src);
   applyProtection(comments);
   const result = formatFile(src, comments, undefined, "typescript");
+  assert.strictEqual(result.changed, 1);
+  assert.ok(!result.error);
+  assert.ok(result.output.includes("/* ---"));
+  assert.ok(result.output.includes("--- */"));
+  assert.ok(!result.output.includes("// ---"));
+});
+
+test("formatter: inline block comment between tokens is not auto-removed", (t) => {
+  // Removing an inline block comment would fuse adjacent tokens:
+  // `return/* --- */value;` -> `returnvalue;`
+  const src = "return/* --- */value;\n";
+  const comments = parseTS(src);
+  applyProtection(comments);
+  const result = formatFile(src, comments, undefined, "typescript");
   assert.strictEqual(result.changed, 0);
-  assert.ok(result.error);
-  assert.match(result.error, /Overlapping formatter edits/);
-  assert.strictEqual(result.output, src);
+  assert.ok(result.output.includes("return/* --- */value;"));
+});
+
+test("formatter: decorative heading mixed with ordinary comments", (t) => {
+  const src = "// ===== Playback management =====\n// Preserve the queue revision.\n// Reject outdated reservations.\nconst x = 1;";
+  const comments = parseTS(src);
+  applyProtection(comments);
+  const result = formatFile(src, comments, undefined, "typescript");
+  assert.strictEqual(result.changed, 2);
+  assert.ok(result.output.includes("// Playback management"));
+  assert.ok(result.output.includes("/* Preserve the queue revision."));
+  assert.ok(result.output.includes("Reject outdated reservations. */"));
+  assert.ok(!result.output.includes("====="));
+});
+
+test("formatter: protected comments inside logical group are skipped", (t) => {
+  // A protected (SAFETY) comment inside a group is not merged/removed.
+  const src = "// SAFETY: lock ordering matters\n// Preserve the queue revision.\nconst x = 1;";
+  const comments = parseTS(src);
+  applyProtection(comments);
+  const result = formatFile(src, comments, undefined, "typescript");
+  assert.strictEqual(result.changed, 0);
+  assert.ok(result.output.includes("// SAFETY: lock ordering matters"));
+  assert.ok(result.output.includes("// Preserve the queue revision."));
 });
 
 test("formatter: rejects embedded delimiter hazard in line-to-block merge", (t) => {

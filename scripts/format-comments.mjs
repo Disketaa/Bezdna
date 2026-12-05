@@ -25,6 +25,9 @@ for (const result of results) {
 const formatted = formatResults(results, shouldWrite);
 
 console.log(`Comment formatter: ${formatted.totalChanged} comments need reshaping across ${results.length} files.`);
+if (formatted.totalSkipped > 0) {
+  console.log(`Comment formatter: ${formatted.totalSkipped} transformations skipped (see details below).`);
+}
 
 let failed = false;
 for (const fr of formatted.fileResults) {
@@ -36,6 +39,11 @@ for (const fr of formatted.fileResults) {
   if (fr.changed > 0) {
     const action = shouldWrite ? "rewrote" : "needs reshaping";
     console.log(`  ${action}: ${fr.file} (${fr.changed} comments)`);
+  }
+  if (fr.skipped && fr.skipped.length > 0) {
+    for (const s of fr.skipped) {
+      console.log(`  SKIPPED: ${fr.file}:${s.line} [${s.type}] ${s.reason}`);
+    }
   }
 }
 
