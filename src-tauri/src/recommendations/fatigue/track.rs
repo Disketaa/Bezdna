@@ -11,7 +11,7 @@ use crate::recommendations::fatigue::cooldown::{
 };
 use crate::recommendations::fatigue::recovery::{recover_load, saturate_load};
 use crate::recommendations::models::{TrackIdentity, TrackVersionKind};
-use crate::recommendations::types::{canonical_track_key, VersionFlags};
+use crate::recommendations::types::{canonical_track_key, normalize_text, VersionFlags};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TrackPlayRecord {
@@ -85,6 +85,15 @@ impl TrackFatigueStore {
 
     fn recording_group_key(track: &TrackIdentity) -> String {
         let title = track.title.trim();
+        let all_flags = VersionFlags::from_text(title);
+        // These labels do not establish authorship of the underlying work.
+        // Keep them out of the family inferred from a title and primary artist.
+        if all_flags.cover || all_flags.instrumental || all_flags.mashup
+            || track.version_flags.cover || track.version_flags.instrumental || track.version_flags.mashup
+            || matches!(track.version_kind, TrackVersionKind::Cover | TrackVersionKind::Instrumental)
+            || track.artists.len() != 1 {
+            return format!("unverified::{}::{}", normalize_text(track.primary_artist_name()), normalize_text(title));
+        }
         let bracketed = if title.ends_with(')') {
             title.rfind('(')
         } else if title.ends_with(']') {
@@ -98,28 +107,34 @@ impl TrackFatigueStore {
                 let prefix = title[..index].trim();
                 let suffix = &title[index..];
                 let flags = VersionFlags::from_text(suffix);
+                let lower = suffix.to_lowercase();
                 (!prefix.is_empty()
                     && (flags.remix
                         || flags.live
                         || flags.sped_up
                         || flags.slowed
                         || flags.nightcore
-                        || flags.cover
-                        || flags.instrumental))
+                        || lower.contains("remaster")
+                        || lower.contains("acoustic")
+                        || normalize_text(suffix).split_whitespace().any(|word| word == "live")
+                        || lower.contains("radio edit")))
                     .then_some(prefix)
             })
             .unwrap_or(title);
-        canonical_track_key(track.primary_artist_name(), base)
+        format!("{}::{}", normalize_text(track.primary_artist_name()), normalize_text(base))
+    }
+
+    fn version_key(track: &TrackIdentity) -> String {
+        format!("{}\u{1f}{}", track.canonical_key, normalize_text(&track.title))
     }
 
     pub(crate) fn same_recording(left: &TrackIdentity, right: &TrackIdentity) -> bool {
-        let left_base = Self::base_recording_key(left);
-        let right_base = Self::base_recording_key(right);
         let group = Self::recording_group_key(left);
         !left.primary_artist_name().trim().is_empty()
             && !right.primary_artist_name().trim().is_empty()
+            && !group.starts_with("unverified::")
             && group == Self::recording_group_key(right)
-            && (group != left_base || group != right_base)
+            && normalize_text(&left.title) != normalize_text(&right.title)
     }
 
     pub fn record_play(
@@ -147,7 +162,7 @@ impl TrackFatigueStore {
             .recording_group_versions
             .entry(Self::recording_group_key(track))
             .or_default()
-            .entry(track.canonical_key.clone())
+            .entry(Self::version_key(track))
             .or_insert(now);
         *latest = (*latest).max(now);
     }
@@ -178,7 +193,8 @@ impl TrackFatigueStore {
             .and_then(|versions| {
                 versions
                     .iter()
-                    .filter(|(key, _)| *key != &track.canonical_key)
+                    // Snapshots written before version keys used canonical keys.
+                    .filter(|(key, _)| *key != &Self::version_key(track) && *key != &track.canonical_key)
                     .map(|(_, time)| *time)
                     .max()
             });
@@ -412,6 +428,37 @@ mod tests {
             store.cooldown_status(&remix, false, &cfg, 101),
             CooldownStatus::Clear
         );
+    }
+
+    #[test]
+    fn composition_versions_and_negative_titles_are_conservative() {
+        let mut original = offline_catalog_tracks().remove(0);
+        original.title = "Ева".into();
+        let version = |title: &str| { let mut t = original.clone(); t.title = title.into(); t };
+        for title in ["Ева (Club Remix)", "Ева (Slowed)", "Ева (Sped Up)", "Ева (Remastered)", "Ева (Acoustic)", "Ева (Radio Edit)"] {
+            assert!(TrackFatigueStore::same_recording(&original, &version(title)), "{title}");
+        }
+        for title in ["Ева (Cover)", "Ева (Instrumental)", "Ева (Mashup)", "Ева (Part Two)", "Ева 2"] {
+            assert!(!TrackFatigueStore::same_recording(&original, &version(title)), "{title}");
+        }
+        let mut other = version("Ева (Remix)");
+        other.artists[0].name = "Другой исполнитель".into();
+        assert!(!TrackFatigueStore::same_recording(&original, &other));
+    }
+
+    #[test]
+    fn remaster_sharing_canonical_key_still_uses_six_hour_family_cooldown() {
+        let mut original = offline_catalog_tracks().remove(0);
+        original.title = "Song".into();
+        original.canonical_key = TrackFatigueStore::base_recording_key(&original);
+        let mut remaster = original.clone();
+        remaster.title = "Song (Remastered)".into();
+        let cfg = FatigueConfig::default();
+        let mut store = TrackFatigueStore::default();
+        store.record_play(&original, 1000, false, false, 100, cfg.track_recovery_half_life_secs);
+        assert!(matches!(store.cooldown_status(&remaster, true, &cfg, 100 + cfg.favorite_cooldown_secs),
+            CooldownStatus::Active { ref reason, .. } if reason == "recording_cooldown"));
+        assert_eq!(store.cooldown_status(&remaster, true, &cfg, 100 + cfg.recording_cooldown_secs), CooldownStatus::Clear);
     }
 
     #[test]

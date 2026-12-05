@@ -654,6 +654,35 @@ fn playback_entry_exclusions(entries: &[crate::queue::PlaybackEntry]) -> HashSet
         .collect()
 }
 
+/// Only current and future entries are scheduled; earlier projected occurrences
+/// are governed by the timestamped fatigue store, not an indefinite queue ban.
+fn composition_scheduled(
+    track: &crate::recommendations::models::TrackIdentity,
+    playback: &crate::queue::PlaybackState,
+) -> bool {
+    playback.entries.iter().skip(playback.current_index.unwrap_or(0)).any(|entry| {
+        let provider = crate::recommendations::models::provider_for_track_id(&entry.track.id);
+        let scheduled = crate::recommendations::models::TrackIdentity::from_source_track(&entry.track, provider);
+        crate::recommendations::fatigue::track::TrackFatigueStore::same_recording(track, &scheduled)
+    })
+}
+
+fn composition_rejection(
+    g: &DiveInner,
+    track: &crate::recommendations::models::TrackIdentity,
+    playback: &crate::queue::PlaybackState,
+    now: i64,
+) -> Option<&'static str> {
+    if composition_scheduled(track, playback) {
+        return Some("composition_already_scheduled");
+    }
+    if matches!(g.fatigue.cooldown_status(track, g.favorites.contains(&track.canonical_key), now),
+        crate::recommendations::fatigue::CooldownStatus::Active { ref reason, .. } if reason == "recording_cooldown") {
+        return Some("composition_cooldown");
+    }
+    None
+}
+
 fn projected_playback(
     g: &DiveInner,
     playback: Option<&crate::queue::PlaybackState>,
@@ -823,13 +852,17 @@ fn candidate_queue_or_cooldown_exclusion(
         return (true, None);
     }
     if g.queue.contains_scheduled_recording(&candidate.track) {
+        tracing::info!(target: "dive", reason = "composition_already_scheduled", "composition candidate rejected");
         return (true, Some(trace::ExclusionReason::Other));
+    }
+    let status = g.fatigue.cooldown_status(&candidate.track, g.favorites.contains(key), now);
+    if matches!(&status, crate::recommendations::fatigue::CooldownStatus::Active { reason, .. } if reason == "recording_cooldown") {
+        tracing::info!(target: "dive", reason = "composition_cooldown", "composition candidate rejected");
     }
     let cooling = candidate.playable
         && !disliked
         && !matches!(
-            g.fatigue
-                .cooldown_status(&candidate.track, g.favorites.contains(key), now),
+            status,
             crate::recommendations::fatigue::CooldownStatus::Clear
         );
     if cooling {
@@ -1801,6 +1834,10 @@ impl DiveController {
                     && !entry.pinned
                     && entry.stage == TrackLifecycleStage::Buffered
                     && !track_matches_exclusions(&entry.track, excluded_keys)
+                    && composition_rejection(inner, &entry.track, snapshot, crate::db::now_epoch()).map_or(true, |reason| {
+                        tracing::info!(target: "dive", reason, "composition reservation rejected");
+                        false
+                    })
                     && policy.check(&previous, &entry.track).is_ok()
             })
             .cloned()
@@ -2201,6 +2238,11 @@ impl DiveController {
         {
             let mut inner = self.inner.lock().map_err(|_| ReservationError::LockPoisoned)?;
             let previous = projected_playback(&inner, Some(&current), false);
+            if let Some(reason) = composition_rejection(&inner, &reservation.track, &current, crate::db::now_epoch()) {
+                tracing::info!(target: "dive", reason, "composition reservation rejected");
+                Self::cancel_reservation_locked(&mut inner, reservation_id);
+                return Err(DiveCommitError::Reservation(ReservationError::CandidateIneligible));
+            }
             if let Err(reason) = crate::recommendations::dive::artist_diversity::ArtistDiversityPolicy::default().check(&previous, &reservation.track) {
                 tracing::info!(target: "dive", ?reason, "artist_diversity reservation rejected");
                 Self::cancel_reservation_locked(&mut inner, reservation_id);
@@ -4172,6 +4214,11 @@ impl DiveController {
                 .entry(format!("{:?}", candidate.primary_origin.source_kind))
                 .or_insert(0) += 1;
             let key = &candidate.track.canonical_key;
+            if let Some(reason) = playback.and_then(|state| composition_rejection(g, &candidate.track, state, now)) {
+                tracing::info!(target: "dive", reason, "composition candidate rejected");
+                queue_excluded += 1;
+                return false;
+            }
             let (excluded, trace_reason) = candidate_queue_or_cooldown_exclusion(
                 candidate, g, snap.explicit_dislikes.contains(key), now, excluded_keys,
             );
@@ -5872,6 +5919,30 @@ mod tests {
             .items
             .iter()
             .any(|entry| entry.entry_id == "dive-test-0"));
+    }
+
+    #[test]
+    fn reservation_skips_composition_in_authoritative_future() {
+        let dive = controller_with_reservable_buffer();
+        let snapshot = reservation_snapshot_with_tracks(11, vec![track(
+            "test:other-version", "Candidate Artist", "Reservation Track 0 (Remix)", &[],
+        )]);
+        let before = dive.queue_snapshot();
+        let reservation = dive.prepare_reservation(&snapshot).unwrap().unwrap();
+        assert_eq!(reservation.buffer_entry_id, "dive-test-1");
+        assert_eq!(dive.queue_snapshot().items.len(), before.items.len());
+    }
+
+    #[test]
+    fn composition_scheduling_ignores_played_queue_prefix() {
+        let original = identity("test:original", "Artist", "Song", &[]);
+        let mut snapshot = reservation_snapshot_with_tracks(1, vec![
+            track("test:old", "Artist", "Song (Remix)", &[]),
+            track("test:current", "Different", "Other", &[]),
+        ]);
+        assert!(composition_scheduled(&original, &snapshot));
+        snapshot.current_index = Some(1);
+        assert!(!composition_scheduled(&original, &snapshot));
     }
 
     #[test]
