@@ -19,6 +19,8 @@ const SALT: &str = "XGRlBW9FXlekgbPrRHuSiA";
 pub struct YandexSource {
     http: Client,
     rotor_http: Client,
+    #[cfg(test)]
+    test_endpoint: Option<String>,
 }
 
 /// A numeric Yandex track or artist anchor for a Russian-language Rotor session.
@@ -56,10 +58,14 @@ impl YandexSource {
             .timeout(Duration::from_secs(20))
             .build()
             .map_err(|_| AppError::Source("could not create Yandex Music HTTP client".into()))?;
-        Ok(Self { http, rotor_http })
+        Ok(Self { http, rotor_http, #[cfg(test)] test_endpoint: None })
     }
 
-    fn token() -> Result<String, AppError> {
+    fn token(&self) -> Result<String, AppError> {
+        #[cfg(test)]
+        if self.test_endpoint.is_some() {
+            return Ok("test-token".into());
+        }
         let token = keyring::Entry::new("bezdna", "yandex-music")
             .and_then(|entry| entry.get_password())
             .map_err(|_| AppError::Source("Yandex Music token unavailable in keyring".into()))?;
@@ -69,12 +75,20 @@ impl YandexSource {
         Ok(token)
     }
 
+    fn api_url(&self, path: &str) -> String {
+        #[cfg(test)]
+        if let Some(endpoint) = &self.test_endpoint {
+            return format!("{endpoint}{path}");
+        }
+        format!("{API}{path}")
+    }
+
     async fn api_get(&self, path: &str, query: &[(&str, &str)]) -> Result<Value, AppError> {
-        let token = Self::token()?;
+        let token = self.token()?;
         let budgeted = crate::recommendations::candidates::budget::admit_http_attempt()
             .map_err(|error| AppError::Source(error.to_string()))?;
         let response = if budgeted { &self.rotor_http } else { &self.http }
-            .get(format!("{API}{path}"))
+            .get(self.api_url(path))
             .header(reqwest::header::AUTHORIZATION, format!("OAuth {token}"))
             .header("X-Yandex-Music-Client", "YandexMusicAndroid/24023621")
             .query(query)
@@ -94,12 +108,12 @@ impl YandexSource {
     }
 
     async fn rotor_post(&self, path: &str, body: &Value) -> Result<Value, AppError> {
-        let token = Self::token()?;
+        let token = self.token()?;
         crate::recommendations::candidates::budget::admit_http_attempt()
             .map_err(|error| AppError::Source(error.to_string()))?;
         let response = self
             .rotor_http
-            .post(format!("{API}{path}"))
+            .post(self.api_url(path))
             .header(reqwest::header::AUTHORIZATION, format!("OAuth {token}"))
             .header("X-Yandex-Music-Client", "YandexMusicAndroid/24023621")
             .json(body)
@@ -915,6 +929,72 @@ impl MusicSource for YandexSource {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[tokio::test]
+    async fn recovery_budget_bounds_wire_requests() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
+        use crate::recommendations::candidates::budget::with_provider_call_budget;
+        use crate::recommendations::providers::{RegisteredProvider, yandex::YandexRecommendationProvider};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let server_requests = requests.clone();
+        let server_stop = stop.clone();
+        let server = std::thread::spawn(move || {
+            while !server_stop.load(Ordering::Acquire) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                        let mut data = [0; 8192];
+                        let n = stream.read(&mut data).unwrap();
+                        let request = String::from_utf8_lossy(&data[..n]).into_owned();
+                        let is_post = request.starts_with("POST ");
+                        server_requests.lock().unwrap().push(request);
+                        let (status, body) = if is_post {
+                            ("503 Service Unavailable", "{}")
+                        } else {
+                            ("200 OK", r#"{"result":{"tracks":{"results":[{"id":"1","title":"Track","available":true}],"pager":{"total":100,"perPage":1}}}}"#)
+                        };
+                        write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(5)),
+                    Err(error) => panic!("mock server: {error}"),
+                }
+            }
+        });
+
+        let mut source = YandexSource::new().unwrap();
+        source.test_endpoint = Some(endpoint);
+        let adapter = Arc::new(YandexRecommendationProvider::new(Arc::new(source)));
+        let registered = RegisteredProvider { id: "yandex", enabled: true, catalog: adapter.clone(), recommendations: adapter.clone(), resolver: adapter };
+        // Two search pages consume two slots; the third page is denied before send.
+        let (provider, pagination_budget) = with_provider_call_budget(registered.clone(), 2, Arc::new(AtomicBool::new(false)));
+        assert!(provider.catalog.search_tracks("test", 10).await.is_err());
+        assert_eq!(pagination_budget.count(), 2);
+        assert_eq!(requests.lock().unwrap().len(), 2);
+        // A failed POST still consumes a slot, and exhaustion prevents another request.
+        let (provider, budget) = with_provider_call_budget(registered, 1, Arc::new(AtomicBool::new(false)));
+        assert!(provider.recommendations.russian_track_radio("1", 1).await.is_err());
+        assert_eq!(budget.count(), 1);
+        assert_eq!(requests.lock().unwrap().len(), 3);
+        assert!(provider.recommendations.russian_track_radio("1", 1).await.is_err());
+        assert_eq!(requests.lock().unwrap().len(), 3);
+        {
+            let requests = requests.lock().unwrap();
+            assert!(requests[0].starts_with("GET /search?"));
+            assert!(requests[0].contains("page=0"));
+            assert!(requests[1].contains("page=1"));
+            assert!(requests[2].starts_with("POST /rotor/session/new "));
+        }
+
+        stop.store(true, Ordering::Release);
+        server.join().unwrap();
+    }
 
     #[test]
     fn rotor_payload_and_ids_are_constrained() {

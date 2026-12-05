@@ -34,6 +34,18 @@ fn refill_finished(novel_count: usize, attempt: u32, max_retries: u32) -> bool {
     novel_count > 0 || attempt >= max_retries
 }
 
+async fn cancellable_backoff(duration: Duration, cancel: &AtomicBool) -> bool {
+    let deadline = tokio::time::Instant::now() + duration;
+    while !cancel.load(Ordering::Acquire) {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return true;
+        }
+        tokio::time::sleep(remaining.min(Duration::from_millis(50))).await;
+    }
+    false
+}
+
 fn anchor_track<'a>(
     seed: &'a DiveSeedContext,
     provider: &str,
@@ -68,10 +80,11 @@ pub async fn execute_pool_refill(
     known_keys: &HashSet<String>,
     mut paging: CatalogRecoveryCursor,
     russian_radio: bool,
+    retrieval_budget: usize,
 ) -> Option<RefillOutcome> {
     let t0 = Instant::now();
     let (provider, budget) = crate::recommendations::candidates::budget::with_provider_call_budget(
-        (*provider).clone(), candidate_engine.retrieval_request_budget(), Arc::clone(cancel),
+        (*provider).clone(), retrieval_budget, Arc::clone(cancel),
     );
     let provider = Arc::new(provider);
     let mut attempt = 0u32;
@@ -129,7 +142,9 @@ pub async fn execute_pool_refill(
         let backoff = cfg
             .base_backoff_ms
             .saturating_mul(1u64.checked_shl(attempt - 1).unwrap_or(u64::MAX));
-        tokio::time::sleep(Duration::from_millis(backoff.min(5_000))).await;
+        if !cancellable_backoff(Duration::from_millis(backoff.min(5_000)), cancel).await {
+            return None;
+        }
     }
 }
 
@@ -173,10 +188,22 @@ mod tests {
         let seed = DiveSeedContext { artist_ids: vec!["a1".into()], artist_provider: Some("mock".into()), ..Default::default() };
         let cancel = Arc::new(AtomicBool::new(false));
         let result = execute_pool_refill(&engine, provider, &snapshot, seed, "test".into(), 1, &config, 1, &cancel,
-            &HashSet::new(), CatalogRecoveryCursor::default(), false).await.unwrap();
+            &HashSet::new(), CatalogRecoveryCursor::default(), false, 2).await.unwrap();
         assert_eq!(mock.request_count(), 2);
         assert_eq!(result.diagnostics.total_api_requests, 2);
         assert_eq!(result.novel_count, 0);
+    }
+
+    #[tokio::test]
+    async fn cancellation_interrupts_retry_backoff() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let token = Arc::clone(&cancel);
+        let task = tokio::spawn(async move {
+            cancellable_backoff(Duration::from_secs(5), &token).await
+        });
+        tokio::task::yield_now().await;
+        cancel.store(true, Ordering::Release);
+        assert!(!tokio::time::timeout(Duration::from_millis(500), task).await.unwrap().unwrap());
     }
 
     #[test]

@@ -302,7 +302,7 @@ export class PlaybackQueueExecutor {
     return this.serialize(async () => structuredClone(await this.transport.get()));
   }
 
-  appendDive(
+  async appendDive(
     currentEntryId: string | null,
     canStart: () => boolean,
     append: (currentEntryId: string | null, selectNew: boolean) => Promise<DiveAppendReceipt | null>,
@@ -315,25 +315,23 @@ export class PlaybackQueueExecutor {
     error?: unknown;
     readError?: unknown;
   }> {
-    return this.serialize(async () => {
-      const before = structuredClone(await this.transport.get());
-      if (!canStart() || !canPrepareDive(before, currentEntryId)) {
-        return { before, after: null, invoked: false };
-      }
+    const before = await this.read();
+    if (!canStart() || !canPrepareDive(before, currentEntryId)) {
+      return { before, after: null, invoked: false };
+    }
+    try {
+      const receipt = await append(currentEntryId, false);
+      return { before, after: receipt && structuredClone(receipt.state), invoked: true,
+        playbackEntryId: receipt?.playback_entry_id };
+    } catch (error) {
+      const failure = classifyDiveAppendFailure(error);
       try {
-        const receipt = await append(currentEntryId, false);
-        return { before, after: receipt && structuredClone(receipt.state), invoked: true,
-          playbackEntryId: receipt?.playback_entry_id };
-      } catch (error) {
-        const failure = classifyDiveAppendFailure(error);
-        try {
-          const after = structuredClone(await this.transport.get());
-          return { before, after: after.revision >= before.revision ? after : null, invoked: true, failure, error };
-        } catch (readError) {
-          return { before, after: null, invoked: true, failure, error, readError };
-        }
+        const after = await this.read();
+        return { before, after: after.revision >= before.revision ? after : null, invoked: true, failure, error };
+      } catch (readError) {
+        return { before, after: null, invoked: true, failure, error, readError };
       }
-    });
+    }
   }
 
   selectDive(

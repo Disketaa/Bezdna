@@ -256,7 +256,7 @@ test("queued recommendation commit rechecks the confirmed cursor", async () => {
   assert.equal(calls, 0);
 });
 
-test("atomic append is serialized before rapid navigation", async () => {
+test("navigation does not wait for a pending recommendation refill", async () => {
   const store = backend([entry("a"), entry("b")]);
   const executor = new PlaybackQueueExecutor(store);
   let release;
@@ -268,16 +268,15 @@ test("atomic append is serialized before rapid navigation", async () => {
     assert.equal(select, false);
     started();
     await gate;
-    store.change((state) => ({ ...state, entries: [...state.entries, { ...entry("d"), origin: "dive" }] }));
-    return { state: await store.get(), playback_entry_id: "d" };
+    throw { type: "stale_current" };
   });
   await running;
   const navigation = executor.execute(selectEntry("a"));
-  release();
-  assert.equal((await append).after.entries.at(-1).id, "d");
   const result = await navigation;
-  assert.deepEqual(result.entries.map((item) => item.id), ["a", "b", "d"]);
+  assert.deepEqual(result.entries.map((item) => item.id), ["a", "b"]);
   assert.equal(result.current_index, 0);
+  release();
+  assert.equal((await append).failure.type, "context_changed");
 });
 
 test("atomic append rereads after ambiguous failure before later navigation", async () => {

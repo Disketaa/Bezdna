@@ -108,6 +108,15 @@ fn language_negative_reason(reason: UnresolvedReason) -> &'static str {
     }
 }
 
+fn retrieval_budget(total: usize, enrichment_available: bool) -> usize {
+    let reserved = if enrichment_available {
+        MAX_CANDIDATE_GENRE_LOOKUPS.min(total / 2)
+    } else {
+        0
+    };
+    total - reserved
+}
+
 fn needs_pool_refill(state: &DiveState, pool_size: usize, threshold: usize) -> bool {
     matches!(state, DiveState::Degraded) || pool_size < threshold
 }
@@ -2382,6 +2391,11 @@ impl DiveController {
             let russian_radio = g.seed == seed && russian_retrieval_enabled(cfg.experimental_russian_rotor, g.anchor_language_state, hint);
             (keys, g.recovery_cursor.clone(), russian_radio)
         };
+        let enrichment_available = self.genre_services()
+            .is_some_and(|(_, provider)| provider.has_optional_auth());
+        let retrieval_budget = retrieval_budget(
+            self.candidate_engine.retrieval_request_budget(), enrichment_available,
+        );
         let outcome = execute_pool_refill(
             &self.candidate_engine,
             provider.clone(),
@@ -2395,6 +2409,7 @@ impl DiveController {
             &known_keys,
             recovery_cursor,
             russian_radio,
+            retrieval_budget,
         )
         .await;
 
@@ -5143,6 +5158,16 @@ mod tests {
     };
     use crate::recommendations::models::{CandidateOrigin, CandidateSourceKind, TrackIdentity};
     use crate::sources::Track;
+
+    #[test]
+    fn authenticated_enrichment_retains_budget_after_retrieval_exhaustion() {
+        for total in [0, 1, 2, 5, 20, 100] {
+            let retrieval = retrieval_budget(total, true);
+            let remaining = total.saturating_sub(retrieval);
+            assert_eq!(remaining, MAX_CANDIDATE_GENRE_LOOKUPS.min(total / 2));
+            assert_eq!(retrieval_budget(total, false), total);
+        }
+    }
 
     fn track(id: &str, artist: &str, title: &str, genres: &[&str]) -> Track {
         Track {
