@@ -116,7 +116,15 @@ pub async fn run_dive_integration_suite() -> DiveBenchmarkReport {
             recommendations: mock.clone(),
             resolver: mock,
         });
-        (DiveController::new(db.clone(), intel, Some(reg)), db)
+        let controller = DiveController::new(db.clone(), intel, Some(reg));
+
+        controller
+            .set_language_affinity_preset(
+                crate::recommendations::dive::LanguageAffinityPreset::Flexible,
+            )
+            .unwrap();
+
+        (controller, db)
     };
 
     // 1. Empty history startup
@@ -998,6 +1006,10 @@ mod tests {
             let rq = crate::queue::RadioQueue::new(50);
             let wc = DiveController::new(db, intel, Some(reg));
             wc.attach_radio_queue(rq.clone());
+            wc.set_language_affinity_preset(
+                crate::recommendations::dive::LanguageAffinityPreset::Flexible,
+            )
+            .unwrap();
 
             let now = 1_760_000_000;
             wc.enable(None, None, now).await;
@@ -1028,6 +1040,11 @@ mod tests {
                 resolver: mock,
             });
             let wc = DiveController::new(db, intel, Some(reg));
+            wc.set_language_affinity_preset(
+                crate::recommendations::dive::LanguageAffinityPreset::Flexible,
+            )
+            .unwrap();
+
             let now = 1_760_000_000;
             wc.enable(None, None, now).await;
             let first = wc.take_buffered_track(now).expect("first recommendation");
@@ -1111,6 +1128,11 @@ mod tests {
                 resolver: mock,
             });
             let wc = DiveController::new(db.clone(), intel, Some(provider));
+            wc.set_language_affinity_preset(
+                crate::recommendations::dive::LanguageAffinityPreset::Flexible,
+            )
+            .unwrap();
+
             let now = 1_760_000_000;
             wc.enable(None, None, now).await;
             let track = wc.take_buffered_track(now).unwrap();

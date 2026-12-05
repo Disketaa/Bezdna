@@ -1631,6 +1631,8 @@ pub fn run_dive_popularity_preset_evaluation(
         {
             let mut g = ctrl.inner.lock().expect("wave lock");
             g.config.popularity_preset = preset;
+            g.config.language_affinity_preset =
+                crate::recommendations::dive::LanguageAffinityPreset::Flexible;
             g.state = DiveState::Active;
             g.pool = CandidatePool {
                 items: pool.clone(),

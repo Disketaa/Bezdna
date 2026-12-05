@@ -41,7 +41,7 @@ url = "2"
 urlencoding = "2"
 unicode-normalization = "0.1"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
-whatlang = "0.16"
+whatlang = "0.18"
 
 [profile.dev.package."*"]
 debug = false
