@@ -245,7 +245,7 @@ function ruleC009Block(block) {
     ));
   }
 
-  const rustOuterDocs = block.comments.filter((c) => c.kind === "line" && c.text.startsWith("///") && !c.text.startsWith("///<"));
+  const rustOuterDocs = block.comments.filter((c) => c.kind === "line" && c.text.startsWith("/") && !c.text.startsWith("///<"));
   if (rustOuterDocs.length > 1) {
     findings.push(makeFinding(
       "C009", "warning", block.file, block.startLine, 1,
@@ -254,7 +254,7 @@ function ruleC009Block(block) {
     ));
   }
 
-  const rustInnerDocs = block.comments.filter((c) => c.kind === "line" && c.text.startsWith("//!"));
+  const rustInnerDocs = block.comments.filter((c) => c.kind === "line" && c.text.startsWith("!"));
   if (rustInnerDocs.length > 1) {
     findings.push(makeFinding(
       "C009", "warning", block.file, block.startLine, 1,

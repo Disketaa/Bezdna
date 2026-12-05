@@ -9,6 +9,12 @@ export const LANGUAGES = {
   typescript: { exts: [".ts", ".tsx", ".js", ".mjs"], parser: "typescript" },
   rust: { exts: [".rs"], parser: "rust" },
   css: { exts: [".css"], parser: "css" },
+  python: { exts: [".py"], parser: "python" },
+  powershell: { exts: [".ps1", ".psm1"], parser: "powershell" },
+  toml: { exts: [".toml"], parser: "toml" },
+  yaml: { exts: [".yaml", ".yml"], parser: "yaml" },
+  jsonc: { exts: [".jsonc"], parser: "jsonc" },
+  html: { exts: [".html", ".htm"], parser: "html" },
 };
 
 export const RULES = {
@@ -27,6 +33,12 @@ export const DEFAULT_BUDGET = {
   typescript: 3,
   rust: 3,
   css: 6,
+  python: 3,
+  powershell: 3,
+  toml: 6,
+  yaml: 6,
+  jsonc: 3,
+  html: 6,
 };
 
 // Source discovery targets (first-party source only).

@@ -19,11 +19,23 @@ import {
 import { parseComments as parseTS, validateCompilerComments } from "./parsers/typescript.mjs";
 import { parseComments as parseRust } from "./parsers/rust.mjs";
 import { parseComments as parseCSS } from "./parsers/css.mjs";
+import { parseComments as parsePython } from "./parsers/python.mjs";
+import { parseComments as parsePowerShell } from "./parsers/powershell.mjs";
+import { parseComments as parseToml } from "./parsers/toml.mjs";
+import { parseComments as parseYaml } from "./parsers/yaml.mjs";
+import { parseComments as parseJsonc } from "./parsers/jsonc.mjs";
+import { parseComments as parseHtml } from "./parsers/html.mjs";
 
 const PARSERS = {
   typescript: parseTS,
   rust: parseRust,
   css: parseCSS,
+  python: parsePython,
+  powershell: parsePowerShell,
+  toml: parseToml,
+  yaml: parseYaml,
+  jsonc: parseJsonc,
+  html: parseHtml,
 };
 
 export function walkDir(dir, out = []) {

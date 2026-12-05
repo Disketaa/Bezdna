@@ -46,22 +46,18 @@ function makeFinding(category, severity, file, line, column, message, text, over
   };
 }
 
-// Check if text contains numeric ranges, units, or formulas (should not be auto-redundant)
 function hasDomainConstants(text) {
   return NUMERIC_RE.test(text) || FORMULA_RE.test(text) || CONTRACT_RE.test(text);
 }
 
-// Check if text looks like scaffolding/temporary narration
 function isScaffolding(text) {
   return SCFOLD_RE.test(text);
 }
 
-// Check if text contains unresolved work items
 function hasUnresolved(text) {
   return UNRESOLVED_RE.test(text);
 }
 
-// Check if text contains questions or hedging (NOT stale)
 function hasQuestionOrHedge(text) {
   return QUESTION_RE.test(text) || HEDGE_RE.test(text);
 }
@@ -91,14 +87,12 @@ function auditComment(comment, followingCode) {
   const commentText = comment.text;
   const codeText = followingCode ?? "";
 
-  // 1. Redundant code narration via lexical overlap
   const overlap = computeOverlap(commentText, codeText);
   const isHighOverlap = overlap.score >= OVERLAP_HIGH;
   const isMediumOverlap = overlap.score >= OVERLAP_MEDIUM && overlap.score < OVERLAP_HIGH;
   const hasDomain = hasDomainConstants(commentText);
 
   if (isHighOverlap && !hasDomain) {
-    // High overlap + no domain constants = likely redundant
     findings.push(makeFinding(
       "redundant", "warning", comment.file, comment.startLine, 1,
       `Comment likely restates code (overlap ${(overlap.score * 100).toFixed(0)}%)`,
@@ -106,7 +100,6 @@ function auditComment(comment, followingCode) {
       overlap.score, overlap.matching, "medium",
     ));
   } else if (isMediumOverlap && !hasDomain) {
-    // Medium overlap = review signal
     findings.push(makeFinding(
       "redundant", "informational", comment.file, comment.startLine, 1,
       `Comment may restate code (overlap ${(overlap.score * 100).toFixed(0)}%) — review`,
@@ -124,7 +117,6 @@ function auditComment(comment, followingCode) {
     ));
   }
 
-  // 3. Suspicious stale references (NOT questions/hedging)
   if (STALE_RE.test(commentText) && !hasQuestionOrHedge(commentText)) {
     findings.push(makeFinding(
       "stale", "informational", comment.file, comment.startLine, 1,
@@ -134,7 +126,6 @@ function auditComment(comment, followingCode) {
     ));
   }
 
-  // 4. Excessively verbose comments
   const cLines = contentLines(commentText);
   const budget = comment.language === "css" ? 6 : 3;
   if (cLines > budget) {
@@ -146,7 +137,6 @@ function auditComment(comment, followingCode) {
     ));
   }
 
-  // 5. Unresolved work items (TODO/FIXME/XXX)
   if (hasUnresolved(commentText)) {
     findings.push(makeFinding(
       "unresolved", "informational", comment.file, comment.startLine, 1,

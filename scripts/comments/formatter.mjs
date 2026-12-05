@@ -64,6 +64,12 @@ import {
 import { parseComments as parseTS, validateCompilerComments } from "./parsers/typescript.mjs";
 import { parseComments as parseRust } from "./parsers/rust.mjs";
 import { parseComments as parseCSS } from "./parsers/css.mjs";
+import { parseComments as parsePython } from "./parsers/python.mjs";
+import { parseComments as parsePowerShell } from "./parsers/powershell.mjs";
+import { parseComments as parseToml } from "./parsers/toml.mjs";
+import { parseComments as parseYaml } from "./parsers/yaml.mjs";
+import { parseComments as parseJsonc } from "./parsers/jsonc.mjs";
+import { parseComments as parseHtml } from "./parsers/html.mjs";
 
 const TRAILING_WS_RE = /[ \t]+$/;
 
@@ -71,6 +77,12 @@ const PARSERS = {
   typescript: parseTS,
   rust: parseRust,
   css: parseCSS,
+  python: parsePython,
+  powershell: parsePowerShell,
+  toml: parseToml,
+  yaml: parseYaml,
+  jsonc: parseJsonc,
+  html: parseHtml,
 };
 
 // Detect the dominant newline style of a source file.
@@ -88,7 +100,6 @@ function baseIndentAt(source, lineIndex) {
   return m ? m[0] : "";
 }
 
-// Is this line comment a Rust outer doc (`///`)?
 function isRustOuterDoc(comment, source) {
   const rest = source.slice(comment.start + 3);
   const isDirective = rest.startsWith("<") || rest.startsWith(" <");
@@ -127,13 +138,10 @@ function isInlineBlockComment(comment, source) {
   return /\S/.test(startBefore) || /\S/.test(endAfter);
 }
 
-// Strip leading whitespace after the parser has already removed the `//` /
-// `///` / `//!` delimiter. E.g. parser text ` foo` -> `foo`.
 function stripDocPrefix(text) {
   return text.replace(/^\s*/, "");
 }
 
-// Check if a comment contains only pure decorative separators (safe to delete).
 function isPurelyDecorative(text) {
   const lines = text.split(/\r?\n/);
   let nonEmpty = 0;
@@ -157,7 +165,6 @@ function isPurelyDecorative(text) {
   return nonEmpty > 0 && pureSeparator === nonEmpty;
 }
 
-// Check if a comment is a decorative heading with meaningful text.
 function extractDecorativeHeading(text) {
   const lines = text.split(/\r?\n/);
   if (lines.length !== 1) return null;
@@ -194,7 +201,6 @@ function canonicalizeBlock(comment) {
 
   const text = comment.text;
 
-  // Single-line block comment: normalize outer padding only.
   if (!/[\r\n]/.test(text)) {
     const inner = text.trim();
     if (inner === "") return null;
@@ -207,7 +213,6 @@ function canonicalizeBlock(comment) {
   const newline = text.includes("\r\n") ? "\r\n" : text.includes("\r") ? "\r" : "\n";
   const lines = text.split(/\r\n|\r|\n/);
 
-  // Strip gutter star and leading whitespace from each line
   const stripped = lines.map((line) => line.replace(/^\s*\*[ \t]?/, ""));
 
   const nonEmptyStart = stripped.findIndex((l) => l.trim() !== "");
@@ -364,8 +369,15 @@ function buildChanges(source, comments, blocks, language, file) {
     skipped.push({ file, line: comment.startLine, type, reason });
   }
 
+// Languages that support /* */ block comments (safe targets for line-to-block merge).
+const BLOCK_COMMENT_LANGS = new Set(["typescript", "rust", "css", "jsonc"]);
+
+// ... inside buildChanges, step 1:
   for (const block of blocks) {
     if (block.kind !== "line") continue;
+    // Skip line-to-block merge for languages without /* */ block comments,
+    // since the re-parser won't recognize them and safety validation fails.
+    if (!BLOCK_COMMENT_LANGS.has(language)) continue;
     const ordinary = block.comments.filter(
       (c) =>
         c.kind === "line" &&
