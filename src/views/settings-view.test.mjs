@@ -44,8 +44,11 @@ test("settings omit background effects without reading legacy storage", async ()
     `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}`
   );
   assert.doesNotMatch(template.innerHTML, /ui-lowfx|Reduced background effects|>Optimization</i);
-  assert.match(template.innerHTML, /id="dive-russian-rotor"[^>]*disabled/);
-  assert.match(template.innerHTML, /Warning: enabling may change your Yandex account's last wave/);
+  assert.doesNotMatch(template.innerHTML, /id="dive-russian-rotor"/);
+  assert.doesNotMatch(
+    template.innerHTML,
+    /Warning: enabling may change your Yandex account's last wave/,
+  );
   for (const id of [
     "audio-norm-toggle",
     "audio-clip-toggle",
@@ -75,7 +78,7 @@ test("settings omit background effects without reading legacy storage", async ()
   assert.doesNotThrow(() => view.render());
 });
 
-test("experimental rotor serializes saves and ignores overlapping refreshes", async () => {
+test("dive popularity preset persists changes and disables control while saving", async () => {
   // oxlint-disable-next-line typescript/no-extraneous-class -- minimal DOM HTMLElement stub for Node tests
   globalThis.HTMLElement = class {};
   globalThis.customElements = { get: () => true };
@@ -99,7 +102,7 @@ test("experimental rotor serializes saves and ignores overlapping refreshes", as
     __TAURI__: {
       core: {
         invoke(command, args) {
-          if (command === "dive_get_config" || command === "dive_set_experimental_russian_rotor") {
+          if (command === "dive_get_config" || command === "dive_set_popularity_preset") {
             return new Promise((resolve, reject) =>
               requests.push({ command, args, resolve, reject }),
             );
@@ -118,72 +121,57 @@ test("experimental rotor serializes saves and ignores overlapping refreshes", as
     loader: { ".css": "empty", ".svg": "dataurl" },
   });
   const { SettingsView } = await import(
-    `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}#rotor`
+    `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}#popularity`
   );
   const listeners = {};
-  const input = {
-    checked: false,
+  const valueEl = { textContent: "" };
+  const button = {
     disabled: true,
-    id: "dive-russian-rotor",
     addEventListener: (name, handler) => {
       listeners[name] = handler;
     },
-    closest: () => null,
+    querySelector: () => valueEl,
+    setAttribute() {},
   };
   const view = new SettingsView();
   view.classList = { toggle() {} };
   view.appendChild = () => {};
-  view.querySelector = (selector) => (selector === "#dive-russian-rotor" ? input : null);
-  view.querySelectorAll = () => [];
+  view.querySelector = () => null;
+  view.querySelectorAll = (selector) =>
+    selector === 'button[data-dive-key="popularity_preset"]' ? [button] : [];
   view.render();
-  const config = (enabled) => ({
-    experimental_russian_rotor: enabled,
-    popularity_preset: "balanced",
+  view.setDiveState(true, true);
+  const config = (popularity_preset) => ({
+    experimental_russian_rotor: true,
+    popularity_preset,
+    genre_affinity_preset: "balanced",
+    discovery_preset: "balanced",
+    language_affinity_preset: "source_language",
   });
   const flush = async () => {
     for (let i = 0; i < 8; i++) await Promise.resolve();
   };
-  requests.shift().resolve(config(false));
+  requests.shift().resolve(config("balanced"));
   await flush();
-  assert.equal(input.disabled, false);
+  assert.equal(button.disabled, false);
+  assert.equal(valueEl.textContent, "Balanced");
 
-  void view.refresh();
-  const oldRefresh = requests.shift();
-  input.checked = true;
-  listeners.change();
+  listeners.click();
   const save = requests.shift();
-  assert.equal(save.command, "dive_set_experimental_russian_rotor");
-  assert.deepEqual(save.args, { enabled: true });
-  assert.equal(input.disabled, true);
-  void view.refresh();
-  const pendingRefresh = requests.shift();
-  pendingRefresh.resolve(config(false));
+  assert.equal(save.command, "dive_set_popularity_preset");
+  assert.deepEqual(save.args, { preset: "popular" });
+  assert.equal(button.disabled, true);
+  save.resolve(config("popular"));
   await flush();
-  assert.equal(input.disabled, true);
-  input.checked = true;
-  listeners.change();
-  assert.equal(requests.length, 0);
-  save.resolve(config(true));
-  await flush();
-  assert.equal(input.checked, true);
-  assert.equal(input.disabled, false);
-  oldRefresh.resolve(config(false));
-  await flush();
-  assert.equal(input.checked, true);
+  assert.equal(button.disabled, false);
+  assert.equal(valueEl.textContent, "Popular");
 
-  const originalError = console.error;
-  const errors = [];
-  console.error = (...args) => errors.push(args);
-  try {
-    input.checked = false;
-    listeners.change();
-    const failedSave = requests.shift();
-    failedSave.reject(new Error("persistence failed"));
-    await flush();
-    assert.equal(input.checked, true);
-    assert.equal(input.disabled, false);
-    assert.equal(errors.length, 1);
-  } finally {
-    console.error = originalError;
-  }
+  listeners.click();
+  const failedSave = requests.shift();
+  assert.equal(failedSave.command, "dive_set_popularity_preset");
+  assert.equal(button.disabled, true);
+  failedSave.reject(new Error("persistence failed"));
+  await flush();
+  assert.equal(button.disabled, false);
+  assert.equal(valueEl.textContent, "Popular");
 });

@@ -164,28 +164,6 @@ fn has_strict_yandex_anchor(g: &DiveInner) -> bool {
             .is_some()
 }
 
-fn anchor_language_retries_exhausted(g: &DiveInner) -> bool {
-    let Some(track) = g.seed.track.as_ref() else {
-        return false;
-    };
-    let Some(key) = language_track_key(&track.provider_track_id) else {
-        return false;
-    };
-    if track.artist.trim().is_empty() || track.title.trim().is_empty() {
-        return true;
-    }
-    let request =
-        LanguageRequest::new(track.artist.clone(), track.title.clone(), track.duration_ms);
-    let lookup_key = language_lookup_key(&request);
-    g.language_failures.get(&key).is_some_and(|retry| {
-        retry.lookup_key == lookup_key && retry.failures > LANGUAGE_MAX_RETRIES
-    })
-}
-
-fn anchor_language_blocks_retrieval(_g: &DiveInner) -> bool {
-    false
-}
-
 fn needs_eligible_refill(g: &DiveInner) -> bool {
     let threshold = effective_refill_threshold(g);
     let buffer_target = g.config.buffer_size.clamp(3, 5);
@@ -3093,7 +3071,15 @@ impl DiveController {
                 g.trace_generation = Some(GenerationId::new());
                 g.trace_ordinals.clear();
                 g.state = DiveState::Refilling;
-                (id, cancel, g.config.clone(), g.seed.clone(), now)
+                let schedule_on_deficit = g.consecutive_low_yield_refills < 3;
+                (
+                    id,
+                    cancel,
+                    g.config.clone(),
+                    g.seed.clone(),
+                    now,
+                    schedule_on_deficit,
+                )
             };
             controller
                 .refill_pool_internal(
@@ -3102,7 +3088,7 @@ impl DiveController {
                     generation.1,
                     generation.2,
                     generation.4,
-                    false,
+                    generation.5,
                 )
                 .await;
             let ready = {
@@ -3541,7 +3527,7 @@ impl DiveController {
                 || g.queue.future_dive_count() >= g.config.buffer_size.clamp(3, 5))
         {
             g.consecutive_low_yield_refills = 0;
-        } else if !out.diagnostics.degraded {
+        } else {
             g.consecutive_low_yield_refills = g.consecutive_low_yield_refills.saturating_add(1);
         }
         if schedule_on_deficit
@@ -4417,6 +4403,14 @@ impl DiveController {
                 .remove_future_dive_items_where(|entry| stale.contains(&entry.entry_id));
         }
         self.refresh_buffer_for_exclusions_locked(&mut g, &snapshot, now, None, playback.as_ref());
+        if !matches!(g.state, DiveState::Disabled)
+            && g.reservation.is_none()
+            && needs_eligible_refill(&g)
+            && (g.consecutive_low_yield_refills < 3 || g.eligibility.cooldown_excluded > 0)
+        {
+            let delay = effective_refill_cooldown_secs(&g).max(0) as u64;
+            self.schedule_recovery_locked(&mut g, delay);
+        }
         tracing::info!(
             target: "dive",
             anchor_language = anchor_lang,
@@ -12796,21 +12790,23 @@ mod tests {
         dive.maybe_schedule_proactive_refill(now);
         // Retrieval runs but pool already has candidates, so mock may not be called if pool is sufficient.
         // The key assertion is that buffer remains blocked.
-        let g = dive.inner.lock().unwrap();
-        assert!(g.eligibility.anchor_language_blocked);
-        assert_eq!(g.queue.future_dive_count(), 0);
-        drop(g);
+        {
+            let g = dive.inner.lock().unwrap();
+            assert!(g.eligibility.anchor_language_blocked);
+            assert_eq!(g.queue.future_dive_count(), 0);
+        }
 
         // Re-enabling Dive with cached Unknown anchor runs retrieval to refresh pool.
         dive.enable_with_seed(DiveSeedContext::from_track(Some(&anchor)), now)
             .await;
-        let g = dive.inner.lock().unwrap();
-        assert!(g.eligibility.anchor_language_blocked);
-        assert!(g.exhausted_scopes.is_empty());
-        assert_eq!(g.consecutive_low_yield_refills, 0);
-        assert_eq!(g.queue.future_dive_count(), 0);
-        assert_eq!(lookup_calls.load(Ordering::SeqCst), 1);
-        drop(g);
+        {
+            let g = dive.inner.lock().unwrap();
+            assert!(g.eligibility.anchor_language_blocked);
+            assert!(g.exhausted_scopes.is_empty());
+            assert_eq!(g.consecutive_low_yield_refills, 0);
+            assert_eq!(g.queue.future_dive_count(), 0);
+            assert_eq!(lookup_calls.load(Ordering::SeqCst), 1);
+        }
 
         // Playback authorization never blocks on Unknown/pending language state.
         queue.set_current_for_test(Some("manual"));
