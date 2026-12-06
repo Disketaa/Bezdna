@@ -1,0 +1,14 @@
+# Pinned target: Ruff 0.11.2
+target-version = "py311"
+line-length = 100
+
+extend-exclude = [
+  "node_modules",
+  "dist",
+  "src-tauri/target",
+  ".git",
+  ".kilo",
+]
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B"]

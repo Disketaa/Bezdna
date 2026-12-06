@@ -26,7 +26,8 @@
     "release:major": "node scripts/release.mjs --major",
     "test:frontend": "node --test \"src/**/*.test.mjs\"",
     "test": "npm run test:frontend && npm run test:comments",
-    "lint:js": "oxlint src scripts bench update vite.config.ts"
+    "lint:js": "oxlint src scripts bench update vite.config.ts",
+    "lint:aux": "node scripts/lint-aux.mjs"
   },
   "devDependencies": {
     "@fontsource/inter": "^5.3.0",

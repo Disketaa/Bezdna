@@ -70,7 +70,7 @@ foreach ($track in $tracks) {
 
     # Fetch detail with work-rels
     if ($mbid) {
-        sleep -Milliseconds 1200
+        Start-Sleep -Milliseconds 1200
         $detailUrl = "https://musicbrainz.org/ws/2/recording/" + $mbid + "?fmt=json&inc=work-rels"
         $start2 = Get-Date
         $detailRaw = curl.exe -s --max-time 15 -H "User-Agent: Bezdna/1.0 (test@example.com)" $detailUrl 2>$null
@@ -100,7 +100,7 @@ foreach ($track in $tracks) {
 
     # Determine correctness
     $correct = "unknown"
-    if ($languages -ne $null -and $languages -ne "") {
+    if ($null -ne $languages -and $languages -ne "") {
         if ($track.expected -eq "") {
             $correct = "unexpected_lang_for_instrumental"
         } elseif ($languages -eq $track.expected) {
@@ -130,7 +130,7 @@ foreach ($track in $tracks) {
 
     Write-Host ("[{0}/{1}] {2} - {3} | {4} | MBID: {5} | Langs: {6} | Correct: {7} | Search: {8}ms | Detail: {9}ms" -f $i, $tracks.Count, $track.artist, $track.title, $track.cat, $mbid, $languages, $correct, $searchTimeMs, $detailTimeMs)
 
-    sleep -Milliseconds 1200
+    Start-Sleep -Milliseconds 1200
 }
 
 $results | Export-Csv -Path "C:\Users\134E~1\AppData\Local\Temp\kilo\mb_lang_results.csv" -NoTypeInformation -Encoding utf8
