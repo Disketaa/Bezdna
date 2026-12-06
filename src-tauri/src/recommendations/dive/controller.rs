@@ -1439,6 +1439,19 @@ impl DiveController {
         }
     }
 
+    /** Returns true when at least one unpinned buffered Dive entry is ready. */
+    fn has_ready_dive_buffer(g: &DiveInner) -> bool {
+        if matches!(g.state, DiveState::Disabled) || g.eligibility.anchor_language_blocked {
+            return false;
+        }
+        let after_current = g.queue.current_index.map(|index| index + 1).unwrap_or(0);
+        g.queue.items.iter().skip(after_current).any(|entry| {
+            entry.origin == QueueItemOrigin::Dive
+                && !entry.pinned
+                && entry.stage == TrackLifecycleStage::Buffered
+        })
+    }
+
     fn notify_recovered(&self) {
         let notify = self
             .recovery_notify
@@ -2175,6 +2188,7 @@ impl DiveController {
             g.seen_candidates.clear();
             g.exhausted_scopes.clear();
             g.recovery_cursor = Default::default();
+            g.eligibility = EligibilityDiagnostics::default();
             g.last_refill_at = None;
             g.last_refill_attempt_at = None;
             g.last_refill_yield = 0;
@@ -2183,6 +2197,9 @@ impl DiveController {
             g.queue.remove_future_dive_items();
             g.trace_generation = None;
             g.trace_ordinals.clear();
+            if g.pool.items.is_empty() && !matches!(g.state, DiveState::Disabled) {
+                g.state = DiveState::Initializing;
+            }
         } else {
             self.invalidate_locked(&mut g);
         }
@@ -3146,6 +3163,7 @@ impl DiveController {
                 g.trace_generation = Some(GenerationId::new());
                 g.trace_ordinals.clear();
                 g.state = DiveState::Refilling;
+                let before_ready = Self::has_ready_dive_buffer(&g);
                 let schedule_on_deficit = !recovery_retry_exhausted(&g);
                 (
                     id,
@@ -3154,6 +3172,7 @@ impl DiveController {
                     g.seed.clone(),
                     now,
                     schedule_on_deficit,
+                    before_ready,
                 )
             };
             controller
@@ -3169,8 +3188,8 @@ impl DiveController {
             let ready = {
                 let g = controller.inner.lock().expect("wave lock");
                 g.anchor_revision == revision
-                    && !matches!(g.state, DiveState::Disabled)
-                    && g.eligibility.inserted > 0
+                    && Self::has_ready_dive_buffer(&g)
+                    && (!generation.6 || g.eligibility.inserted > 0 || g.last_refill_yield > 0)
             };
             if ready {
                 controller.notify_recovered();
@@ -3180,13 +3199,31 @@ impl DiveController {
     }
 
     async fn refill_with_policy(&self, now: i64, force: bool) {
+        let before_wait = {
+            let g = self.inner.lock().expect("wave lock");
+            (
+                g.anchor_revision,
+                g.lifecycle.current_generation(),
+                g.refill_count,
+            )
+        };
         let _refill = if force {
             match self.refill_gate.try_lock() {
                 Ok(guard) => guard,
                 Err(_) => {
-                    // The running refill schedules recovery itself on deficit.
-                    let _pending = self.refill_gate.lock().await;
-                    return;
+                    let guard = self.refill_gate.lock().await;
+                    let g = self.inner.lock().expect("wave lock");
+                    /* Only join an ongoing refill when it completed for the same
+                    anchor without being reset by an invalidation. */
+                    let same_anchor_completed = g.anchor_revision == before_wait.0
+                        && !matches!(g.state, DiveState::Initializing)
+                        && (g.refill_count > before_wait.2
+                            || (g.anchor_revision == 0
+                                && g.lifecycle.current_generation() == before_wait.1));
+                    if same_anchor_completed {
+                        return;
+                    }
+                    guard
                 }
             }
         } else {
@@ -3220,6 +3257,7 @@ impl DiveController {
                     return;
                 }
             }
+            let before_ready = Self::has_ready_dive_buffer(&g);
             g.last_refill_attempt_at = Some(now);
             Self::invalidate_reservation_locked(&mut g, "generation_changed");
             let (gen_id, cancel) = g.lifecycle.begin_generation();
@@ -3232,6 +3270,7 @@ impl DiveController {
                 g.config.clone(),
                 g.seed.clone(),
                 g.anchor_revision,
+                before_ready,
             )
         };
         self.refill_pool_internal(
@@ -3243,16 +3282,14 @@ impl DiveController {
             true,
         )
         .await;
-        if !force {
-            let ready = {
-                let g = self.inner.lock().expect("wave lock");
-                g.anchor_revision == should_refill.4
-                    && !matches!(g.state, DiveState::Disabled)
-                    && g.eligibility.inserted > 0
-            };
-            if ready {
-                self.notify_recovered();
-            }
+        let ready = {
+            let g = self.inner.lock().expect("wave lock");
+            g.anchor_revision == should_refill.4
+                && Self::has_ready_dive_buffer(&g)
+                && (!should_refill.5 || g.eligibility.inserted > 0 || g.last_refill_yield > 0)
+        };
+        if ready {
+            self.notify_recovered();
         }
     }
 
@@ -4349,8 +4386,7 @@ impl DiveController {
                             .map(|g| {
                                 g.anchor_revision == revision
                                     && *g.language_epoch.borrow() == request_epoch
-                                    && !matches!(g.state, DiveState::Disabled)
-                                    && g.eligibility.inserted > 0
+                                    && Self::has_ready_dive_buffer(&g)
                             })
                             .unwrap_or(false);
                         if ready {
@@ -6116,6 +6152,8 @@ impl DiveController {
             Self::invalidate_reservation_locked(&mut g, "metadata_changed");
         }
 
+        let mut should_notify = false;
+        let before_ready = Self::has_ready_dive_buffer(&g);
         if !matches!(g.state, DiveState::Disabled) {
             if result.seed_updated {
                 let snap = intel.snapshot();
@@ -6143,6 +6181,8 @@ impl DiveController {
                         && !entry.pinned
                         && !old_ids.contains(&entry.entry_id)
                 });
+                should_notify = Self::has_ready_dive_buffer(&g)
+                    && (!before_ready || result.buffer_replaced || g.eligibility.inserted > 0);
             } else if result.pool_updated > 0 {
                 let snap = intel.snapshot();
                 self.refresh_buffer_for_exclusions_locked(
@@ -6152,7 +6192,15 @@ impl DiveController {
                     None,
                     playback.as_ref(),
                 );
+                should_notify = Self::has_ready_dive_buffer(&g)
+                    && (!before_ready || g.eligibility.inserted > 0);
             }
+        }
+        drop(g);
+        drop(intel);
+        drop(_transaction);
+        if should_notify {
+            self.notify_recovered();
         }
 
         result
@@ -6656,9 +6704,19 @@ impl DiveController {
                     None,
                     playback.as_ref(),
                 );
-                if let Ok(mut g) = self.inner.lock() {
+                let should_notify = if let Ok(mut g) = self.inner.lock() {
+                    let before_ready = Self::has_ready_dive_buffer(&g);
                     g.apply_refresh_result(scratch.take().expect("scratch inner"));
                     self.schedule_proactive_refill_locked(&mut g, now);
+                    let after_ready = Self::has_ready_dive_buffer(&g);
+                    !manual_selection
+                        && after_ready
+                        && (!before_ready || g.eligibility.inserted > 0)
+                } else {
+                    false
+                };
+                if should_notify {
+                    self.notify_recovered();
                 }
             }
             let refresh_ms = refresh_started.elapsed().as_secs_f64() * 1000.0;
@@ -14072,5 +14130,674 @@ mod tests {
         let new_rev = dive.anchor_revision();
         assert_ne!(old_rev, new_rev);
         assert_eq!(recovered.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn phase9_5_2_consecutive_20_recommendations_and_populated_buffer_recovery_notification()
+    {
+        use crate::recommendations::models::TrackIdentity;
+        use crate::recommendations::providers::mock::{MockMusicProvider, MOCK_PROVIDER_ID};
+        use crate::recommendations::providers::RegisteredProvider;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let tracks: Vec<TrackIdentity> = (0..32)
+            .map(|i| {
+                TrackIdentity::from_source_track(
+                    &track(
+                        &format!("mock:952-{i}"),
+                        &format!("Artist {i}"),
+                        &format!("Song {i}"),
+                        &["electronic"],
+                    ),
+                    MOCK_PROVIDER_ID,
+                )
+            })
+            .collect();
+        let mock = Arc::new(MockMusicProvider::new(tracks, vec![]));
+        let provider = Arc::new(RegisteredProvider {
+            id: MOCK_PROVIDER_ID,
+            enabled: true,
+            catalog: mock.clone(),
+            recommendations: mock.clone(),
+            resolver: mock,
+        });
+        let queue = crate::queue::PlaybackQueue::new();
+        let seed_track = track("mock:952-seed", "Seed Artist", "Seed Song", &["electronic"]);
+        queue
+            .replace(
+                0,
+                crate::queue::PlaybackReplacement {
+                    entries: vec![crate::queue::PlaybackEntry {
+                        id: "entry-0".into(),
+                        track: seed_track.clone(),
+                        origin: crate::queue::QueueOrigin::Manual,
+                    }],
+                    current_index: Some(0),
+                    exclusions: Vec::new(),
+                },
+            )
+            .unwrap();
+        let dive = controller();
+        dive.set_provider(Some(provider));
+        dive.set_playback_sync(
+            queue.clone(),
+            crate::audio::PrefetchSlot::new(),
+            Arc::new(|_| {}),
+        );
+        let notifications = Arc::new(AtomicUsize::new(0));
+        let notifications_cb = Arc::clone(&notifications);
+        dive.set_recovery_notify(Arc::new(move || {
+            notifications_cb.fetch_add(1, Ordering::SeqCst);
+        }));
+        {
+            let mut g = dive.inner.lock().unwrap();
+            g.config.language_affinity_preset =
+                crate::recommendations::dive::LanguageAffinityPreset::Flexible;
+            g.config.min_refill_cooldown_secs = 0;
+            g.config.buffer_size = 4;
+        }
+        let mut now = crate::db::now_epoch();
+        dive.enable_with_seed(DiveSeedContext::from_track(Some(&seed_track)), now)
+            .await;
+
+        let mut appended_ids = Vec::new();
+        for step in 0..20 {
+            let state = queue.try_state().unwrap();
+            let current_id = state.entries[state.current_index.unwrap()].id.clone();
+            let receipt = crate::commands::append_dive_with_refill(
+                &queue,
+                &dive,
+                Some(&current_id),
+                false,
+                || dive.refill_after_unsuccessful_append(now),
+            )
+            .await
+            .expect("append must succeed")
+            .expect("must return recommendation");
+            assert_eq!(receipt.state.entries.len(), step + 2);
+            appended_ids.push(receipt.playback_entry_id.clone());
+
+            // Advance cursor to the appended track like a rapid skip.
+            let next_idx = receipt.state.entries.len() - 1;
+            queue
+                .replace(
+                    receipt.state.revision,
+                    crate::queue::PlaybackReplacement {
+                        entries: receipt.state.entries,
+                        current_index: Some(next_idx),
+                        exclusions: Vec::new(),
+                    },
+                )
+                .unwrap();
+            now += 1;
+        }
+        assert_eq!(appended_ids.len(), 20);
+
+        // Case A regression: buffer is already full (Last inserted = 0) when recovery finishes.
+        notifications.store(0, Ordering::SeqCst);
+        dive.refill_if_needed(None, None, now + 10).await;
+        {
+            let g = dive.inner.lock().unwrap();
+            assert!(g.queue.future_dive_count() > 0);
+        }
+        assert!(
+            notifications.load(Ordering::SeqCst) > 0,
+            "populated buffer recovery must emit dive:recovered even when inserted == 0"
+        );
+    }
+
+    #[tokio::test]
+    async fn phase9_5_2_search_replacement_during_inflight_refill_recovers_new_anchor() {
+        use crate::recommendations::error::RecommendationError;
+        use crate::recommendations::models::{
+            ArtistIdentity, RecommendationCandidate, TrackIdentity,
+        };
+        use crate::recommendations::providers::mock::{MockMusicProvider, MOCK_PROVIDER_ID};
+        use crate::recommendations::providers::{
+            CatalogProvider, ProviderCapabilities, RecommendationCandidateProvider,
+            RegisteredProvider,
+        };
+        use std::sync::atomic::Ordering;
+
+        struct GatedAnchorProvider {
+            anchor_a_started: tokio::sync::Notify,
+            anchor_a_release: tokio::sync::Notify,
+            a_hits: AtomicBool,
+            inner_a: MockMusicProvider,
+            inner_b: MockMusicProvider,
+            use_b: AtomicBool,
+        }
+        impl GatedAnchorProvider {
+            fn active(&self) -> &MockMusicProvider {
+                if self.use_b.load(Ordering::Acquire) {
+                    &self.inner_b
+                } else {
+                    &self.inner_a
+                }
+            }
+            async fn wait_if_anchor_a(&self) {
+                if !self.use_b.load(Ordering::Acquire) && !self.a_hits.swap(true, Ordering::AcqRel)
+                {
+                    self.anchor_a_started.notify_one();
+                    self.anchor_a_release.notified().await;
+                }
+            }
+        }
+        #[async_trait::async_trait]
+        impl CatalogProvider for GatedAnchorProvider {
+            fn provider_id(&self) -> &'static str {
+                MOCK_PROVIDER_ID
+            }
+            fn capabilities(&self) -> ProviderCapabilities {
+                CatalogProvider::capabilities(&self.inner_a)
+            }
+            async fn search_tracks(
+                &self,
+                q: &str,
+                limit: usize,
+            ) -> Result<Vec<TrackIdentity>, RecommendationError> {
+                self.wait_if_anchor_a().await;
+                self.active().search_tracks(q, limit).await
+            }
+            async fn get_track(
+                &self,
+                id: &str,
+            ) -> Result<Option<TrackIdentity>, RecommendationError> {
+                self.active().get_track(id).await
+            }
+            async fn get_artist_popular(
+                &self,
+                id: &str,
+            ) -> Result<Vec<TrackIdentity>, RecommendationError> {
+                self.active().get_artist_popular(id).await
+            }
+            async fn get_artist_discography(
+                &self,
+                id: &str,
+            ) -> Result<Vec<TrackIdentity>, RecommendationError> {
+                self.active().get_artist_discography(id).await
+            }
+            async fn get_similar_artists(
+                &self,
+                id: &str,
+            ) -> Result<Vec<ArtistIdentity>, RecommendationError> {
+                self.active().get_similar_artists(id).await
+            }
+            async fn get_new_releases(
+                &self,
+                limit: usize,
+            ) -> Result<Vec<TrackIdentity>, RecommendationError> {
+                self.active().get_new_releases(limit).await
+            }
+        }
+        #[async_trait::async_trait]
+        impl RecommendationCandidateProvider for GatedAnchorProvider {
+            fn provider_id(&self) -> &'static str {
+                MOCK_PROVIDER_ID
+            }
+            fn capabilities(&self) -> ProviderCapabilities {
+                CatalogProvider::capabilities(&self.inner_a)
+            }
+            async fn personal_wave(
+                &self,
+                limit: usize,
+            ) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
+                self.wait_if_anchor_a().await;
+                self.active().personal_wave(limit).await
+            }
+            async fn track_radio(
+                &self,
+                id: &str,
+                limit: usize,
+            ) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
+                self.wait_if_anchor_a().await;
+                self.active().track_radio(id, limit).await
+            }
+            async fn artist_radio(
+                &self,
+                id: &str,
+                limit: usize,
+            ) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
+                self.wait_if_anchor_a().await;
+                self.active().artist_radio(id, limit).await
+            }
+            async fn genre_radio(
+                &self,
+                genre: &str,
+                limit: usize,
+            ) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
+                self.wait_if_anchor_a().await;
+                self.active().genre_radio(genre, limit).await
+            }
+        }
+
+        let tracks_a: Vec<TrackIdentity> = (0..8)
+            .map(|i| {
+                TrackIdentity::from_source_track(
+                    &track(
+                        &format!("mock:a-{i}"),
+                        &format!("Rock Artist {i}"),
+                        &format!("Rock Song {i}"),
+                        &["rock"],
+                    ),
+                    MOCK_PROVIDER_ID,
+                )
+            })
+            .collect();
+        let tracks_b: Vec<TrackIdentity> = (0..8)
+            .map(|i| {
+                TrackIdentity::from_source_track(
+                    &track(
+                        &format!("mock:b-{i}"),
+                        &format!("Ambient Artist {i}"),
+                        &format!("Ambient Song {i}"),
+                        &["ambient"],
+                    ),
+                    MOCK_PROVIDER_ID,
+                )
+            })
+            .collect();
+        let gated = Arc::new(GatedAnchorProvider {
+            anchor_a_started: tokio::sync::Notify::new(),
+            anchor_a_release: tokio::sync::Notify::new(),
+            a_hits: AtomicBool::new(false),
+            inner_a: MockMusicProvider::new(tracks_a, vec![]),
+            inner_b: MockMusicProvider::new(tracks_b, vec![]),
+            use_b: AtomicBool::new(false),
+        });
+        let provider = Arc::new(RegisteredProvider {
+            id: MOCK_PROVIDER_ID,
+            enabled: true,
+            catalog: gated.clone(),
+            recommendations: gated.clone(),
+            resolver: Arc::new(MockMusicProvider::new(vec![], vec![])),
+        });
+        let queue = crate::queue::PlaybackQueue::new();
+        let anchor_a = track("mock:seed-a", "Seed A", "Seed Track A", &["rock"]);
+        let anchor_b = track("mock:seed-b", "Seed B", "Seed Track B", &["ambient"]);
+        queue
+            .replace(
+                0,
+                crate::queue::PlaybackReplacement {
+                    entries: vec![crate::queue::PlaybackEntry {
+                        id: "entry-a".into(),
+                        track: anchor_a.clone(),
+                        origin: crate::queue::QueueOrigin::Manual,
+                    }],
+                    current_index: Some(0),
+                    exclusions: Vec::new(),
+                },
+            )
+            .unwrap();
+        let dive = controller();
+        dive.set_provider(Some(provider));
+        dive.set_playback_sync(
+            queue.clone(),
+            crate::audio::PrefetchSlot::new(),
+            Arc::new(|_| {}),
+        );
+        {
+            let mut g = dive.inner.lock().unwrap();
+            g.config.use_infinite_dive = true;
+            g.state = DiveState::Active;
+            g.config.language_affinity_preset =
+                crate::recommendations::dive::LanguageAffinityPreset::Flexible;
+            g.config.min_refill_cooldown_secs = 0;
+        }
+        dive.set_seed_context_explicit(
+            DiveSeedContext::from_track(Some(&anchor_a)),
+            "manual_search",
+            true,
+        );
+        let now = crate::db::now_epoch();
+        let dive_a = dive.clone();
+        let task_a = tokio::spawn(async move {
+            dive_a.refill_after_unsuccessful_append(now).await;
+        });
+        tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            gated.anchor_a_started.notified(),
+        )
+        .await
+        .expect("anchor A refill should enter refill_gate");
+
+        // Replace queue and anchor from search while anchor A still holds refill_gate.
+        let state = queue.try_state().unwrap();
+        queue
+            .replace(
+                state.revision,
+                crate::queue::PlaybackReplacement {
+                    entries: vec![crate::queue::PlaybackEntry {
+                        id: "entry-b".into(),
+                        track: anchor_b.clone(),
+                        origin: crate::queue::QueueOrigin::Manual,
+                    }],
+                    current_index: Some(0),
+                    exclusions: Vec::new(),
+                },
+            )
+            .unwrap();
+        gated.use_b.store(true, Ordering::Release);
+        dive.set_seed_context_explicit(
+            DiveSeedContext::from_track(Some(&anchor_b)),
+            "manual_search",
+            true,
+        );
+
+        let dive_b = dive.clone();
+        let queue_b = queue.clone();
+        let task_b = tokio::spawn(async move {
+            crate::commands::append_dive_with_refill(
+                &queue_b,
+                &dive_b,
+                Some("entry-b"),
+                false,
+                || dive_b.refill_after_unsuccessful_append(now + 1),
+            )
+            .await
+        });
+
+        gated.anchor_a_release.notify_one();
+        task_a.await.unwrap();
+        let receipt_b = task_b
+            .await
+            .unwrap()
+            .expect("anchor B append must succeed")
+            .expect("anchor B must populate and append");
+        assert_eq!(receipt_b.state.entries.len(), 2);
+        assert!(
+            receipt_b.state.entries[1].track.id.starts_with("mock:b-"),
+            "recommendation must belong to new anchor B, got {}",
+            receipt_b.state.entries[1].track.id
+        );
+    }
+
+    #[tokio::test]
+    async fn phase9_5_2_repeated_anchor_changes_and_stale_rejection() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let (dive, queue, _) = full_excluded_dive_buffer();
+        let recovered = Arc::new(AtomicUsize::new(0));
+        let recovered_cb = Arc::clone(&recovered);
+        dive.set_recovery_notify(Arc::new(move || {
+            recovered_cb.fetch_add(1, Ordering::SeqCst);
+        }));
+
+        // Reserve against anchor 1, then replace anchor repeatedly before commit.
+        let snap = queue.try_state().unwrap();
+        let res = dive.prepare_reservation(&snap).unwrap().unwrap();
+        let rev0 = dive.anchor_revision();
+
+        let anchor_a = track("mock:anchor-a", "Artist A", "Track A", &["rock"]);
+        // First transition to anchor A changes seed (returns repeat = false).
+        assert!(!dive.set_seed_context_explicit(
+            DiveSeedContext::from_track(Some(&anchor_a)),
+            "manual_search",
+            true,
+        ));
+        let rev_a = dive.anchor_revision();
+        assert!(rev_a > rev0);
+
+        // Re-select same anchor explicitly (`repeat == true`): revision still increments.
+        assert!(dive.set_seed_context_explicit(
+            DiveSeedContext::from_track(Some(&anchor_a)),
+            "manual_search",
+            true,
+        ));
+        let rev_a2 = dive.anchor_revision();
+        assert!(rev_a2 > rev_a);
+
+        // Switch to another anchor (returns repeat = false).
+        let anchor_b = track("mock:anchor-b", "Artist B", "Track B", &["jazz"]);
+        assert!(!dive.set_seed_context_explicit(
+            DiveSeedContext::from_track(Some(&anchor_b)),
+            "manual_search",
+            true,
+        ));
+        let rev_b = dive.anchor_revision();
+        assert!(rev_b > rev_a2);
+
+        // Stale reservation commit and stale queue cursor must both be rejected cleanly.
+        assert!(matches!(
+            dive.commit_reservation(&queue, res.reservation_id, false),
+            Err(DiveCommitError::Reservation(
+                ReservationError::NotFound | ReservationError::StaleAnchor
+            ))
+        ));
+        let stale_append = crate::commands::append_dive_with_refill(
+            &queue,
+            &dive,
+            Some("wrong-cursor"),
+            false,
+            || async { panic!("stale cursor must fail before refill") },
+        )
+        .await;
+        assert_eq!(
+            stale_append,
+            Err(crate::queue::PlaybackQueueError::StaleCurrent)
+        );
+        assert_eq!(recovered.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn phase9_5_2_transient_failures_recover_async_without_playback_event() {
+        use crate::recommendations::error::RecommendationError;
+        use crate::recommendations::models::{
+            ArtistIdentity, RecommendationCandidate, TrackIdentity,
+        };
+        use crate::recommendations::providers::mock::{MockMusicProvider, MOCK_PROVIDER_ID};
+        use crate::recommendations::providers::{
+            CatalogProvider, ProviderCapabilities, RecommendationCandidateProvider,
+            RegisteredProvider,
+        };
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct TransientProvider {
+            inner: MockMusicProvider,
+            fail: AtomicBool,
+        }
+        impl TransientProvider {
+            fn check_available(&self) -> Result<(), RecommendationError> {
+                if self.fail.load(Ordering::Acquire) {
+                    return Err(RecommendationError::ProviderUnavailable {
+                        provider: MOCK_PROVIDER_ID.into(),
+                        message: "upstream 503".into(),
+                    });
+                }
+                Ok(())
+            }
+        }
+        #[async_trait::async_trait]
+        impl CatalogProvider for TransientProvider {
+            fn provider_id(&self) -> &'static str {
+                MOCK_PROVIDER_ID
+            }
+            fn capabilities(&self) -> ProviderCapabilities {
+                CatalogProvider::capabilities(&self.inner)
+            }
+            async fn search_tracks(
+                &self,
+                q: &str,
+                limit: usize,
+            ) -> Result<Vec<TrackIdentity>, RecommendationError> {
+                self.check_available()?;
+                self.inner.search_tracks(q, limit).await
+            }
+            async fn get_track(
+                &self,
+                id: &str,
+            ) -> Result<Option<TrackIdentity>, RecommendationError> {
+                self.check_available()?;
+                self.inner.get_track(id).await
+            }
+            async fn get_artist_popular(
+                &self,
+                id: &str,
+            ) -> Result<Vec<TrackIdentity>, RecommendationError> {
+                self.check_available()?;
+                self.inner.get_artist_popular(id).await
+            }
+            async fn get_artist_discography(
+                &self,
+                id: &str,
+            ) -> Result<Vec<TrackIdentity>, RecommendationError> {
+                self.check_available()?;
+                self.inner.get_artist_discography(id).await
+            }
+            async fn get_similar_artists(
+                &self,
+                id: &str,
+            ) -> Result<Vec<ArtistIdentity>, RecommendationError> {
+                self.check_available()?;
+                self.inner.get_similar_artists(id).await
+            }
+            async fn get_new_releases(
+                &self,
+                limit: usize,
+            ) -> Result<Vec<TrackIdentity>, RecommendationError> {
+                self.check_available()?;
+                self.inner.get_new_releases(limit).await
+            }
+        }
+        #[async_trait::async_trait]
+        impl RecommendationCandidateProvider for TransientProvider {
+            fn provider_id(&self) -> &'static str {
+                MOCK_PROVIDER_ID
+            }
+            fn capabilities(&self) -> ProviderCapabilities {
+                CatalogProvider::capabilities(&self.inner)
+            }
+            async fn personal_wave(
+                &self,
+                limit: usize,
+            ) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
+                self.check_available()?;
+                self.inner.personal_wave(limit).await
+            }
+            async fn track_radio(
+                &self,
+                id: &str,
+                limit: usize,
+            ) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
+                self.check_available()?;
+                self.inner.track_radio(id, limit).await
+            }
+            async fn artist_radio(
+                &self,
+                id: &str,
+                limit: usize,
+            ) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
+                self.check_available()?;
+                self.inner.artist_radio(id, limit).await
+            }
+            async fn genre_radio(
+                &self,
+                genre: &str,
+                limit: usize,
+            ) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
+                self.check_available()?;
+                self.inner.genre_radio(genre, limit).await
+            }
+        }
+
+        let tracks: Vec<TrackIdentity> = (0..10)
+            .map(|i| {
+                TrackIdentity::from_source_track(
+                    &track(
+                        &format!("mock:rec-{i}"),
+                        &format!("Rec Artist {i}"),
+                        &format!("Rec Song {i}"),
+                        &["electronic"],
+                    ),
+                    MOCK_PROVIDER_ID,
+                )
+            })
+            .collect();
+        let transient = Arc::new(TransientProvider {
+            inner: MockMusicProvider::new(tracks, vec![]),
+            fail: AtomicBool::new(true),
+        });
+        let provider = Arc::new(RegisteredProvider {
+            id: MOCK_PROVIDER_ID,
+            enabled: true,
+            catalog: transient.clone(),
+            recommendations: transient.clone(),
+            resolver: Arc::new(MockMusicProvider::new(vec![], vec![])),
+        });
+        let queue = crate::queue::PlaybackQueue::new();
+        queue
+            .replace(
+                0,
+                crate::queue::PlaybackReplacement {
+                    entries: vec![crate::queue::PlaybackEntry {
+                        id: "entry-cur".into(),
+                        track: track("mock:cur", "Cur Artist", "Cur Track", &["electronic"]),
+                        origin: crate::queue::QueueOrigin::Manual,
+                    }],
+                    current_index: Some(0),
+                    exclusions: Vec::new(),
+                },
+            )
+            .unwrap();
+
+        let dive = controller();
+        dive.set_provider(Some(provider));
+        dive.set_playback_sync(
+            queue.clone(),
+            crate::audio::PrefetchSlot::new(),
+            Arc::new(|_| {}),
+        );
+        let recovered = Arc::new(AtomicUsize::new(0));
+        let recovered_cb = Arc::clone(&recovered);
+        let wake = Arc::new(tokio::sync::Notify::new());
+        let wake_cb = Arc::clone(&wake);
+        dive.set_recovery_notify(Arc::new(move || {
+            recovered_cb.fetch_add(1, Ordering::SeqCst);
+            wake_cb.notify_one();
+        }));
+        {
+            let mut g = dive.inner.lock().unwrap();
+            g.config.language_affinity_preset =
+                crate::recommendations::dive::LanguageAffinityPreset::Flexible;
+            g.config.min_refill_cooldown_secs = 1;
+            g.config.max_retries = 0;
+            g.config.buffer_size = 4;
+        }
+        let now = crate::db::now_epoch();
+        dive.enable_with_seed(
+            DiveSeedContext::from_legacy(None, Some("electronic".into())),
+            now,
+        )
+        .await;
+
+        // First append fails due to transient 503 outage and returns Ok(None).
+        let first = crate::commands::append_dive_with_refill(
+            &queue,
+            &dive,
+            Some("entry-cur"),
+            false,
+            || dive.refill_after_unsuccessful_append(now + 1),
+        )
+        .await
+        .unwrap();
+        assert!(first.is_none());
+
+        // Upstream recovers; scheduled recovery fires dive:recovered without any playback event.
+        transient.fail.store(false, Ordering::Release);
+        tokio::time::timeout(std::time::Duration::from_secs(5), wake.notified())
+            .await
+            .expect("scheduled recovery must fire dive:recovered once provider recovers");
+        assert!(recovered.load(Ordering::SeqCst) >= 1);
+
+        let resumed = crate::commands::append_dive_with_refill(
+            &queue,
+            &dive,
+            Some("entry-cur"),
+            false,
+            || dive.refill_after_unsuccessful_append(now + 2),
+        )
+        .await
+        .unwrap()
+        .expect("resumed append must commit after recovery notification");
+        assert_eq!(resumed.state.entries.len(), 2);
     }
 }
