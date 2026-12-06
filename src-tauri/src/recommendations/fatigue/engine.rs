@@ -24,6 +24,7 @@ pub struct FatigueResult {
     pub diagnostics: FatigueDiagnostics,
 }
 
+#[derive(Clone)]
 pub struct FatigueEngine {
     config: FatigueConfig,
     tracks: TrackFatigueStore,

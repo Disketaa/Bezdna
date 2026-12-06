@@ -78,6 +78,7 @@ fn language_hint_ttl(hint: &LanguageHint) -> i64 {
     }
 }
 
+#[derive(Clone)]
 struct LanguageRetry {
     lookup_key: String,
     failures: u32,
@@ -531,6 +532,7 @@ impl std::fmt::Display for DiveCommitError {
     }
 }
 
+#[derive(Clone)]
 struct PlaybackOccurrence {
     playback_id: String,
     entry_id: Option<String>,
@@ -595,6 +597,73 @@ pub(crate) struct DiveInner {
     next_reservation_id: u64,
 }
 
+impl DiveInner {
+    fn clone_for_refresh(&self) -> Self {
+        Self {
+            config: self.config.clone(),
+            state: self.state.clone(),
+            lifecycle: DiveLifecycle::new(),
+            queue: self.queue.clone(),
+            pool: self.pool.clone(),
+            seed: self.seed.clone(),
+            fatigue: self.fatigue.clone(),
+            discovery: self.discovery.clone(),
+            favorites: self.favorites.clone(),
+            refill_count: self.refill_count,
+            duplicate_count: self.duplicate_count,
+            manual_queue_mutations: self.manual_queue_mutations,
+            buffer_starvation_count: self.buffer_starvation_count,
+            total_api_requests: self.total_api_requests,
+            cache_hit_rate: self.cache_hit_rate,
+            last_refill_latency_ms: self.last_refill_latency_ms,
+            last_refill_at: self.last_refill_at,
+            last_refill_attempt_at: self.last_refill_attempt_at,
+            last_refill_yield: self.last_refill_yield,
+            seen_candidates: self.seen_candidates.clone(),
+            recovery_cursor: self.recovery_cursor.clone(),
+            eligibility: self.eligibility.clone(),
+            recovery_task: None,
+            shown_keys: self.shown_keys.clone(),
+            buffered_exposure_dirty: self.buffered_exposure_dirty,
+            trace_session_id: self.trace_session_id,
+            trace_generation: self.trace_generation,
+            trace_ordinals: self.trace_ordinals.clone(),
+            anchor_revision: self.anchor_revision,
+            session_anchor: self.session_anchor.clone(),
+            last_playback_id: self.last_playback_id.clone(),
+            playback_occurrences: self.playback_occurrences.clone(),
+            popularity_cache: self.popularity_cache.clone(),
+            language_cache: self.language_cache.clone(),
+            language_negative_keys: self.language_negative_keys.clone(),
+            language_inflight: self.language_inflight.clone(),
+            language_running: self.language_running.clone(),
+            language_epoch: self.language_epoch.clone(),
+            language_failures: self.language_failures.clone(),
+            language_rate_limited_until: self.language_rate_limited_until,
+            anchor_language_state: self.anchor_language_state,
+            reservation: None,
+            last_finalized_reservation: None,
+            next_reservation_id: self.next_reservation_id,
+        }
+    }
+
+    fn apply_refresh_result(&mut self, scratch: Self) {
+        if self.anchor_revision != scratch.anchor_revision
+            || self.trace_generation != scratch.trace_generation
+            || matches!(self.state, DiveState::Disabled)
+            || self.reservation.is_some()
+        {
+            return;
+        }
+        self.eligibility = scratch.eligibility;
+        self.queue = scratch.queue;
+        self.state = scratch.state;
+        self.buffer_starvation_count = scratch.buffer_starvation_count;
+        self.anchor_language_state = scratch.anchor_language_state;
+        self.trace_ordinals = scratch.trace_ordinals;
+    }
+}
+
 #[derive(Clone)]
 pub struct DiveController {
     pub(crate) inner: Arc<Mutex<DiveInner>>,
@@ -613,6 +682,10 @@ pub struct DiveController {
     commits. Lock order: async gate -> transaction_guard -> intelligence ->
     DiveInner (or -> PlaybackQueue). Never acquired under DiveInner. */
     transaction_guard: Arc<Mutex<()>>,
+    persist_seq: Arc<std::sync::atomic::AtomicU64>,
+    persist_guard: Arc<Mutex<u64>>,
+    #[cfg(test)]
+    pub(crate) test_refresh_delay_ms: Arc<std::sync::atomic::AtomicU64>,
     language_gate: Arc<tokio::sync::Semaphore>,
     language_lookup: Arc<dyn LanguageLookup>,
     playback_sync: Arc<std::sync::RwLock<Option<PlaybackSync>>>,
@@ -1108,6 +1181,10 @@ impl DiveController {
             refill_gate: Arc::new(tokio::sync::Mutex::new(())),
             append_gate: Arc::new(tokio::sync::Mutex::new(())),
             transaction_guard: Arc::new(Mutex::new(())),
+            persist_seq: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            persist_guard: Arc::new(Mutex::new(0)),
+            #[cfg(test)]
+            test_refresh_delay_ms: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             language_gate: Arc::new(tokio::sync::Semaphore::new(
                 MAX_LANGUAGE_CONCURRENT_REQUESTS,
             )),
@@ -1194,21 +1271,44 @@ impl DiveController {
         {
             return Ok(Some(result));
         }
+        let auth_started = std::time::Instant::now();
+        let tx_wait_started = std::time::Instant::now();
         let _transaction = self.transaction_guard.lock().map_err(|_| Q::LockPoisoned)?;
-        let dive_allowed = {
+        let tx_lock_wait_ms = tx_wait_started.elapsed().as_secs_f64() * 1000.0;
+        let inner_wait_started = std::time::Instant::now();
+        let (dive_allowed, inner_lock_wait_ms) = {
             let g = self.inner.lock().map_err(|_| Q::LockPoisoned)?;
-            !g.reservation.as_ref().is_some_and(|r| {
+            let inner_lock_wait_ms = inner_wait_started.elapsed().as_secs_f64() * 1000.0;
+            let allowed = !g.reservation.as_ref().is_some_and(|r| {
                 r.playback_entry_id == entry_id && r.phase == ReservationPhase::Persisted
             }) && (!automatic
-                || Self::playback_language_eligible(&g, track_id, crate::db::now_epoch()))
+                || Self::playback_language_eligible(&g, track_id, crate::db::now_epoch()));
+            (allowed, inner_lock_wait_ms)
         };
-        queue.with_playback_target(
+        let result = queue.with_playback_target(
             target,
             entry_id,
             track_id,
             dive_allowed,
             publish.expect("unpublished playback"),
-        )
+        );
+        let auth_hold_ms = auth_started.elapsed().as_secs_f64() * 1000.0;
+        crate::audio::diagnostics::diagnostic!({
+            "event": "playback_lock",
+            "op": "with_authorized_playback",
+            "tx_lock_wait_ms": tx_lock_wait_ms,
+            "inner_lock_wait_ms": inner_lock_wait_ms,
+            "auth_hold_ms": auth_hold_ms,
+        });
+        tracing::debug!(
+            target: "dive",
+            op = "with_authorized_playback",
+            tx_lock_wait_ms,
+            inner_lock_wait_ms,
+            auth_hold_ms,
+            "[PLAYBACK_LOCK]"
+        );
+        result
     }
 
     fn revalidate_playback_language_with(&self, revision: u64, before_cas: impl FnMut()) {
@@ -5710,10 +5810,16 @@ impl DiveController {
         now: i64,
         entry_id: Option<&str>,
     ) -> (EventAcceptResult, Result<(), crate::error::AppError>) {
-        let _transaction = self.transaction_guard.lock().expect("transaction guard");
+        let tx_wait_started = std::time::Instant::now();
+        let transaction = self.transaction_guard.lock().expect("transaction guard");
+        let tx_lock_wait_ms = tx_wait_started.elapsed().as_secs_f64() * 1000.0;
+        let tx_hold_started = std::time::Instant::now();
         let mut intel_guard = self.intelligence.lock().expect("intel lock");
         let playback = self.language_playback_snapshot();
+        let inner_wait_started = std::time::Instant::now();
         let mut g = self.inner.lock().expect("wave lock");
+        let inner_lock_wait_ms = inner_wait_started.elapsed().as_secs_f64() * 1000.0;
+        let inner_hold_started = std::time::Instant::now();
         let manual_selection = matches!(
             event.kind,
             crate::recommendations::listening::ListeningEventKind::ManualSelect
@@ -5778,7 +5884,26 @@ impl DiveController {
         }
         if matches!(res, EventAcceptResult::DuplicateIgnored) {
             g.duplicate_count += 1;
-            let persist = self.persist_playback_state(&intel_guard, &g.fatigue);
+            let prepared = self.prepare_persist_snapshots(&intel_guard, &g.fatigue);
+            let inner_hold_ms = inner_hold_started.elapsed().as_secs_f64() * 1000.0;
+            drop(g);
+            drop(intel_guard);
+            let tx_hold_ms = tx_hold_started.elapsed().as_secs_f64() * 1000.0;
+            drop(transaction);
+            let persist_started = std::time::Instant::now();
+            let persist = prepared.and_then(|(seq, profile, fatigue)| {
+                self.persist_playback_state_snapshots(seq, &profile, &fatigue)
+            });
+            let persist_ms = persist_started.elapsed().as_secs_f64() * 1000.0;
+            Self::emit_playback_lock_metrics(
+                "on_playback_event",
+                tx_lock_wait_ms,
+                tx_hold_ms,
+                inner_lock_wait_ms,
+                inner_hold_ms,
+                0.0,
+                persist_ms,
+            );
             return (res, persist);
         }
         if matches!(res, EventAcceptResult::Accepted { .. }) {
@@ -5797,35 +5922,134 @@ impl DiveController {
             /* Fatigue, profile and dislike inputs changed; a reservation created
             before this event can no longer be trusted. */
             Self::invalidate_reservation_locked(&mut g, "playback_feedback_changed");
-            if !manual_selection && !matches!(g.state, DiveState::Disabled) {
-                let snap = intel_guard.snapshot();
+            let mut scratch = (!manual_selection && !matches!(g.state, DiveState::Disabled))
+                .then(|| g.clone_for_refresh());
+            let prepared = self.prepare_persist_snapshots(&intel_guard, &g.fatigue);
+            let snap_for_refresh = scratch.is_some().then(|| {
+                prepared
+                    .as_ref()
+                    .map(|(_, profile, _)| profile.clone())
+                    .unwrap_or_else(|_| intel_guard.snapshot())
+            });
+            let inner_hold_ms = inner_hold_started.elapsed().as_secs_f64() * 1000.0;
+            drop(g);
+            drop(intel_guard);
+            let tx_hold_ms = tx_hold_started.elapsed().as_secs_f64() * 1000.0;
+            drop(transaction);
+
+            let refresh_started = std::time::Instant::now();
+            if let (Some(ref mut scratch_inner), Some(ref snap)) = (&mut scratch, &snap_for_refresh)
+            {
+                #[cfg(test)]
+                {
+                    let delay_ms = self
+                        .test_refresh_delay_ms
+                        .load(std::sync::atomic::Ordering::Relaxed);
+                    if delay_ms > 0 {
+                        std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+                    }
+                }
                 self.refresh_buffer_for_exclusions_locked(
-                    &mut g,
-                    &snap,
+                    scratch_inner,
+                    snap,
                     now,
                     None,
                     playback.as_ref(),
                 );
+                if let Ok(mut g) = self.inner.lock() {
+                    g.apply_refresh_result(scratch.take().expect("scratch inner"));
+                }
             }
-            let persist = self.persist_playback_state(&intel_guard, &g.fatigue);
+            let refresh_ms = refresh_started.elapsed().as_secs_f64() * 1000.0;
+
+            let persist_started = std::time::Instant::now();
+            let persist = prepared.and_then(|(seq, profile, fatigue)| {
+                self.persist_playback_state_snapshots(seq, &profile, &fatigue)
+            });
+            let persist_ms = persist_started.elapsed().as_secs_f64() * 1000.0;
+            Self::emit_playback_lock_metrics(
+                "on_playback_event",
+                tx_lock_wait_ms,
+                tx_hold_ms,
+                inner_lock_wait_ms,
+                inner_hold_ms,
+                refresh_ms,
+                persist_ms,
+            );
             return (res, persist);
         }
         (res, Ok(()))
     }
 
-    fn persist_playback_state(
+    fn emit_playback_lock_metrics(
+        op: &str,
+        tx_lock_wait_ms: f64,
+        tx_hold_ms: f64,
+        inner_lock_wait_ms: f64,
+        inner_hold_ms: f64,
+        refresh_ms: f64,
+        persist_ms: f64,
+    ) {
+        crate::audio::diagnostics::diagnostic!({
+            "event": "playback_lock",
+            "op": op,
+            "tx_lock_wait_ms": tx_lock_wait_ms,
+            "tx_hold_ms": tx_hold_ms,
+            "inner_lock_wait_ms": inner_lock_wait_ms,
+            "inner_hold_ms": inner_hold_ms,
+            "refresh_ms": refresh_ms,
+            "persist_ms": persist_ms,
+        });
+        tracing::debug!(
+            target: "dive",
+            op,
+            tx_lock_wait_ms,
+            tx_hold_ms,
+            inner_lock_wait_ms,
+            inner_hold_ms,
+            refresh_ms,
+            persist_ms,
+            "[PLAYBACK_LOCK]"
+        );
+    }
+
+    fn prepare_persist_snapshots(
         &self,
         intelligence: &ListeningIntelligenceEngine,
         fatigue: &FatigueEngine,
-    ) -> Result<(), crate::error::AppError> {
+    ) -> Result<
+        (
+            u64,
+            crate::recommendations::intelligence::persistence::UserTasteSnapshot,
+            crate::recommendations::fatigue::persistence::FatigueSnapshot,
+        ),
+        crate::error::AppError,
+    > {
         if !intelligence.persistence_enabled() {
             return Err(crate::error::AppError::Db(
                 "listening snapshot persistence disabled".into(),
             ));
         }
         fatigue.ensure_persistence_enabled()?;
-        let profile_json = serde_json::to_string(&intelligence.snapshot())?;
-        let fatigue_json = serde_json::to_string(&fatigue.snapshot())?;
+        let seq = self
+            .persist_seq
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1;
+        Ok((seq, intelligence.snapshot(), fatigue.snapshot()))
+    }
+
+    fn persist_playback_state_snapshots(
+        &self,
+        seq: u64,
+        profile: &crate::recommendations::intelligence::persistence::UserTasteSnapshot,
+        fatigue: &crate::recommendations::fatigue::persistence::FatigueSnapshot,
+    ) -> Result<(), crate::error::AppError> {
+        let mut latest = self.persist_guard.lock().expect("persist guard");
+        if seq <= *latest {
+            return Ok(());
+        }
+        let profile_json = serde_json::to_string(profile)?;
+        let fatigue_json = serde_json::to_string(fatigue)?;
         self.db.with_conn(|conn| {
             let tx = conn.unchecked_transaction()?;
             for (key, value) in [
@@ -5839,7 +6063,19 @@ impl DiveController {
             }
             tx.commit()?;
             Ok(())
-        })
+        })?;
+        *latest = seq;
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn persist_playback_state(
+        &self,
+        intelligence: &ListeningIntelligenceEngine,
+        fatigue: &FatigueEngine,
+    ) -> Result<(), crate::error::AppError> {
+        let (seq, profile, fatigue) = self.prepare_persist_snapshots(intelligence, fatigue)?;
+        self.persist_playback_state_snapshots(seq, &profile, &fatigue)
     }
 
     pub fn record_buffered_track(
@@ -7622,6 +7858,90 @@ mod tests {
             )
             .unwrap(),
             Some("published")
+        );
+    }
+
+    #[test]
+    fn queued_dive_playback_authorizes_without_waiting_for_playback_event_refresh_or_persist() {
+        use crate::queue::PlaybackTarget;
+        use crate::recommendations::listening::{
+            InterruptionReason, ListeningEventKind, PlaybackOrigin, RichListeningEvent,
+        };
+
+        let (dive, queue, _db) = commit_controller();
+        let reservation = dive.prepare_reservation(&queue.state()).unwrap().unwrap();
+        let state = dive
+            .commit_reservation(&queue, reservation.reservation_id, true)
+            .unwrap();
+        let entry = state.entries[state.current_index.unwrap()].clone();
+
+        let immediate_started = std::time::Instant::now();
+        assert_eq!(
+            dive.with_authorized_playback(
+                &queue,
+                PlaybackTarget::Current,
+                &entry.id,
+                &entry.track.id,
+                true,
+                || "published",
+            )
+            .unwrap(),
+            Some("published")
+        );
+        let immediate_elapsed = immediate_started.elapsed();
+
+        dive.test_refresh_delay_ms
+            .store(120, std::sync::atomic::Ordering::Relaxed);
+        let worker_dive = dive.clone();
+        let worker_entry_id = entry.id.clone();
+        let event_track = identity("test:event-track", "Event", "Artist", &["indie"]);
+        let handle = std::thread::spawn(move || {
+            worker_dive
+                .try_on_playback_event_with_entry(
+                    RichListeningEvent {
+                        event_id: "start-lock-contention".into(),
+                        playback_id: Some("pb-lock-contention".into()),
+                        kind: ListeningEventKind::PlaybackStart,
+                        artists: event_track.artists.clone(),
+                        track: event_track,
+                        origin: PlaybackOrigin::Recommendation,
+                        session_id: None,
+                        started_at: 100,
+                        ended_at: 100,
+                        actual_listened_ms: 0,
+                        duration_ms: 180_000,
+                        completion_ratio: 0.0,
+                        interruption: InterruptionReason::None,
+                    },
+                    None,
+                    100,
+                    Some(&worker_entry_id),
+                )
+                .unwrap()
+        });
+
+        /* Allow the background playback event to enter detached buffer refresh
+        before testing authorization latency. */
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let contended_started = std::time::Instant::now();
+        assert_eq!(
+            dive.with_authorized_playback(
+                &queue,
+                PlaybackTarget::Current,
+                &entry.id,
+                &entry.track.id,
+                true,
+                || "published",
+            )
+            .unwrap(),
+            Some("published")
+        );
+        let contended_elapsed = contended_started.elapsed();
+        handle.join().unwrap();
+
+        assert!(
+            contended_elapsed < std::time::Duration::from_millis(50),
+            "authorization blocked on detached refresh/persist: immediate={immediate_elapsed:?}, contended={contended_elapsed:?}"
         );
     }
 

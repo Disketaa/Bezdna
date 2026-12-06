@@ -1061,7 +1061,7 @@ if (app) {
     } finally {
       if (navigationId === navigationSequence) {
         pendingNavigationId = null;
-        if (loggedPlaySeq === activePlaySeq && activePlaySeq !== 0) prepareDiveTrack(false, true);
+        if (activePlaySeq !== 0 && !pendingSkip) prepareDiveTrack(false, true);
       }
     }
   };
@@ -1192,8 +1192,7 @@ if (app) {
   const prepareDiveTrack = (autoplay = false, preloadOnly = false, retryEmpty = false): void => {
     if (retryEmpty && !diveTrackPending) diveEmptyResult.clear();
     const expectedPlaySeq = activePlaySeq;
-    const confirmedEntryId =
-      loggedPlaySeq === activePlaySeq && activePlaySeq !== 0 ? entryIdAt(queueIndex) : null;
+    const confirmedEntryId = activePlaySeq !== 0 ? entryIdAt(queueIndex) : null;
     const eligible = (): boolean =>
       activePlaySeq === expectedPlaySeq &&
       !pendingNavigationId &&
