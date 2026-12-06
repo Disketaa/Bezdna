@@ -1250,18 +1250,6 @@ fn simulate_single_run_with_snapshot_mode(
                                         | crate::recommendations::discovery::familiarity::FamiliarityCategory::UnexploredTerritory
                                 )
                             };
-                            let disc_items = disc
-                                .decisions
-                                .iter()
-                                .filter(|dec| is_disc_cat(dec.category))
-                                .count();
-                            let denom = disc_items.max(1) as f64;
-                            let int_share =
-                                disc.diagnostics.intentional_exploration_count as f64 / denom;
-                            let fat_share =
-                                disc.diagnostics.forced_discovery_fatigue_count as f64 / denom;
-                            let no_fam_share =
-                                disc.diagnostics.forced_discovery_no_familiar_count as f64 / denom;
                             for dec in disc.decisions {
                                 let is_disc = is_disc_cat(dec.category);
                                 let is_new_fam = matches!(
@@ -1272,13 +1260,9 @@ fn simulate_single_run_with_snapshot_mode(
                                     track: dec.item.item.candidate.track,
                                     is_discovery: is_disc,
                                     is_new_track_fam_artist: is_new_fam,
-                                    intentional_share: if is_disc { int_share } else { 0.0 },
-                                    forced_fatigue_share: if is_disc { fat_share } else { 0.0 },
-                                    forced_no_familiar_share: if is_disc {
-                                        no_fam_share
-                                    } else {
-                                        0.0
-                                    },
+                                    intentional_share: 0.0,
+                                    forced_fatigue_share: 0.0,
+                                    forced_no_familiar_share: 0.0,
                                 });
                             }
                         };
@@ -1453,9 +1437,6 @@ fn simulate_single_run_with_snapshot_mode(
             like_ev.event_id = format!("sim-like-{step}");
             like_ev.kind = ListeningEventKind::Like;
             let _ = intel.ingest_event(like_ev, now);
-        }
-        if let Some(aid) = chosen_track.primary_artist_id() {
-            discovery.record_reaction(&aid.0, is_discovery, !is_skip, is_skip, is_skip, false);
         }
 
         // Advance virtual clock (3.5 mins per play + 8h sleep every 40 plays)
@@ -5250,6 +5231,70 @@ mod tests {
             full.unique_artists - raf.unique_artists,
             (full.starvation_rate - raf.starvation_rate) * 100.0,
         );
+        println!("--- PER-PERSONA (FullBezdnaDive vs RankingAdaptiveFatigue) ---");
+        for &persona in UserPersona::all() {
+            let pname = format!("{persona:?}");
+            let f_row = report
+                .detailed_rows
+                .iter()
+                .find(|r| r.algorithm == "FullBezdnaDive" && r.persona == pname)
+                .unwrap();
+            let r_row = report
+                .detailed_rows
+                .iter()
+                .find(|r| r.algorithm == "RankingAdaptiveFatigue" && r.persona == pname)
+                .unwrap();
+            println!(
+                "{:18} | Full: accept={:.1}% genre={:.1}% ar_rep={:.1}% uniq_ar={} starv={:.1}% | RAF: accept={:.1}% genre={:.1}% ar_rep={:.1}% uniq_ar={} starv={:.1}%",
+                pname,
+                f_row.acceptance_rate * 100.0,
+                f_row.genre_relevance * 100.0,
+                f_row.artist_repeat_rate * 100.0,
+                f_row.unique_artists,
+                f_row.starvation_rate * 100.0,
+                r_row.acceptance_rate * 100.0,
+                r_row.genre_relevance * 100.0,
+                r_row.artist_repeat_rate * 100.0,
+                r_row.unique_artists,
+                r_row.starvation_rate * 100.0,
+            );
+        }
+        let (catalog, truth_map) = build_simulation_catalog_with_truth(60, 10);
+        println!("--- PER-SEED SUMMARY (FullBezdnaDive vs RankingAdaptiveFatigue) ---");
+        for &seed in &seeds {
+            for algo in [
+                BaselineAlgorithm::FullBezdnaDive,
+                BaselineAlgorithm::RankingAdaptiveFatigue,
+            ] {
+                let rows: Vec<_> = UserPersona::all()
+                    .iter()
+                    .map(|&p| {
+                        simulate_single_run_with_truth(
+                            SimulationHorizon::Day1,
+                            algo,
+                            p,
+                            seed + (p as u64) * 13,
+                            &catalog,
+                            &truth_map,
+                            None,
+                            None,
+                        )
+                    })
+                    .collect();
+                let n = rows.len() as f64;
+                println!(
+                    "seed={} {:24} | accept={:.1}% genre={:.1}% ar_rep={:.1}% uniq_ar={:.1} new_ar={:.1}% starv={:.1}%",
+                    seed,
+                    format!("{algo:?}"),
+                    rows.iter().map(|r| r.acceptance_rate).sum::<f64>() * 100.0 / n,
+                    rows.iter().map(|r| r.genre_relevance).sum::<f64>() * 100.0 / n,
+                    rows.iter().map(|r| r.artist_repeat_rate).sum::<f64>() * 100.0 / n,
+                    rows.iter().map(|r| r.unique_artists as f64).sum::<f64>() / n,
+                    rows.iter().map(|r| r.new_artist_rate).sum::<f64>() * 100.0 / n,
+                    rows.iter().map(|r| r.starvation_rate).sum::<f64>() * 100.0 / n,
+                );
+            }
+        }
         assert_eq!(full.consecutive_same_artist_rate, 0.0);
     }
 
@@ -5778,5 +5823,170 @@ mod tests {
         assert_eq!(m.gate_cm.fp, 0);
         assert_eq!(m.sel_cm.fn_count, 0);
         assert_eq!(m.gate_acceptance, Some(1.0));
+    }
+
+    #[test]
+    fn phase9_5_4_audit_anchor_mismatch_and_holdout() {
+        use crate::recommendations::evaluation::fixtures::offline_catalog_tracks;
+        use crate::recommendations::intelligence::cold_start::ColdStartStage;
+        use crate::recommendations::models::ArtistIdentity;
+        use crate::recommendations::ranking::scorers::genre::GenreMatch;
+        use crate::recommendations::ranking::scoring::CompatibilityState;
+        use crate::sources::GenreSourceLevel;
+
+        let mut snap =
+            ListeningIntelligenceEngine::new(RecommendationEngineConfig::default()).snapshot();
+        snap.cold_start_stage = ColdStartStage::EstablishedProfile;
+
+        let make_artist_track = |key: &str,
+                                 aid: &str,
+                                 name: &str,
+                                 genres: &[&str],
+                                 level: Option<GenreSourceLevel>,
+                                 conf: Option<f64>| {
+            let mut t = offline_catalog_tracks().remove(0);
+            t.canonical_key = key.into();
+            t.artists = vec![ArtistIdentity::from_provider(
+                MOCK_PROVIDER_ID,
+                Some(aid),
+                name,
+            )];
+            t.genres = genres.iter().map(|s| (*s).to_string()).collect();
+            t.genre_source_level = level;
+            t.genre_confidence = conf;
+            t
+        };
+
+        let anchor = make_artist_track(
+            "anchor",
+            "art-anchor",
+            "ooes",
+            &["electronic"],
+            Some(GenreSourceLevel::Artist),
+            Some(0.35),
+        );
+        let broad_unlinked = make_artist_track(
+            "broad_unlinked",
+            "art-rhythm",
+            "RhythmRebel",
+            &["electronic"],
+            Some(GenreSourceLevel::Artist),
+            Some(0.35),
+        );
+        let verified_mismatch_broad = make_artist_track(
+            "verified_mismatch_broad",
+            "art-zhan",
+            "zhanulka",
+            &["indie", "pop"],
+            Some(GenreSourceLevel::Artist),
+            Some(0.35),
+        );
+        let verified_mismatch_track = make_artist_track(
+            "verified_mismatch_track",
+            "art-okawari",
+            "DJ Okawari",
+            &["electronic", "ambient"],
+            Some(GenreSourceLevel::Track),
+            Some(0.80),
+        );
+
+        let mut fam = crate::recommendations::intelligence::artist::ArtistIntelligence::new(
+            &broad_unlinked.artists[0],
+        );
+        fam.long_term_affinity = 6.0;
+        fam.short_term_affinity = 4.0;
+        fam.confidence_score = 0.85;
+        snap.artists
+            .artists
+            .insert(broad_unlinked.artists[0].id.0.clone(), fam);
+
+        let pool = CandidatePool {
+            items: vec![
+                PooledCandidate {
+                    track: broad_unlinked,
+                    primary_origin: CandidateOrigin {
+                        provider: MOCK_PROVIDER_ID.into(),
+                        source_kind: CandidateSourceKind::PersonalWave,
+                        station_id: None,
+                        seed_ref: None,
+                        raw_score: None,
+                        requested_language_constraint: None,
+                    },
+                    all_origins: Vec::new(),
+                    seed_label: None,
+                    fetched_at: 100,
+                    source_rank: 0,
+                    profile_link: None,
+                    playable: true,
+                    cache_hit: false,
+                },
+                PooledCandidate {
+                    track: verified_mismatch_broad,
+                    primary_origin: CandidateOrigin {
+                        provider: MOCK_PROVIDER_ID.into(),
+                        source_kind: CandidateSourceKind::SimilarArtists,
+                        station_id: None,
+                        seed_ref: Some("art-anchor".into()),
+                        raw_score: None,
+                        requested_language_constraint: None,
+                    },
+                    all_origins: Vec::new(),
+                    seed_label: None,
+                    fetched_at: 100,
+                    source_rank: 1,
+                    profile_link: Some(ProfileAffinityLink {
+                        long_term_affinity: 0.7,
+                        short_term_affinity: 0.7,
+                        session_affinity: 0.7,
+                        matched_via: format!("similar_artists:{}", anchor.artists[0].id.0),
+                        additional_similar_artist_ids: Vec::new(),
+                    }),
+                    playable: true,
+                    cache_hit: false,
+                },
+                PooledCandidate {
+                    track: verified_mismatch_track,
+                    primary_origin: CandidateOrigin {
+                        provider: MOCK_PROVIDER_ID.into(),
+                        source_kind: CandidateSourceKind::ArtistRadio,
+                        station_id: None,
+                        seed_ref: Some("art-anchor".into()),
+                        raw_score: None,
+                        requested_language_constraint: None,
+                    },
+                    all_origins: Vec::new(),
+                    seed_label: None,
+                    fetched_at: 100,
+                    source_rank: 2,
+                    profile_link: None,
+                    playable: true,
+                    cache_hit: false,
+                },
+            ],
+            target_size: 3,
+            created_at: 100,
+        };
+        let ctx = build_simulation_ranking_context(Some(&anchor), &pool.items);
+        let ranked = BezdnaRankingEngine::default().rank(&pool, &snap, &ctx);
+        println!("=== PHASE 9.5.4 ANCHOR + GENRE MISMATCH AUDIT ===");
+        for r in &ranked {
+            let cc = &r.breakdown.context_compatibility;
+            println!(
+                "{:24} | final={:.3} genre={:.3} match={:?} state={:?} artist_rel={:.2}({:.2}) g_conf={:.3} compat={:.3}",
+                r.candidate.track.canonical_key,
+                r.breakdown.final_score,
+                r.breakdown.genre_score,
+                cc.genre_match,
+                cc.evidence_state,
+                cc.artist_relationship,
+                cc.artist_confidence,
+                cc.genre_confidence,
+                cc.score,
+            );
+            assert!(
+                cc.genre_match != Some(GenreMatch::Mismatch)
+                    || cc.evidence_state == CompatibilityState::RelationshipBackedConflict
+            );
+        }
     }
 }

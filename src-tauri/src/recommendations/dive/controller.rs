@@ -6607,7 +6607,6 @@ impl DiveController {
         let res = process_dive_feedback(
             &mut intel_guard,
             &mut inner.fatigue,
-            &mut inner.discovery,
             event,
             familiarity_hint,
             now,
@@ -10379,7 +10378,6 @@ mod tests {
             (
                 g.state.clone(),
                 g.buffer_starvation_count,
-                serde_json::to_value(g.discovery.exploration()).unwrap(),
                 serde_json::to_value(g.discovery.graph_mut()).unwrap(),
             )
         };
@@ -10412,12 +10410,8 @@ mod tests {
             assert_eq!(g.state, before.0);
             assert_eq!(g.buffer_starvation_count, before.1);
             assert_eq!(
-                serde_json::to_value(g.discovery.exploration()).unwrap(),
-                before.2
-            );
-            assert_eq!(
                 serde_json::to_value(g.discovery.graph_mut()).unwrap(),
-                before.3
+                before.2
             );
         }
         dive.db

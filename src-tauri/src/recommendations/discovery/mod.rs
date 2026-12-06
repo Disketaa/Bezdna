@@ -7,13 +7,12 @@ pub mod diagnostics;
 pub mod engine;
 pub mod exploration;
 pub mod familiarity;
-pub mod feedback;
 pub mod novelty;
 
 pub use config::DiscoveryConfig;
 pub use diagnostics::{DiscoveryDecision, DiscoveryDiagnostics, DiscoveryReason};
 pub use engine::{DiscoveryEngine, DiscoveryResult};
-pub use exploration::{AdaptiveExplorationState, ExplorationMode};
+pub use exploration::ExplorationMode;
 pub use familiarity::FamiliarityCategory;
 
 use crate::recommendations::models::{RecommendationCandidate, RecommendationContext};

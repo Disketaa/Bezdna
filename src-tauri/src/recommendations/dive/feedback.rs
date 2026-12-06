@@ -1,21 +1,17 @@
-/*! Dive feedback bridge updating Listening Intelligence, Fatigue, and Discovery. */
+/*! Dive feedback bridge updating Listening Intelligence and Fatigue. */
 
-use crate::recommendations::discovery::{DiscoveryEngine, FamiliarityCategory};
+use crate::recommendations::discovery::FamiliarityCategory;
 use crate::recommendations::fatigue::FatigueEngine;
 use crate::recommendations::intelligence::ListeningIntelligenceEngine;
-use crate::recommendations::listening::{
-    EventAcceptResult, ListeningEventKind, RichListeningEvent,
-};
+use crate::recommendations::listening::{EventAcceptResult, RichListeningEvent};
 
 pub fn process_dive_feedback(
     intelligence: &mut ListeningIntelligenceEngine,
     fatigue: &mut FatigueEngine,
-    discovery: &mut DiscoveryEngine,
     mut event: RichListeningEvent,
-    familiarity_hint: Option<FamiliarityCategory>,
+    _familiarity_hint: Option<FamiliarityCategory>,
     now: i64,
 ) -> EventAcceptResult {
-    let kind = event.kind;
     let res = intelligence.ingest_event(event.clone(), now);
     if !matches!(res, EventAcceptResult::Accepted { .. }) {
         return res;
@@ -27,31 +23,5 @@ pub fn process_dive_feedback(
     }
 
     fatigue.record_listening_event(&event);
-
-    let is_discovery = matches!(
-        familiarity_hint,
-        Some(
-            FamiliarityCategory::RelatedArtist
-                | FamiliarityCategory::NewArtist
-                | FamiliarityCategory::AdjacentGenre
-                | FamiliarityCategory::UnexploredTerritory
-        )
-    );
-    if let Some(aid) = event.track.primary_artist_id() {
-        let positive = matches!(
-            kind,
-            ListeningEventKind::Like
-                | ListeningEventKind::AddToPlaylist
-                | ListeningEventKind::Replay
-        );
-        let negative = matches!(kind, ListeningEventKind::Dislike | ListeningEventKind::Skip);
-        let auto_only = matches!(kind, ListeningEventKind::PlaybackEnd)
-            && !matches!(
-                event.origin,
-                crate::recommendations::listening::PlaybackOrigin::ManualSearch
-            );
-        discovery.record_reaction(&aid.0, is_discovery, positive, negative, auto_only, false);
-    }
-
     res
 }

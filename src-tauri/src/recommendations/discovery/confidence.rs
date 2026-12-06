@@ -16,7 +16,6 @@ pub fn evaluate_discovery_confidence(
     item: &FatigueAdjustedItem,
     category: FamiliarityCategory,
     graph: &DiscoveryArtistGraph,
-    past_discovery_acceptance: f64,
     cfg: &DiscoveryConfig,
 ) -> DiscoveryConfidenceResult {
     let rel = item.fatigue.adjusted_score.clamp(0.0, 1.0);
@@ -43,13 +42,10 @@ pub fn evaluate_discovery_confidence(
         .map(|e| e.confidence)
         .unwrap_or(0.35);
 
-    let raw_conf = (0.45 * rel
-        + 0.20 * genre_score
-        + 0.15 * edge_confidence
-        + 0.10 * session_score
-        + 0.10 * past_discovery_acceptance
-        - missing_penalty)
-        .clamp(0.0, 1.0);
+    let raw_conf =
+        (0.50 * rel + 0.22 * genre_score + 0.18 * edge_confidence + 0.10 * session_score
+            - missing_penalty)
+            .clamp(0.0, 1.0);
 
     let floor = match category {
         FamiliarityCategory::AdjacentGenre | FamiliarityCategory::UnexploredTerritory => {

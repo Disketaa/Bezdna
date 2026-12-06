@@ -25,7 +25,6 @@ pub fn classify_familiarity(
     track: &TrackIdentity,
     snap: &UserTasteSnapshot,
     graph: &DiscoveryArtistGraph,
-    adopted_artists: &std::collections::HashSet<String>,
 ) -> FamiliarityCategory {
     let track_known = snap
         .timescales
@@ -43,12 +42,10 @@ pub fn classify_familiarity(
     }
 
     let artist_familiar = track.artists.iter().any(|a| {
-        adopted_artists.contains(&a.id.0)
-            || snap
-                .artists
-                .artists
-                .get(&a.id.0)
-                .is_some_and(|st| st.play_count > 0 || st.like_count > 0)
+        snap.artists
+            .artists
+            .get(&a.id.0)
+            .is_some_and(|st| st.play_count > 0 || st.like_count > 0)
     });
 
     if artist_familiar {

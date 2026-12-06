@@ -1,7 +1,5 @@
-/*! Discovery Engine: controlled exploration over Fatigue-adjusted
+/*! Discovery Engine: context-gated selection over Fatigue-adjusted
 recommendations without mutating user taste profiles or bypassing Fatigue. */
-
-use std::collections::{HashMap, VecDeque};
 
 use crate::recommendations::discovery::artist_graph::DiscoveryArtistGraph;
 use crate::recommendations::discovery::confidence::evaluate_discovery_confidence;
@@ -10,9 +8,8 @@ use crate::recommendations::discovery::diagnostics::{
     DiscoveryDecision, DiscoveryDiagnostics, DiscoveryReason, DiscoveryRejection,
     DiscoveryRejectionReason,
 };
-use crate::recommendations::discovery::exploration::AdaptiveExplorationState;
+use crate::recommendations::discovery::exploration::ExplorationMode;
 use crate::recommendations::discovery::familiarity::{classify_familiarity, FamiliarityCategory};
-use crate::recommendations::discovery::feedback::ProgressiveArtistDiscovery;
 use crate::recommendations::discovery::novelty::user_novelty_score;
 use crate::recommendations::dive::{DiscoveryPreset, GenreAffinityPreset};
 use crate::recommendations::fatigue::cooldown::CooldownStatus;
@@ -62,15 +59,6 @@ fn preset_adjustment(
         }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum QuotaBucket {
-    FamiliarTrack,
-    NewTrackFamiliarArtist,
-    RelatedOrNewArtist,
-    AdjacentGenre,
-    Experimental,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum ContextTier {
     Acceptable,
@@ -86,31 +74,15 @@ enum FallbackTier {
     UnknownWithRelationship,
     AdjacentGenre,
     RelationshipBackedConflict,
+    BroadGenre,
     FamiliarAfterCooldown,
     Degraded,
-}
-
-impl QuotaBucket {
-    fn from_category(cat: FamiliarityCategory) -> Self {
-        match cat {
-            FamiliarityCategory::FamiliarTrack => Self::FamiliarTrack,
-            FamiliarityCategory::NewTrackFamiliarArtist => Self::NewTrackFamiliarArtist,
-            FamiliarityCategory::RelatedArtist | FamiliarityCategory::NewArtist => {
-                Self::RelatedOrNewArtist
-            }
-            FamiliarityCategory::AdjacentGenre => Self::AdjacentGenre,
-            FamiliarityCategory::UnexploredTerritory => Self::Experimental,
-        }
-    }
 }
 
 #[derive(Clone)]
 pub struct DiscoveryEngine {
     config: DiscoveryConfig,
     graph: DiscoveryArtistGraph,
-    exploration: AdaptiveExplorationState,
-    progressive: ProgressiveArtistDiscovery,
-    recent_is_discovery: VecDeque<bool>,
 }
 
 fn min_context_confidence(config: &DiscoveryConfig) -> f64 {
@@ -306,12 +278,7 @@ fn fallback_tier(
     {
         return FallbackTier::GenreRadio;
     }
-    if confidence >= min_confidence
-        && matches!(
-            context.genre_match,
-            Some(GenreMatch::Related | GenreMatch::BroadMatch)
-        )
-    {
+    if confidence >= min_confidence && context.genre_match == Some(GenreMatch::Related) {
         return FallbackTier::AdjacentGenre;
     }
     if confidence >= min_confidence
@@ -321,6 +288,9 @@ fn fallback_tier(
             || context.seed_relationship >= 0.60)
     {
         return FallbackTier::UnknownWithRelationship;
+    }
+    if confidence >= min_confidence && context.genre_match == Some(GenreMatch::BroadMatch) {
+        return FallbackTier::BroadGenre;
     }
     if category == FamiliarityCategory::FamiliarTrack
         && matches!(cooldown_status, CooldownStatus::Clear)
@@ -335,52 +305,11 @@ fn fallback_tier(
 impl DiscoveryEngine {
     pub fn new(config: DiscoveryConfig) -> Self {
         let graph = DiscoveryArtistGraph::new(config.artist_graph_cache_cap);
-        let exploration = AdaptiveExplorationState::new(&config);
-        Self {
-            config,
-            graph,
-            exploration,
-            progressive: ProgressiveArtistDiscovery::default(),
-            recent_is_discovery: VecDeque::with_capacity(20),
-        }
+        Self { config, graph }
     }
 
     pub fn graph_mut(&mut self) -> &mut DiscoveryArtistGraph {
         &mut self.graph
-    }
-
-    pub fn exploration(&self) -> &AdaptiveExplorationState {
-        &self.exploration
-    }
-
-    pub fn progressive(&self) -> &ProgressiveArtistDiscovery {
-        &self.progressive
-    }
-
-    pub fn record_reaction(
-        &mut self,
-        artist_id: &str,
-        is_discovery: bool,
-        positive: bool,
-        negative: bool,
-        auto_played_only: bool,
-        is_manual_discography_browse: bool,
-    ) -> bool {
-        let adopted = self.progressive.record_reaction(
-            artist_id,
-            positive,
-            negative,
-            auto_played_only,
-            &self.config,
-        );
-        if is_discovery && !auto_played_only {
-            self.exploration.record_discovery_reaction(
-                positive,
-                is_manual_discography_browse,
-                &self.config,
-            );
-        }
-        adopted
     }
 
     pub fn select(
@@ -441,12 +370,12 @@ impl DiscoveryEngine {
                 .ingest_candidate_context(&item.item.candidate, &seed_artist_ids);
         }
 
-        let strong_session = snap.timescales.session.interactions.len() >= 8;
-        self.exploration.refresh_mode(strong_session, false);
+        let exploration_mode = if snap.timescales.session.interactions.len() >= 8 {
+            ExplorationMode::Targeted
+        } else {
+            ExplorationMode::Balanced
+        };
 
-        let (q_fam, q_new_tr_fam, q_rel_art, q_adj, q_exp) =
-            self.exploration.effective_shares(&self.config);
-        let acceptance = self.exploration.acceptance_rate();
         let context_confidence_floor = min_context_confidence(&self.config);
         let anchor_is_informative = fatigue_res.items.iter().any(|item| {
             let context = &item.item.breakdown.context_compatibility;
@@ -459,7 +388,6 @@ impl DiscoveryEngine {
         struct ScoredCand {
             item: FatigueAdjustedItem,
             cat: FamiliarityCategory,
-            bucket: QuotaBucket,
             conf: f64,
             novelty: f64,
             combined: f64,
@@ -472,12 +400,7 @@ impl DiscoveryEngine {
             .items
             .into_iter()
             .filter_map(|item| {
-                let cat = classify_familiarity(
-                    &item.item.candidate.track,
-                    snap,
-                    &self.graph,
-                    &self.progressive.adopted_artists,
-                );
+                let cat = classify_familiarity(&item.item.candidate.track, snap, &self.graph);
                 let explicit_preference = snap
                     .liked_tracks
                     .contains_key(&item.item.candidate.track.canonical_key);
@@ -515,13 +438,7 @@ impl DiscoveryEngine {
                     has_origin(CandidateSourceKind::GenreRadio),
                     &self.config,
                 );
-                let conf_res = evaluate_discovery_confidence(
-                    &item,
-                    cat,
-                    &self.graph,
-                    acceptance,
-                    &self.config,
-                );
+                let conf_res = evaluate_discovery_confidence(&item, cat, &self.graph, &self.config);
                 if !conf_res.passes_relevance_floor {
                     rejections.push(DiscoveryRejection {
                         item,
@@ -531,16 +448,8 @@ impl DiscoveryEngine {
                     });
                     return None;
                 }
-                let prog_boost = item
-                    .item
-                    .candidate
-                    .track
-                    .primary_artist_id()
-                    .map(|id| self.progressive.progressive_boost(&id.0))
-                    .unwrap_or(0.0);
                 let novelty = user_novelty_score(cat);
                 let combined = (item.fatigue.adjusted_score
-                    + prog_boost
                     + preset_adjustment(
                         genre_preset,
                         discovery_preset,
@@ -551,7 +460,6 @@ impl DiscoveryEngine {
                 Some(ScoredCand {
                     item,
                     cat,
-                    bucket: QuotaBucket::from_category(cat),
                     conf: conf_res.confidence,
                     novelty,
                     combined,
@@ -562,90 +470,25 @@ impl DiscoveryEngine {
             .collect();
         let eligible_count = pool.len();
 
-        let target_for = |b: QuotaBucket| -> f64 {
-            let share = match b {
-                QuotaBucket::FamiliarTrack => q_fam,
-                QuotaBucket::NewTrackFamiliarArtist => q_new_tr_fam,
-                QuotaBucket::RelatedOrNewArtist => q_rel_art,
-                QuotaBucket::AdjacentGenre => q_adj,
-                QuotaBucket::Experimental => q_exp,
-            };
-            (limit as f64) * share
-        };
-
-        let mut counts: HashMap<QuotaBucket, usize> = HashMap::new();
-        let mut new_artist_batch_counts: HashMap<String, usize> = HashMap::new();
         let mut selected = Vec::with_capacity(limit.min(pool.len()));
         let mut diag = DiscoveryDiagnostics::default();
-        let recent_disc = self.recent_is_discovery.iter().filter(|&&d| d).count();
-        let recent_len = self.recent_is_discovery.len();
-        let mut new_artist_slots_used = 0usize;
 
         while selected.len() < limit && !pool.is_empty() {
-            let has_familiar_left = pool.iter().any(|c| {
-                projected.as_ref().map_or(true, |previous| {
-                    diversity
-                        .check(previous, &c.item.item.candidate.track)
-                        .is_ok()
-                }) && matches!(
-                    c.cat,
-                    FamiliarityCategory::FamiliarTrack
-                        | FamiliarityCategory::NewTrackFamiliarArtist
-                )
-            });
-            let total_window = (recent_len + selected.len() + 1) as f64;
-            let disc_so_far = (recent_disc + new_artist_slots_used + 1) as f64;
-            let would_exceed_budget =
-                (disc_so_far / total_window) > self.config.max_exploration_ratio;
             let best_idx = pool
                 .iter()
                 .enumerate()
                 .filter(|(_, c)| {
-                    if projected.as_ref().is_some_and(|previous| {
+                    !projected.as_ref().is_some_and(|previous| {
                         diversity
                             .check(previous, &c.item.item.candidate.track)
                             .is_err()
-                    }) {
-                        return false;
-                    }
-                    let is_new_art = matches!(
-                        c.cat,
-                        FamiliarityCategory::RelatedArtist
-                            | FamiliarityCategory::NewArtist
-                            | FamiliarityCategory::AdjacentGenre
-                            | FamiliarityCategory::UnexploredTerritory
-                    );
-                    if is_new_art && has_familiar_left && would_exceed_budget {
-                        return false;
-                    }
-                    /* Progressive Artist Discovery: do not dump multiple tracks of an
-                    unadopted new artist in a single batch. */
-                    if is_new_art {
-                        if let Some(aid) = c.item.item.candidate.track.primary_artist_id() {
-                            if !self.progressive.adopted_artists.contains(&aid.0)
-                                && new_artist_batch_counts.get(&aid.0).copied().unwrap_or(0) >= 1
-                            {
-                                return false;
-                            }
-                        }
-                    }
-                    true
+                    })
                 })
                 .max_by(|(_, a), (_, b)| {
-                    let deficit_a = (target_for(a.bucket)
-                        - *counts.get(&a.bucket).unwrap_or(&0) as f64)
-                        .max(0.0);
-                    let deficit_b = (target_for(b.bucket)
-                        - *counts.get(&b.bucket).unwrap_or(&0) as f64)
-                        .max(0.0);
-                    let compat_a = a.item.item.breakdown.context_compatibility.score;
-                    let compat_b = b.item.item.breakdown.context_compatibility.score;
-                    let score_a = a.combined + 0.05 * deficit_a.min(1.5) * compat_a;
-                    let score_b = b.combined + 0.05 * deficit_b.min(1.5) * compat_b;
                     b.fallback_tier
                         .cmp(&a.fallback_tier)
                         .then_with(|| a.context_tier.cmp(&b.context_tier))
-                        .then_with(|| score_a.total_cmp(&score_b))
+                        .then_with(|| a.combined.total_cmp(&b.combined))
                 })
                 .map(|(i, _)| i);
 
@@ -671,32 +514,6 @@ impl DiscoveryEngine {
                 }
             }
             pool = remaining;
-            *counts.entry(chosen.bucket).or_insert(0) += 1;
-
-            let is_new_chosen = matches!(
-                chosen.cat,
-                FamiliarityCategory::RelatedArtist
-                    | FamiliarityCategory::NewArtist
-                    | FamiliarityCategory::AdjacentGenre
-                    | FamiliarityCategory::UnexploredTerritory
-            );
-            if self.recent_is_discovery.len() >= 20 {
-                self.recent_is_discovery.pop_front();
-            }
-            self.recent_is_discovery.push_back(is_new_chosen);
-            if is_new_chosen {
-                new_artist_slots_used += 1;
-                if has_familiar_left && !would_exceed_budget {
-                    diag.intentional_exploration_count += 1;
-                } else if !has_familiar_left {
-                    diag.forced_discovery_no_familiar_count += 1;
-                } else {
-                    diag.forced_discovery_fatigue_count += 1;
-                }
-                if let Some(aid) = chosen.item.item.candidate.track.primary_artist_id() {
-                    *new_artist_batch_counts.entry(aid.0.clone()).or_insert(0) += 1;
-                }
-            }
 
             let reason = match chosen.cat {
                 FamiliarityCategory::FamiliarTrack => {
@@ -727,7 +544,7 @@ impl DiscoveryEngine {
 
             let explanation = format!(
                 "{:?} ({:?}, conf={:.2}, novelty={:.2})",
-                reason, self.exploration.mode, chosen.conf, chosen.novelty
+                reason, exploration_mode, chosen.conf, chosen.novelty
             );
 
             selected.push(DiscoveryDecision {
@@ -736,16 +553,26 @@ impl DiscoveryEngine {
                 reason,
                 fallback_state: format!("{:?}", chosen.fallback_tier),
                 confidence: chosen.conf,
-                exploration_mode: self.exploration.mode,
+                exploration_mode,
                 novelty: chosen.novelty,
                 explanation,
             });
         }
         rejections.extend(pool.into_iter().map(|candidate| DiscoveryRejection {
-            reason: match projected.as_ref().and_then(|previous| diversity.check(previous, &candidate.item.item.candidate.track).err()) {
-                Some(crate::recommendations::dive::artist_diversity::ArtistDiversityRejection::Consecutive) => DiscoveryRejectionReason::ArtistDiversityConsecutive,
-                Some(crate::recommendations::dive::artist_diversity::ArtistDiversityRejection::ShortWindow) => DiscoveryRejectionReason::ArtistDiversityShortWindow,
-                Some(crate::recommendations::dive::artist_diversity::ArtistDiversityRejection::LongWindow) => DiscoveryRejectionReason::ArtistDiversityLongWindow,
+            reason: match projected.as_ref().and_then(|previous| {
+                diversity
+                    .check(previous, &candidate.item.item.candidate.track)
+                    .err()
+            }) {
+                Some(
+                    crate::recommendations::dive::artist_diversity::ArtistDiversityRejection::Consecutive,
+                ) => DiscoveryRejectionReason::ArtistDiversityConsecutive,
+                Some(
+                    crate::recommendations::dive::artist_diversity::ArtistDiversityRejection::ShortWindow,
+                ) => DiscoveryRejectionReason::ArtistDiversityShortWindow,
+                Some(
+                    crate::recommendations::dive::artist_diversity::ArtistDiversityRejection::LongWindow,
+                ) => DiscoveryRejectionReason::ArtistDiversityLongWindow,
                 None => DiscoveryRejectionReason::BufferLimit,
             },
             item: candidate.item,
@@ -755,15 +582,6 @@ impl DiscoveryEngine {
 
         diag.eligible_count = eligible_count;
         diag.selected_count = selected.len();
-        let new_disc = diag.related_artist_count
-            + diag.new_artist_count
-            + diag.adjacent_genre_count
-            + diag.experimental_count;
-        diag.exploration_budget_utilization = if selected.is_empty() {
-            0.0
-        } else {
-            new_disc as f64 / selected.len() as f64
-        };
         diag.needs_candidate_replenishment = selected.len() < limit;
 
         DiscoveryResult {
@@ -851,6 +669,7 @@ mod tests {
             FallbackTier::AdjacentGenre,
             FallbackTier::UnknownWithRelationship,
             FallbackTier::RelationshipBackedConflict,
+            FallbackTier::BroadGenre,
             FallbackTier::FamiliarAfterCooldown,
             FallbackTier::Degraded,
         ] {
@@ -889,17 +708,23 @@ mod tests {
                     context.artist_confidence = 0.85;
                     context.evidence_state = CompatibilityState::RelationshipBackedConflict;
                 }
-                FallbackTier::GenreRadio | FallbackTier::AdjacentGenre => {
+                FallbackTier::GenreRadio | FallbackTier::BroadGenre => {
                     context.confidence = 1.0;
                     context.genre_match = Some(GenreMatch::BroadMatch);
                     context.genre_compatibility = 0.55;
+                    context.genre_confidence = 0.50;
+                }
+                FallbackTier::AdjacentGenre => {
+                    context.confidence = 0.50;
+                    context.genre_match = Some(GenreMatch::Related);
+                    context.genre_compatibility = 0.60;
                     context.genre_confidence = 0.50;
                 }
                 FallbackTier::FamiliarAfterCooldown | FallbackTier::Degraded => {}
             }
             let mut snap =
                 ListeningIntelligenceEngine::new(RecommendationEngineConfig::default()).snapshot();
-            let mut discovery = DiscoveryEngine::default();
+            let discovery = DiscoveryEngine::default();
             for track in [&original, &remix, &unrelated] {
                 if tier == FallbackTier::FamiliarAfterCooldown {
                     snap.timescales
@@ -907,10 +732,6 @@ mod tests {
                         .tracks
                         .insert(track.canonical_key.clone(), Default::default());
                 }
-                discovery
-                    .progressive
-                    .adopted_artists
-                    .extend(track.artists.iter().map(|artist| artist.id.0.clone()));
             }
             let run = |fatigue: &FatigueEngine, tracks: &[(&TrackIdentity, f64)], limit| {
                 let origin = CandidateOrigin {
@@ -1107,11 +928,6 @@ mod tests {
                 diagnostics: adjusted.diagnostics.clone(),
             };
             let mut baseline_engine = DiscoveryEngine::default();
-            baseline_engine.progressive.adopted_artists.extend(
-                pool.items
-                    .iter()
-                    .flat_map(|item| item.track.artists.iter().map(|artist| artist.id.0.clone())),
-            );
             let mut modified_engine = baseline_engine.clone();
             let before = baseline_engine.select_with_projected_artists(
                 before_input,
@@ -1272,7 +1088,14 @@ mod tests {
         let result = DiscoveryEngine::default().select(single, &snap, 1);
         assert_eq!(result.decisions.len(), 1);
         assert!(!result.diagnostics.needs_candidate_replenishment);
-        let result = DiscoveryEngine::default().select(adjusted, &snap, 2);
+        let result = DiscoveryEngine::default().select_with_projected_artists(
+            adjusted,
+            &snap,
+            2,
+            GenreAffinityPreset::Balanced,
+            DiscoveryPreset::Balanced,
+            Some(Vec::new()),
+        );
         assert_eq!(result.decisions.len(), 1);
         assert!(result.diagnostics.needs_candidate_replenishment);
     }
@@ -1709,7 +1532,24 @@ mod tests {
             0.0,
             Some(GenreMatch::BroadMatch),
         );
-        let adjacent = genre_radio.clone();
+        let adjacent = ContextCompatibility::calculate(
+            0.60,
+            0.5,
+            0.5,
+            0.50,
+            0.0,
+            0.0,
+            Some(GenreMatch::Related),
+        );
+        let broad_unlinked = ContextCompatibility::calculate(
+            0.55,
+            0.5,
+            0.5,
+            0.50,
+            0.0,
+            0.0,
+            Some(GenreMatch::BroadMatch),
+        );
         let unknown_with_link = ContextCompatibility::calculate(
             0.4,
             0.5,
@@ -1777,6 +1617,15 @@ mod tests {
                 &config,
             ),
             fallback_tier(
+                &broad_unlinked,
+                FamiliarityCategory::AdjacentGenre,
+                &CooldownStatus::Clear,
+                false,
+                false,
+                false,
+                &config,
+            ),
+            fallback_tier(
                 &familiar,
                 FamiliarityCategory::FamiliarTrack,
                 &CooldownStatus::Clear,
@@ -1796,10 +1645,12 @@ mod tests {
                 FallbackTier::GenreRadio,
                 FallbackTier::AdjacentGenre,
                 FallbackTier::UnknownWithRelationship,
+                FallbackTier::BroadGenre,
                 FallbackTier::FamiliarAfterCooldown,
             ]
         );
         assert!(FallbackTier::UnknownWithRelationship < FallbackTier::AdjacentGenre);
+        assert!(FallbackTier::RelationshipBackedConflict < FallbackTier::BroadGenre);
     }
 
     #[test]

@@ -606,10 +606,7 @@ mod tests {
                 100,
             )
         };
-        let config = crate::recommendations::discovery::config::DiscoveryConfig {
-            max_exploration_ratio: 1.0,
-            ..Default::default()
-        };
+        let config = crate::recommendations::discovery::config::DiscoveryConfig::default();
         let select = |preset| {
             DiscoveryEngine::new(config.clone())
                 .select_with_presets(adjusted(), &snap, 1, GenreAffinityPreset::Balanced, preset)
@@ -948,7 +945,9 @@ mod tests {
             }
             assert_eq!(accepted.len(), target, "{scenario}");
             assert!(
-                accepted.iter().any(|(_, _, tier)| *tier == "AdjacentGenre"),
+                accepted
+                    .iter()
+                    .any(|(_, _, tier)| matches!(*tier, "AdjacentGenre" | "BroadGenre")),
                 "{scenario}"
             );
             for (label, (_, expected)) in labels.iter().zip(*cases) {

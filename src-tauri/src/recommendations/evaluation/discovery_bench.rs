@@ -304,9 +304,6 @@ fn simulate_variant(
             } else {
                 disc_skips += 1;
             }
-            if variant == "adaptive_discovery" {
-                discovery.record_reaction(&aid, true, accepted, !accepted, false, false);
-            }
         }
 
         let kind = if accepted {

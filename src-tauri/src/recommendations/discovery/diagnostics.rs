@@ -61,9 +61,5 @@ pub struct DiscoveryDiagnostics {
     pub new_artist_count: usize,
     pub adjacent_genre_count: usize,
     pub experimental_count: usize,
-    pub intentional_exploration_count: usize,
-    pub forced_discovery_fatigue_count: usize,
-    pub forced_discovery_no_familiar_count: usize,
-    pub exploration_budget_utilization: f64,
     pub needs_candidate_replenishment: bool,
 }
