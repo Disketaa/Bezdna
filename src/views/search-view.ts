@@ -707,8 +707,6 @@ export class SearchView extends Component {
       }
     }
     return queue;
-    const hero = this.querySelector<HTMLElement>(".search-view__artist-hero");
-    if (hero) requestAnimationFrame(() => this.syncArtistModeLabels());
   }
 
   private syncArtistModeLabels(): void {

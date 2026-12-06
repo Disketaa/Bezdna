@@ -9,14 +9,8 @@
     "restriction": "off",
     "nursery": "off"
   },
-  "env": {
-    "browser": true,
-    "node": true,
-    "es2022": true
-  },
-  "globals": {
-    "__APP_VERSION__": "readonly"
-  },
+  "env": { "browser": true, "node": true, "es2022": true },
+  "globals": { "__APP_VERSION__": "readonly" },
   "rules": {
     "eslint/no-await-in-loop": "off",
     "eslint/no-underscore-dangle": "off",
@@ -27,11 +21,5 @@
     "unicorn/no-new-array": "warn",
     "unicorn/no-useless-spread": "warn"
   },
-  "ignorePatterns": [
-    ".kilo/worktrees/",
-    "node_modules/",
-    "dist/",
-    "target/",
-    "src-tauri/target/"
-  ]
+  "ignorePatterns": [".kilo/worktrees/", "node_modules/", "dist/", "target/", "src-tauri/target/"]
 }

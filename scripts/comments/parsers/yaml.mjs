@@ -25,7 +25,7 @@ function isSpaceTab(ch) {
   return ch === SPACE || ch === TAB;
 }
 
-export function parseComments(source, filePath) {
+export function parseComments(source, _filePath) {
   const comments = [];
   const index = buildLineIndex(source);
   const { lines, lineStarts } = index;
@@ -39,8 +39,6 @@ export function parseComments(source, filePath) {
 
   let lineCommentStart = -1;
   let lineCommentText = "";
-
-  let stringQuote = -1;
 
   function flushLine() {
     if (lineCommentStart >= 0) {
@@ -118,14 +116,12 @@ export function parseComments(source, filePath) {
     }
 
     if (ch === SINGLE_QUOTE) {
-      stringQuote = SINGLE_QUOTE;
       state = STATE_SINGLE;
       i++;
       continue;
     }
 
     if (ch === DOUBLE_QUOTE) {
-      stringQuote = DOUBLE_QUOTE;
       state = STATE_DOUBLE;
       i++;
       continue;

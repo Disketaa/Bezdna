@@ -27,7 +27,7 @@ function isSpaceTab(ch) {
   return ch === SPACE || ch === TAB;
 }
 
-export function parseComments(source, filePath) {
+export function parseComments(source, _filePath) {
   const comments = [];
   const index = buildLineIndex(source);
   const { lines, lineStarts } = index;

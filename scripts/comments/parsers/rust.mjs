@@ -99,7 +99,6 @@ export function parseComments(source) {
   while (i < source.length) {
     const ch = source.charCodeAt(i);
     const next = i + 1 < source.length ? source.charCodeAt(i + 1) : -1;
-    const next2 = i + 2 < source.length ? source.charCodeAt(i + 2) : -1;
 
     if (state === STATE_LINE_COMMENT) {
       if (isLineTerminator(ch)) {

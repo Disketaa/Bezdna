@@ -16,7 +16,7 @@ function isLineTerminator(ch) {
   return ch === CR || ch === LF;
 }
 
-export function parseComments(source, filePath) {
+export function parseComments(source, _filePath) {
   const comments = [];
   const index = buildLineIndex(source);
   const { lines, lineStarts } = index;

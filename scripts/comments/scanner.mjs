@@ -42,7 +42,7 @@ function walkDir(dir, out = []) {
   let entries;
   try {
     entries = readdirSync(dir, { withFileTypes: true });
-  } catch (err) {
+  } catch {
     // Directory not accessible - skip silently
     return out;
   }

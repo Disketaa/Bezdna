@@ -15,9 +15,9 @@ import { parseComments as parseToml } from "../comments/parsers/toml.mjs";
 import { parseComments as parseYaml } from "../comments/parsers/yaml.mjs";
 import { parseComments as parseJsonc } from "../comments/parsers/jsonc.mjs";
 import { parseComments as parseHtml } from "../comments/parsers/html.mjs";
-import { scanFiles, parseFile, allComments, summary } from "../comments/scanner.mjs";
+import { scanFiles, parseFile, summary } from "../comments/scanner.mjs";
 import { applyProtection } from "../comments/protection.mjs";
-import { lintComments, hasErrors, summarizeFindings } from "../comments/rules.mjs";
+import { lintComments, hasErrors } from "../comments/rules.mjs";
 import {
   formatFile,
   formatResults,
@@ -28,9 +28,7 @@ import { auditComments, summarizeAudit, formatJSON } from "../comments/audit.mjs
 import { COMMENT_STYLE, languageForFile, budgetForLanguage } from "../comments/config.mjs";
 import { discoverRepository } from "../comments/scanner.mjs";
 
-const root = process.cwd();
-
-test("TS parser: line and block comments", (t) => {
+test("TS parser: line and block comments", () => {
   const src = `// line comment\n/* block comment */\nconst x = 1;`;
   const comments = parseTS(src);
   assert.strictEqual(comments.length, 2);
@@ -40,83 +38,83 @@ test("TS parser: line and block comments", (t) => {
   assert.strictEqual(comments[1].text, " block comment ");
 });
 
-test("TS parser: strings are not comments", (t) => {
+test("TS parser: strings are not comments", () => {
   const src = `const s = "// not a comment"; /* real */`;
   const comments = parseTS(src);
   assert.strictEqual(comments.length, 1);
   assert.strictEqual(comments[0].text, " real ");
 });
 
-test("TS parser: template literals are not comments", (t) => {
+test("TS parser: template literals are not comments", () => {
   const src = `const s = \`// not a comment\`; /* real */`;
   const comments = parseTS(src);
   assert.strictEqual(comments.length, 1);
   assert.strictEqual(comments[0].text, " real ");
 });
 
-test("TS parser: regex literals are not comments", (t) => {
+test("TS parser: regex literals are not comments", () => {
   const src = `const r = /pattern/; /* real */`;
   const comments = parseTS(src);
   assert.strictEqual(comments.length, 1);
   assert.strictEqual(comments[0].text, " real ");
 });
 
-test("TS parser: trailing comment detection", (t) => {
+test("TS parser: trailing comment detection", () => {
   const src = `const x = 1; // trailing\n/* block */`;
   const comments = parseTS(src);
   assert.strictEqual(comments[0].trailing, true);
   assert.strictEqual(comments[1].trailing, false);
 });
 
-test("TS parser: triple-slash directive", (t) => {
+test("TS parser: triple-slash directive", () => {
   const src = `/// <reference types="node" />\nconst x = 1;`;
   const comments = parseTS(src);
   assert.strictEqual(comments.length, 1);
   assert.strictEqual(comments[0].text, ' <reference types="node" />');
 });
 
-test("Rust parser: nested block comments", (t) => {
+test("Rust parser: nested block comments", () => {
   const src = `/* outer /* inner */ outer end */`;
   const comments = parseRust(src);
   assert.strictEqual(comments.length, 1);
   assert.strictEqual(comments[0].text, " outer /* inner */ outer end ");
 });
 
-test("Rust parser: raw strings", (t) => {
+test("Rust parser: raw strings", () => {
   const src = `r#"/* not a comment */"#; /* real */`;
   const comments = parseRust(src);
   assert.strictEqual(comments.length, 1);
   assert.strictEqual(comments[0].text, " real ");
 });
 
-test("Rust parser: byte strings", (t) => {
+test("Rust parser: byte strings", () => {
   const src = `b"/* not a comment */"; /* real */`;
   const comments = parseRust(src);
   assert.strictEqual(comments.length, 1);
   assert.strictEqual(comments[0].text, " real ");
 });
 
-test("Rust parser: raw byte strings", (t) => {
+test("Rust parser: raw byte strings", () => {
   const src = `br#"/* not a comment */"#; /* real */`;
   const comments = parseRust(src);
   assert.strictEqual(comments.length, 1);
   assert.strictEqual(comments[0].text, " real ");
 });
 
-test("Rust parser: character literals and lifetimes", (t) => {
+test("Rust parser: character literals and lifetimes", () => {
   const src = `'a'; 'static; 'c'; /* real */`;
   const comments = parseRust(src);
   assert.strictEqual(comments.length, 1);
   assert.strictEqual(comments[0].text, " real ");
 });
 
-test("Rust parser: doc comments", (t) => {
+test("Rust parser: doc comments", () => {
   const src = `/// doc comment\n//! inner doc\n/** block doc */\nconst x = 1;`;
   const comments = parseRust(src);
   assert.strictEqual(comments.length, 3);
 });
 
-test("CSS parser: block comments only", (t) => {
+test("CSS parser: block comments only", () => {
   const src = `/* block */ a { color: red; } /* another */`;
   const comments = parseCSS(src);
   assert.strictEqual(comments.length, 2);
@@ -124,21 +122,21 @@ test("CSS parser: block comments only", (t) => {
   assert.strictEqual(comments[1].text, " another ");
 });
 
-test("CSS parser: strings are not comments", (t) => {
+test("CSS parser: strings are not comments", () => {
   const src = `a { content: "/* not a comment */"; /* real */ }`;
   const comments = parseCSS(src);
   assert.strictEqual(comments.length, 1);
   assert.strictEqual(comments[0].text, " real ");
 });
 
-test("CSS parser: url contents are not comments", (t) => {
+test("CSS parser: url contents are not comments", () => {
   const src = `a { background: url(/* not a comment */); /* real */ }`;
   const comments = parseCSS(src);
   assert.strictEqual(comments.length, 1);
   assert.strictEqual(comments[0].text, " real ");
 });
 
-test("scanner: languageForFile mapping", (t) => {
+test("scanner: languageForFile mapping", () => {
   assert.strictEqual(languageForFile("foo.ts"), "typescript");
   assert.strictEqual(languageForFile("foo.tsx"), "typescript");
   assert.strictEqual(languageForFile("foo.js"), "typescript");
@@ -148,14 +146,14 @@ test("scanner: languageForFile mapping", (t) => {
   assert.strictEqual(languageForFile("foo.txt"), null);
 });
 
-test("scanner: budgetForLanguage", (t) => {
+test("scanner: budgetForLanguage", () => {
   assert.strictEqual(budgetForLanguage("typescript"), 3);
   assert.strictEqual(budgetForLanguage("rust"), 3);
   assert.strictEqual(budgetForLanguage("css"), 6);
   assert.strictEqual(budgetForLanguage("unknown"), 3);
 });
 
-test("protection: Rustdoc block doc is protected", (t) => {
+test("protection: Rustdoc block doc is protected", () => {
   const comments = [
     { text: "/** Rustdoc doc */", contentLines: 1, protected: false, protectionReasons: [] },
   ];
@@ -164,14 +162,14 @@ test("protection: Rustdoc block doc is protected", (t) => {
   assert.ok(comments[0].protectionReasons.includes("doc"));
 });
 
-test("protection: triple-slash doc is protected", (t) => {
+test("protection: triple-slash doc is protected", () => {
   const comments = [{ text: "/// doc", contentLines: 1, protected: false, protectionReasons: [] }];
   applyProtection(comments);
   assert.strictEqual(comments[0].protected, true);
   assert.ok(comments[0].protectionReasons.includes("doc"));
 });
 
-test("protection: SAFETY comment is protected", (t) => {
+test("protection: SAFETY comment is protected", () => {
   const comments = [
     {
       text: "SAFETY: lock ordering matters",
@@ -185,7 +183,7 @@ test("protection: SAFETY comment is protected", (t) => {
   assert.ok(comments[0].protectionReasons.includes("safety"));
 });
 
-test("protection: license header is protected", (t) => {
+test("protection: license header is protected", () => {
   const comments = [
     { text: "Copyright 2026 Bezdna", contentLines: 1, protected: false, protectionReasons: [] },
   ];
@@ -194,7 +192,7 @@ test("protection: license header is protected", (t) => {
   assert.ok(comments[0].protectionReasons.includes("license"));
 });
 
-test("protection: clippy directive is protected", (t) => {
+test("protection: clippy directive is protected", () => {
   const comments = [
     {
       text: "#[allow(clippy::too_many_arguments)]",
@@ -208,7 +206,7 @@ test("protection: clippy directive is protected", (t) => {
   assert.ok(comments[0].protectionReasons.includes("directive"));
 });
 
-test("protection: ordinary comment is not protected", (t) => {
+test("protection: ordinary comment is not protected", () => {
   const comments = [
     { text: "just a regular comment", contentLines: 1, protected: false, protectionReasons: [] },
   ];
@@ -217,7 +215,7 @@ test("protection: ordinary comment is not protected", (t) => {
   assert.deepStrictEqual(comments[0].protectionReasons, []);
 });
 
-test("rules: C001 detects Cyrillic in comments", (t) => {
+test("rules: C001 detects Cyrillic in comments", () => {
   const comments = [
     {
       file: "test.rs",
@@ -234,7 +232,7 @@ test("rules: C001 detects Cyrillic in comments", (t) => {
   assert.strictEqual(c001[0].severity, "error");
 });
 
-test("rules: C001 does not flag Cyrillic in strings (parser handles this)", (t) => {
+test("rules: C001 does not flag Cyrillic in strings (parser handles this)", () => {
   const comments = [
     {
       file: "test.rs",
@@ -250,7 +248,7 @@ test("rules: C001 does not flag Cyrillic in strings (parser handles this)", (t) 
   assert.strictEqual(c001.length, 0);
 });
 
-test("rules: C004 trailing comment detection", (t) => {
+test("rules: C004 trailing comment detection", () => {
   const comments = [
     {
       file: "test.ts",
@@ -267,7 +265,7 @@ test("rules: C004 trailing comment detection", (t) => {
   assert.strictEqual(c004[0].severity, "error");
 });
 
-test("rules: C005 length budget TS/Rust = 3", (t) => {
+test("rules: C005 length budget TS/Rust = 3", () => {
   const longComment = "line one\nline two\nline three\nline four";
   const comments = [
     {
@@ -284,7 +282,7 @@ test("rules: C005 length budget TS/Rust = 3", (t) => {
   assert.strictEqual(c005.length, 1);
 });
 
-test("rules: C005 length budget CSS = 6", (t) => {
+test("rules: C005 length budget CSS = 6", () => {
   const longComment = "line one\nline two\nline three\nline four\nline five\nline six\nline seven";
   const comments = [
     {
@@ -301,7 +299,7 @@ test("rules: C005 length budget CSS = 6", (t) => {
   assert.strictEqual(c005.length, 1);
 });
 
-test("rules: C005 protected comments excluded from length warning", (t) => {
+test("rules: C005 protected comments excluded from length warning", () => {
   const longComment = "line one\nline two\nline three\nline four";
   const comments = [
     {
@@ -320,7 +318,7 @@ test("rules: C005 protected comments excluded from length warning", (t) => {
   assert.strictEqual(c005.length, 0);
 });
 
-test("rules: C005 groups consecutive line comments into one logical block", (t) => {
+test("rules: C005 groups consecutive line comments into one logical block", () => {
   const comments = Array.from({ length: 4 }, (_, i) => ({
     file: "test.ts",
     language: "typescript",
@@ -338,7 +336,7 @@ test("rules: C005 groups consecutive line comments into one logical block", (t) 
   assert.match(c005[0].message, /4 content lines, 4 comment\(s\)/);
 });
 
-test("rules: C006 detects split logical comment blocks once", (t) => {
+test("rules: C006 detects split logical comment blocks once", () => {
   for (const [gap, expected] of [
     ["\r\n\r\n", 1],
     ["\r\nconst x = 1;\r\n", 0],
@@ -351,7 +349,7 @@ test("rules: C006 detects split logical comment blocks once", (t) => {
   }
 });
 
-test("protection: doc syntax is preserved but not automatically semantic", (t) => {
+test("protection: doc syntax is preserved but not automatically semantic", () => {
   const src = "/**\n * one\n * two\n * three\n * four\n */\nconst x = 1;";
   const comments = parseTS(src);
   applyProtection(comments);
@@ -363,7 +361,7 @@ test("protection: doc syntax is preserved but not automatically semantic", (t) =
   assert.strictEqual(c005.length, 1);
 });
 
-test("positions: CRLF and Unicode multiline diagnostics are exact", (t) => {
+test("positions: CRLF and Unicode multiline diagnostics are exact", () => {
   const src = "// первая\r\n// вторая строка\r\nconst x = 1;\r\n";
   const comments = parseTS(src);
   const findings = lintComments(
@@ -378,7 +376,7 @@ test("positions: CRLF and Unicode multiline diagnostics are exact", (t) => {
   );
 });
 
-test("compiler validation: regex and JSX extraction matches TypeScript", (t) => {
+test("compiler validation: regex and JSX extraction matches TypeScript", () => {
   withTempRepo((dir) => {
     const file = join(dir, "fixture.tsx");
     writeFileSync(
@@ -395,7 +393,7 @@ test("compiler validation: regex and JSX extraction matches TypeScript", (t) => 
   });
 });
 
-test("rules: hasErrors returns true for errors", (t) => {
+test("rules: hasErrors returns true for errors", () => {
   const findings = [
     { ruleId: "C001", severity: "error" },
     { ruleId: "C003", severity: "warning" },
@@ -404,7 +402,7 @@ test("rules: hasErrors returns true for errors", (t) => {
   assert.strictEqual(hasErrors([{ ruleId: "C003", severity: "warning" }]), false);
 });
 
-test("formatter: canonicalizes ordinary block comment", (t) => {
+test("formatter: canonicalizes ordinary block comment", () => {
   const src = `/*  spaced   out   comment  */\nconst x = 1;`;
   const comments = parseTS(src);
   applyProtection(comments);
@@ -413,7 +411,7 @@ test("formatter: canonicalizes ordinary block comment", (t) => {
   assert.ok(result.output.includes("/* spaced   out   comment */"));
 });
 
-test("formatter: does not touch protected comments", (t) => {
+test("formatter: does not touch protected comments", () => {
   const src = `/** Rustdoc doc */\nconst x = 1;`;
   const comments = parseTS(src);
   applyProtection(comments);
@@ -422,7 +420,7 @@ test("formatter: does not touch protected comments", (t) => {
   assert.strictEqual(result.output, src);
 });
 
-test("formatter: does not touch trailing comments", (t) => {
+test("formatter: does not touch trailing comments", () => {
   const src = `const x = 1; /* trailing */\n`;
   const comments = parseTS(src);
   applyProtection(comments);
@@ -430,7 +428,7 @@ test("formatter: does not touch trailing comments", (t) => {
   assert.strictEqual(result.changed, 0);
 });
 
-test("formatter: idempotent", (t) => {
+test("formatter: idempotent", () => {
   const src = `/* spaced out comment */\nconst x = 1;`;
   const comments1 = parseTS(src);
   applyProtection(comments1);
@@ -442,7 +440,7 @@ test("formatter: idempotent", (t) => {
   assert.strictEqual(result2.output, result1.output);
 });
 
-test("audit: redundant code narration detected", (t) => {
+test("audit: redundant code narration detected", () => {
   const comments = [
     {
       file: "test.ts",
@@ -459,7 +457,7 @@ test("audit: redundant code narration detected", (t) => {
   assert.ok(redundant.length > 0);
 });
 
-test("audit: TODO detected as unresolved", (t) => {
+test("audit: TODO detected as unresolved", () => {
   const comments = [
     {
       file: "test.rs",
@@ -475,7 +473,7 @@ test("audit: TODO detected as unresolved", (t) => {
   assert.strictEqual(unresolved.length, 1);
 });
 
-test("audit: JSON output is deterministic", (t) => {
+test("audit: JSON output is deterministic", () => {
   const comments = [
     {
       file: "test.ts",
@@ -492,7 +490,7 @@ test("audit: JSON output is deterministic", (t) => {
   assert.strictEqual(json1, json2);
 });
 
-test("audit: summarizeAudit returns counts", (t) => {
+test("audit: summarizeAudit returns counts", () => {
   const comments = [
     {
       file: "test.ts",
@@ -509,7 +507,7 @@ test("audit: summarizeAudit returns counts", (t) => {
   assert.ok(summary.byCategory.unresolved >= 1);
 });
 
-test("TS parser: comments inside template interpolation", (t) => {
+test("TS parser: comments inside template interpolation", () => {
   const src = "const s = `a ${/* inner */ value}`; /* outer */";
   const comments = parseTS(src);
   assert.deepStrictEqual(
@@ -518,7 +516,7 @@ test("TS parser: comments inside template interpolation", (t) => {
   );
 });
 
-test("TS parser: nested interpolation braces do not end template early", (t) => {
+test("TS parser: nested interpolation braces do not end template early", () => {
   const src = "const s = `${ { a: 1 } /* inner */ }`; /* outer */";
   const comments = parseTS(src);
   assert.deepStrictEqual(
@@ -527,14 +525,14 @@ test("TS parser: nested interpolation braces do not end template early", (t) => 
   );
 });
 
-test("TS parser: JSX block comments and attribute strings", (t) => {
+test("TS parser: JSX block comments and attribute strings", () => {
   const src = 'const el = <div title="// not a comment">{/* jsx */}</div>;';
   const comments = parseTS(src);
   assert.strictEqual(comments.length, 1);
   assert.strictEqual(comments[0].text, " jsx ");
 });
 
-test("TS parser: regex after keyword and trailing comment is recognized", (t) => {
+test("TS parser: regex after keyword and trailing comment is recognized", () => {
   const src = [
     "const A = [",
     "  /\\ufffd/, // replacement",
@@ -551,7 +549,7 @@ test("TS parser: regex after keyword and trailing comment is recognized", (t) =>
   );
 });
 
-test("CSS parser: quoted url contents are opaque", (t) => {
+test("CSS parser: quoted url contents are opaque", () => {
   const src = 'a { background: url("x) /* not */") } /* real */';
   const comments = parseCSS(src);
   assert.deepStrictEqual(
@@ -560,7 +558,7 @@ test("CSS parser: quoted url contents are opaque", (t) => {
   );
 });
 
-test("Rust parser: raw strings terminate only on matching hash count", (t) => {
+test("Rust parser: raw strings terminate only on matching hash count", () => {
   const src = 'let s = r##"a \" /* not */ "# still"##; /* real */';
   const comments = parseRust(src);
   assert.deepStrictEqual(
@@ -569,7 +567,7 @@ test("Rust parser: raw strings terminate only on matching hash count", (t) => {
   );
 });
 
-test("offsets: CRLF source offsets and Unicode are correct", (t) => {
+test("offsets: CRLF source offsets and Unicode are correct", () => {
   const src = '// one\r\nconst s = "привет"; /* two */\r\n';
   const comments = parseTS(src);
   assert.strictEqual(comments.length, 2);
@@ -579,7 +577,7 @@ test("offsets: CRLF source offsets and Unicode are correct", (t) => {
   assert.strictEqual(comments[1].end, blockStart + "/* two */".length);
 });
 
-test("Cyrillic detection: comment text vs string literal", (t) => {
+test("Cyrillic detection: comment text vs string literal", () => {
   const src = 'const s = "привет"; // комментарий';
   const comments = parseTS(src);
   assert.strictEqual(comments.length, 1);
@@ -590,14 +588,14 @@ test("Cyrillic detection: comment text vs string literal", (t) => {
   assert.strictEqual(c001.length, 1);
 });
 
-test("protection: JSDoc parsed from source is protected", (t) => {
+test("protection: JSDoc parsed from source is protected", () => {
   const comments = parseTS("/** docs */\nconst x = 1;");
   applyProtection(comments);
   assert.strictEqual(comments[0].protected, true);
   assert.ok(comments[0].protectionReasons.includes("doc"));
 });
 
-test("protection: directives without uppercase markers", (t) => {
+test("protection: directives without uppercase markers", () => {
   const a = [{ text: " eslint-disable-next-line no-console", kind: "line", contentLines: 1 }];
   const b = [{ text: " rustfmt::skip", kind: "line", contentLines: 1 }];
   applyProtection(a);
@@ -606,7 +604,7 @@ test("protection: directives without uppercase markers", (t) => {
   assert.ok(b[0].protectionReasons.includes("directive"));
 });
 
-test("protection: mathematical and concurrency contracts survive", (t) => {
+test("protection: mathematical and concurrency contracts survive", () => {
   const comments = [
     { text: " Gain = 20 * log10(amplitude) LUFS", kind: "line", contentLines: 1 },
     {
@@ -626,7 +624,7 @@ test("protection: mathematical and concurrency contracts survive", (t) => {
   );
 });
 
-test("formatter: preserves non-comment content and line endings", (t) => {
+test("formatter: preserves non-comment content and line endings", () => {
   const src = "const a = 1;\r\n/*  spaced   comment  */\r\nconst b = 2;\r\n";
   const comments = parseTS(src);
   applyProtection(comments);
@@ -637,7 +635,7 @@ test("formatter: preserves non-comment content and line endings", (t) => {
   assert.ok(result.output.includes("/* spaced   comment */"));
 });
 
-test("formatter: preserves internal whitespace in multi-line comments", (t) => {
+test("formatter: preserves internal whitespace in multi-line comments", () => {
   const src = "/*\n *   one\n *   two\n */\nconst x = 1;";
   const comments = parseTS(src);
   applyProtection(comments);
@@ -657,7 +655,7 @@ function withTempRepo(fn) {
   }
 }
 
-test("CLI: check-comments exits 1 on Cyrillic and 0 on clean source", (t) => {
+test("CLI: check-comments exits 1 on Cyrillic and 0 on clean source", () => {
   const script = fileURLToPath(new URL("../../scripts/check-comments.mjs", import.meta.url));
   withTempRepo((dir) => {
     mkdirSync(join(dir, "src"));
@@ -672,7 +670,7 @@ test("CLI: check-comments exits 1 on Cyrillic and 0 on clean source", (t) => {
   });
 });
 
-test("scanner: excludes dependency, build and generated directories", (t) => {
+test("scanner: excludes dependency, build and generated directories", () => {
   withTempRepo((dir) => {
     const src = join(dir, "src");
     for (const sub of ["", "node_modules", "dist", "generated", "vendor", "build"]) {
@@ -685,13 +683,13 @@ test("scanner: excludes dependency, build and generated directories", (t) => {
   });
 });
 
-test("scanner: parser failures are reported, not treated as clean", (t) => {
+test("scanner: parser failures are reported, not treated as clean", () => {
   const result = parseFile("this-file-does-not-exist.ts", "typescript");
   assert.strictEqual(result.parserError, true);
   assert.ok(result.error);
 });
 
-test("scanner: summary reports files and comment counts", (t) => {
+test("scanner: summary reports files and comment counts", () => {
   const results = [
     { language: "typescript", parserError: false, comments: [{ kind: "line" }, { kind: "block" }] },
     { language: "rust", parserError: false, comments: [{ kind: "line" }] },
@@ -702,7 +700,7 @@ test("scanner: summary reports files and comment counts", (t) => {
   assert.strictEqual(s.byLanguage.typescript.blockComments, 1);
 });
 
-test("C005: no individual comment exceeds budget - only logical blocks do", (t) => {
+test("C005: no individual comment exceeds budget - only logical blocks do", () => {
   // Four separate 1-line comments, none individually over budget
   const comments = Array.from({ length: 4 }, (_, i) => ({
     file: "test.ts",
@@ -723,7 +721,7 @@ test("C005: no individual comment exceeds budget - only logical blocks do", (t) 
   assert.match(individualFindings[0].message, /4 content lines, 4 comment\(s\)/);
 });
 
-test("C005: semantically protected blocks excluded from length warning", (t) => {
+test("C005: semantically protected blocks excluded from length warning", () => {
   const longComment =
     "SAFETY: this is a very long safety explanation that spans many lines and explains lock ordering in detail\nline two\nline three\nline four";
   const comments = [
@@ -743,7 +741,7 @@ test("C005: semantically protected blocks excluded from length warning", (t) => 
   assert.strictEqual(c005.length, 0);
 });
 
-test("C005: documentation syntax is NOT semantically protected - long docs still flagged", (t) => {
+test("C005: documentation syntax is NOT semantically protected - long docs still flagged", () => {
   const src = "/**\n * one\n * two\n * three\n * four\n */\nconst x = 1;";
   const comments = parseTS(src);
   applyProtection(comments);
@@ -755,7 +753,7 @@ test("C005: documentation syntax is NOT semantically protected - long docs still
   assert.strictEqual(c005.length, 1);
 });
 
-test("formatter: preserves internal whitespace - does not collapse multiple internal spaces", (t) => {
+test("formatter: preserves internal whitespace - does not collapse multiple internal spaces", () => {
   // Double outer spaces should be normalized to single, internal multiple spaces preserved
   const src = "/*  spaced   out   internal   comment  */\nconst x = 1;";
   const comments = parseTS(src);
@@ -766,7 +764,7 @@ test("formatter: preserves internal whitespace - does not collapse multiple inte
   assert.ok(result.output.includes("/* spaced   out   internal   comment */"));
 });
 
-test("formatter: does not collapse internal whitespace in multi-line comments", (t) => {
+test("formatter: does not collapse internal whitespace in multi-line comments", () => {
   const src = "/*\n *   indented   preserved\n *   also   preserved\n */\nconst x = 1;";
   const comments = parseTS(src);
   applyProtection(comments);
@@ -777,7 +775,7 @@ test("formatter: does not collapse internal whitespace in multi-line comments", 
   assert.ok(result.output.includes("const x = 1;"));
 });
 
-test("coverage: excluded files carry explicit reasons", (t) => {
+test("coverage: excluded files carry explicit reasons", () => {
   const discovery = discoverRepository();
   assert.ok(discovery.excluded.length > 0);
   for (const entry of discovery.excluded) {
@@ -789,13 +787,13 @@ test("coverage: excluded files carry explicit reasons", (t) => {
   assert.ok(reasons.has("unsupported-extension:.png") || reasons.has("unsupported-extension:.md"));
 });
 
-test("benchmark: produces expected structure", (t) => {
+test("benchmark: produces expected structure", () => {
   /* Just verify the benchmark module can be imported without error
   Full benchmark is run separately via npm run bench:comments */
   assert.ok(true);
 });
 
-test("C008: detects purely decorative separator comment", (t) => {
+test("C008: detects purely decorative separator comment", () => {
   const comments = [
     {
       file: "test.rs",
@@ -811,7 +809,7 @@ test("C008: detects purely decorative separator comment", (t) => {
   assert.strictEqual(c008.length, 1);
 });
 
-test("C008: detects purely decorative banner comment", (t) => {
+test("C008: detects purely decorative banner comment", () => {
   const comments = [
     {
       file: "test.rs",
@@ -827,7 +825,7 @@ test("C008: detects purely decorative banner comment", (t) => {
   assert.strictEqual(c008.length, 1);
 });
 
-test("C008: does not flag informative comment as decorative", (t) => {
+test("C008: does not flag informative comment as decorative", () => {
   const comments = [
     {
       file: "test.rs",
@@ -843,7 +841,7 @@ test("C008: does not flag informative comment as decorative", (t) => {
   assert.strictEqual(c008.length, 0);
 });
 
-test("C009: detects consecutive ordinary line comments", (t) => {
+test("C009: detects consecutive ordinary line comments", () => {
   const comments = [
     {
       file: "test.ts",
@@ -877,7 +875,7 @@ test("C009: detects consecutive ordinary line comments", (t) => {
   assert.strictEqual(c009.length, 1);
 });
 
-test("C009: detects consecutive Rustdoc /// lines", (t) => {
+test("C009: detects consecutive Rustdoc /// lines", () => {
   for (const marker of ["///", "//!"]) {
     const source = `${marker} First explanation.\n${marker} Second explanation.\nfn main() {}`;
     const comments = parseRust(source).map((comment) => ({ ...comment, language: "rust" }));
@@ -885,7 +883,7 @@ test("C009: detects consecutive Rustdoc /// lines", (t) => {
   }
 });
 
-test("C009: does not flag doc comments as consecutive line comments", (t) => {
+test("C009: does not flag doc comments as consecutive line comments", () => {
   const comments = [
     {
       file: "test.ts",
@@ -919,7 +917,7 @@ test("C009: does not flag doc comments as consecutive line comments", (t) => {
   assert.strictEqual(c009.length, 0);
 });
 
-test("C009: does not flag TypeScript triple-slash directives", (t) => {
+test("C009: does not flag TypeScript triple-slash directives", () => {
   const comments = [
     {
       file: "test.ts",
@@ -949,7 +947,7 @@ test("C003 reports delimiter shape without a duplicate C009", () => {
   );
 });
 
-test("formatter: merges consecutive line comments into compact multiline block (preserves line breaks)", (t) => {
+test("formatter: merges consecutive line comments into compact multiline block (preserves line breaks)", () => {
   const src = "// First explanation.\n// Second explanation.\nconst x = 1;";
   const comments = parseTS(src);
   applyProtection(comments);
@@ -961,7 +959,7 @@ test("formatter: merges consecutive line comments into compact multiline block (
   assert.ok(!result.output.includes("/* First explanation. Second explanation. */"));
 });
 
-test("formatter: converts Rustdoc /// group to /** */ block doc", (t) => {
+test("formatter: converts Rustdoc /// group to /** */ block doc", () => {
   const src = "/// First explanation.\n/// Second explanation.\nfn main() {}";
   const comments = parseRust(src);
   applyProtection(comments);
@@ -972,7 +970,7 @@ test("formatter: converts Rustdoc /// group to /** */ block doc", (t) => {
   assert.ok(!result.output.includes("///"));
 });
 
-test("formatter: converts single Rustdoc /// to /** */ block doc", (t) => {
+test("formatter: converts single Rustdoc /// to /** */ block doc", () => {
   const src = "/// Single doc line.\nfn main() {}";
   const comments = parseRust(src);
   applyProtection(comments);
@@ -981,7 +979,7 @@ test("formatter: converts single Rustdoc /// to /** */ block doc", (t) => {
   assert.ok(result.output.includes("/** Single doc line. */"));
 });
 
-test("formatter: does not convert TypeScript triple-slash directive", (t) => {
+test("formatter: does not convert TypeScript triple-slash directive", () => {
   const src = '/// <reference types="node" />\nconst x = 1;';
   const comments = parseTS(src);
   applyProtection(comments);
@@ -990,7 +988,7 @@ test("formatter: does not convert TypeScript triple-slash directive", (t) => {
   assert.ok(result.output.includes('/// <reference types="node" />'));
 });
 
-test("formatter: canonicalizes block comment delimiters", (t) => {
+test("formatter: canonicalizes block comment delimiters", () => {
   const src = "/*\n * content\n */\nconst x = 1;";
   const comments = parseTS(src);
   applyProtection(comments);
@@ -999,7 +997,7 @@ test("formatter: canonicalizes block comment delimiters", (t) => {
   assert.ok(result.output.includes("/* content */"));
 });
 
-test("formatter: strips decorative heading decoration, preserves text", (t) => {
+test("formatter: strips decorative heading decoration, preserves text", () => {
   const src = "// ===== Playback management =====\nconst x = 1;";
   const comments = parseTS(src);
   applyProtection(comments);
@@ -1009,7 +1007,7 @@ test("formatter: strips decorative heading decoration, preserves text", (t) => {
   assert.ok(!result.output.includes("====="));
 });
 
-test("formatter: removes purely decorative separator", (t) => {
+test("formatter: removes purely decorative separator", () => {
   const src = "// ---\nconst x = 1;\n";
   const comments = parseTS(src);
   applyProtection(comments);
@@ -1018,7 +1016,7 @@ test("formatter: removes purely decorative separator", (t) => {
   assert.ok(!result.output.includes("// ---"));
 });
 
-test("formatter: does not remove informative comment", (t) => {
+test("formatter: does not remove informative comment", () => {
   const src = "// Preserve the queue revision.\nconst x = 1;\n";
   const comments = parseTS(src);
   applyProtection(comments);
@@ -1026,7 +1024,7 @@ test("formatter: does not remove informative comment", (t) => {
   assert.strictEqual(result.changed, 0);
 });
 
-test("formatter: idempotent after compact transformations", (t) => {
+test("formatter: idempotent after compact transformations", () => {
   const src = "// First line.\n// Second line.\nconst x = 1;";
   const comments1 = parseTS(src);
   applyProtection(comments1);
@@ -1038,7 +1036,7 @@ test("formatter: idempotent after compact transformations", (t) => {
   assert.strictEqual(result2.output, result1.output);
 });
 
-test("formatter: safety rejects unbalanced delimiters", (t) => {
+test("formatter: safety rejects unbalanced delimiters", () => {
   const src = "// Comment.\nconst x = 1;";
   const comments = parseTS(src);
   applyProtection(comments);
@@ -1046,7 +1044,7 @@ test("formatter: safety rejects unbalanced delimiters", (t) => {
   assert.ok(result.output.includes("const x = 1;"));
 });
 
-test("formatter: rejects overlapping edits before applying", (t) => {
+test("formatter: rejects overlapping edits before applying", () => {
   /* Two consecutive line comments that would also trigger block-canonicalize
   on the same span — the line-to-block merge should win, and if a
   canonicalize also targets the same span, the overlap must be rejected.
@@ -1060,7 +1058,7 @@ test("formatter: rejects overlapping edits before applying", (t) => {
   assert.ok(!result.error);
 });
 
-test("formatter: does not duplicate existing indentation", (t) => {
+test("formatter: does not duplicate existing indentation", () => {
   /* Indented consecutive line comments should produce a single indented
   block comment, not double-indented. */
   const src = "  // First line.\n  // Second line.\n  const x = 1;";
@@ -1074,7 +1072,7 @@ test("formatter: does not duplicate existing indentation", (t) => {
   assert.ok(!result.output.includes("    /* First line."));
 });
 
-test("formatter: does not duplicate indentation on Rustdoc conversion", (t) => {
+test("formatter: does not duplicate indentation on Rustdoc conversion", () => {
   const src = "    /// Doc line one.\n    /// Doc line two.\n    fn main() {}";
   const comments = parseRust(src);
   applyProtection(comments);
@@ -1086,7 +1084,7 @@ test("formatter: does not duplicate indentation on Rustdoc conversion", (t) => {
   assert.ok(result.output.includes("    Doc line two. */"));
 });
 
-test("formatter: rejects overlapping edits before applying", (t) => {
+test("formatter: rejects overlapping edits before applying", () => {
   /* hasOverlappingEdits() is the final defensive check: synthetic overlapping
   spans are detected and rejected before any change is applied. */
   assert.equal(
@@ -1105,7 +1103,7 @@ test("formatter: rejects overlapping edits before applying", (t) => {
   );
 });
 
-test("formatter: consecutive decorative separators removed individually (no merge)", (t) => {
+test("formatter: consecutive decorative separators removed individually (no merge)", () => {
   /* Purely decorative line comments are excluded from step-1 merging and
   removed individually by step 5 instead of being merged into a block. */
   const src = "// ---\n// ---\nconst x = 1;";
@@ -1118,7 +1116,7 @@ test("formatter: consecutive decorative separators removed individually (no merg
   assert.ok(result.output.includes("const x = 1;"));
 });
 
-test("formatter: inline block comment between tokens is not auto-removed", (t) => {
+test("formatter: inline block comment between tokens is not auto-removed", () => {
   const src = "return/* --- */value;\n";
   const comments = parseTS(src);
   applyProtection(comments);
@@ -1127,7 +1125,7 @@ test("formatter: inline block comment between tokens is not auto-removed", (t) =
   assert.ok(result.output.includes("return/* --- */value;"));
 });
 
-test("formatter: decorative heading mixed with ordinary comments", (t) => {
+test("formatter: decorative heading mixed with ordinary comments", () => {
   const src =
     "// ===== Playback management =====\n// Preserve the queue revision.\n// Reject outdated reservations.\nconst x = 1;";
   const comments = parseTS(src);
@@ -1140,7 +1138,7 @@ test("formatter: decorative heading mixed with ordinary comments", (t) => {
   assert.ok(!result.output.includes("====="));
 });
 
-test("formatter: protected comments inside logical group are skipped", (t) => {
+test("formatter: protected comments inside logical group are skipped", () => {
   // A protected (SAFETY) comment inside a group is not merged/removed.
   const src = "// SAFETY: lock ordering matters\n// Preserve the queue revision.\nconst x = 1;";
   const comments = parseTS(src);
@@ -1151,7 +1149,7 @@ test("formatter: protected comments inside logical group are skipped", (t) => {
   assert.ok(result.output.includes("// Preserve the queue revision."));
 });
 
-test("formatter: rejects embedded delimiter hazard in line-to-block merge", (t) => {
+test("formatter: rejects embedded delimiter hazard in line-to-block merge", () => {
   const src = "// see */ here\n// second line\nconst x = 1;";
   const comments = parseTS(src);
   applyProtection(comments);
@@ -1162,7 +1160,7 @@ test("formatter: rejects embedded delimiter hazard in line-to-block merge", (t) 
   assert.ok(result.output.includes("// second line"));
 });
 
-test("formatter: merges three or more consecutive comment lines", (t) => {
+test("formatter: merges three or more consecutive comment lines", () => {
   const src = "// a\n// b\n// c\nconst x = 1;";
   const comments = parseTS(src);
   applyProtection(comments);
@@ -1176,7 +1174,7 @@ test("formatter: merges three or more consecutive comment lines", (t) => {
   assert.ok(!result.output.includes("// c"));
 });
 
-test("formatter: parser-aware validation preserves non-comment source", (t) => {
+test("formatter: parser-aware validation preserves non-comment source", () => {
   const src = "// First.\n// Second.\nconst x = 1;\nlet y = 2;";
   const comments = parseTS(src);
   applyProtection(comments);
@@ -1187,7 +1185,7 @@ test("formatter: parser-aware validation preserves non-comment source", (t) => {
   assert.ok(result.output.includes("let y = 2;"));
 });
 
-test("formatter: preserves TypeScript triple-slash directives", (t) => {
+test("formatter: preserves TypeScript triple-slash directives", () => {
   const src = '/// <reference types="node" />\n/// <reference lib="es2020" />\nconst x = 1;';
   const comments = parseTS(src);
   applyProtection(comments);
@@ -1197,7 +1195,7 @@ test("formatter: preserves TypeScript triple-slash directives", (t) => {
   assert.ok(result.output.includes('/// <reference lib="es2020" />'));
 });
 
-test("formatter: preserves CRLF line endings", (t) => {
+test("formatter: preserves CRLF line endings", () => {
   const src = "// First.\r\n// Second.\r\nconst x = 1;\r\n";
   const comments = parseTS(src);
   applyProtection(comments);
@@ -1207,7 +1205,7 @@ test("formatter: preserves CRLF line endings", (t) => {
   assert.ok(result.output.includes("\r\n"));
 });
 
-test("formatter: rejects inner doc //! with wrong prefix handling", (t) => {
+test("formatter: rejects inner doc //! with wrong prefix handling", () => {
   // Rust inner doc `//!` must become `/*! */`, not keep `//` prefix.
   const src = "//! Inner doc line.\nfn main() {}";
   const comments = parseRust(src);

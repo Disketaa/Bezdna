@@ -4,15 +4,12 @@ const CR = "\r".charCodeAt(0);
 const LF = "\n".charCodeAt(0);
 const LT = "<".charCodeAt(0);
 const GT = ">".charCodeAt(0);
-const HASH = "#".charCodeAt(0);
 const MINUS = "-".charCodeAt(0);
 const BANG = "!".charCodeAt(0);
 const QUESTION = "?".charCodeAt(0);
 const SLASH = "/".charCodeAt(0);
 const DOUBLE_QUOTE = '"'.charCodeAt(0);
 const SINGLE_QUOTE = "'".charCodeAt(0);
-const SPACE = " ".charCodeAt(0);
-const TAB = "\t".charCodeAt(0);
 
 const STATE_CODE = 0;
 const STATE_TAG = 1;
@@ -27,10 +24,6 @@ function isLineTerminator(ch) {
   return ch === CR || ch === LF;
 }
 
-function isSpaceTab(ch) {
-  return ch === SPACE || ch === TAB;
-}
-
 function isTagStartChar(ch) {
   return (
     (ch >= 65 && ch <= 90) ||
@@ -41,7 +34,7 @@ function isTagStartChar(ch) {
   );
 }
 
-export function parseComments(source, filePath) {
+export function parseComments(source, _filePath) {
   const comments = [];
   const index = buildLineIndex(source);
   const { lines, lineStarts } = index;

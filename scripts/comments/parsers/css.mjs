@@ -1,7 +1,5 @@
 import { contentLines, buildLineIndex, lineColFromOffset as offsetToLineCol } from "../config.mjs";
 
-const CR = "\r".charCodeAt(0);
-const LF = "\n".charCodeAt(0);
 const SLASH = "/".charCodeAt(0);
 const ASTERISK = "*".charCodeAt(0);
 const BACKSLASH = "\\".charCodeAt(0);

@@ -14,7 +14,7 @@ import {
   groupComments,
   DECORATIVE_RE,
 } from "./config.mjs";
-import { isSyntaxProtected, isSemanticProtected } from "./protection.mjs";
+import { isSemanticProtected } from "./protection.mjs";
 
 const CYRILLIC_GLOBAL_RE = new RegExp(CYRILLIC_RE.source, "g");
 

@@ -37,7 +37,6 @@ const COMMA = ",".charCodeAt(0);
 const SEMICOLON = ";".charCodeAt(0);
 const HASH = "#".charCodeAt(0);
 const AT = "@".charCodeAt(0);
-const LESS_EQUAL = "<=".charCodeAt(0);
 
 // State constants
 const STATE_CODE = 0;
@@ -47,7 +46,6 @@ const STATE_SINGLE_QUOTE = 3;
 const STATE_DOUBLE_QUOTE = 4;
 const STATE_TEMPLATE = 5;
 const STATE_REGEX = 6;
-const STATE_JSX_TAG = 7;
 
 // Helper: is identifier character (for regex context detection)
 function isIdentifierChar(ch) {
@@ -154,7 +152,6 @@ function parseCommentsLexical(source) {
   /* Stack of `${ ... }` expressions. Each entry tracks nested braces inside the
   interpolation so `}` only returns to template state at the right depth. */
   const interpolationStack = [];
-  let regexPossible = true;
   let i = 0;
 
   while (i < source.length) {
@@ -231,11 +228,9 @@ function parseCommentsLexical(source) {
         so closing it returns to code. Any enclosing interpolation remains
         on the stack until its own closing brace is reached. */
         state = STATE_CODE;
-        regexPossible = false;
       } else if (ch === DOLLAR && next === LBRACE) {
         interpolationStack.push({ braceDepth: 0 });
         state = STATE_CODE;
-        regexPossible = true;
         i += 2;
         continue;
       }
@@ -254,7 +249,6 @@ function parseCommentsLexical(source) {
           flagsEnd++;
         state = STATE_CODE;
         i = flagsEnd;
-        regexPossible = false;
         continue;
       }
       if (ch === LBRACKET) {
@@ -280,7 +274,6 @@ function parseCommentsLexical(source) {
       const top = interpolationStack[interpolationStack.length - 1];
       if (ch === LBRACE) {
         top.braceDepth++;
-        regexPossible = true;
         i++;
         continue;
       }
@@ -288,12 +281,10 @@ function parseCommentsLexical(source) {
         if (top.braceDepth === 0) {
           interpolationStack.pop();
           state = STATE_TEMPLATE;
-          regexPossible = false;
           i++;
           continue;
         }
         top.braceDepth--;
-        regexPossible = false;
         i++;
         continue;
       }
@@ -336,8 +327,7 @@ function parseCommentsLexical(source) {
       continue;
     }
     if (ch === SLASH) {
-      /* Could be division or regex start. Token context decides; the coarse
-      `regexPossible` flag alone misclassifies `return /regex/`. */
+      // Token context distinguishes division from regex literals.
       if (canFollowRegex(source, i, comments)) {
         // Try to parse as regex
         const regexStart = i + 1;
@@ -360,52 +350,12 @@ function parseCommentsLexical(source) {
           while (flagsEnd < source.length && isIdentifierChar(source.charCodeAt(flagsEnd)))
             flagsEnd++;
           i = flagsEnd;
-          regexPossible = false;
           continue;
         }
       }
       // Division operator
-      regexPossible = false;
       i++;
       continue;
-    }
-
-    // Track whether next / could be regex
-    if (
-      ch === LPAREN ||
-      ch === LBRACKET ||
-      ch === LBRACE ||
-      ch === COMMA ||
-      ch === SEMICOLON ||
-      ch === COLON ||
-      ch === EXCLAMATION ||
-      ch === AMPERSAND ||
-      ch === PIPE ||
-      ch === CARET ||
-      ch === TILDE ||
-      ch === PERCENT ||
-      ch === EQUALS ||
-      ch === QUESTION ||
-      ch === DOT ||
-      ch === HASH ||
-      ch === AT ||
-      ch === LT ||
-      ch === GT
-    ) {
-      regexPossible = true;
-    } else if (
-      isIdentifierChar(ch) ||
-      ch === RPAREN ||
-      ch === RBRACKET ||
-      ch === DOUBLE_QUOTE ||
-      ch === SINGLE_QUOTE ||
-      ch === BACKTICK
-    ) {
-      regexPossible = false;
-    } else if (isWhitespace(ch)) {
-      // Keep regexPossible as-is
-    } else {
-      regexPossible = false;
     }
 
     i++;
