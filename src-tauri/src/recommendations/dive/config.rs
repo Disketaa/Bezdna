@@ -89,7 +89,7 @@ impl Default for DiveConfig {
             popularity_preset: PopularityPreset::Balanced,
             genre_affinity_preset: GenreAffinityPreset::Balanced,
             discovery_preset: DiscoveryPreset::Balanced,
-            language_affinity_preset: LanguageAffinityPreset::SourceLanguage,
+            language_affinity_preset: LanguageAffinityPreset::Flexible,
         }
     }
 }
@@ -107,7 +107,7 @@ mod tests {
         assert_eq!(config.discovery_preset, DiscoveryPreset::Balanced);
         assert_eq!(
             config.language_affinity_preset,
-            LanguageAffinityPreset::SourceLanguage
+            LanguageAffinityPreset::Flexible
         );
     }
 

@@ -335,7 +335,7 @@ export function renderSettingsFields(): string {
               attributes: `type="button" id="${field.id}" data-enabled-by="general-dive" data-dive-key="${field.key}" data-search-keys="${field.label} ${field.options.map((option) => option.label).join(" ")}" disabled`,
               title: t(field.label),
               hint: "",
-              control: `<span class="settings-view__language-value settings-view__dive-current"><span class="settings-view__dive-current-text">${field.key === "language_affinity_preset" ? t("diveSourceLanguage") : t("balanced")}</span></span>`,
+              control: `<span class="settings-view__language-value settings-view__dive-current"><span class="settings-view__dive-current-text">${field.key === "language_affinity_preset" ? t("diveFlexible") : t("balanced")}</span></span>`,
             });
           return `
           <div class="settings-view__field settings-view__entry" data-enabled-by="${field.enabledBy ?? ""}" data-search-keys="${field.label} ${field.hint ?? ""} ${field.options.flatMap((option) => [option.literal ? "" : option.label, option.caption ?? ""]).join(" ")}">

@@ -294,6 +294,12 @@ if (app) {
   let managedDivePreload: string | null = null;
   const diveEmptyResult = new DiveEmptyResult();
   const divePendingRetry = new DivePendingRetry();
+  const invalidateDivePending = (clearLoading = false): void => {
+    diveRequest += 1;
+    diveTrackPending = false;
+    divePendingRetry.take();
+    if (clearLoading) dive.setDiveLoading(false);
+  };
   let diveSeedReady: Promise<boolean> = Promise.resolve(true);
   let currentPlaybackId: string | null = null;
   let currentPlaybackEntryId: string | null = null;
@@ -1044,8 +1050,7 @@ if (app) {
           diveTrackPending,
           diveRequest,
         });
-        if (diveTrackPending) diveRequest += 1;
-        dive.setDiveLoading(false, false);
+        invalidateDivePending(true);
       }
       syncDiveQueue();
       playTrackItem(track, crossfadeMs, initialPositionMs, targetId, automatic, transition);
@@ -1109,7 +1114,7 @@ if (app) {
       diveRequest,
       managedDivePreload,
     });
-    diveRequest += 1;
+    invalidateDivePending(!diveEnabled);
     diveEmptyResult.clear();
     diveTrackAutoplay = false;
     diveSeedReady = diveSeedReady
@@ -1230,6 +1235,7 @@ if (app) {
                 : null;
     if (blockedReason) {
       diveDebug("prepareDiveTrack:skip", { ...callInfo, blockedReason });
+      if (!diveTrackPending) dive.setDiveLoading(false);
       return;
     }
     if (diveTrackPending) {
@@ -1246,7 +1252,6 @@ if (app) {
     const expectedTrack = currentTrack;
     const waitStartedAt = performance.now();
     let retryAfterNull = false;
-    let appendFailed = false;
     diveDebug("prepareDiveTrack:start", {
       ...callInfo,
       request,
@@ -1296,7 +1301,6 @@ if (app) {
           return;
         }
         if (result.failure) {
-          appendFailed = true;
           const confirmed = result.after;
           if (
             confirmed &&
@@ -1601,30 +1605,28 @@ if (app) {
         console.error("dive track request failed", error);
       })
       .finally(() => {
+        const stale = request !== diveRequest;
         const retryAutoplay = diveTrackAutoplay;
         const wasPreload = preloadOnly;
+        const shouldRetryEmpty =
+          !stale && retryAfterNull && divePendingRetry.take() && diveEnabled && eligible();
         diveDebug("prepareDiveTrack:finally", {
           request,
           diveRequest,
-          stale: request !== diveRequest,
+          stale,
           retryAutoplay,
           wasPreload,
+          shouldRetryEmpty,
           diveEnabled,
           currentTrackId: currentTrack?.id ?? null,
         });
+        if (stale) return;
         diveTrackPending = false;
-        dive.setDiveLoading(false);
-        if (
-          retryAfterNull &&
-          divePendingRetry.take() &&
-          request === diveRequest &&
-          diveEnabled &&
-          eligible()
-        ) {
+        if (shouldRetryEmpty) {
           prepareDiveTrack(retryAutoplay, !retryAutoplay, true);
-        } else if (!appendFailed && request !== diveRequest && diveEnabled) {
-          prepareDiveTrack(retryAutoplay, !retryAutoplay && Boolean(currentTrack));
+          return;
         }
+        dive.setDiveLoading(false);
       });
   };
 
@@ -2668,7 +2670,7 @@ if (app) {
   };
   const applyDiveState = (state: { state: string }): void => {
     diveEnabled = state.state !== "disabled";
-    if (!diveEnabled) dive.setDiveLoading(false);
+    if (!diveEnabled) invalidateDivePending(true);
     tabButtons.get("dive")?.toggleAttribute("toggled", diveEnabled);
     settingsView.setDiveState(diveEnabled);
     renderDiveQueue(queueIndex);
@@ -2693,7 +2695,7 @@ if (app) {
     const nextEnabled = (event as CustomEvent<{ enabled: boolean }>).detail.enabled;
     tabButtons.get("dive")?.toggleAttribute("toggled", nextEnabled);
     if (!wasEnabled && nextEnabled) triggerDiveActivationGlint();
-    diveRequest += 1;
+    invalidateDivePending(!nextEnabled);
     diveEmptyResult.clear();
     const request = nextEnabled ? player.diveEnable(currentTrack) : player.diveDisable();
     void request

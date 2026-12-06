@@ -264,3 +264,56 @@ test("expanded virtualization keeps scroll range stable when dive loading at the
   dive.diveLoading = true;
   assert.deepEqual(dive.getVirtualRange(), withoutLoading);
 });
+
+test("overlapping queue updates coalesce during active transition and process latest state", () => {
+  const dive = new Dive();
+  const calls = [];
+  const origSync = dive.syncQueue.bind(dive);
+  const fakeAnim = { playState: "running", onfinish: null, oncancel: null, cancel() {} };
+  dive.queueEl = { querySelector: () => null, setAttribute() {} };
+  dive.trackQueueAnimation(fakeAnim);
+  dive.syncQueue = () => {
+    calls.push(dive.diveLoading);
+    origSync();
+  };
+  dive.tracks = [{ id: "t1" }];
+  dive.setDiveLoading(true);
+  assert.equal(dive.pendingTransitionSync, true);
+  assert.equal(calls.length, 1);
+
+  dive.setDiveLoading(false);
+  dive.setDiveLoading(true);
+  assert.equal(calls.length, 3);
+  assert.equal(dive.pendingTransitionSync, true);
+
+  dive.syncQueue = () => {
+    calls.push("settled");
+  };
+  fakeAnim.playState = "finished";
+  fakeAnim.onfinish();
+  assert.equal(dive.pendingTransitionSync, false);
+  assert.equal(calls[calls.length - 1], "settled");
+});
+
+test("clearing queue cancels active transitions immediately", () => {
+  const dive = new Dive();
+  let cancelled = false;
+  const fakeAnim = {
+    playState: "running",
+    onfinish: null,
+    oncancel: null,
+    cancel() {
+      cancelled = true;
+      this.playState = "idle";
+      this.oncancel?.();
+    },
+  };
+  dive.trackQueueAnimation(fakeAnim);
+  dive.pendingTransitionSync = true;
+  dive.tracks = [];
+  dive.diveLoading = false;
+  dive.cancelActiveQueueAnimations();
+  assert.equal(cancelled, true);
+  assert.equal(dive.activeQueueAnimations.size, 0);
+  assert.equal(dive.pendingTransitionSync, false);
+});

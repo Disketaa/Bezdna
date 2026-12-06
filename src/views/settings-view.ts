@@ -73,7 +73,7 @@ export class SettingsView extends Component {
   private discoveryPreset: DiveConfig["discovery_preset"] = "balanced";
   private genreAffinityAvailable = false;
   private discoveryAvailable = false;
-  private languageAffinityPreset: DiveConfig["language_affinity_preset"] = "source_language";
+  private languageAffinityPreset: DiveConfig["language_affinity_preset"] = "flexible";
   private languageAffinityAvailable = false;
   private appearanceSettings = getAppearanceSettings();
   private rendered = false;

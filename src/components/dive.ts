@@ -92,6 +92,8 @@ export class Dive extends Component {
   private queueNotificationTotal: { kind: "added" | "removed" | "seek"; value: number } | null =
     null;
   private layoutAnimations: Animation[] = [];
+  private activeQueueAnimations = new Set<Animation>();
+  private pendingTransitionSync = false;
   private tracks: Track[] = [];
   private diveLoading = false;
   private queueEntries: Array<{ track: Track; key: string }> = [];
@@ -629,6 +631,7 @@ export class Dive extends Component {
 
   private setExpanded(expanded: boolean): void {
     if (expanded && this.tracks.length + Number(this.diveLoading) <= this.visibleCardCount) return;
+    this.cancelActiveQueueAnimations();
     if (!expanded && this.drag?.expanded)
       this.onPointerEnd({ pointerId: this.drag.pointerId } as PointerEvent, true);
     let preGap = 0;
@@ -1323,8 +1326,42 @@ export class Dive extends Component {
     return indices.map((index) => ({ index, key: this.queueEntries[index]!.key }));
   }
 
+  private trackQueueAnimation(anim: Animation, onDone?: () => void): void {
+    this.activeQueueAnimations.add(anim);
+    const settle = (): void => {
+      onDone?.();
+      if (!this.activeQueueAnimations.delete(anim)) return;
+      if (this.activeQueueAnimations.size === 0 && this.pendingTransitionSync) {
+        this.pendingTransitionSync = false;
+        this.syncQueue();
+      }
+    };
+    anim.onfinish = settle;
+    anim.oncancel = settle;
+  }
+
+  private cancelActiveQueueAnimations(): void {
+    this.pendingTransitionSync = false;
+    if (this.activeQueueAnimations.size === 0) return;
+    for (const anim of Array.from(this.activeQueueAnimations)) {
+      anim.cancel();
+    }
+    this.activeQueueAnimations.clear();
+  }
+
   private syncQueue(): void {
     if (!this.queueEl) return;
+    for (const anim of Array.from(this.activeQueueAnimations)) {
+      if (anim.playState === "finished" || anim.playState === "idle") {
+        this.activeQueueAnimations.delete(anim);
+      }
+    }
+    if (this.tracks.length === 0 && !this.diveLoading) {
+      this.cancelActiveQueueAnimations();
+    } else if (this.activeQueueAnimations.size > 0 && !this.expanded) {
+      this.pendingTransitionSync = true;
+      return;
+    }
     this.expandedBatchGen += 1;
     if (this.expandedBatchFrame !== null) {
       cancelAnimationFrame(this.expandedBatchFrame);
@@ -1708,7 +1745,11 @@ export class Dive extends Component {
       ...(bottomSpacer ? [bottomSpacer] : []),
       ...outgoingClones.map((g) => g.el),
     ];
-    const desiredSet = new Set(desiredChildren);
+    const existingLoading = showLoading
+      ? this.queueEl.querySelector<HTMLElement>(":scope > .dive__dive-loading")
+      : null;
+    const desiredSet = new Set<Node>(desiredChildren);
+    if (existingLoading) desiredSet.add(existingLoading);
     for (let child = this.queueEl.firstChild; child;) {
       const next = child.nextSibling;
       if (!desiredSet.has(child)) this.queueEl.removeChild(child);
@@ -1805,21 +1846,21 @@ export class Dive extends Component {
         ],
         { duration: EXIT_DURATION_MS, easing: SLIDE_EASING, fill: "forwards" },
       );
-      anim.onfinish = () => el.remove();
-      anim.oncancel = () => el.remove();
+      this.trackQueueAnimation(anim, () => el.remove());
     }
 
     let enterOrder = 0;
 
     const loadingNode = this.queueEl.querySelector<HTMLElement>(":scope > .dive__dive-loading");
     if (showLoading && !wasLoading && loadingNode) {
-      loadingNode.animate(
+      const anim = loadingNode.animate(
         [
           { opacity: 0, transform: "scale(0.96)" },
           { opacity: 1, transform: "scale(1)" },
         ],
         { duration: SLIDE_DURATION_MS, easing: SLIDE_EASING },
       );
+      this.trackQueueAnimation(anim);
     }
 
     for (const card of nextCards) {
@@ -1842,6 +1883,7 @@ export class Dive extends Component {
             { duration: SLIDE_DURATION_MS, easing: SLIDE_EASING },
           );
           anim.id = "queue-flip";
+          this.trackQueueAnimation(anim);
         } else if (!fromDrag && key === nextActiveKey && key !== prevActiveKey) {
           const anim = card.animate(
             [
@@ -1852,6 +1894,7 @@ export class Dive extends Component {
             { duration: SLIDE_DURATION_MS, easing: SLIDE_EASING },
           );
           anim.id = "queue-flip";
+          this.trackQueueAnimation(anim);
         }
       } else if (fromDrag) {
         const anim = card.animate(
@@ -1862,6 +1905,7 @@ export class Dive extends Component {
           { duration: SLIDE_DURATION_MS, easing: SLIDE_EASING },
         );
         anim.id = "queue-flip";
+        this.trackQueueAnimation(anim);
       } else if (wasLoading && !showLoading && enterOrder === 0) {
         enterOrder += 1;
         const anim = card.animate([{ opacity: 0.35 }, { opacity: 1 }], {
@@ -1869,6 +1913,7 @@ export class Dive extends Component {
           easing: SLIDE_EASING,
         });
         anim.id = "queue-flip";
+        this.trackQueueAnimation(anim);
       } else {
         const delay = Math.min(enterOrder, 5) * ENTER_STAGGER_MS;
         enterOrder += 1;
@@ -1880,6 +1925,7 @@ export class Dive extends Component {
           { duration: SLIDE_DURATION_MS, delay, easing: SLIDE_EASING, fill: "backwards" },
         );
         anim.id = "queue-flip";
+        this.trackQueueAnimation(anim);
       }
     }
   }
