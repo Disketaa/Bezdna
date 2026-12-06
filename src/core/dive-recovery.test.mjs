@@ -29,7 +29,7 @@ function coordinator(append) {
     const dive = { setDiveLoading() {} };
     const player = { diveAppendToPlaybackQueue() {} };
     const queueExecutor = { appendDive: (...args) => append(diveTrackAutoplay, ...args) };
-    const entryIdAt = () => "entry", nextIndex = () => -1, diveDebug = () => {};
+    const entryIdAt = () => "entry", nextIndex = () => -1, diveDebug = () => {}, recordPlaybackTiming = () => {};
     ${prepare}
     return {
       prepare: (autoplay = false) => prepareDiveTrack(autoplay, !autoplay),

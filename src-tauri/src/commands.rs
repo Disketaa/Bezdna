@@ -1214,7 +1214,20 @@ where
                         continue;
                     }
                     queue.try_state()?.validate_dive_current(current_entry_id)?;
+                    let refill_started = Instant::now();
                     refill().await;
+                    let elapsed_ms = refill_started.elapsed().as_secs_f64() * 1000.0;
+                    crate::audio::diagnostics::diagnostic!({
+                        "event": "playback_transition",
+                        "stage": "recommendation_wait",
+                        "elapsed_ms": elapsed_ms,
+                    });
+                    tracing::debug!(
+                        target: "dive",
+                        stage = "recommendation_wait",
+                        elapsed_ms,
+                        "[PLAYBACK_TRANSITION]"
+                    );
                     let snapshot = queue.try_state()?;
                     snapshot.validate_dive_current(current_entry_id)?;
                     // Refill can start a generation. Reserve against the one it publishes.

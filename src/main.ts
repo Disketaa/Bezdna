@@ -148,8 +148,9 @@ function loadSavedSession(): SavedSession | null {
 const DIVE_DEBUG_ENABLED = false;
 
 type PlaybackTransition = {
-  origin: "next" | "previous" | "queue" | "manual" | "direct";
+  origin: "next" | "previous" | "queue" | "manual" | "direct" | "dive";
   inputAt: number;
+  recommendationWaitMs?: number;
   transactionAt?: number;
   transactionDoneAt?: number;
 };
@@ -924,6 +925,7 @@ if (app) {
       playback_id: currentPlaybackId,
       playback_entry_id: currentPlaybackEntryId,
       origin: transition.origin,
+      recommendation_wait_ms: transition.recommendationWaitMs ?? null,
       navigation_ms: (transition.transactionAt ?? transition.inputAt) - transition.inputAt,
       queue_ms:
         transition.transactionAt !== undefined && transition.transactionDoneAt !== undefined
@@ -1243,6 +1245,7 @@ if (app) {
     diveTrackAutoplay = autoplay;
     const request = ++diveRequest;
     const expectedTrack = currentTrack;
+    const waitStartedAt = performance.now();
     let retryAfterNull = false;
     let appendFailed = false;
     diveDebug("prepareDiveTrack:start", {
@@ -1266,6 +1269,17 @@ if (app) {
             request === diveRequest && diveEnabled && eligible() && currentTrack === expectedTrack,
           player.diveAppendToPlaybackQueue,
         );
+        const recommendationWaitDoneAt = performance.now();
+        const recommendationWaitMs = recommendationWaitDoneAt - waitStartedAt;
+        if (result.invoked) {
+          recordPlaybackTiming("recommendation_wait", {
+            request,
+            autoplay: diveTrackAutoplay,
+            wait_ms: recommendationWaitMs,
+            appended: Boolean(result.after),
+            failed: Boolean(result.failure),
+          });
+        }
         if (!result.invoked) {
           const latest = result.before;
           if (
@@ -1382,6 +1396,7 @@ if (app) {
           const selectPrepared = async (): Promise<boolean> => {
             let selected = false;
             let state: PlaybackState;
+            const selectStartedAt = performance.now();
             try {
               state = await queueExecutor.selectDive(
                 diveEntryId,
@@ -1395,6 +1410,7 @@ if (app) {
                   !pendingSkip &&
                   currentTrack === expectedTrack,
                 (selectedState) => {
+                  const selectDoneAt = performance.now();
                   selected = true;
                   if (confirmedEntryId) {
                     historyIds.push(confirmedEntryId);
@@ -1409,6 +1425,13 @@ if (app) {
                     0,
                     diveEntryId,
                     true,
+                    {
+                      origin: "dive",
+                      inputAt: waitStartedAt,
+                      recommendationWaitMs,
+                      transactionAt: selectStartedAt,
+                      transactionDoneAt: selectDoneAt,
+                    },
                   );
                 },
               );
@@ -2851,6 +2874,7 @@ if (app) {
         const fields = {
           ...correlation,
           origin: timing.origin,
+          recommendation_wait_ms: timing.recommendationWaitMs ?? null,
           navigation_ms: (timing.transactionAt ?? timing.inputAt) - timing.inputAt,
           queue_ms:
             timing.transactionAt !== undefined && timing.transactionDoneAt !== undefined
