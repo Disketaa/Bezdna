@@ -67,7 +67,7 @@ fn is_fatal_error(err: &str) -> bool {
         || lower.contains("cancelled")
 }
 
-fn is_transient_error(err: &str) -> bool {
+pub(crate) fn is_transient_error(err: &str) -> bool {
     !(is_fatal_error(err)
         || err.contains("budget exhausted")
         || err.contains("used unconstrained fallback"))

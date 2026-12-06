@@ -145,6 +145,58 @@ fn effective_refill_threshold(g: &DiveInner) -> usize {
         .max(g.config.buffer_size.clamp(3, 5) * 2)
 }
 
+const MAX_CONSECUTIVE_TRANSIENT_FAILURES: u32 = 6;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RecoveryOutcome {
+    EligibleYield,
+    PendingLanguage,
+    TerminalInconclusiveLanguage,
+    TransientFailure,
+    CandidateExhaustion,
+}
+
+fn recovery_retry_exhausted(g: &DiveInner) -> bool {
+    g.consecutive_transient_failures >= MAX_CONSECUTIVE_TRANSIENT_FAILURES
+        || (g.consecutive_low_yield_refills >= 3 && g.eligibility.cooldown_excluded == 0)
+}
+
+fn classify_recovery_outcome(
+    g: &DiveInner,
+    novel_eligible_count: usize,
+    diagnostics: &crate::recommendations::candidates::diagnostics::CandidateEngineDiagnostics,
+) -> RecoveryOutcome {
+    let buffer_target = g.config.buffer_size.clamp(3, 5);
+    let eligible_yield = novel_eligible_count > 0
+        && (g.config.language_affinity_preset
+            != crate::recommendations::dive::LanguageAffinityPreset::SourceLanguage
+            || g.eligibility.inserted > 0
+            || g.eligibility.remaining_eligible > 0
+            || g.queue.future_dive_count() >= buffer_target);
+    if g.eligibility.anchor_language_blocked || g.eligibility.language_pending > 0 {
+        return if novel_eligible_count > 0 {
+            RecoveryOutcome::EligibleYield
+        } else {
+            RecoveryOutcome::PendingLanguage
+        };
+    }
+    if eligible_yield {
+        return RecoveryOutcome::EligibleYield;
+    }
+    let has_transient_error = diagnostics
+        .contributions
+        .iter()
+        .filter_map(|c| c.error.as_deref())
+        .any(crate::recommendations::dive::refill::is_transient_error);
+    if has_transient_error {
+        return RecoveryOutcome::TransientFailure;
+    }
+    if g.eligibility.language_inconclusive > 0 {
+        return RecoveryOutcome::TerminalInconclusiveLanguage;
+    }
+    RecoveryOutcome::CandidateExhaustion
+}
+
 fn effective_refill_cooldown_secs(g: &DiveInner) -> i64 {
     let base = g.config.min_refill_cooldown_secs.max(0);
     if g.consecutive_low_yield_refills == 0 {
@@ -700,6 +752,7 @@ pub(crate) struct DiveInner {
     pub(crate) last_event_now: Option<i64>,
     pub(crate) last_refill_yield: usize,
     pub(crate) consecutive_low_yield_refills: u32,
+    pub(crate) consecutive_transient_failures: u32,
     seen_candidates: HashSet<String>,
     exhausted_scopes: HashSet<String>,
     recovery_cursor: crate::recommendations::candidates::engine::CatalogRecoveryCursor,
@@ -764,6 +817,7 @@ impl DiveInner {
             last_event_now: self.last_event_now,
             last_refill_yield: self.last_refill_yield,
             consecutive_low_yield_refills: self.consecutive_low_yield_refills,
+            consecutive_transient_failures: self.consecutive_transient_failures,
             seen_candidates: self.seen_candidates.clone(),
             exhausted_scopes: self.exhausted_scopes.clone(),
             recovery_cursor: self.recovery_cursor.clone(),
@@ -1290,6 +1344,7 @@ impl DiveController {
                 last_event_now: None,
                 last_refill_yield: 0,
                 consecutive_low_yield_refills: 0,
+                consecutive_transient_failures: 0,
                 seen_candidates: HashSet::new(),
                 exhausted_scopes: HashSet::new(),
                 recovery_cursor: Default::default(),
@@ -1959,6 +2014,7 @@ impl DiveController {
         g.last_refill_attempt_at = None;
         g.last_refill_yield = 0;
         g.consecutive_low_yield_refills = 0;
+        g.consecutive_transient_failures = 0;
         let before = g.queue.items.clone();
         /* Drop every Dive-sourced entry so candidates from a previous anchor
         revision cannot leak into the new context. Manual/Playlist/Album entries
@@ -2105,6 +2161,7 @@ impl DiveController {
             g.last_refill_attempt_at = None;
             g.last_refill_yield = 0;
             g.consecutive_low_yield_refills = 0;
+            g.consecutive_transient_failures = 0;
             g.queue.remove_future_dive_items();
             g.trace_generation = None;
             g.trace_ordinals.clear();
@@ -2980,7 +3037,7 @@ impl DiveController {
         if !needs_eligible_refill(g) {
             return;
         }
-        if g.consecutive_low_yield_refills >= 3 && g.eligibility.cooldown_excluded == 0 {
+        if recovery_retry_exhausted(g) {
             return;
         }
         let cooldown = effective_refill_cooldown_secs(g);
@@ -3071,7 +3128,7 @@ impl DiveController {
                 g.trace_generation = Some(GenerationId::new());
                 g.trace_ordinals.clear();
                 g.state = DiveState::Refilling;
-                let schedule_on_deficit = g.consecutive_low_yield_refills < 3;
+                let schedule_on_deficit = !recovery_retry_exhausted(&g);
                 (
                     id,
                     cancel,
@@ -3130,10 +3187,7 @@ impl DiveController {
             if !force && !needs_eligible_refill(&g) {
                 return;
             }
-            if !force
-                && g.consecutive_low_yield_refills >= 3
-                && g.eligibility.cooldown_excluded == 0
-            {
+            if !force && recovery_retry_exhausted(&g) {
                 return;
             }
             let cooldown = if force {
@@ -3512,28 +3566,28 @@ impl DiveController {
             playback.as_ref(),
         );
         self.refresh_buffer_for_exclusions_locked(&mut g, &snap, now, None, playback.as_ref());
+        let recovery_outcome =
+            classify_recovery_outcome(&g, out.novel_eligible_count, &out.diagnostics);
         if !g.eligibility.anchor_language_blocked {
             g.exhausted_scopes.extend(out.newly_exhausted_scopes);
         }
-        if g.eligibility.anchor_language_blocked || g.eligibility.language_pending > 0 {
-            if out.novel_eligible_count > 0 {
+        match recovery_outcome {
+            RecoveryOutcome::EligibleYield => {
                 g.consecutive_low_yield_refills = 0;
+                g.consecutive_transient_failures = 0;
             }
-        } else if out.novel_eligible_count > 0
-            && (g.config.language_affinity_preset
-                != crate::recommendations::dive::LanguageAffinityPreset::SourceLanguage
-                || g.eligibility.inserted > 0
-                || g.eligibility.remaining_eligible > 0
-                || g.queue.future_dive_count() >= g.config.buffer_size.clamp(3, 5))
-        {
-            g.consecutive_low_yield_refills = 0;
-        } else {
-            g.consecutive_low_yield_refills = g.consecutive_low_yield_refills.saturating_add(1);
+            RecoveryOutcome::PendingLanguage => {}
+            RecoveryOutcome::TransientFailure => {
+                g.consecutive_transient_failures =
+                    g.consecutive_transient_failures.saturating_add(1);
+            }
+            RecoveryOutcome::TerminalInconclusiveLanguage
+            | RecoveryOutcome::CandidateExhaustion => {
+                g.consecutive_low_yield_refills = g.consecutive_low_yield_refills.saturating_add(1);
+                g.consecutive_transient_failures = 0;
+            }
         }
-        if schedule_on_deficit
-            && needs_eligible_refill(&g)
-            && (g.consecutive_low_yield_refills < 3 || g.eligibility.cooldown_excluded > 0)
-        {
+        if schedule_on_deficit && needs_eligible_refill(&g) && !recovery_retry_exhausted(&g) {
             let delay = effective_refill_cooldown_secs(&g).max(0) as u64;
             self.schedule_recovery_locked(&mut g, delay);
         }
@@ -4406,7 +4460,7 @@ impl DiveController {
         if !matches!(g.state, DiveState::Disabled)
             && g.reservation.is_none()
             && needs_eligible_refill(&g)
-            && (g.consecutive_low_yield_refills < 3 || g.eligibility.cooldown_excluded > 0)
+            && !recovery_retry_exhausted(&g)
         {
             let delay = effective_refill_cooldown_secs(&g).max(0) as u64;
             self.schedule_recovery_locked(&mut g, delay);
@@ -12788,8 +12842,7 @@ mod tests {
         dive.refill_if_needed(None, None, now).await;
         dive.refill_after_unsuccessful_append(now).await;
         dive.maybe_schedule_proactive_refill(now);
-        // Retrieval runs but pool already has candidates, so mock may not be called if pool is sufficient.
-        // The key assertion is that buffer remains blocked.
+        /* Pool already has candidates so mock may skip retrieval; buffer stays blocked. */
         {
             let g = dive.inner.lock().unwrap();
             assert!(g.eligibility.anchor_language_blocked);
@@ -13443,5 +13496,202 @@ mod tests {
                 Some("rus")
             );
         }
+    }
+
+    #[tokio::test]
+    async fn bounded_transient_failures_recover_when_provider_returns() {
+        use crate::recommendations::error::RecommendationError;
+        use crate::recommendations::models::{
+            ArtistIdentity, RecommendationCandidate, TrackIdentity,
+        };
+        use crate::recommendations::providers::mock::{MockMusicProvider, MOCK_PROVIDER_ID};
+        use crate::recommendations::providers::{
+            CatalogProvider, ProviderCapabilities, RecommendationCandidateProvider,
+        };
+
+        struct ToggleFailProvider {
+            inner: MockMusicProvider,
+            fail_all: AtomicBool,
+            requests: AtomicUsize,
+        }
+        impl ToggleFailProvider {
+            fn check_available(&self) -> Result<(), RecommendationError> {
+                self.requests.fetch_add(1, Ordering::SeqCst);
+                if self.fail_all.load(Ordering::Acquire) {
+                    return Err(RecommendationError::ProviderUnavailable {
+                        provider: MOCK_PROVIDER_ID.into(),
+                        message: "sustained outage".into(),
+                    });
+                }
+                Ok(())
+            }
+        }
+        #[async_trait::async_trait]
+        impl CatalogProvider for ToggleFailProvider {
+            fn provider_id(&self) -> &'static str {
+                MOCK_PROVIDER_ID
+            }
+            fn capabilities(&self) -> ProviderCapabilities {
+                CatalogProvider::capabilities(&self.inner)
+            }
+            async fn search_tracks(
+                &self,
+                q: &str,
+                limit: usize,
+            ) -> Result<Vec<TrackIdentity>, RecommendationError> {
+                self.check_available()?;
+                self.inner.search_tracks(q, limit).await
+            }
+            async fn get_track(
+                &self,
+                id: &str,
+            ) -> Result<Option<TrackIdentity>, RecommendationError> {
+                self.check_available()?;
+                self.inner.get_track(id).await
+            }
+            async fn get_artist_popular(
+                &self,
+                id: &str,
+            ) -> Result<Vec<TrackIdentity>, RecommendationError> {
+                self.check_available()?;
+                self.inner.get_artist_popular(id).await
+            }
+            async fn get_artist_discography(
+                &self,
+                id: &str,
+            ) -> Result<Vec<TrackIdentity>, RecommendationError> {
+                self.check_available()?;
+                self.inner.get_artist_discography(id).await
+            }
+            async fn get_similar_artists(
+                &self,
+                id: &str,
+            ) -> Result<Vec<ArtistIdentity>, RecommendationError> {
+                self.check_available()?;
+                self.inner.get_similar_artists(id).await
+            }
+            async fn get_new_releases(
+                &self,
+                limit: usize,
+            ) -> Result<Vec<TrackIdentity>, RecommendationError> {
+                self.check_available()?;
+                self.inner.get_new_releases(limit).await
+            }
+        }
+        #[async_trait::async_trait]
+        impl RecommendationCandidateProvider for ToggleFailProvider {
+            fn provider_id(&self) -> &'static str {
+                MOCK_PROVIDER_ID
+            }
+            fn capabilities(&self) -> ProviderCapabilities {
+                CatalogProvider::capabilities(&self.inner)
+            }
+            async fn personal_wave(
+                &self,
+                limit: usize,
+            ) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
+                self.check_available()?;
+                self.inner.personal_wave(limit).await
+            }
+            async fn track_radio(
+                &self,
+                id: &str,
+                limit: usize,
+            ) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
+                self.check_available()?;
+                self.inner.track_radio(id, limit).await
+            }
+            async fn artist_radio(
+                &self,
+                id: &str,
+                limit: usize,
+            ) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
+                self.check_available()?;
+                self.inner.artist_radio(id, limit).await
+            }
+            async fn genre_radio(
+                &self,
+                genre: &str,
+                limit: usize,
+            ) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
+                self.check_available()?;
+                self.inner.genre_radio(genre, limit).await
+            }
+        }
+
+        let tracks: Vec<TrackIdentity> = (301..=312)
+            .map(|id| {
+                TrackIdentity::from_source_track(
+                    &track(
+                        &format!("mock:{id}"),
+                        &format!("Artist {id}"),
+                        &format!("Track {id}"),
+                        &["electronic"],
+                    ),
+                    MOCK_PROVIDER_ID,
+                )
+            })
+            .collect();
+        let mock = MockMusicProvider::new(tracks, vec![]);
+        let toggle = Arc::new(ToggleFailProvider {
+            inner: mock,
+            fail_all: AtomicBool::new(true),
+            requests: AtomicUsize::new(0),
+        });
+        let resolver = Arc::new(MockMusicProvider::new(vec![], vec![]));
+        let provider = Arc::new(RegisteredProvider {
+            id: MOCK_PROVIDER_ID,
+            enabled: true,
+            catalog: toggle.clone(),
+            recommendations: toggle.clone(),
+            resolver,
+        });
+        let dive = controller();
+        dive.set_provider(Some(provider));
+        {
+            let mut g = dive.inner.lock().unwrap();
+            g.config.language_affinity_preset =
+                crate::recommendations::dive::LanguageAffinityPreset::Flexible;
+            g.config.min_refill_cooldown_secs = 0;
+            g.config.max_retries = 0;
+            g.config.buffer_size = 4;
+        }
+        let now = crate::db::now_epoch();
+        dive.enable_with_seed(
+            DiveSeedContext::from_legacy(None, Some("electronic".into())),
+            now,
+        )
+        .await;
+
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                let done = {
+                    let g = dive.inner.lock().unwrap();
+                    g.consecutive_transient_failures == MAX_CONSECUTIVE_TRANSIENT_FAILURES
+                        && g.consecutive_low_yield_refills == 0
+                        && recovery_retry_exhausted(&g)
+                };
+                if done {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("sustained transient failures must bound at MAX_CONSECUTIVE_TRANSIENT_FAILURES");
+
+        let settled_reqs = toggle.requests.load(Ordering::SeqCst);
+        dive.refill_if_needed(None, None, now).await;
+        dive.maybe_schedule_proactive_refill(now);
+        assert_eq!(toggle.requests.load(Ordering::SeqCst), settled_reqs);
+
+        // Provider availability returns; forced recovery restores buffer and resets counters.
+        toggle.fail_all.store(false, Ordering::Release);
+        dive.refill_after_unsuccessful_append(now).await;
+        let g = dive.inner.lock().unwrap();
+        assert_eq!(g.consecutive_transient_failures, 0);
+        assert_eq!(g.consecutive_low_yield_refills, 0);
+        assert!(!recovery_retry_exhausted(&g));
+        assert!(g.queue.future_dive_count() >= 3);
     }
 }
