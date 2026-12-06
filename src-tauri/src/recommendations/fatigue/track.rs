@@ -128,9 +128,21 @@ impl TrackFatigueStore {
                         || flags.nightcore
                         || lower.contains("remaster")
                         || lower.contains("acoustic")
-                        || normalize_text(suffix)
-                            .split_whitespace()
-                            .any(|word| word == "live")
+                        || normalize_text(suffix).split_whitespace().any(|word| {
+                            matches!(
+                                word,
+                                "live"
+                                    | "ambient"
+                                    | "rework"
+                                    | "reprise"
+                                    | "unplugged"
+                                    | "orchestral"
+                                    | "extended"
+                                    | "version"
+                                    | "edit"
+                                    | "mix"
+                            )
+                        })
                         || lower.contains("radio edit")))
                 .then_some(prefix)
             })
@@ -612,5 +624,31 @@ mod tests {
             store.cooldown_status(&track, true, &cfg, 100 + cfg.repeated_skip_cooldown_secs),
             CooldownStatus::Clear
         );
+    }
+
+    #[test]
+    fn ambient_and_alternate_versions_share_recording_group_and_cooldown() {
+        let mut original = offline_catalog_tracks().remove(0);
+        original.title = "Moog City".into();
+        let mut ambient = original.clone();
+        ambient.canonical_key = "moog_city_ambient".into();
+        ambient.title = "moog city (ambient)".into();
+
+        assert!(TrackFatigueStore::same_recording(&original, &ambient));
+
+        let cfg = FatigueConfig::default();
+        let mut store = TrackFatigueStore::default();
+        store.record_play(
+            &original,
+            1_000,
+            false,
+            false,
+            100,
+            cfg.track_recovery_half_life_secs,
+        );
+        assert!(matches!(
+            store.cooldown_status(&ambient, false, &cfg, 100 + 60),
+            CooldownStatus::Active { ref reason, .. } if reason == "recording_cooldown"
+        ));
     }
 }

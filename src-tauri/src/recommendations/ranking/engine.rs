@@ -9,6 +9,7 @@ use crate::recommendations::intelligence::persistence::UserTasteSnapshot;
 use crate::recommendations::ranking::config::{AdaptiveWeightMode, RankingV2Config};
 use crate::recommendations::ranking::explanation::build_reasons;
 use crate::recommendations::ranking::features::CandidateFeatures;
+use crate::recommendations::ranking::scorers::genre::GenreMatch;
 use crate::recommendations::ranking::scorers::genre::GenreScorer;
 use crate::recommendations::ranking::scorers::long_term::LongTermScorer;
 use crate::recommendations::ranking::scorers::provider::ProviderScorer;
@@ -16,8 +17,8 @@ use crate::recommendations::ranking::scorers::session::SessionScorer;
 use crate::recommendations::ranking::scorers::short_term::ShortTermScorer;
 use crate::recommendations::ranking::scorers::CandidateScorer;
 use crate::recommendations::ranking::scoring::{
-    artist_relationship, seed_relationship, track_relationship, ContextCompatibility,
-    EffectiveWeights, RankedPoolItem, RankingContext, ScoreBreakdownV2,
+    artist_relationship, has_anchor_context, seed_relationship, track_relationship,
+    ContextCompatibility, EffectiveWeights, RankedPoolItem, RankingContext, ScoreBreakdownV2,
 };
 
 pub struct BezdnaRankingEngine {
@@ -126,11 +127,21 @@ impl BezdnaRankingEngine {
                     g_out.genre_match,
                 );
 
-                let final_score = weights.session * s_out.score
+                let base_score = weights.session * s_out.score
                     + weights.short_term * st_out.score
                     + weights.long_term * lt_out.score
                     + weights.genre * g_out.score
                     + weights.provider * p_out.score;
+                /* Anchor-linked candidates with neutral profile history still outrank
+                unrelated profile familiarity and broad genre overlap. */
+                let final_score = if has_anchor_context(&enriched_ctx)
+                    && context_compatibility.has_confirmed_relationship()
+                    && context_compatibility.genre_match != Some(GenreMatch::Mismatch)
+                {
+                    (0.70 * base_score + 0.30 * context_compatibility.score).clamp(0.0, 1.0)
+                } else {
+                    base_score
+                };
 
                 let overall_confidence = (weights.session * s_out.confidence
                     + weights.short_term * st_out.confidence
@@ -193,5 +204,102 @@ impl BezdnaRankingEngine {
 impl Default for BezdnaRankingEngine {
     fn default() -> Self {
         Self::new(RankingV2Config::default())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::recommendations::candidates::pool::PooledCandidate;
+    use crate::recommendations::config::RecommendationEngineConfig;
+    use crate::recommendations::intelligence::ListeningIntelligenceEngine;
+    use crate::recommendations::models::{ArtistIdentity, CandidateOrigin, CandidateSourceKind};
+
+    #[test]
+    fn verified_anchor_relationship_outscores_unrelated_profile_familiarity_with_broad_genre() {
+        let mut snap =
+            ListeningIntelligenceEngine::new(RecommendationEngineConfig::default()).snapshot();
+        snap.cold_start_stage = ColdStartStage::EstablishedProfile;
+        let template =
+            crate::recommendations::evaluation::fixtures::offline_catalog_tracks().remove(0);
+        let mut broad_fam = template.clone();
+        broad_fam.canonical_key = "broad_fam".into();
+        broad_fam.artists = vec![ArtistIdentity::from_provider(
+            "test",
+            Some("fam"),
+            "Familiar Broad Artist",
+        )];
+        broad_fam.genres = vec!["Electronic".into()];
+
+        let mut fam_artist_state =
+            crate::recommendations::intelligence::artist::ArtistIntelligence::new(
+                &broad_fam.artists[0],
+            );
+        fam_artist_state.long_term_affinity = 6.0;
+        fam_artist_state.short_term_affinity = 4.0;
+        fam_artist_state.confidence_score = 0.8;
+        snap.artists
+            .artists
+            .insert(broad_fam.artists[0].id.0.clone(), fam_artist_state);
+
+        let mut anchor_linked = template;
+        anchor_linked.canonical_key = "anchor_linked".into();
+        anchor_linked.artists = vec![ArtistIdentity::from_provider(
+            "test",
+            Some("linked"),
+            "Anchor Linked Artist",
+        )];
+        anchor_linked.genres = vec!["Electronic".into()];
+
+        let pool = CandidatePool {
+            items: vec![
+                PooledCandidate {
+                    track: broad_fam,
+                    primary_origin: CandidateOrigin {
+                        provider: "test".into(),
+                        source_kind: CandidateSourceKind::PersonalWave,
+                        station_id: None,
+                        seed_ref: None,
+                        raw_score: None,
+                        requested_language_constraint: None,
+                    },
+                    all_origins: Vec::new(),
+                    seed_label: None,
+                    fetched_at: 100,
+                    source_rank: 0,
+                    profile_link: None,
+                    playable: true,
+                    cache_hit: false,
+                },
+                PooledCandidate {
+                    track: anchor_linked,
+                    primary_origin: CandidateOrigin {
+                        provider: "test".into(),
+                        source_kind: CandidateSourceKind::TrackRadio,
+                        station_id: None,
+                        seed_ref: Some("seed-track".into()),
+                        raw_score: None,
+                        requested_language_constraint: None,
+                    },
+                    all_origins: Vec::new(),
+                    seed_label: None,
+                    fetched_at: 100,
+                    source_rank: 1,
+                    profile_link: None,
+                    playable: true,
+                    cache_hit: false,
+                },
+            ],
+            target_size: 2,
+            created_at: 100,
+        };
+        let ctx = RankingContext {
+            anchor_track_id: Some("seed-track".into()),
+            seed_genres: vec!["Electronic".into()],
+            ..RankingContext::default()
+        };
+        let ranked = BezdnaRankingEngine::default().rank(&pool, &snap, &ctx);
+        assert_eq!(ranked[0].candidate.track.canonical_key, "anchor_linked");
+        assert!(ranked[0].breakdown.final_score > ranked[1].breakdown.final_score);
     }
 }

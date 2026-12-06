@@ -84,8 +84,8 @@ impl DiscoveryArtistGraph {
                 CandidateSourceKind::SimilarArtists => (0.85, true),
                 CandidateSourceKind::ArtistRadio => (0.75, true),
                 CandidateSourceKind::TrackRadio => (0.65, true),
-                CandidateSourceKind::GenreRadio => (0.45, false),
-                _ => (0.40, false),
+                // Genre/profile origins do not establish an artist-to-artist graph edge.
+                _ => continue,
             };
             if let Some(from) = seed_artist_ids.first() {
                 self.add_edge(ArtistGraphEdge {

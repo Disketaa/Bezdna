@@ -235,7 +235,7 @@ fn clamp_unit(value: f64, fallback: f64) -> f64 {
     }
 }
 
-fn has_anchor_context(ctx: &RankingContext) -> bool {
+pub(crate) fn has_anchor_context(ctx: &RankingContext) -> bool {
     ctx.anchor_track_id.is_some()
         || !ctx.anchor_artist_ids.is_empty()
         || !ctx.anchor_artist_refs.is_empty()
