@@ -37,7 +37,7 @@ export function coverUrlForTrack(
       if (
         (url.hostname === "music-avatars.music.yandex.net" ||
           url.hostname === "avatars.yandex.net") &&
-        /\/200x200$/.test(url.pathname)
+        url.pathname.endsWith("/200x200")
       ) {
         url.pathname = url.pathname.replace(/\/200x200$/, "/1000x1000");
         return url.toString();

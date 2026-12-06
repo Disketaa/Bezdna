@@ -17,6 +17,7 @@ async function loadComponent(path) {
 }
 
 test("gradient fills cover each radius while keeping screen composition", async () => {
+  // oxlint-disable-next-line typescript/no-extraneous-class -- minimal DOM HTMLElement stub for Node tests
   globalThis.HTMLElement = class {};
   globalThis.customElements = { get: () => true };
   const { GradientCanvas } = await loadComponent("src/components/gradient-canvas.ts");
@@ -62,6 +63,7 @@ test("gradient fills cover each radius while keeping screen composition", async 
 });
 
 test("progress skips redundant text and frames but repaints duration changes", async () => {
+  // oxlint-disable-next-line typescript/no-extraneous-class -- minimal DOM HTMLElement stub for Node tests
   globalThis.HTMLElement = class {};
   globalThis.customElements = { get: () => true };
   globalThis.document = {

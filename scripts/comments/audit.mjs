@@ -17,7 +17,7 @@ const STALE_RE = /\b(obsolete|deprecated|removed|no longer|used to|previously|ol
 const NUMERIC_RE =
   /\b\d+(\.\d+)?\s*(px|rem|em|ms|sec|secs|seconds|minutes|hours|days|bytes|KB|MB|GB|%|LUFS|dBTP|dB)\b/;
 const FORMULA_RE =
-  /[\(\)\*\/\+\-]=?\s*\d|\b(log|sin|cos|tan|pow|sqrt|exp|min|max|abs|round|floor|ceil)\b/i;
+  /[()*/+-]=?\s*\d|\b(log|sin|cos|tan|pow|sqrt|exp|min|max|abs|round|floor|ceil)\b/i;
 const CONTRACT_RE =
   /\b(must|shall|never|always|invariant|precondition|postcondition|guarantee|contract)\b/i;
 

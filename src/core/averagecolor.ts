@@ -283,6 +283,7 @@ function extractEdgeColors(
 function sampleBucketStats(
   data: Uint8ClampedArray,
 ): { average: Rgb; dominant: Rgb; ranked: ColorBucket[] } | null {
+  // oxlint-disable-next-line unicorn/no-new-array -- intentional sparse bucket allocation of fixed length
   const buckets: Array<ColorBucket | undefined> = new Array(BUCKET_COUNT);
   let totalR = 0;
   let totalG = 0;

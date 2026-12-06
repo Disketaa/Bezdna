@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { build } from "esbuild";
 
 test("vinyl genre updates fade in, clear immediately, and respect reduced motion", async () => {
+  // oxlint-disable-next-line typescript/no-extraneous-class -- minimal DOM HTMLElement stub for Node tests
   globalThis.HTMLElement = class {};
   globalThis.customElements = { get: () => true };
   globalThis.document = { createElement: () => ({ innerHTML: "" }) };

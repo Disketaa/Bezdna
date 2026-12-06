@@ -98,7 +98,7 @@ export const CYRILLIC_RE = /[а-яА-ЯёЁ]/;
 
 /* Unresolved work markers. The look-around avoids matching inventory labels
 such as "TODO/FIXME/XXX" that merely list the markers. */
-export const UNRESOLVED_RE = /(?:^|[\s(\[#])(?:TODO|FIXME|XXX)(?=[\s:(!\[])/;
+export const UNRESOLVED_RE = /(?:^|[\s([#])(?:TODO|FIXME|XXX)(?=[\s:(![])/;
 
 /* Encoding corruption: mojibake / double-encoded UTF-8 signals (C002).
 Confident patterns: replacement char, common double-encoded sequences. */

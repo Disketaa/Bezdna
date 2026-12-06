@@ -12,12 +12,12 @@ const bundle = await build({
   plugins: [
     {
       name: "stubs",
-      setup(build) {
-        build.onResolve({ filter: /^\.\/(ipc|averagecolor)$/ }, (args) => ({
+      setup(pluginBuild) {
+        pluginBuild.onResolve({ filter: /^\.\/(ipc|averagecolor)$/ }, (args) => ({
           path: args.path,
           namespace: "stub",
         }));
-        build.onLoad({ filter: /.*/, namespace: "stub" }, (args) => ({
+        pluginBuild.onLoad({ filter: /.*/, namespace: "stub" }, (args) => ({
           contents: args.path.endsWith("ipc")
             ? "export const player = globalThis.coverTestPlayer"
             : "export const getCoverAccentHex = () => null",

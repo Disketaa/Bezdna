@@ -10,7 +10,8 @@ test("fades only edges with content beyond them", () => {
     scrollTop: 0,
     classList: {
       toggle(name, enabled) {
-        enabled ? classes.add(name) : classes.delete(name);
+        if (enabled) classes.add(name);
+        else classes.delete(name);
       },
     },
   };

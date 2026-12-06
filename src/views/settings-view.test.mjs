@@ -4,6 +4,7 @@ import { build } from "esbuild";
 
 test("settings omit background effects without reading legacy storage", async () => {
   let template;
+  // oxlint-disable-next-line typescript/no-extraneous-class -- minimal DOM HTMLElement stub for Node tests
   globalThis.HTMLElement = class {};
   globalThis.customElements = { get: () => true };
   globalThis.document = {
@@ -75,6 +76,7 @@ test("settings omit background effects without reading legacy storage", async ()
 });
 
 test("experimental rotor serializes saves and ignores overlapping refreshes", async () => {
+  // oxlint-disable-next-line typescript/no-extraneous-class -- minimal DOM HTMLElement stub for Node tests
   globalThis.HTMLElement = class {};
   globalThis.customElements = { get: () => true };
   globalThis.document = {

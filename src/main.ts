@@ -1070,7 +1070,7 @@ if (app) {
   const nextIndex = (wrap: boolean): number => {
     if (queue.length === 0) return -1;
     const playableIndices = queue
-      .map((t, i) => (t.playable !== false ? i : -1))
+      .map((track, i) => (track.playable !== false ? i : -1))
       .filter((i) => i >= 0);
     if (playableIndices.length === 0) return -1;
     for (let i = queueIndex + 1; i < queue.length; i += 1) {

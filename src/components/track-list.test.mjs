@@ -62,6 +62,7 @@ class Rows {
     row.parent = this;
   }
   replaceChildren() {
+    // oxlint-disable-next-line unicorn/no-useless-spread -- intentional snapshot: row.remove() mutates this.children during iteration
     for (const row of [...this.children]) row.remove();
   }
 }

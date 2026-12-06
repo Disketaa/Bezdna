@@ -551,7 +551,7 @@ export function verifySafety(original, output, language, originalComments, chang
     if (output.slice(outputOffset, outputOffset + gap.length) !== gap) {
       return { safe: false, reason: "Non-comment source content changed" };
     }
-    for (const c of before.filter((c) => c.start >= inputOffset && c.end <= edit.start)) {
+    for (const c of before.filter((item) => item.start >= inputOffset && item.end <= edit.start)) {
       expected.push({
         start: outputOffset + c.start - inputOffset,
         end: outputOffset + c.end - inputOffset,
@@ -580,7 +580,7 @@ export function verifySafety(original, output, language, originalComments, chang
   const tail = original.slice(inputOffset);
   if (output.slice(outputOffset) !== tail)
     return { safe: false, reason: "Non-comment source content changed" };
-  for (const c of before.filter((c) => c.start >= inputOffset)) {
+  for (const c of before.filter((item) => item.start >= inputOffset)) {
     expected.push({
       start: outputOffset + c.start - inputOffset,
       end: outputOffset + c.end - inputOffset,

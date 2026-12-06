@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 
+// oxlint-disable-next-line typescript/no-extraneous-class -- minimal DOM HTMLElement stub for Node tests
 globalThis.HTMLElement = class {};
 globalThis.customElements = { get: () => true };
 globalThis.document = { documentElement: {}, createElement: () => ({ innerHTML: "" }) };
@@ -16,12 +17,12 @@ const result = await build({
   plugins: [
     {
       name: "stub-imports",
-      setup(build) {
-        build.onResolve({ filter: /^\.\.\/|^\.\/search-view\.css$/ }, (args) => {
+      setup(pluginBuild) {
+        pluginBuild.onResolve({ filter: /^\.\.\/|^\.\/search-view\.css$/ }, (args) => {
           if (args.path === "../core/i18n" || args.importer.endsWith("i18n.ts")) return;
           return { path: args.path, namespace: "stub" };
         });
-        build.onLoad({ filter: /.*/, namespace: "stub" }, ({ path }) => ({
+        pluginBuild.onLoad({ filter: /.*/, namespace: "stub" }, ({ path }) => ({
           contents:
             path.includes("component") && path.endsWith("/component")
               ? "export class Component extends HTMLElement {}"

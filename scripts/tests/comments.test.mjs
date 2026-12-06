@@ -502,9 +502,9 @@ test("audit: summarizeAudit returns counts", () => {
     },
   ];
   const findings = auditComments(comments, {});
-  const summary = summarizeAudit(findings);
-  assert.strictEqual(summary.total, 1);
-  assert.ok(summary.byCategory.unresolved >= 1);
+  const auditSummary = summarizeAudit(findings);
+  assert.strictEqual(auditSummary.total, 1);
+  assert.ok(auditSummary.byCategory.unresolved >= 1);
 });
 
 test("TS parser: comments inside template interpolation", () => {
@@ -559,7 +559,7 @@ test("CSS parser: quoted url contents are opaque", () => {
 });
 
 test("Rust parser: raw strings terminate only on matching hash count", () => {
-  const src = 'let s = r##"a \" /* not */ "# still"##; /* real */';
+  const src = 'let s = r##"a " /* not */ "# still"##; /* real */';
   const comments = parseRust(src);
   assert.deepStrictEqual(
     comments.map((c) => c.text),

@@ -1243,6 +1243,7 @@ export class Dive extends Component {
     }
     const used = new Set<string>();
     const take = (entries: Array<{ track: Track; key: string }> | undefined) => {
+      // oxlint-disable-next-line eslint/no-unmodified-loop-condition -- entries.shift() mutates entries.length
       while (entries?.length) {
         const entry = entries.shift()!;
         if (!used.has(entry.key)) return entry;
@@ -1727,18 +1728,18 @@ export class Dive extends Component {
     if (deferredCards.length > 0 && this.expanded) {
       const gen = this.expandedBatchGen;
       const perFrame = Math.max(4, cols);
-      let cursor = 0;
+      let batchCursor = 0;
       let remainingBottom = initialBottomHeight;
       const appendBatch = (): void => {
         this.expandedBatchFrame = null;
         if (gen !== this.expandedBatchGen || !this.expanded || !this.queueEl) return;
         const frag = document.createDocumentFragment();
-        const end = Math.min(deferredCards.length, cursor + perFrame);
-        for (let i = cursor; i < end; i += 1) {
+        const end = Math.min(deferredCards.length, batchCursor + perFrame);
+        for (let i = batchCursor; i < end; i += 1) {
           frag.appendChild(deferredCards[i]!);
         }
-        const addedRows = Math.ceil((end - cursor) / cols);
-        cursor = end;
+        const addedRows = Math.ceil((end - batchCursor) / cols);
+        batchCursor = end;
         remainingBottom = Math.max(0, remainingBottom - addedRows * estPitch);
         if (bottomSpacer && bottomSpacer.parentElement === this.queueEl) {
           this.queueEl.insertBefore(frag, bottomSpacer);
@@ -1750,7 +1751,7 @@ export class Dive extends Component {
         } else {
           this.queueEl.appendChild(frag);
         }
-        if (cursor < deferredCards.length) {
+        if (batchCursor < deferredCards.length) {
           this.expandedBatchFrame = requestAnimationFrame(appendBatch);
         } else {
           this.syncBackdropHeight();

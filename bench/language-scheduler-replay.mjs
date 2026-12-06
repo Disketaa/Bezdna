@@ -57,6 +57,7 @@ function replay(rows, warm, revised) {
   const excluded = new Set([rows[0].canonical_key, rows[2].canonical_key]);
   const eligible = rows.filter((row) => !excluded.has(row.canonical_key));
   const cache = new Set(warm ? [eligible.at(-1).provider_track_id] : []);
+  // oxlint-disable-next-line eslint/no-unmodified-loop-condition -- 'warm' is an invariant guard; 'i' is the loop counter
   for (let i = cache.size; warm && i < retention; i++) cache.add(`unrelated:${i}`);
   const hits = eligible.filter((row) => cache.has(row.provider_track_id));
   const compatible = (row) => row.gate_decision.startsWith("allow");

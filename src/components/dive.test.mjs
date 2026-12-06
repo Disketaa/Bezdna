@@ -12,12 +12,12 @@ const result = await build({
   plugins: [
     {
       name: "stubs",
-      setup(build) {
-        build.onResolve({ filter: /(^\.\/music-card$|\.css$)/ }, (args) => ({
+      setup(pluginBuild) {
+        pluginBuild.onResolve({ filter: /(^\.\/music-card$|\.css$)/ }, (args) => ({
           path: args.path,
           namespace: "stub",
         }));
-        build.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
+        pluginBuild.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
           contents: "export {}",
           loader: "js",
         }));
@@ -30,6 +30,7 @@ globalThis.localStorage = {
   getItem: (key) => storage.get(key) ?? null,
   setItem: (key, value) => storage.set(key, String(value)),
 };
+// oxlint-disable-next-line typescript/no-extraneous-class -- minimal DOM HTMLElement stub for Node tests
 globalThis.HTMLElement = class {};
 globalThis.document = { documentElement: {} };
 globalThis.customElements = { get: () => undefined, define() {} };

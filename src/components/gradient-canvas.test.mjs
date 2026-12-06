@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 
+// oxlint-disable-next-line typescript/no-extraneous-class -- minimal DOM HTMLElement stub for Node tests
 globalThis.HTMLElement = class {};
 globalThis.customElements = { get: () => true };
 globalThis.window = { innerWidth: 800, innerHeight: 400 };
