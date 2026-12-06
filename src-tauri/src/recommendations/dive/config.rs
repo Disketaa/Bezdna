@@ -78,7 +78,7 @@ impl Default for DiveConfig {
     fn default() -> Self {
         Self {
             use_infinite_dive: false,
-            experimental_russian_rotor: false,
+            experimental_russian_rotor: true,
             target_pool_size: 150,
             buffer_size: 4,
             refill_threshold: 8,
@@ -102,7 +102,7 @@ mod tests {
     fn older_dive_configs_default_new_presets_to_balanced() {
         let config: DiveConfig = serde_json::from_str(r#"{"use_infinite_dive":true}"#).unwrap();
         assert!(config.use_infinite_dive);
-        assert!(!config.experimental_russian_rotor);
+        assert!(config.experimental_russian_rotor);
         assert_eq!(config.genre_affinity_preset, GenreAffinityPreset::Balanced);
         assert_eq!(config.discovery_preset, DiscoveryPreset::Balanced);
         assert_eq!(

@@ -1462,7 +1462,6 @@ export class Dive extends Component {
       return;
     }
 
-    const renderStartedAt = !this.expanded ? performance.now() : 0;
     const wasLoading = Boolean(this.queueEl.querySelector(":scope > .dive__dive-loading"));
     const reducedMotion = this.prefersReducedMotion();
     const fromDrag = this.pendingFromDrag;
@@ -1811,7 +1810,6 @@ export class Dive extends Component {
     }
 
     let enterOrder = 0;
-    const animEvents: Array<Record<string, unknown>> = [];
 
     const loadingNode = this.queueEl.querySelector<HTMLElement>(":scope > .dive__dive-loading");
     if (showLoading && !wasLoading && loadingNode) {
@@ -1836,12 +1834,6 @@ export class Dive extends Component {
         const rawDy = oldRect.top - newRect.top;
         const dy = Math.abs(rawDy) < 1 ? 0 : rawDy;
         if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
-          animEvents.push({
-            key,
-            type: "flip-move",
-            dx: Math.round(dx * 10) / 10,
-            dy: Math.round(dy * 10) / 10,
-          });
           const anim = card.animate(
             [
               { transform: `translate3d(${dx}px, ${dy}px, 0)` },
@@ -1851,7 +1843,6 @@ export class Dive extends Component {
           );
           anim.id = "queue-flip";
         } else if (!fromDrag && key === nextActiveKey && key !== prevActiveKey) {
-          animEvents.push({ key, type: "active-pulse" });
           const anim = card.animate(
             [
               { transform: "scale(0.96)" },
@@ -1863,7 +1854,6 @@ export class Dive extends Component {
           anim.id = "queue-flip";
         }
       } else if (fromDrag) {
-        animEvents.push({ key, type: "enter-drag" });
         const anim = card.animate(
           [
             { transform: "translateY(8px) scale(0.92)", opacity: 0 },
@@ -1874,7 +1864,6 @@ export class Dive extends Component {
         anim.id = "queue-flip";
       } else if (wasLoading && !showLoading && enterOrder === 0) {
         enterOrder += 1;
-        animEvents.push({ key, type: "enter-from-skeleton" });
         const anim = card.animate([{ opacity: 0.35 }, { opacity: 1 }], {
           duration: SLIDE_DURATION_MS,
           easing: SLIDE_EASING,
@@ -1883,7 +1872,6 @@ export class Dive extends Component {
       } else {
         const delay = Math.min(enterOrder, 5) * ENTER_STAGGER_MS;
         enterOrder += 1;
-        animEvents.push({ key, type: "enter-stagger", delay });
         const anim = card.animate(
           [
             { transform: "translateY(8px) scale(0.92)", opacity: 0 },
@@ -1894,19 +1882,6 @@ export class Dive extends Component {
         anim.id = "queue-flip";
       }
     }
-
-    const animSummary = animEvents
-      .map((a) =>
-        a.type === "flip-move"
-          ? `${a.key}:flip(${a.dx},${a.dy})`
-          : a.type === "enter-stagger"
-            ? `${a.key}:enter(+${a.delay}ms)`
-            : `${a.key}:${a.type}`,
-      )
-      .join(", ");
-    console.log(
-      `[DiveQueue] tracks=${this.tracks.length} active=${this.activeIndex} loading=${showLoading} overflow=${showOverflow} slots=${nextSlots.length} shiftDx=${Math.round(shiftDx * 10) / 10} clones=${outgoingClones.length} drag=${fromDrag} renderMs=${Math.round((performance.now() - renderStartedAt) * 100) / 100} anims=[${animSummary}]`,
-    );
   }
 }
 

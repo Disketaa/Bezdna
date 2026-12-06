@@ -402,6 +402,25 @@ settings-view.scroll-container--inset {
   cursor: pointer;
 }
 
+.settings-view__switch-control:has(> .settings-view__disc) {
+  display: flex;
+  align-items: center;
+  width: var(--space-10);
+  height: var(--space-6);
+  padding: calc(var(--space-1) / 2);
+  border-radius: var(--space-6);
+  background: color-mix(in srgb, var(--color-secondary) 14%, transparent);
+  border: var(--border-width) solid color-mix(in srgb, var(--color-secondary) 24%, transparent);
+  transition:
+    background-color var(--motion-base) var(--ease-standard),
+    border-color var(--motion-base) var(--ease-standard);
+}
+
+.settings-view__switch-control:has(> .settings-view__switch:checked):has(> .settings-view__disc) {
+  background: color-mix(in srgb, var(--color-interaction) 20%, transparent);
+  border-color: color-mix(in srgb, var(--color-interaction) 48%, transparent);
+}
+
 .settings-view__switch-chevron {
   width: 100%;
   height: 100%;
@@ -436,14 +455,17 @@ settings-view.scroll-container--inset {
 
 .settings-view__disc {
   display: block;
-  width: 100%;
-  height: 100%;
-  background: color-mix(in srgb, var(--color-secondary) 55%, var(--color-canvas));
+  width: calc(var(--space-6) - var(--space-1));
+  height: calc(var(--space-6) - var(--space-1));
+  translate: 0 0;
+  background: color-mix(in srgb, var(--color-secondary) 65%, var(--color-canvas));
   -webkit-mask: url("../assets/icons/disc.svg") center / contain no-repeat;
   mask: url("../assets/icons/disc.svg") center / contain no-repeat;
+  transition: translate 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .settings-view__switch:checked + .settings-view__disc {
+  translate: var(--space-4) 0;
   background: conic-gradient(
     from 25deg,
     color-mix(in srgb, var(--color-interaction) 55%, var(--color-canvas)),
@@ -565,6 +587,11 @@ settings-view.scroll-container--inset {
   .settings-view__switch--animated + .settings-view__disc,
   .settings-view__switch--animated:checked + .settings-view__disc {
     animation: none;
+  }
+
+  .settings-view__switch-control:has(> .settings-view__disc),
+  .settings-view__disc {
+    transition: none;
   }
 }
 

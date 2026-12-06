@@ -20,28 +20,12 @@ transport-controls {
   z-index: 1;
 }
 
-.transport-toggle {
-  --icon-size: calc(var(--transport-size) * 0.65);
-}
-
 .transport-toggle[toggled]:not([data-static-pause]) .icon-button__icon {
   display: none;
 }
 
-.transport-toggle .icon-button,
-.transport-toggle .icon-button:hover,
-.transport-toggle.is-hover .icon-button,
-.transport-toggle[toggled] .icon-button,
-.transport-toggle[toggled] .icon-button:hover {
-  background: transparent;
-}
-
-.transport-toggle[toggled] .icon-button__icon {
-  background: var(--color-interaction);
-}
-
 .transport-toggle .pause-spectrum {
-  color: var(--color-interaction);
+  color: var(--color-canvas);
 }
 
 .transport-toggle[toggled] .icon-button,

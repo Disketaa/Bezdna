@@ -67,10 +67,6 @@ export class SettingsView extends Component {
   private audioSettings: AudioSettings = { ...DEFAULT_AUDIO_SETTINGS };
   private diveEnabled = false;
   private diveStateAvailable = false;
-  private russianRotor = false;
-  private russianRotorAvailable = false;
-  private russianRotorPending = false;
-  private russianRotorRevision = 0;
   private popularityPreset: DiveConfig["popularity_preset"] = "balanced";
   private popularityAvailable = false;
   private genreAffinityPreset: DiveConfig["genre_affinity_preset"] = "balanced";
@@ -246,31 +242,6 @@ export class SettingsView extends Component {
                 bubbles: true,
               }),
             );
-          });
-        } else if (field.type === "dive-experimental-toggle") {
-          const input = this.querySelector<HTMLInputElement>(`#${field.id}`);
-          input?.addEventListener("change", () => {
-            if (this.russianRotorPending || !this.russianRotorAvailable) {
-              this.renderDiveSettings();
-              return;
-            }
-            const enabled = input.checked;
-            this.russianRotorPending = true;
-            this.russianRotorRevision++;
-            this.renderDiveSettings();
-            void player
-              .setExperimentalRussianRotor(enabled)
-              .then((config) => {
-                this.russianRotor = config.experimental_russian_rotor;
-              })
-              .catch((error) => {
-                console.error("Failed to save experimental Russian rotor setting:", error);
-              })
-              .finally(() => {
-                this.russianRotorPending = false;
-                this.russianRotorRevision++;
-                this.renderDiveSettings();
-              });
           });
         } else if (field.type === "dive-preset" && field.key === "popularity_preset") {
           for (const button of this.querySelectorAll<HTMLButtonElement>(
@@ -539,14 +510,9 @@ export class SettingsView extends Component {
   }
 
   async refresh(): Promise<void> {
-    const rotorRevision = this.russianRotorRevision;
     void player
       .getDiveConfig()
       .then((config) => {
-        if (rotorRevision === this.russianRotorRevision && !this.russianRotorPending) {
-          this.russianRotor = config.experimental_russian_rotor;
-          this.russianRotorAvailable = true;
-        }
         this.popularityPreset = config.popularity_preset;
         this.genreAffinityPreset = config.genre_affinity_preset;
         this.discoveryPreset = config.discovery_preset;
@@ -558,9 +524,6 @@ export class SettingsView extends Component {
         this.renderDiveSettings();
       })
       .catch(() => {
-        if (rotorRevision === this.russianRotorRevision && !this.russianRotorPending) {
-          this.russianRotorAvailable = false;
-        }
         this.popularityAvailable = false;
         this.genreAffinityAvailable = false;
         this.discoveryAvailable = false;
@@ -635,11 +598,6 @@ export class SettingsView extends Component {
   }
 
   private renderDiveSettings(): void {
-    const rotor = this.querySelector<HTMLInputElement>("#dive-russian-rotor");
-    if (rotor) {
-      this.renderToggle(rotor, this.russianRotor);
-      rotor.disabled = !this.russianRotorAvailable || this.russianRotorPending;
-    }
     for (const [key, preset, available] of [
       ["genre_affinity_preset", this.genreAffinityPreset, this.genreAffinityAvailable],
       ["discovery_preset", this.discoveryPreset, this.discoveryAvailable],
