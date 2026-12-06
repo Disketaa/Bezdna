@@ -1,0 +1,282 @@
+{
+  "freeze_version": "phase9_4_holdout_v1",
+  "note": "Independent holdout benchmark labels frozen prior to running Phase 9.4 evaluation.",
+  "scenarios": [
+    {
+      "name": "Radiohead -> Art/Electronic/Indie scene",
+      "anchor_id": "ym:8100",
+      "candidates": [
+        {
+          "track_id": "ym:8101",
+          "artist": "Thom Yorke",
+          "title": "Dawn Chorus",
+          "relevant": true,
+          "label": "cross_genre_solo_project"
+        },
+        {
+          "track_id": "ym:8102",
+          "artist": "Portishead",
+          "title": "Roads",
+          "relevant": true,
+          "label": "cross_genre_artist_radio_trip_hop"
+        },
+        {
+          "track_id": "ym:8103",
+          "artist": "Bjork",
+          "title": "Joga",
+          "relevant": true,
+          "label": "cross_genre_similar_art_pop"
+        },
+        {
+          "track_id": "ym:8104",
+          "artist": "Moderat",
+          "title": "Bad Kingdom",
+          "relevant": true,
+          "label": "track_radio_electronic"
+        },
+        {
+          "track_id": "ym:8105",
+          "artist": "Atoms for Peace",
+          "title": "Ingenue",
+          "relevant": true,
+          "label": "missing_metadata_track_radio"
+        },
+        {
+          "track_id": "ym:8106",
+          "artist": "Aphex Twin",
+          "title": "Alberto Balsalm",
+          "relevant": true,
+          "label": "genre_radio_electronic"
+        },
+        {
+          "track_id": "ym:8107",
+          "artist": "Linkin Park",
+          "title": "In the End",
+          "relevant": false,
+          "label": "mismatched_nu_metal"
+        },
+        {
+          "track_id": "ym:8108",
+          "artist": "Ariana Grande",
+          "title": "7 rings",
+          "relevant": false,
+          "label": "mismatched_mainstream_pop"
+        },
+        {
+          "track_id": "ym:8109",
+          "artist": "МакSим",
+          "title": "Знаешь ли ты",
+          "relevant": false,
+          "label": "misleading_electronic_pop"
+        },
+        {
+          "track_id": "ym:8110",
+          "artist": "Slipknot",
+          "title": "Duality",
+          "relevant": false,
+          "label": "mismatched_metal"
+        }
+      ]
+    },
+    {
+      "name": "Burial -> UK garage/dubstep",
+      "anchor_id": "ym:8200",
+      "candidates": [
+        {
+          "track_id": "ym:8201",
+          "artist": "Four Tet",
+          "title": "Two Thousand and Seventeen",
+          "relevant": true,
+          "label": "mixed_provenance_track_and_similar"
+        },
+        {
+          "track_id": "ym:8202",
+          "artist": "Jamie xx",
+          "title": "Gosh",
+          "relevant": true,
+          "label": "exact_uk_garage"
+        },
+        {
+          "track_id": "ym:8203",
+          "artist": "Floating Points",
+          "title": "Ratio",
+          "relevant": true,
+          "label": "mixed_genre_radio_electronic"
+        },
+        {
+          "track_id": "ym:8204",
+          "artist": "Mount Kimbie",
+          "title": "Made to Stray",
+          "relevant": true,
+          "label": "exact_dubstep"
+        },
+        {
+          "track_id": "ym:8205",
+          "artist": "Jamie xx",
+          "title": "Gosh (Live Remix)",
+          "relevant": true,
+          "label": "composition_dup_live_remix"
+        },
+        {
+          "track_id": "ym:8206",
+          "artist": "Zomby",
+          "title": "Natalia's Song",
+          "relevant": true,
+          "label": "missing_metadata_track_radio"
+        },
+        {
+          "track_id": "ym:8207",
+          "artist": "Егор Крид",
+          "title": "Самая самая",
+          "relevant": false,
+          "label": "misleading_pop_electronic"
+        },
+        {
+          "track_id": "ym:8208",
+          "artist": "Rammstein",
+          "title": "Du Hast",
+          "relevant": false,
+          "label": "unlinked_track_radio_drift_metal"
+        },
+        {
+          "track_id": "ym:8209",
+          "artist": "Nile",
+          "title": "Sacrifice Unto Sebek",
+          "relevant": false,
+          "label": "incompatible_death_metal"
+        },
+        {
+          "track_id": "ym:8210",
+          "artist": "Hans Zimmer",
+          "title": "Time",
+          "relevant": false,
+          "label": "incompatible_classical"
+        }
+      ]
+    },
+    {
+      "name": "Tim Hecker -> Drone/Dark Ambient (Sparse)",
+      "anchor_id": "ym:8300",
+      "candidates": [
+        {
+          "track_id": "ym:8301",
+          "artist": "Oneohtrix Point Never",
+          "title": "Chrome Country",
+          "relevant": true,
+          "label": "similar_adjacent_ambient"
+        },
+        {
+          "track_id": "ym:8302",
+          "artist": "Ben Frost",
+          "title": "Theory of Machines",
+          "relevant": true,
+          "label": "exact_dark_ambient"
+        },
+        {
+          "track_id": "ym:8303",
+          "artist": "Grouper",
+          "title": "Heavy Water",
+          "relevant": true,
+          "label": "missing_metadata_track_radio"
+        },
+        {
+          "track_id": "ym:8304",
+          "artist": "Bad Bunny",
+          "title": "Tití Me Preguntó",
+          "relevant": false,
+          "label": "sparse_incompatible_hiphop"
+        },
+        {
+          "track_id": "ym:8305",
+          "artist": "Sabaton",
+          "title": "Primo Victoria",
+          "relevant": false,
+          "label": "sparse_incompatible_metal"
+        },
+        {
+          "track_id": "ym:8306",
+          "artist": "Katy Perry",
+          "title": "Firework",
+          "relevant": false,
+          "label": "sparse_incompatible_pop"
+        }
+      ]
+    },
+    {
+      "name": "Nujabes -> Instrumental Hip-Hop / Jazz",
+      "anchor_id": "ym:8400",
+      "candidates": [
+        {
+          "track_id": "ym:8401",
+          "artist": "J Dilla",
+          "title": "Donuts (Outro)",
+          "relevant": true,
+          "label": "mixed_provenance_j_dilla"
+        },
+        {
+          "track_id": "ym:8402",
+          "artist": "Uyama Hiroto",
+          "title": "Waltz for Life",
+          "relevant": true,
+          "label": "similar_artist_jazz_downtempo"
+        },
+        {
+          "track_id": "ym:8403",
+          "artist": "DJ Okawari",
+          "title": "Flower Dance",
+          "relevant": true,
+          "label": "artist_radio_cross_genre"
+        },
+        {
+          "track_id": "ym:8404",
+          "artist": "Nomak",
+          "title": "Moon Flow",
+          "relevant": true,
+          "label": "missing_metadata_track_radio"
+        },
+        {
+          "track_id": "ym:8405",
+          "artist": "MF DOOM",
+          "title": "Coffin Nails",
+          "relevant": true,
+          "label": "genre_radio_hip_hop"
+        },
+        {
+          "track_id": "ym:8406",
+          "artist": "Behemoth",
+          "title": "Ov Fire and the Void",
+          "relevant": false,
+          "label": "unlinked_track_radio_drift_black_metal"
+        },
+        {
+          "track_id": "ym:8407",
+          "artist": "Дима Билан",
+          "title": "Невозможное возможно",
+          "relevant": false,
+          "label": "incompatible_pop"
+        },
+        {
+          "track_id": "ym:8408",
+          "artist": "Nirvana",
+          "title": "Smells Like Teen Spirit",
+          "relevant": false,
+          "label": "incompatible_rock"
+        },
+        {
+          "track_id": "ym:8409",
+          "artist": "Slipknot",
+          "title": "Psychosocial",
+          "relevant": false,
+          "label": "incompatible_metal"
+        },
+        {
+          "track_id": "ym:8410",
+          "artist": "Ludwig van Beethoven",
+          "title": "Moonlight Sonata",
+          "relevant": false,
+          "label": "incompatible_classical"
+        }
+      ]
+    }
+  ]
+}
