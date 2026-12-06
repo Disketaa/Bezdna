@@ -1313,6 +1313,9 @@ if (app) {
             syncDiveQueue();
             saveSession();
           }
+          if (request === diveRequest && result.failure.type === "context_changed") {
+            retryAfterNull = true;
+          }
           console.error(
             "dive append failed; not replaying",
             result.failure,

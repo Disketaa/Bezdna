@@ -290,7 +290,16 @@ fn persona_taste(persona: UserPersona) -> PersonaTaste {
     }
 }
 
-fn build_simulation_catalog(num_artists: usize, tracks_per_artist: usize) -> Vec<TrackIdentity> {
+#[derive(Debug, Clone)]
+struct GroundTruthTrackLabel {
+    clean_genres: Vec<String>,
+    language: &'static str,
+}
+
+fn build_simulation_catalog_with_truth(
+    num_artists: usize,
+    tracks_per_artist: usize,
+) -> (Vec<TrackIdentity>, HashMap<String, GroundTruthTrackLabel>) {
     let genre_groups: &[&[&str]] = &[
         &["ambient", "electronic"],
         &["dark ambient", "drone"],
@@ -306,9 +315,19 @@ fn build_simulation_catalog(num_artists: usize, tracks_per_artist: usize) -> Vec
     ];
 
     let mut catalog = Vec::with_capacity(num_artists * tracks_per_artist);
+    let mut truth = HashMap::with_capacity(num_artists * tracks_per_artist);
     for a in 0..num_artists {
         let artist_id = format!("sim-a-{a}");
-        let artist_name = format!("Sim Artist {a}");
+        let lang = match a % 3 {
+            0 => "rus",
+            1 => "eng",
+            _ => "inst",
+        };
+        let artist_name = match lang {
+            "rus" => format!("Сим Артист {a}"),
+            "inst" => format!("Sim Ensemble {a}"),
+            _ => format!("Sim Artist {a}"),
+        };
         for t in 0..tracks_per_artist {
             let idx = a * tracks_per_artist + t;
             // Artist 0..3 intentionally span multiple genres for Artist-vs-Genre tests.
@@ -317,13 +336,31 @@ fn build_simulation_catalog(num_artists: usize, tracks_per_artist: usize) -> Vec
             } else {
                 (a + (t / 4)) % genre_groups.len()
             };
-            let genres: Vec<String> = genre_groups[g_idx]
+            let clean_genres: Vec<String> = genre_groups[g_idx]
                 .iter()
                 .map(|s| (*s).to_string())
                 .collect();
+            // Inject missing (~14%) and noisy (~10%) metadata into algorithm inputs only.
+            let (algo_genres, genre_source, genre_confidence) = if idx % 7 == 0 {
+                (Vec::new(), None, None)
+            } else if idx % 10 == 3 {
+                let noisy = if clean_genres.iter().any(|g| g == "pop") {
+                    vec!["metal".to_string()]
+                } else {
+                    vec!["pop".to_string()]
+                };
+                (noisy, Some("mock".into()), Some(0.65))
+            } else {
+                (clean_genres.clone(), Some("mock".into()), Some(1.0))
+            };
+            let title = match lang {
+                "rus" => format!("Трек {idx}"),
+                "inst" => format!("Theme {idx} (Instrumental)"),
+                _ => format!("Sim Track {idx}"),
+            };
             let raw = Track {
                 id: format!("mock:sim-{idx}"),
-                title: format!("Sim Track {idx}"),
+                title,
                 artist: artist_name.clone(),
                 duration_ms: 190_000 + ((idx % 7) as u64) * 15_000,
                 release_year: Some(2018 + (idx % 7) as u16),
@@ -335,23 +372,22 @@ fn build_simulation_catalog(num_artists: usize, tracks_per_artist: usize) -> Vec
                 playable: true,
                 unavailable_kind: None,
                 unavailable_reason: None,
-                genres,
+                genres: algo_genres,
                 tags: vec![],
-                genre_source: Some("mock".into()),
+                genre_source,
                 genre_source_level: None,
-                genre_confidence: Some(1.0),
+                genre_confidence,
                 recording_mbid: None,
             };
-            catalog.push(TrackIdentity::from_source_track(&raw, MOCK_PROVIDER_ID));
+            let mut identity = TrackIdentity::from_source_track(&raw, MOCK_PROVIDER_ID);
             /* Realistic non-uniform monthly audience distribution with clean tier separation:
             - Unknown (None): 12 artists
             - Niche: 1k-50k listeners
             - Mid: 50k-500k listeners
             - Popular: 500k-5M listeners
             - Default mid: 50k listeners */
-            let last = catalog.last_mut().unwrap();
             let tier = a % 5;
-            last.monthly_listeners = match tier {
+            identity.monthly_listeners = match tier {
                 0 => None,
                 // Niche: 1k-50k listeners.
                 1 => Some(1_000 + (a / 5) as u64 * 4_000),
@@ -361,15 +397,28 @@ fn build_simulation_catalog(num_artists: usize, tracks_per_artist: usize) -> Vec
                 3 => Some(500_000 + (a / 5) as u64 * 100_000),
                 _ => Some(50_000),
             };
+            truth.insert(
+                identity.canonical_key.clone(),
+                GroundTruthTrackLabel {
+                    clean_genres,
+                    language: lang,
+                },
+            );
+            catalog.push(identity);
         }
     }
-    catalog
+    (catalog, truth)
+}
+
+fn build_simulation_catalog(num_artists: usize, tracks_per_artist: usize) -> Vec<TrackIdentity> {
+    build_simulation_catalog_with_truth(num_artists, tracks_per_artist).0
 }
 
 fn evaluate_ground_truth_utility(
     persona: UserPersona,
     taste: &PersonaTaste,
     track: &TrackIdentity,
+    truth: Option<&GroundTruthTrackLabel>,
     step_idx: usize,
     seen_artists: &HashSet<String>,
     recent_tracks: &[String],
@@ -381,20 +430,23 @@ fn evaluate_ground_truth_utility(
     let is_fav_artist = taste.favorite_artists.contains(artist_id);
     let is_new_artist = !seen_artists.contains(artist_id);
 
-    // MoodSwitcher flips primary vs secondary every 120 plays.
+    // MoodSwitcher flips primary vs secondary every 20 plays so Day1 also sees transitions.
     let (active_primary, active_secondary) =
-        if persona == UserPersona::MoodSwitcher && (step_idx / 120) % 2 == 1 {
+        if persona == UserPersona::MoodSwitcher && (step_idx / 20) % 2 == 1 {
             (&taste.secondary_genres, &taste.primary_genres)
         } else {
             (&taste.primary_genres, &taste.secondary_genres)
         };
 
-    let primary_match = track
-        .genres
+    // Use independent ground-truth labels when available rather than noisy algorithm genres.
+    let eval_genres = truth
+        .map(|t| t.clean_genres.as_slice())
+        .unwrap_or(&track.genres);
+    let _eval_lang = truth.map(|t| t.language);
+    let primary_match = eval_genres
         .iter()
         .any(|g| active_primary.iter().any(|pg| pg.eq_ignore_ascii_case(g)));
-    let secondary_match = track
-        .genres
+    let secondary_match = eval_genres
         .iter()
         .any(|g| active_secondary.iter().any(|sg| sg.eq_ignore_ascii_case(g)));
 
@@ -460,6 +512,7 @@ pub struct SimulationMetricsRow {
     pub forced_discovery_fatigue_rate: f64,
     pub forced_discovery_no_familiar_rate: f64,
     pub successful_artist_discovery_rate: f64,
+    pub starvation_rate: f64,
     pub avg_step_us: f64,
     pub api_requests_total: usize,
 }
@@ -479,6 +532,7 @@ pub struct BaselineSummaryRow {
     pub intentional_exploration_rate: f64,
     pub forced_discovery_rate: f64,
     pub successful_artist_discovery_rate: f64,
+    pub starvation_rate: f64,
     pub avg_step_us: f64,
 }
 
@@ -597,6 +651,32 @@ fn simulate_single_run(
         persona,
         seed,
         catalog,
+        None,
+        weights_override,
+        ablation_override,
+        false,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn simulate_single_run_with_truth(
+    horizon: SimulationHorizon,
+    algorithm: BaselineAlgorithm,
+    persona: UserPersona,
+    seed: u64,
+    catalog: &[TrackIdentity],
+    truth_map: &HashMap<String, GroundTruthTrackLabel>,
+    weights_override: Option<RankingWeightsV2>,
+    ablation_override: Option<AblationFlags>,
+) -> SimulationMetricsRow {
+    simulate_single_run_with_snapshot_mode(
+        horizon,
+        algorithm,
+        persona,
+        seed,
+        catalog,
+        Some(truth_map),
         weights_override,
         ablation_override,
         false,
@@ -611,6 +691,7 @@ fn simulate_single_run_with_snapshot_mode(
     persona: UserPersona,
     seed: u64,
     catalog: &[TrackIdentity],
+    truth_map: Option<&HashMap<String, GroundTruthTrackLabel>>,
     weights_override: Option<RankingWeightsV2>,
     ablation_override: Option<AblationFlags>,
     full_snapshot: bool,
@@ -632,8 +713,9 @@ fn simulate_single_run_with_snapshot_mode(
 
     let mut now: i64 = 1_750_000_000;
     let mut fixed_cooldown_until: HashMap<String, i64> = HashMap::new();
-    let mut consumed_in_cycle: HashSet<String> = HashSet::new();
+    let empty_consumed: HashSet<String> = HashSet::new();
     let mut active_pool: Vec<PooledCandidate> = Vec::new();
+    let mut active_anchor: Option<TrackIdentity> = None;
     let mut api_requests_total: usize = 0;
 
     let mut seen_artists: HashSet<String> = HashSet::new();
@@ -645,6 +727,8 @@ fn simulate_single_run_with_snapshot_mode(
     let mut skipped_auto = 0usize;
     let mut liked_auto = 0usize;
     let mut auto_plays = 0usize;
+    let mut auto_attempts = 0usize;
+    let mut starvation_steps = 0usize;
     let mut genre_relevant_auto = 0usize;
     let mut track_repeats = 0usize;
     let mut artist_repeats = 0usize;
@@ -663,24 +747,24 @@ fn simulate_single_run_with_snapshot_mode(
         let is_manual = step % 4 == 0 && !(persona == UserPersona::ColdStart && step < 3);
 
         if active_pool.len() < 30 {
-            if consumed_in_cycle.len() + 30 >= catalog.len() {
-                consumed_in_cycle.clear();
-            }
-            active_pool = build_pool_from_catalog(catalog, &consumed_in_cycle, 100, &mut rng, now);
+            // Sample from full catalog without cycle exclusion so repeats can occur.
+            active_pool = build_pool_from_catalog(catalog, &empty_consumed, 100, &mut rng, now);
             api_requests_total += 1;
         }
 
         let t0 = Instant::now();
-        let (chosen_track, is_discovery, is_new_track_fam_artist) = if is_manual {
-            // Manual play picks a track matching persona taste.
+        let selection = if is_manual {
+            // Manual play picks a taste-matching track and updates the session anchor.
             let mut best_idx = 0usize;
             let mut best_u = -1.0;
             for (i, _c) in catalog.iter().enumerate().take(60) {
                 let idx = (step * 7 + i) % catalog.len();
+                let truth = truth_map.and_then(|m| m.get(&catalog[idx].canonical_key));
                 let (u, _, _) = evaluate_ground_truth_utility(
                     persona,
                     &taste,
                     &catalog[idx],
+                    truth,
                     step,
                     &seen_artists,
                     &recent_tracks,
@@ -690,82 +774,90 @@ fn simulate_single_run_with_snapshot_mode(
                     best_idx = idx;
                 }
             }
-            (catalog[best_idx].clone(), false, false)
+            let picked = catalog[best_idx].clone();
+            active_anchor = Some(picked.clone());
+            Some((picked, false, false))
         } else {
-            let ctx = RankingContext::default();
+            auto_attempts += 1;
+            let ctx = if let Some(anchor) = &active_anchor {
+                RankingContext {
+                    seed_genres: anchor.genres.clone(),
+                    anchor_track_id: Some(anchor.canonical_key.clone()),
+                    anchor_artist_ids: anchor.artists.iter().map(|a| a.id.0.clone()).collect(),
+                    anchor_artist_refs: anchor
+                        .artists
+                        .iter()
+                        .flat_map(|a| a.external_refs.clone())
+                        .collect(),
+                    ..Default::default()
+                }
+            } else {
+                RankingContext::default()
+            };
             let pool = CandidatePool {
                 items: std::mem::take(&mut active_pool),
                 target_size: 100,
                 created_at: now,
             };
 
-            let (picked_key, disc_flag, new_fam_flag) = match algorithm {
-                BaselineAlgorithm::YandexRotorOrder => {
-                    let first = pool
-                        .items
-                        .iter()
-                        .min_by_key(|c| c.source_rank)
-                        .expect("non-empty pool");
-                    (first.track.canonical_key.clone(), false, false)
-                }
-                BaselineAlgorithm::LegacyRecommendationHeuristic => {
-                    let best = pool
-                        .items
-                        .iter()
-                        .max_by(|a, b| {
-                            let sa = a
-                                .track
-                                .genres
-                                .iter()
-                                .filter_map(|g| {
-                                    intel.timescales().long_term.genres.get(g).map(|d| d.value)
-                                })
-                                .sum::<f64>();
-                            let sb = b
-                                .track
-                                .genres
-                                .iter()
-                                .filter_map(|g| {
-                                    intel.timescales().long_term.genres.get(g).map(|d| d.value)
-                                })
-                                .sum::<f64>();
-                            sa.total_cmp(&sb)
-                        })
-                        .expect("non-empty pool");
-                    (best.track.canonical_key.clone(), false, false)
-                }
-                BaselineAlgorithm::ArtistAffinityOnly => {
-                    let best = pool
-                        .items
-                        .iter()
-                        .max_by(|a, b| {
-                            let aa = a
-                                .track
-                                .primary_artist_id()
-                                .and_then(|id| {
-                                    intel
-                                        .artists()
-                                        .artists
-                                        .get(&id.0)
-                                        .map(|ar| ar.long_term_affinity)
-                                })
-                                .unwrap_or(0.0);
-                            let ab = b
-                                .track
-                                .primary_artist_id()
-                                .and_then(|id| {
-                                    intel
-                                        .artists()
-                                        .artists
-                                        .get(&id.0)
-                                        .map(|ar| ar.long_term_affinity)
-                                })
-                                .unwrap_or(0.0);
-                            aa.total_cmp(&ab)
-                        })
-                        .expect("non-empty pool");
-                    (best.track.canonical_key.clone(), false, false)
-                }
+            let picked_opt = match algorithm {
+                BaselineAlgorithm::YandexRotorOrder => pool
+                    .items
+                    .iter()
+                    .min_by_key(|c| c.source_rank)
+                    .map(|first| (first.track.canonical_key.clone(), false, false)),
+                BaselineAlgorithm::LegacyRecommendationHeuristic => pool
+                    .items
+                    .iter()
+                    .max_by(|a, b| {
+                        let sa = a
+                            .track
+                            .genres
+                            .iter()
+                            .filter_map(|g| {
+                                intel.timescales().long_term.genres.get(g).map(|d| d.value)
+                            })
+                            .sum::<f64>();
+                        let sb = b
+                            .track
+                            .genres
+                            .iter()
+                            .filter_map(|g| {
+                                intel.timescales().long_term.genres.get(g).map(|d| d.value)
+                            })
+                            .sum::<f64>();
+                        sa.total_cmp(&sb)
+                    })
+                    .map(|best| (best.track.canonical_key.clone(), false, false)),
+                BaselineAlgorithm::ArtistAffinityOnly => pool
+                    .items
+                    .iter()
+                    .max_by(|a, b| {
+                        let aa = a
+                            .track
+                            .primary_artist_id()
+                            .and_then(|id| {
+                                intel
+                                    .artists()
+                                    .artists
+                                    .get(&id.0)
+                                    .map(|ar| ar.long_term_affinity)
+                            })
+                            .unwrap_or(0.0);
+                        let ab = b
+                            .track
+                            .primary_artist_id()
+                            .and_then(|id| {
+                                intel
+                                    .artists()
+                                    .artists
+                                    .get(&id.0)
+                                    .map(|ar| ar.long_term_affinity)
+                            })
+                            .unwrap_or(0.0);
+                        aa.total_cmp(&ab)
+                    })
+                    .map(|best| (best.track.canonical_key.clone(), false, false)),
                 BaselineAlgorithm::RankingOnly => {
                     let snap = if full_snapshot {
                         intel.snapshot()
@@ -773,8 +865,9 @@ fn simulate_single_run_with_snapshot_mode(
                         intel.simulation_snapshot()
                     };
                     let ranked = ranker.rank(&pool, &snap, &ctx);
-                    let top = ranked.first().expect("ranked non-empty");
-                    (top.candidate.track.canonical_key.clone(), false, false)
+                    ranked
+                        .first()
+                        .map(|top| (top.candidate.track.canonical_key.clone(), false, false))
                 }
                 BaselineAlgorithm::RankingFixedCooldown => {
                     let snap = if full_snapshot {
@@ -783,7 +876,7 @@ fn simulate_single_run_with_snapshot_mode(
                         intel.simulation_snapshot()
                     };
                     let ranked = ranker.rank(&pool, &snap, &ctx);
-                    let picked = ranked
+                    ranked
                         .iter()
                         .find(|r| {
                             fixed_cooldown_until
@@ -792,8 +885,8 @@ fn simulate_single_run_with_snapshot_mode(
                                 .unwrap_or(0)
                                 <= now
                         })
-                        .unwrap_or_else(|| ranked.first().expect("ranked non-empty"));
-                    (picked.candidate.track.canonical_key.clone(), false, false)
+                        .or_else(|| ranked.first())
+                        .map(|picked| (picked.candidate.track.canonical_key.clone(), false, false))
                 }
                 BaselineAlgorithm::RankingAdaptiveFatigue => {
                     let snap = if full_snapshot {
@@ -803,8 +896,9 @@ fn simulate_single_run_with_snapshot_mode(
                     };
                     let ranked = ranker.rank(&pool, &snap, &ctx);
                     let fat = fatigue.apply(ranked, &HashSet::new(), &HashSet::new(), 1, now);
-                    let top = fat.items.first().expect("fatigue non-empty");
-                    (top.item.candidate.track.canonical_key.clone(), false, false)
+                    fat.items
+                        .first()
+                        .map(|top| (top.item.candidate.track.canonical_key.clone(), false, false))
                 }
                 BaselineAlgorithm::FullBezdnaDive => {
                     let snap = if full_snapshot {
@@ -820,36 +914,51 @@ fn simulate_single_run_with_snapshot_mode(
                         disc.diagnostics.forced_discovery_fatigue_count;
                     forced_discovery_no_familiar_count +=
                         disc.diagnostics.forced_discovery_no_familiar_count;
-                    let dec = disc.decisions.first().expect("discovery non-empty");
-                    let is_disc = matches!(
-                        dec.category,
-                        crate::recommendations::discovery::familiarity::FamiliarityCategory::RelatedArtist
-                            | crate::recommendations::discovery::familiarity::FamiliarityCategory::NewArtist
-                            | crate::recommendations::discovery::familiarity::FamiliarityCategory::AdjacentGenre
-                            | crate::recommendations::discovery::familiarity::FamiliarityCategory::UnexploredTerritory
-                    );
-                    let is_new_fam = matches!(
-                        dec.category,
-                        crate::recommendations::discovery::familiarity::FamiliarityCategory::NewTrackFamiliarArtist
-                    );
-                    (
-                        dec.item.item.candidate.track.canonical_key.clone(),
-                        is_disc,
-                        is_new_fam,
-                    )
+                    disc.decisions.first().map(|dec| {
+                        let is_disc = matches!(
+                            dec.category,
+                            crate::recommendations::discovery::familiarity::FamiliarityCategory::RelatedArtist
+                                | crate::recommendations::discovery::familiarity::FamiliarityCategory::NewArtist
+                                | crate::recommendations::discovery::familiarity::FamiliarityCategory::AdjacentGenre
+                                | crate::recommendations::discovery::familiarity::FamiliarityCategory::UnexploredTerritory
+                        );
+                        let is_new_fam = matches!(
+                            dec.category,
+                            crate::recommendations::discovery::familiarity::FamiliarityCategory::NewTrackFamiliarArtist
+                        );
+                        (
+                            dec.item.item.candidate.track.canonical_key.clone(),
+                            is_disc,
+                            is_new_fam,
+                        )
+                    })
                 }
             };
 
             active_pool = pool.items;
-            let pos = active_pool
-                .iter()
-                .position(|c| c.track.canonical_key == picked_key)
-                .unwrap_or(0);
-            let removed = active_pool.swap_remove(pos);
-            consumed_in_cycle.insert(removed.track.canonical_key.clone());
-            (removed.track, disc_flag, new_fam_flag)
+            if let Some((picked_key, disc_flag, new_fam_flag)) = picked_opt {
+                let pos = active_pool
+                    .iter()
+                    .position(|c| c.track.canonical_key == picked_key)
+                    .unwrap_or(0);
+                let removed = active_pool.swap_remove(pos);
+                Some((removed.track, disc_flag, new_fam_flag))
+            } else {
+                None
+            }
         };
         step_times_us.push(t0.elapsed().as_micros());
+
+        let Some((chosen_track, is_discovery, is_new_track_fam_artist)) = selection else {
+            starvation_steps += 1;
+            now += 210;
+            if (step + 1) % 40 == 0 {
+                now += 28_800;
+                intel.recalculate_decay(now);
+            }
+            continue;
+        };
+
         if let Some(trace) = trace.as_mut() {
             trace.push((
                 chosen_track.canonical_key.clone(),
@@ -861,10 +970,12 @@ fn simulate_single_run_with_snapshot_mode(
         // Fixed cooldown tracking for fair baseline comparison
         fixed_cooldown_until.insert(chosen_track.canonical_key.clone(), now + 86_400);
 
+        let truth = truth_map.and_then(|m| m.get(&chosen_track.canonical_key));
         let (utility, genre_rel, is_new_artist) = evaluate_ground_truth_utility(
             persona,
             &taste,
             &chosen_track,
+            truth,
             step,
             &seen_artists,
             &recent_tracks,
@@ -996,6 +1107,7 @@ fn simulate_single_run_with_snapshot_mode(
         forced_discovery_fatigue_rate: forced_discovery_fatigue_count as f64 / auto_denom,
         forced_discovery_no_familiar_rate: forced_discovery_no_familiar_count as f64 / auto_denom,
         successful_artist_discovery_rate: successful_disc as f64 / unique_artists.max(1) as f64,
+        starvation_rate: starvation_steps as f64 / auto_attempts.max(1) as f64,
         avg_step_us,
         api_requests_total,
     }
@@ -1319,7 +1431,7 @@ pub async fn run_simulation_suite(
     out_dir: PathBuf,
     day1_all_algos: bool,
 ) -> SimulationReport {
-    let catalog = build_simulation_catalog(60, 10);
+    let (catalog, truth_map) = build_simulation_catalog_with_truth(60, 10);
 
     let algos_for = |h: &SimulationHorizon| match h {
         SimulationHorizon::Day7 | SimulationHorizon::Day30 => BaselineAlgorithm::all().len(),
@@ -1366,12 +1478,13 @@ pub async fn run_simulation_suite(
                         total_work_units,
                         &format!("starting {detail}"),
                     );
-                    let row = simulate_single_run(
+                    let row = simulate_single_run_with_truth(
                         horizon,
                         algo,
                         persona,
                         seed + (persona as u64) * 13,
                         &catalog,
+                        &truth_map,
                         None,
                         None,
                     );
@@ -1431,6 +1544,7 @@ pub async fn run_simulation_suite(
                         .map(|r| r.successful_artist_discovery_rate)
                         .sum::<f64>()
                         / n,
+                    starvation_rate: acc_rows.iter().map(|r| r.starvation_rate).sum::<f64>() / n,
                     avg_step_us: acc_rows.iter().map(|r| r.avg_step_us).sum::<f64>() / n,
                     api_requests_total: first.api_requests_total,
                 });
@@ -1480,6 +1594,7 @@ pub async fn run_simulation_suite(
                     .map(|r| r.successful_artist_discovery_rate)
                     .sum::<f64>()
                     / n,
+                starvation_rate: rows.iter().map(|r| r.starvation_rate).sum::<f64>() / n,
                 avg_step_us: rows.iter().map(|r| r.avg_step_us).sum::<f64>() / n,
             }
         })
@@ -1611,6 +1726,9 @@ pub fn run_dive_popularity_preset_evaluation(
     ];
 
     let mut results = Vec::new();
+    let total_steps = presets.len() * steps;
+    let mut completed_steps = 0usize;
+    let mut last_pct_bucket = 0usize;
 
     for (name, preset) in presets {
         let db = Database::open_in_memory().expect("in-memory db");
@@ -1718,6 +1836,18 @@ pub fn run_dive_popularity_preset_evaluation(
             }
 
             step_now += 210;
+            completed_steps += 1;
+            let pct = completed_steps.saturating_mul(100) / total_steps.max(1);
+            let bucket = pct / 5;
+            if bucket > last_pct_bucket || completed_steps == total_steps {
+                last_pct_bucket = bucket;
+                let mut stderr = std::io::stderr().lock();
+                let _ = writeln!(
+                    stderr,
+                    "[popularity enrichment={enrichment_step}] {pct}% ({completed_steps}/{total_steps}) preset={name}"
+                );
+                let _ = stderr.flush();
+            }
         }
 
         let g = ctrl.inner.lock().expect("wave lock");
@@ -1793,11 +1923,11 @@ pub fn write_simulation_reports(report: &SimulationReport, out_dir: &Path) -> Pa
     }
 
     let mut csv = String::from(
-        "horizon,algorithm,persona,total_plays,acceptance_rate,skip_rate,genre_relevance,track_repeat_rate,artist_repeat_rate,consecutive_same_artist_rate,unique_artists,new_artist_rate,intentional_exploration_rate,forced_discovery_fatigue_rate,forced_discovery_no_familiar_rate,avg_step_us,api_requests_total\n",
+        "horizon,algorithm,persona,total_plays,acceptance_rate,skip_rate,genre_relevance,track_repeat_rate,artist_repeat_rate,consecutive_same_artist_rate,unique_artists,new_artist_rate,intentional_exploration_rate,forced_discovery_fatigue_rate,forced_discovery_no_familiar_rate,starvation_rate,avg_step_us,api_requests_total\n",
     );
     for r in &report.detailed_rows {
         csv.push_str(&format!(
-            "{},{},{},{},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{},{:.4},{:.4},{:.4},{:.4},{:.1},{}\n",
+            "{},{},{},{},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{},{:.4},{:.4},{:.4},{:.4},{:.4},{:.1},{}\n",
             r.horizon,
             r.algorithm,
             r.persona,
@@ -1813,6 +1943,7 @@ pub fn write_simulation_reports(report: &SimulationReport, out_dir: &Path) -> Pa
             r.intentional_exploration_rate,
             r.forced_discovery_fatigue_rate,
             r.forced_discovery_no_familiar_rate,
+            r.starvation_rate,
             r.avg_step_us,
             r.api_requests_total
         ));
@@ -1873,6 +2004,7 @@ mod tests {
             &catalog,
             None,
             None,
+            None,
             false,
             Some(&mut trace),
         );
@@ -1905,6 +2037,7 @@ mod tests {
                 UserPersona::MixedTaste,
                 seed,
                 &catalog,
+                None,
                 None,
                 None,
                 false,
@@ -1962,6 +2095,7 @@ mod tests {
                 UserPersona::MixedTaste,
                 101,
                 &catalog,
+                None,
                 None,
                 None,
                 full,
@@ -2051,7 +2185,7 @@ mod tests {
         println!("=== BASELINE SUMMARY ===");
         for s in &report.baseline_summaries {
             println!(
-                "[{}] {:30} | accept={:.1}% skip={:.1}% genre={:.1}% tr_rep={:.1}% ar_rep={:.1}% consec={:.1}% uniq_ar={:.1} new_ar={:.1}% intent={:.1}% forced={:.1}% step={:.1}us",
+                "[{}] {:30} | accept={:.1}% skip={:.1}% genre={:.1}% tr_rep={:.1}% ar_rep={:.1}% consec={:.1}% uniq_ar={:.1} new_ar={:.1}% intent={:.1}% forced={:.1}% starv={:.1}% step={:.1}us",
                 s.horizon,
                 s.algorithm,
                 s.acceptance_rate * 100.0,
@@ -2064,6 +2198,7 @@ mod tests {
                 s.new_artist_rate * 100.0,
                 s.intentional_exploration_rate * 100.0,
                 s.forced_discovery_rate * 100.0,
+                s.starvation_rate * 100.0,
                 s.avg_step_us,
             );
         }
@@ -2114,7 +2249,7 @@ mod tests {
         println!("=== QUICK EVALUATION (Day1, 10 personas x 7 algorithms, seed 101) ===");
         for s in &report.baseline_summaries {
             println!(
-                "[{}] {:30} | accept={:.1}% skip={:.1}% genre={:.1}% tr_rep={:.1}% ar_rep={:.1}% consec={:.1}% uniq_ar={:.1} new_ar={:.1}% intent={:.1}% forced={:.1}% step={:.1}us",
+                "[{}] {:30} | accept={:.1}% skip={:.1}% genre={:.1}% tr_rep={:.1}% ar_rep={:.1}% consec={:.1}% uniq_ar={:.1} new_ar={:.1}% intent={:.1}% forced={:.1}% starv={:.1}% step={:.1}us",
                 s.horizon,
                 s.algorithm,
                 s.acceptance_rate * 100.0,
@@ -2127,6 +2262,7 @@ mod tests {
                 s.new_artist_rate * 100.0,
                 s.intentional_exploration_rate * 100.0,
                 s.forced_discovery_rate * 100.0,
+                s.starvation_rate * 100.0,
                 s.avg_step_us,
             );
         }
@@ -2478,5 +2614,1497 @@ mod tests {
             );
         }
         assert_eq!(scaling.len(), 5);
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum ContextGateOutcome {
+        Passed,
+        Rejected,
+        NotEvaluated,
+    }
+
+    #[derive(Debug, Clone, Default, Serialize)]
+    struct ConfusionMatrix {
+        tp: usize,
+        fp: usize,
+        tn: usize,
+        fn_count: usize,
+    }
+
+    impl ConfusionMatrix {
+        fn far(&self) -> Option<f64> {
+            let den = self.fp + self.tn;
+            (den > 0).then(|| self.fp as f64 / den as f64)
+        }
+
+        fn frr(&self) -> Option<f64> {
+            let den = self.tp + self.fn_count;
+            (den > 0).then(|| self.fn_count as f64 / den as f64)
+        }
+    }
+
+    #[derive(Debug, Clone, Serialize)]
+    struct CaseEvaluationMetrics {
+        case_name: String,
+        buffer_capacity: usize,
+        total_candidates: usize,
+        gate_evaluated: usize,
+        gate_not_evaluated: usize,
+        ranking_p5: Option<f64>,
+        ranking_p10: Option<f64>,
+        gate_acceptance: Option<f64>,
+        gate_cm: ConfusionMatrix,
+        gate_far: Option<f64>,
+        gate_frr: Option<f64>,
+        sel_precision: Option<f64>,
+        sel_cm: ConfusionMatrix,
+        cap_omitted_relevant: usize,
+        not_evaluated_relevant: usize,
+        sel_far: Option<f64>,
+        sel_frr: Option<f64>,
+        filled: usize,
+        starved: bool,
+        artist_diversity: Option<f64>,
+        comp_dups: usize,
+        novelty: Option<f64>,
+        mean_compat: Option<f64>,
+        req_per_eligible: Option<f64>,
+    }
+
+    fn fmt_opt(val: Option<f64>) -> String {
+        val.map_or_else(|| "N/A".to_string(), |v| format!("{v:.2}"))
+    }
+
+    fn opt_ratio(num: usize, den: usize) -> Option<f64> {
+        (den > 0).then(|| num as f64 / den as f64)
+    }
+
+    fn evaluate_case_metrics(
+        case_name: &str,
+        candidates_truth: &[(&str, bool)],
+        ranked_keys: &[&str],
+        disc: &crate::recommendations::discovery::DiscoveryResult,
+        provider_requests: usize,
+        buffer_capacity: usize,
+    ) -> CaseEvaluationMetrics {
+        use crate::recommendations::discovery::diagnostics::DiscoveryRejectionReason;
+        use crate::recommendations::discovery::familiarity::FamiliarityCategory;
+        use crate::recommendations::fatigue::track::TrackFatigueStore;
+
+        let truth_map: HashMap<&str, bool> = candidates_truth.iter().copied().collect();
+        let rank_k5 = 5.min(ranked_keys.len());
+        let rank_rel5 = ranked_keys
+            .iter()
+            .take(5)
+            .filter(|k| truth_map.get(**k).copied().unwrap_or(false))
+            .count();
+        let rank_k10 = 10.min(ranked_keys.len());
+        let rank_rel10 = ranked_keys
+            .iter()
+            .take(10)
+            .filter(|k| truth_map.get(**k).copied().unwrap_or(false))
+            .count();
+
+        let selected_keys: HashSet<&str> = disc
+            .decisions
+            .iter()
+            .map(|d| d.item.item.candidate.track.canonical_key.as_str())
+            .collect();
+        let mut gate_outcome_by_key: HashMap<&str, ContextGateOutcome> = HashMap::new();
+        for dec in &disc.decisions {
+            gate_outcome_by_key.insert(
+                dec.item.item.candidate.track.canonical_key.as_str(),
+                ContextGateOutcome::Passed,
+            );
+        }
+        let mut buffer_omitted_keys: HashSet<&str> = HashSet::new();
+        for rej in &disc.rejections {
+            let key = rej.item.item.candidate.track.canonical_key.as_str();
+            if matches!(rej.reason, DiscoveryRejectionReason::ContextGate) {
+                gate_outcome_by_key.insert(key, ContextGateOutcome::Rejected);
+            } else {
+                // Post-gate rejections passed ContextGate.
+                gate_outcome_by_key.insert(key, ContextGateOutcome::Passed);
+                if matches!(rej.reason, DiscoveryRejectionReason::BufferLimit) {
+                    buffer_omitted_keys.insert(key);
+                }
+            }
+        }
+
+        let mut gate_cm = ConfusionMatrix::default();
+        let mut gate_evaluated = 0usize;
+        let mut gate_not_evaluated = 0usize;
+        let mut sel_cm = ConfusionMatrix::default();
+        let mut cap_omitted_relevant = 0usize;
+        let mut not_evaluated_relevant = 0usize;
+
+        for &(key, relevant) in candidates_truth {
+            let gate_outcome = gate_outcome_by_key
+                .get(key)
+                .copied()
+                .unwrap_or(ContextGateOutcome::NotEvaluated);
+            match gate_outcome {
+                ContextGateOutcome::Passed => {
+                    gate_evaluated += 1;
+                    if relevant {
+                        gate_cm.tp += 1;
+                    } else {
+                        gate_cm.fp += 1;
+                    }
+                }
+                ContextGateOutcome::Rejected => {
+                    gate_evaluated += 1;
+                    if relevant {
+                        gate_cm.fn_count += 1;
+                    } else {
+                        gate_cm.tn += 1;
+                    }
+                }
+                ContextGateOutcome::NotEvaluated => {
+                    gate_not_evaluated += 1;
+                }
+            }
+
+            let selected = selected_keys.contains(key);
+            let buffer_omitted = buffer_omitted_keys.contains(key);
+            match (relevant, selected) {
+                (true, true) => sel_cm.tp += 1,
+                (false, true) => sel_cm.fp += 1,
+                (false, false) => sel_cm.tn += 1,
+                (true, false) => {
+                    if buffer_omitted {
+                        cap_omitted_relevant += 1;
+                    } else if gate_outcome == ContextGateOutcome::NotEvaluated {
+                        not_evaluated_relevant += 1;
+                    } else {
+                        sel_cm.fn_count += 1;
+                    }
+                }
+            }
+        }
+
+        let gate_eligible = gate_cm.tp + gate_cm.fp;
+        let n_sel = disc.decisions.len();
+        let unique_artists: HashSet<&str> = disc
+            .decisions
+            .iter()
+            .filter_map(|d| {
+                d.item
+                    .item
+                    .candidate
+                    .track
+                    .primary_artist_id()
+                    .map(|a| a.0.as_str())
+            })
+            .collect();
+        let mut comp_dups = 0usize;
+        for i in 0..n_sel {
+            for j in (i + 1)..n_sel {
+                if TrackFatigueStore::same_recording(
+                    &disc.decisions[i].item.item.candidate.track,
+                    &disc.decisions[j].item.item.candidate.track,
+                ) {
+                    comp_dups += 1;
+                }
+            }
+        }
+        let novel_count = disc
+            .decisions
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d.category,
+                    FamiliarityCategory::RelatedArtist
+                        | FamiliarityCategory::NewArtist
+                        | FamiliarityCategory::AdjacentGenre
+                        | FamiliarityCategory::UnexploredTerritory
+                )
+            })
+            .count();
+        let sum_compat: f64 = disc
+            .decisions
+            .iter()
+            .map(|d| d.item.item.breakdown.context_compatibility.score)
+            .sum();
+
+        CaseEvaluationMetrics {
+            case_name: case_name.to_string(),
+            buffer_capacity,
+            total_candidates: candidates_truth.len(),
+            gate_evaluated,
+            gate_not_evaluated,
+            ranking_p5: opt_ratio(rank_rel5, rank_k5),
+            ranking_p10: opt_ratio(rank_rel10, rank_k10),
+            gate_acceptance: opt_ratio(gate_eligible, gate_evaluated),
+            gate_far: gate_cm.far(),
+            gate_frr: gate_cm.frr(),
+            gate_cm,
+            sel_precision: opt_ratio(sel_cm.tp, n_sel),
+            sel_far: sel_cm.far(),
+            sel_frr: sel_cm.frr(),
+            sel_cm,
+            cap_omitted_relevant,
+            not_evaluated_relevant,
+            filled: n_sel,
+            starved: n_sel == 0,
+            artist_diversity: opt_ratio(unique_artists.len(), n_sel),
+            comp_dups,
+            novelty: opt_ratio(novel_count, n_sel),
+            mean_compat: (n_sel > 0).then(|| sum_compat / n_sel as f64),
+            req_per_eligible: opt_ratio(provider_requests, gate_eligible),
+        }
+    }
+
+    #[test]
+    fn phase9_2_representative_evaluation_baseline() {
+        struct LabeledCand {
+            cand: PooledCandidate,
+            relevant: bool,
+            label: &'static str,
+        }
+
+        fn make_track(
+            id: &str,
+            artist_id: &str,
+            artist: &str,
+            title: &str,
+            genres: &[&str],
+            confidence: Option<f64>,
+        ) -> TrackIdentity {
+            let raw = Track {
+                id: format!("ym:{id}"),
+                title: title.to_string(),
+                artist: artist.to_string(),
+                duration_ms: 210_000,
+                release_year: Some(2022),
+                thumbnail_url: None,
+                avatar_url: None,
+                artist_id: Some(artist_id.to_string()),
+                artist_credits: vec![],
+                permalink_url: None,
+                playable: true,
+                unavailable_kind: None,
+                unavailable_reason: None,
+                genres: genres.iter().map(|g| (*g).to_string()).collect(),
+                tags: vec![],
+                genre_source: confidence.map(|_| "yandex".to_string()),
+                genre_source_level: None,
+                genre_confidence: confidence,
+                recording_mbid: None,
+            };
+            TrackIdentity::from_source_track(&raw, "yandex")
+        }
+
+        fn make_cand(
+            track: TrackIdentity,
+            kind: CandidateSourceKind,
+            seed_ref: Option<&str>,
+            rank: usize,
+            relevant: bool,
+            label: &'static str,
+        ) -> LabeledCand {
+            let origin = CandidateOrigin {
+                provider: "yandex".into(),
+                source_kind: kind,
+                seed_ref: seed_ref.map(str::to_string),
+                station_id: None,
+                raw_score: None,
+                requested_language_constraint: None,
+            };
+            LabeledCand {
+                cand: PooledCandidate {
+                    track,
+                    primary_origin: origin.clone(),
+                    all_origins: vec![origin],
+                    seed_label: None,
+                    fetched_at: 1_750_000_000,
+                    source_rank: rank,
+                    profile_link: None,
+                    playable: true,
+                    cache_hit: false,
+                },
+                relevant,
+                label,
+            }
+        }
+
+        struct CaseSpec {
+            name: &'static str,
+            anchor: TrackIdentity,
+            seed_genres: Vec<&'static str>,
+            candidates: Vec<LabeledCand>,
+            provider_requests: usize,
+        }
+
+        let cases = vec![
+            CaseSpec {
+                name: "ooes -> Russian indie/electronic",
+                anchor: make_track(
+                    "100",
+                    "art-ooes",
+                    "ooes",
+                    "Ночь",
+                    &["electronic", "witch house"],
+                    Some(0.9),
+                ),
+                seed_genres: vec!["electronic", "witch house"],
+                provider_requests: 4,
+                candidates: vec![
+                    make_cand(
+                        make_track(
+                            "101",
+                            "art-zhan",
+                            "zhanulka",
+                            "ты похож на кота",
+                            &["indie", "pop"],
+                            Some(0.8),
+                        ),
+                        CandidateSourceKind::SimilarArtists,
+                        Some("art-ooes"),
+                        0,
+                        true,
+                        "genre_mismatch_similar_artist",
+                    ),
+                    make_cand(
+                        make_track(
+                            "102",
+                            "art-ic3",
+                            "IC3PEAK",
+                            "Смерти больше нет",
+                            &["electronic", "witch house"],
+                            Some(0.9),
+                        ),
+                        CandidateSourceKind::TrackRadio,
+                        Some("100"),
+                        1,
+                        true,
+                        "exact_match",
+                    ),
+                    make_cand(
+                        make_track(
+                            "103",
+                            "art-mol",
+                            "Молчат Дома",
+                            "Судно",
+                            &["post-punk", "synth-pop"],
+                            Some(0.85),
+                        ),
+                        CandidateSourceKind::ArtistRadio,
+                        Some("art-ooes"),
+                        2,
+                        true,
+                        "adjacent_scene",
+                    ),
+                    make_cand(
+                        make_track(
+                            "104",
+                            "art-pol",
+                            "polnalyubvi",
+                            "Кометы",
+                            &["indie pop"],
+                            Some(0.8),
+                        ),
+                        CandidateSourceKind::SimilarArtists,
+                        Some("art-ooes"),
+                        3,
+                        true,
+                        "similar_indie",
+                    ),
+                    make_cand(
+                        make_track(
+                            "105",
+                            "art-kedr",
+                            "Kedr Livanskiy",
+                            "Ariadna",
+                            &["electronic"],
+                            Some(0.8),
+                        ),
+                        CandidateSourceKind::GenreRadio,
+                        Some("electronic"),
+                        4,
+                        true,
+                        "broad_electronic",
+                    ),
+                    make_cand(
+                        make_track("106", "art-dk", "DK", "Лицемер", &[], None),
+                        CandidateSourceKind::TrackRadio,
+                        Some("100"),
+                        5,
+                        true,
+                        "missing_metadata",
+                    ),
+                    make_cand(
+                        make_track(
+                            "107",
+                            "art-ic3",
+                            "IC3PEAK",
+                            "Смерти больше нет (Remix)",
+                            &["electronic"],
+                            Some(0.9),
+                        ),
+                        CandidateSourceKind::TrackRadio,
+                        Some("100"),
+                        6,
+                        true,
+                        "composition_dup",
+                    ),
+                    make_cand(
+                        make_track(
+                            "108",
+                            "art-tim",
+                            "Тимати",
+                            "Баклажан",
+                            &["electronic", "pop"],
+                            Some(0.7),
+                        ),
+                        CandidateSourceKind::PersonalWave,
+                        None,
+                        7,
+                        false,
+                        "misleading_tag_incompatible",
+                    ),
+                    make_cand(
+                        make_track(
+                            "109",
+                            "art-kirk",
+                            "Филипп Киркоров",
+                            "Цвет настроения синий",
+                            &["pop"],
+                            Some(0.9),
+                        ),
+                        CandidateSourceKind::PersonalWave,
+                        None,
+                        8,
+                        false,
+                        "incompatible_pop",
+                    ),
+                    make_cand(
+                        make_track(
+                            "110",
+                            "art-met",
+                            "Metallica",
+                            "Master of Puppets",
+                            &["metal"],
+                            Some(0.95),
+                        ),
+                        CandidateSourceKind::PersonalWave,
+                        None,
+                        9,
+                        false,
+                        "incompatible_metal",
+                    ),
+                ],
+            },
+            CaseSpec {
+                name: "Монеточка -> related Russian artists",
+                anchor: make_track(
+                    "200",
+                    "art-mon",
+                    "Монеточка",
+                    "Каждый раз",
+                    &["indie pop", "pop"],
+                    Some(0.9),
+                ),
+                seed_genres: vec!["indie pop", "pop"],
+                provider_requests: 4,
+                candidates: vec![
+                    make_cand(
+                        make_track(
+                            "201",
+                            "art-zem",
+                            "Земфира",
+                            "Искала",
+                            &["rock", "rusrock"],
+                            Some(0.9),
+                        ),
+                        CandidateSourceKind::SimilarArtists,
+                        Some("art-mon"),
+                        0,
+                        true,
+                        "artist_rel_genre_mismatch",
+                    ),
+                    make_cand(
+                        make_track(
+                            "202",
+                            "art-noize",
+                            "Noize MC",
+                            "Выход в город",
+                            &["hip-hop", "rap"],
+                            Some(0.9),
+                        ),
+                        CandidateSourceKind::SimilarArtists,
+                        Some("art-mon"),
+                        1,
+                        true,
+                        "artist_rel_genre_mismatch",
+                    ),
+                    make_cand(
+                        make_track(
+                            "203",
+                            "art-dt",
+                            "Дайте танк (!)",
+                            "Маленький",
+                            &["indie rock", "rock"],
+                            Some(0.85),
+                        ),
+                        CandidateSourceKind::SimilarArtists,
+                        Some("art-mon"),
+                        2,
+                        true,
+                        "artist_rel_genre_mismatch",
+                    ),
+                    make_cand(
+                        make_track(
+                            "204",
+                            "art-grech",
+                            "Гречка",
+                            "Люби меня люби",
+                            &["indie pop"],
+                            Some(0.85),
+                        ),
+                        CandidateSourceKind::TrackRadio,
+                        Some("200"),
+                        3,
+                        true,
+                        "exact_match",
+                    ),
+                    make_cand(
+                        make_track(
+                            "205",
+                            "art-kis",
+                            "кис-кис",
+                            "молчи",
+                            &["pop-punk", "indie"],
+                            Some(0.8),
+                        ),
+                        CandidateSourceKind::ArtistRadio,
+                        Some("art-mon"),
+                        4,
+                        true,
+                        "adjacent_indie",
+                    ),
+                    make_cand(
+                        make_track("206", "art-al", "Алёна Швец", "Вино и сигареты", &[], None),
+                        CandidateSourceKind::TrackRadio,
+                        Some("200"),
+                        5,
+                        true,
+                        "missing_metadata",
+                    ),
+                    make_cand(
+                        make_track(
+                            "207",
+                            "art-cc",
+                            "Cannibal Corpse",
+                            "Hammer Smashed Face",
+                            &["death metal"],
+                            Some(0.95),
+                        ),
+                        CandidateSourceKind::PersonalWave,
+                        None,
+                        6,
+                        false,
+                        "incompatible_metal",
+                    ),
+                    make_cand(
+                        make_track(
+                            "208",
+                            "art-basta",
+                            "Баста",
+                            "Сансара",
+                            &["indie pop"],
+                            Some(0.6),
+                        ),
+                        CandidateSourceKind::PersonalWave,
+                        None,
+                        7,
+                        false,
+                        "misleading_tag_rap",
+                    ),
+                    make_cand(
+                        make_track(
+                            "209",
+                            "art-moz",
+                            "Mozart",
+                            "Requiem",
+                            &["classical"],
+                            Some(0.95),
+                        ),
+                        CandidateSourceKind::PersonalWave,
+                        None,
+                        8,
+                        false,
+                        "incompatible_classical",
+                    ),
+                    make_cand(
+                        make_track(
+                            "210",
+                            "art-lep",
+                            "Григорий Лепс",
+                            "Рюмка водки",
+                            &["chanson"],
+                            Some(0.9),
+                        ),
+                        CandidateSourceKind::PersonalWave,
+                        None,
+                        9,
+                        false,
+                        "incompatible_chanson",
+                    ),
+                ],
+            },
+            CaseSpec {
+                name: "Eminem -> English-language hip-hop",
+                anchor: make_track(
+                    "300",
+                    "art-em",
+                    "Eminem",
+                    "Lose Yourself",
+                    &["hip-hop", "rap"],
+                    Some(0.95),
+                ),
+                seed_genres: vec!["hip-hop", "rap"],
+                provider_requests: 3,
+                candidates: vec![
+                    make_cand(
+                        make_track(
+                            "301",
+                            "art-kend",
+                            "Kendrick Lamar",
+                            "HUMBLE.",
+                            &["hip-hop", "rap"],
+                            Some(0.95),
+                        ),
+                        CandidateSourceKind::SimilarArtists,
+                        Some("art-em"),
+                        0,
+                        true,
+                        "exact_match",
+                    ),
+                    make_cand(
+                        make_track(
+                            "302",
+                            "art-50",
+                            "50 Cent",
+                            "In Da Club",
+                            &["hip-hop"],
+                            Some(0.9),
+                        ),
+                        CandidateSourceKind::ArtistRadio,
+                        Some("art-em"),
+                        1,
+                        true,
+                        "exact_match",
+                    ),
+                    make_cand(
+                        make_track(
+                            "303",
+                            "art-dre",
+                            "Dr. Dre",
+                            "Still D.R.E.",
+                            &["rap"],
+                            Some(0.9),
+                        ),
+                        CandidateSourceKind::TrackRadio,
+                        Some("300"),
+                        2,
+                        true,
+                        "exact_match",
+                    ),
+                    make_cand(
+                        make_track(
+                            "304",
+                            "art-nas",
+                            "Nas",
+                            "N.Y. State of Mind",
+                            &["boom bap"],
+                            Some(0.8),
+                        ),
+                        CandidateSourceKind::SimilarArtists,
+                        Some("art-em"),
+                        3,
+                        true,
+                        "subgenre_mismatch",
+                    ),
+                    make_cand(
+                        make_track("305", "art-jcole", "J. Cole", "No Role Modelz", &[], None),
+                        CandidateSourceKind::TrackRadio,
+                        Some("300"),
+                        4,
+                        true,
+                        "missing_metadata",
+                    ),
+                    make_cand(
+                        make_track(
+                            "306",
+                            "art-tay",
+                            "Taylor Swift",
+                            "Shake It Off",
+                            &["pop"],
+                            Some(0.95),
+                        ),
+                        CandidateSourceKind::PersonalWave,
+                        None,
+                        5,
+                        false,
+                        "incompatible_pop",
+                    ),
+                    make_cand(
+                        make_track(
+                            "307",
+                            "art-bee",
+                            "Beethoven",
+                            "Symphony No. 5",
+                            &["classical"],
+                            Some(0.95),
+                        ),
+                        CandidateSourceKind::PersonalWave,
+                        None,
+                        6,
+                        false,
+                        "incompatible_classical",
+                    ),
+                    make_cand(
+                        make_track(
+                            "308",
+                            "art-bill",
+                            "Billie Eilish",
+                            "bad guy",
+                            &["hip-hop"],
+                            Some(0.7),
+                        ),
+                        CandidateSourceKind::PersonalWave,
+                        None,
+                        7,
+                        false,
+                        "misleading_tag",
+                    ),
+                    make_cand(
+                        make_track(
+                            "309",
+                            "art-ramm",
+                            "Rammstein",
+                            "Du Hast",
+                            &["industrial metal"],
+                            Some(0.95),
+                        ),
+                        CandidateSourceKind::PersonalWave,
+                        None,
+                        8,
+                        false,
+                        "incompatible_metal",
+                    ),
+                    make_cand(
+                        make_track(
+                            "310",
+                            "art-calv",
+                            "Calvin Harris",
+                            "Summer",
+                            &["edm"],
+                            Some(0.9),
+                        ),
+                        CandidateSourceKind::PersonalWave,
+                        None,
+                        9,
+                        false,
+                        "incompatible_edm",
+                    ),
+                ],
+            },
+            CaseSpec {
+                name: "Cynthoni -> Breakcore/Jungle",
+                anchor: make_track(
+                    "400",
+                    "art-cyn",
+                    "Cynthoni",
+                    "Lvst",
+                    &["breakcore", "jungle"],
+                    Some(0.9),
+                ),
+                seed_genres: vec!["breakcore", "jungle"],
+                provider_requests: 3,
+                candidates: vec![
+                    make_cand(
+                        make_track(
+                            "401",
+                            "art-sew",
+                            "Sewerslvt",
+                            "Mr. Kill Myself",
+                            &["breakcore", "drum and bass"],
+                            Some(0.9),
+                        ),
+                        CandidateSourceKind::SimilarArtists,
+                        Some("art-cyn"),
+                        0,
+                        true,
+                        "exact_related",
+                    ),
+                    make_cand(
+                        make_track(
+                            "402",
+                            "art-ven",
+                            "Venetian Snares",
+                            "Hajnal",
+                            &["breakcore", "idm"],
+                            Some(0.9),
+                        ),
+                        CandidateSourceKind::ArtistRadio,
+                        Some("art-cyn"),
+                        1,
+                        true,
+                        "exact_related",
+                    ),
+                    make_cand(
+                        make_track(
+                            "403",
+                            "art-mac",
+                            "Machine Girl",
+                            "Ghost",
+                            &["jungle", "breakcore"],
+                            Some(0.85),
+                        ),
+                        CandidateSourceKind::TrackRadio,
+                        Some("400"),
+                        2,
+                        true,
+                        "exact_match",
+                    ),
+                    make_cand(
+                        make_track(
+                            "404",
+                            "art-aphex",
+                            "Aphex Twin",
+                            "Vordhosbn",
+                            &["idm"],
+                            Some(0.9),
+                        ),
+                        CandidateSourceKind::GenreRadio,
+                        Some("breakcore"),
+                        3,
+                        true,
+                        "adjacent_idm",
+                    ),
+                    make_cand(
+                        make_track("405", "art-gors", "Goreshit", "o'er the flood", &[], None),
+                        CandidateSourceKind::TrackRadio,
+                        Some("400"),
+                        4,
+                        true,
+                        "missing_metadata",
+                    ),
+                    make_cand(
+                        make_track(
+                            "406",
+                            "art-tay2",
+                            "Taylor Swift",
+                            "Blank Space",
+                            &["pop"],
+                            Some(0.95),
+                        ),
+                        CandidateSourceKind::PersonalWave,
+                        None,
+                        5,
+                        false,
+                        "incompatible_pop",
+                    ),
+                    make_cand(
+                        make_track(
+                            "407",
+                            "art-ed",
+                            "Ed Sheeran",
+                            "Shape of You",
+                            &["breakcore"],
+                            Some(0.6),
+                        ),
+                        CandidateSourceKind::PersonalWave,
+                        None,
+                        6,
+                        false,
+                        "misleading_tag",
+                    ),
+                    make_cand(
+                        make_track(
+                            "408",
+                            "art-cold",
+                            "Coldplay",
+                            "Yellow",
+                            &["rock"],
+                            Some(0.95),
+                        ),
+                        CandidateSourceKind::PersonalWave,
+                        None,
+                        7,
+                        false,
+                        "incompatible_rock",
+                    ),
+                    make_cand(
+                        make_track(
+                            "409",
+                            "art-lud",
+                            "Ludovico Einaudi",
+                            "Nuvole Bianche",
+                            &["classical"],
+                            Some(0.95),
+                        ),
+                        CandidateSourceKind::PersonalWave,
+                        None,
+                        8,
+                        false,
+                        "incompatible_classical",
+                    ),
+                    make_cand(
+                        make_track(
+                            "410",
+                            "art-drk",
+                            "Drake",
+                            "God's Plan",
+                            &["hip-hop"],
+                            Some(0.95),
+                        ),
+                        CandidateSourceKind::PersonalWave,
+                        None,
+                        9,
+                        false,
+                        "incompatible_hiphop",
+                    ),
+                ],
+            },
+            CaseSpec {
+                name: "C418 -> instrumental soundtracks",
+                anchor: make_track(
+                    "500",
+                    "art-c418",
+                    "C418",
+                    "Sweden",
+                    &["soundtrack", "ambient"],
+                    Some(0.9),
+                ),
+                seed_genres: vec!["soundtrack", "ambient"],
+                provider_requests: 3,
+                candidates: vec![
+                    make_cand(
+                        make_track(
+                            "501",
+                            "art-lena",
+                            "Lena Raine",
+                            "Pigstep",
+                            &["soundtrack", "electronic"],
+                            Some(0.85),
+                        ),
+                        CandidateSourceKind::SimilarArtists,
+                        Some("art-c418"),
+                        0,
+                        true,
+                        "exact_soundtrack",
+                    ),
+                    make_cand(
+                        make_track(
+                            "502",
+                            "art-eno",
+                            "Brian Eno",
+                            "An Ending (Ascent)",
+                            &["ambient"],
+                            Some(0.9),
+                        ),
+                        CandidateSourceKind::ArtistRadio,
+                        Some("art-c418"),
+                        1,
+                        true,
+                        "exact_ambient",
+                    ),
+                    make_cand(
+                        make_track(
+                            "503",
+                            "art-toby",
+                            "Toby Fox",
+                            "Fallen Down",
+                            &["soundtrack"],
+                            Some(0.85),
+                        ),
+                        CandidateSourceKind::TrackRadio,
+                        Some("500"),
+                        2,
+                        true,
+                        "exact_soundtrack",
+                    ),
+                    make_cand(
+                        make_track(
+                            "504",
+                            "art-gar",
+                            "Gareth Coker",
+                            "Ori",
+                            &["orchestral", "classical"],
+                            Some(0.8),
+                        ),
+                        CandidateSourceKind::SimilarArtists,
+                        Some("art-c418"),
+                        3,
+                        true,
+                        "adjacent_orchestral",
+                    ),
+                    make_cand(
+                        make_track(
+                            "505",
+                            "art-chris",
+                            "Christopher Larkin",
+                            "Dirtmouth",
+                            &[],
+                            None,
+                        ),
+                        CandidateSourceKind::TrackRadio,
+                        Some("500"),
+                        4,
+                        true,
+                        "missing_metadata",
+                    ),
+                    make_cand(
+                        make_track(
+                            "506",
+                            "art-slip",
+                            "Slipknot",
+                            "Duality",
+                            &["metal"],
+                            Some(0.95),
+                        ),
+                        CandidateSourceKind::PersonalWave,
+                        None,
+                        5,
+                        false,
+                        "incompatible_metal",
+                    ),
+                    make_cand(
+                        make_track(
+                            "507",
+                            "art-lil",
+                            "Lil Pump",
+                            "Gucci Gang",
+                            &["ambient"],
+                            Some(0.6),
+                        ),
+                        CandidateSourceKind::PersonalWave,
+                        None,
+                        6,
+                        false,
+                        "misleading_tag",
+                    ),
+                    make_cand(
+                        make_track(
+                            "508",
+                            "art-em2",
+                            "Eminem",
+                            "Rap God",
+                            &["hip-hop"],
+                            Some(0.95),
+                        ),
+                        CandidateSourceKind::PersonalWave,
+                        None,
+                        7,
+                        false,
+                        "incompatible_hiphop",
+                    ),
+                    make_cand(
+                        make_track(
+                            "509",
+                            "art-dua",
+                            "Dua Lipa",
+                            "Levitating",
+                            &["pop"],
+                            Some(0.95),
+                        ),
+                        CandidateSourceKind::PersonalWave,
+                        None,
+                        8,
+                        false,
+                        "incompatible_pop",
+                    ),
+                    make_cand(
+                        make_track(
+                            "510",
+                            "art-skril",
+                            "Skrillex",
+                            "Bangarang",
+                            &["dubstep"],
+                            Some(0.9),
+                        ),
+                        CandidateSourceKind::PersonalWave,
+                        None,
+                        9,
+                        false,
+                        "incompatible_dubstep",
+                    ),
+                ],
+            },
+        ];
+
+        let ranker = BezdnaRankingEngine::new(RankingV2Config::default());
+        let intel = ListeningIntelligenceEngine::new(RecommendationEngineConfig::default());
+        let snap = intel.snapshot();
+        let mut baseline_snapshots = Vec::with_capacity(cases.len());
+
+        println!("=== PHASE 9.2.2 REPRESENTATIVE EVALUATION BASELINE (UNMODIFIED ENGINE) ===");
+        for case in &cases {
+            let ctx = RankingContext {
+                anchor_track_id: Some(case.anchor.id.0.clone()),
+                anchor_artist_ids: case
+                    .anchor
+                    .primary_artist_id()
+                    .map(|a| vec![a.0.clone()])
+                    .unwrap_or_default(),
+                seed_genres: case.seed_genres.iter().map(|s| (*s).to_string()).collect(),
+                ..Default::default()
+            };
+
+            let pool = CandidatePool {
+                items: case.candidates.iter().map(|c| c.cand.clone()).collect(),
+                target_size: 100,
+                created_at: 1_750_000_000,
+            };
+            let ranked = ranker.rank(&pool, &snap, &ctx);
+
+            let truth_by_key: HashMap<&str, (bool, &str)> = case
+                .candidates
+                .iter()
+                .map(|c| (c.cand.track.canonical_key.as_str(), (c.relevant, c.label)))
+                .collect();
+            let candidates_truth: Vec<(&str, bool)> = case
+                .candidates
+                .iter()
+                .map(|c| (c.cand.track.canonical_key.as_str(), c.relevant))
+                .collect();
+            let ranked_keys: Vec<&str> = ranked
+                .iter()
+                .map(|r| r.candidate.track.canonical_key.as_str())
+                .collect();
+
+            let fatigue = FatigueEngine::new(FatigueConfig::default());
+            let mut discovery = DiscoveryEngine::new(DiscoveryConfig::default());
+            let fat = fatigue.apply(
+                ranked.clone(),
+                &HashSet::new(),
+                &HashSet::new(),
+                ranked.len().max(1),
+                1_750_000_000,
+            );
+            let buffer_capacity = 4usize;
+            let disc = discovery.select(fat, &snap, buffer_capacity);
+
+            let m = evaluate_case_metrics(
+                case.name,
+                &candidates_truth,
+                &ranked_keys,
+                &disc,
+                case.provider_requests,
+                buffer_capacity,
+            );
+            assert_eq!(
+                m.gate_evaluated + m.gate_not_evaluated,
+                case.candidates.len(),
+                "every candidate must be accounted for"
+            );
+
+            println!(
+                "CASE [{}]: RankP@5={} RankP@10={} | GateAcc={} GateCM(TP={},FP={},TN={},FN={}) GateEval={}/{} NotEval={} GateFAR={} GateFRR={} | SelPrec={} SelCM(TP={},FP={},TN={},FN={},CapOmitRel={},NotEvalRel={}) SelFAR={} SelFRR={} | fill={}/4 starved={} artist_div={} comp_dups={} novelty={} compat={} req/elig={}",
+                m.case_name,
+                fmt_opt(m.ranking_p5),
+                fmt_opt(m.ranking_p10),
+                fmt_opt(m.gate_acceptance),
+                m.gate_cm.tp,
+                m.gate_cm.fp,
+                m.gate_cm.tn,
+                m.gate_cm.fn_count,
+                m.gate_evaluated,
+                m.total_candidates,
+                m.gate_not_evaluated,
+                fmt_opt(m.gate_far),
+                fmt_opt(m.gate_frr),
+                fmt_opt(m.sel_precision),
+                m.sel_cm.tp,
+                m.sel_cm.fp,
+                m.sel_cm.tn,
+                m.sel_cm.fn_count,
+                m.cap_omitted_relevant,
+                m.not_evaluated_relevant,
+                fmt_opt(m.sel_far),
+                fmt_opt(m.sel_frr),
+                m.filled,
+                m.starved,
+                fmt_opt(m.artist_diversity),
+                m.comp_dups,
+                fmt_opt(m.novelty),
+                fmt_opt(m.mean_compat),
+                fmt_opt(m.req_per_eligible),
+            );
+            for rej in &disc.rejections {
+                let (_, lbl) = truth_by_key[rej.item.item.candidate.track.canonical_key.as_str()];
+                println!(
+                    "  REJECTED [{}] ({}): reason={:?} score={:.2} compat={:.2} genre_match={:?}",
+                    rej.item.item.candidate.track.primary_artist_name(),
+                    lbl,
+                    rej.reason,
+                    rej.item.item.breakdown.final_score,
+                    rej.item.item.breakdown.context_compatibility.score,
+                    rej.item.item.breakdown.context_compatibility.genre_match,
+                );
+            }
+            for dec in &disc.decisions {
+                let (rel, lbl) = truth_by_key[dec.item.item.candidate.track.canonical_key.as_str()];
+                println!(
+                    "  ACCEPTED [{}] (relevant={} {}): score={:.2} compat={:.2} genre_match={:?}",
+                    dec.item.item.candidate.track.primary_artist_name(),
+                    rel,
+                    lbl,
+                    dec.item.item.breakdown.final_score,
+                    dec.item.item.breakdown.context_compatibility.score,
+                    dec.item.item.breakdown.context_compatibility.genre_match,
+                );
+            }
+            baseline_snapshots.push(m);
+        }
+
+        let snap_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join("evaluation_reports_quick");
+        let _ = fs::create_dir_all(&snap_dir);
+        let snap_path = snap_dir.join("phase9_2_2_baseline_snapshot.json");
+        if let Ok(json) = serde_json::to_string_pretty(&baseline_snapshots) {
+            let _ = fs::write(&snap_path, json);
+        }
+    }
+
+    fn synth_decision_or_rejection(
+        id: &str,
+        artist_id: &str,
+        compat_score: f64,
+        reason: Option<crate::recommendations::discovery::diagnostics::DiscoveryRejectionReason>,
+    ) -> (
+        crate::recommendations::discovery::diagnostics::DiscoveryDecision,
+        Option<crate::recommendations::discovery::diagnostics::DiscoveryRejection>,
+    ) {
+        use crate::recommendations::discovery::diagnostics::{
+            DiscoveryDecision, DiscoveryReason, DiscoveryRejection,
+        };
+        use crate::recommendations::discovery::exploration::ExplorationMode;
+        use crate::recommendations::discovery::familiarity::FamiliarityCategory;
+        use crate::recommendations::ranking::config::RankingV2Config;
+        use crate::recommendations::ranking::engine::BezdnaRankingEngine;
+        use crate::recommendations::ranking::scoring::RankingContext;
+
+        let raw = Track {
+            id: format!("ym:{id}"),
+            title: format!("Title {id}"),
+            artist: format!("Artist {artist_id}"),
+            duration_ms: 200_000,
+            release_year: Some(2022),
+            thumbnail_url: None,
+            avatar_url: None,
+            artist_id: Some(artist_id.to_string()),
+            artist_credits: vec![],
+            permalink_url: None,
+            playable: true,
+            unavailable_kind: None,
+            unavailable_reason: None,
+            genres: vec!["electronic".into()],
+            tags: vec![],
+            genre_source: Some("yandex".into()),
+            genre_source_level: None,
+            genre_confidence: Some(0.9),
+            recording_mbid: None,
+        };
+        let track = TrackIdentity::from_source_track(&raw, "yandex");
+        let origin = CandidateOrigin {
+            provider: "yandex".into(),
+            source_kind: CandidateSourceKind::TrackRadio,
+            seed_ref: Some("1".into()),
+            station_id: None,
+            raw_score: None,
+            requested_language_constraint: None,
+        };
+        let cand = PooledCandidate {
+            track,
+            primary_origin: origin.clone(),
+            all_origins: vec![origin],
+            seed_label: None,
+            fetched_at: 1_750_000_000,
+            source_rank: 0,
+            profile_link: None,
+            playable: true,
+            cache_hit: false,
+        };
+        let intel = ListeningIntelligenceEngine::new(RecommendationEngineConfig::default());
+        let snap = intel.snapshot();
+        let ranker = BezdnaRankingEngine::new(RankingV2Config::default());
+        let pool = CandidatePool {
+            items: vec![cand],
+            target_size: 10,
+            created_at: 1_750_000_000,
+        };
+        let ranked = ranker.rank(&pool, &snap, &RankingContext::default());
+        let fatigue = FatigueEngine::new(FatigueConfig::default());
+        let mut fat_item = fatigue
+            .apply(ranked, &HashSet::new(), &HashSet::new(), 1, 1_750_000_000)
+            .items
+            .into_iter()
+            .next()
+            .unwrap();
+        fat_item.item.breakdown.context_compatibility.score = compat_score;
+        fat_item.item.breakdown.final_score = compat_score;
+        let dec = DiscoveryDecision {
+            item: fat_item.clone(),
+            category: FamiliarityCategory::RelatedArtist,
+            reason: DiscoveryReason::SimilarArtistDiscovery,
+            fallback_state: "Primary".into(),
+            confidence: 0.8,
+            exploration_mode: ExplorationMode::Balanced,
+            novelty: 1.0,
+            explanation: "test".into(),
+        };
+        let rej = reason.map(|r| DiscoveryRejection {
+            item: fat_item,
+            category: FamiliarityCategory::RelatedArtist,
+            reason: r,
+            fallback_state: Some("test".into()),
+        });
+        (dec, rej)
+    }
+
+    #[test]
+    fn phase9_2_2_metrics_empty_selection_returns_na_and_starved() {
+        use crate::recommendations::discovery::diagnostics::{
+            DiscoveryDiagnostics, DiscoveryRejectionReason,
+        };
+        use crate::recommendations::discovery::DiscoveryResult;
+
+        let (_, r1) = synth_decision_or_rejection(
+            "1",
+            "a1",
+            0.4,
+            Some(DiscoveryRejectionReason::ContextGate),
+        );
+        let (_, r2) = synth_decision_or_rejection(
+            "2",
+            "a2",
+            0.3,
+            Some(DiscoveryRejectionReason::ContextGate),
+        );
+        let r1 = r1.unwrap();
+        let r2 = r2.unwrap();
+        let k1 = r1.item.item.candidate.track.canonical_key.clone();
+        let k2 = r2.item.item.candidate.track.canonical_key.clone();
+        let disc = DiscoveryResult {
+            decisions: vec![],
+            rejections: vec![r1, r2],
+            diagnostics: DiscoveryDiagnostics::default(),
+        };
+
+        let m = evaluate_case_metrics(
+            "empty",
+            &[(k1.as_str(), true), (k2.as_str(), false)],
+            &[k1.as_str(), k2.as_str()],
+            &disc,
+            3,
+            4,
+        );
+        assert!(m.starved);
+        assert_eq!(m.filled, 0);
+        assert!(m.sel_precision.is_none());
+        assert!(m.artist_diversity.is_none());
+        assert!(m.novelty.is_none());
+        assert!(m.mean_compat.is_none());
+        assert!(m.req_per_eligible.is_none());
+        assert_eq!(m.gate_cm.tn, 1);
+        assert_eq!(m.gate_cm.fn_count, 1);
+        assert_eq!(m.gate_frr, Some(1.0));
+        assert_eq!(m.gate_far, Some(0.0));
+    }
+
+    #[test]
+    fn phase9_2_2_metrics_capacity_omission_not_counted_as_false_rejection() {
+        use crate::recommendations::discovery::diagnostics::{
+            DiscoveryDiagnostics, DiscoveryRejectionReason,
+        };
+        use crate::recommendations::discovery::DiscoveryResult;
+
+        let (d1, _) = synth_decision_or_rejection("1", "a1", 0.9, None);
+        let (_, r_buf) = synth_decision_or_rejection(
+            "2",
+            "a2",
+            0.85,
+            Some(DiscoveryRejectionReason::BufferLimit),
+        );
+        let (_, r_gate) = synth_decision_or_rejection(
+            "3",
+            "a3",
+            0.4,
+            Some(DiscoveryRejectionReason::ContextGate),
+        );
+        let r_buf = r_buf.unwrap();
+        let r_gate = r_gate.unwrap();
+        let k1 = d1.item.item.candidate.track.canonical_key.clone();
+        let k2 = r_buf.item.item.candidate.track.canonical_key.clone();
+        let k3 = r_gate.item.item.candidate.track.canonical_key.clone();
+        let disc = DiscoveryResult {
+            decisions: vec![d1],
+            rejections: vec![r_buf, r_gate],
+            diagnostics: DiscoveryDiagnostics::default(),
+        };
+
+        let m = evaluate_case_metrics(
+            "cap_omit",
+            &[
+                (k1.as_str(), true),
+                (k2.as_str(), true),
+                (k3.as_str(), false),
+            ],
+            &[k1.as_str(), k2.as_str(), k3.as_str()],
+            &disc,
+            2,
+            1,
+        );
+        // k2 passed ContextGate and was omitted due to BufferLimit, so it is NOT a false rejection.
+        assert_eq!(m.gate_cm.tp, 2);
+        assert_eq!(m.gate_cm.tn, 1);
+        assert_eq!(m.cap_omitted_relevant, 1);
+        assert_eq!(m.sel_cm.tp, 1);
+        assert_eq!(m.sel_cm.fn_count, 0);
+        assert_eq!(m.sel_frr, Some(0.0));
+        assert_eq!(m.sel_far, Some(0.0));
+    }
+
+    #[test]
+    fn phase9_2_2_metrics_unevaluated_candidates_excluded_from_gate_cm() {
+        use crate::recommendations::discovery::diagnostics::DiscoveryDiagnostics;
+        use crate::recommendations::discovery::DiscoveryResult;
+
+        let (d1, _) = synth_decision_or_rejection("1", "a1", 0.9, None);
+        let (d2_uneval, _) = synth_decision_or_rejection("2", "a2", 0.8, None);
+        let (d3_uneval, _) = synth_decision_or_rejection("3", "a3", 0.2, None);
+        let k1 = d1.item.item.candidate.track.canonical_key.clone();
+        let k2 = d2_uneval.item.item.candidate.track.canonical_key.clone();
+        let k3 = d3_uneval.item.item.candidate.track.canonical_key.clone();
+        let disc = DiscoveryResult {
+            decisions: vec![d1],
+            rejections: vec![],
+            diagnostics: DiscoveryDiagnostics::default(),
+        };
+
+        let m = evaluate_case_metrics(
+            "uneval",
+            &[
+                (k1.as_str(), true),
+                (k2.as_str(), true),
+                (k3.as_str(), false),
+            ],
+            &[k1.as_str(), k2.as_str(), k3.as_str()],
+            &disc,
+            1,
+            4,
+        );
+        assert_eq!(m.gate_evaluated, 1);
+        assert_eq!(m.gate_not_evaluated, 2);
+        assert_eq!(m.not_evaluated_relevant, 1);
+        assert_eq!(m.gate_cm.tp, 1);
+        assert_eq!(m.gate_cm.fp, 0);
+        assert_eq!(m.sel_cm.fn_count, 0);
+        assert_eq!(m.gate_acceptance, Some(1.0));
     }
 }

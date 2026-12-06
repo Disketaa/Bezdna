@@ -960,6 +960,16 @@ fn playback_entry_exclusions(entries: &[crate::queue::PlaybackEntry]) -> HashSet
         .collect()
 }
 
+/** Excludes only the current and upcoming authoritative queue entries so
+earlier history remains governed by timestamped cooldown and manual replays. */
+fn playback_scheduled_exclusions(playback: &crate::queue::PlaybackState) -> HashSet<String> {
+    let start = playback.current_index.unwrap_or(0);
+    if start >= playback.entries.len() {
+        return HashSet::new();
+    }
+    playback_entry_exclusions(&playback.entries[start..])
+}
+
 /** Only current and future entries are scheduled; earlier projected occurrences
 are governed by the timestamped fatigue store, not an indefinite queue ban. */
 fn composition_scheduled(
@@ -1174,12 +1184,20 @@ fn candidate_queue_or_cooldown_exclusion(
         let provider =
             crate::recommendations::models::provider_for_track_id(&anchor.provider_track_id);
         let id = crate::recommendations::models::external_track_id(&anchor.provider_track_id);
-        candidate
-            .track
-            .provider_track_id(provider)
-            .is_some_and(|candidate_id| {
-                crate::recommendations::models::external_track_id(candidate_id) == id
-            })
+        let provider_match =
+            candidate
+                .track
+                .provider_track_id(provider)
+                .is_some_and(|candidate_id| {
+                    crate::recommendations::models::external_track_id(candidate_id) == id
+                });
+        let title_artist_match = !anchor.artist.trim().is_empty()
+            && !anchor.title.trim().is_empty()
+            && crate::recommendations::types::normalize_text(candidate.track.primary_artist_name())
+                == crate::recommendations::types::normalize_text(&anchor.artist)
+            && crate::recommendations::types::normalize_text(&candidate.track.title)
+                == crate::recommendations::types::normalize_text(&anchor.title);
+        provider_match || title_artist_match
     }) {
         return (true, Some(trace::ExclusionReason::Other));
     }
@@ -3208,7 +3226,13 @@ impl DiveController {
             g.trace_generation = Some(GenerationId::new());
             g.trace_ordinals.clear();
             g.state = DiveState::Refilling;
-            (gen_id, cancel, g.config.clone(), g.seed.clone())
+            (
+                gen_id,
+                cancel,
+                g.config.clone(),
+                g.seed.clone(),
+                g.anchor_revision,
+            )
         };
         self.refill_pool_internal(
             should_refill.3,
@@ -3219,6 +3243,17 @@ impl DiveController {
             true,
         )
         .await;
+        if !force {
+            let ready = {
+                let g = self.inner.lock().expect("wave lock");
+                g.anchor_revision == should_refill.4
+                    && !matches!(g.state, DiveState::Disabled)
+                    && g.eligibility.inserted > 0
+            };
+            if ready {
+                self.notify_recovered();
+            }
+        }
     }
 
     async fn refill_pool_internal(
@@ -4300,12 +4335,14 @@ impl DiveController {
                     controller
                         .revalidate_future_after_candidate_language(revision, Some(request_epoch));
                 }
-                if anchor_resolved || candidate_resolved {
-                    controller.revalidate_playback_language_in_context(
-                        revision,
-                        Some(request_epoch),
-                        || {},
-                    );
+                if anchor_resolved || candidate_resolved || candidate_terminal_failure {
+                    if anchor_resolved || candidate_resolved {
+                        controller.revalidate_playback_language_in_context(
+                            revision,
+                            Some(request_epoch),
+                            || {},
+                        );
+                    }
                     if let Ok(_transaction) = controller.transaction_guard.lock() {
                         let ready = inner
                             .lock()
@@ -5340,6 +5377,22 @@ impl DiveController {
         if g.queue.current_index.is_none() && !g.queue.items.is_empty() {
             g.queue.current_index = Some(0);
         }
+        let scheduled_keys = playback.map(playback_scheduled_exclusions);
+        if let Some(ref keys) = scheduled_keys {
+            if !keys.is_empty() {
+                let after_current = g.queue.current_index.map(|i| i + 1).unwrap_or(0);
+                let mut idx = 0usize;
+                g.queue.items.retain(|entry| {
+                    let keep = idx < after_current
+                        || entry.pinned
+                        || entry.origin != QueueItemOrigin::Dive
+                        || entry.stage != TrackLifecycleStage::Buffered
+                        || !track_matches_exclusions(&entry.track, keys);
+                    idx += 1;
+                    keep
+                });
+            }
+        }
         let needed = if excluded_keys.is_some() {
             1
         } else {
@@ -5380,6 +5433,14 @@ impl DiveController {
                 .entry(format!("{:?}", candidate.primary_origin.source_kind))
                 .or_insert(0) += 1;
             let key = &candidate.track.canonical_key;
+            if scheduled_keys
+                .as_ref()
+                .is_some_and(|keys| track_matches_exclusions(&candidate.track, keys))
+            {
+                self.trace_exclusion(g, key, trace::ExclusionReason::Other);
+                queue_excluded += 1;
+                return false;
+            }
             if let Some(reason) =
                 playback.and_then(|state| composition_rejection(g, &candidate.track, state, now))
             {
@@ -9526,6 +9587,9 @@ mod tests {
         });
         {
             let mut g = dive.inner.lock().unwrap();
+            // Language enrichment is gated on non-Flexible affinity; opt in explicitly.
+            g.config.language_affinity_preset =
+                crate::recommendations::dive::LanguageAffinityPreset::SourceLanguage;
             g.state = DiveState::Active;
             dive.schedule_language_enrichment_locked(&mut g, &provider, crate::db::now_epoch());
             dive.schedule_language_enrichment_locked(&mut g, &provider, crate::db::now_epoch());
@@ -13693,5 +13757,320 @@ mod tests {
         assert_eq!(g.consecutive_low_yield_refills, 0);
         assert!(!recovery_retry_exhausted(&g));
         assert!(g.queue.future_dive_count() >= 3);
+    }
+
+    #[tokio::test]
+    async fn phase9_1_refill_if_needed_recovery_notifies_and_allows_append() {
+        use crate::recommendations::error::RecommendationError;
+        use crate::recommendations::models::{ArtistIdentity, RecommendationCandidate};
+        use crate::recommendations::providers::mock::{MockMusicProvider, MOCK_PROVIDER_ID};
+        use crate::recommendations::providers::{
+            CatalogProvider, ProviderCapabilities, RecommendationCandidateProvider,
+            RegisteredProvider,
+        };
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+        struct ToggleProvider {
+            inner: MockMusicProvider,
+            fail: AtomicBool,
+        }
+        impl ToggleProvider {
+            fn check(&self) -> Result<(), RecommendationError> {
+                if self.fail.load(Ordering::Acquire) {
+                    Err(RecommendationError::ProviderUnavailable {
+                        provider: MOCK_PROVIDER_ID.into(),
+                        message: "temporary failure".into(),
+                    })
+                } else {
+                    Ok(())
+                }
+            }
+        }
+        #[async_trait::async_trait]
+        impl CatalogProvider for ToggleProvider {
+            fn provider_id(&self) -> &'static str {
+                MOCK_PROVIDER_ID
+            }
+            fn capabilities(&self) -> ProviderCapabilities {
+                CatalogProvider::capabilities(&self.inner)
+            }
+            async fn search_tracks(
+                &self,
+                q: &str,
+                limit: usize,
+            ) -> Result<Vec<TrackIdentity>, RecommendationError> {
+                self.check()?;
+                self.inner.search_tracks(q, limit).await
+            }
+            async fn get_track(
+                &self,
+                id: &str,
+            ) -> Result<Option<TrackIdentity>, RecommendationError> {
+                self.check()?;
+                self.inner.get_track(id).await
+            }
+            async fn get_artist_popular(
+                &self,
+                id: &str,
+            ) -> Result<Vec<TrackIdentity>, RecommendationError> {
+                self.check()?;
+                self.inner.get_artist_popular(id).await
+            }
+            async fn get_artist_discography(
+                &self,
+                id: &str,
+            ) -> Result<Vec<TrackIdentity>, RecommendationError> {
+                self.check()?;
+                self.inner.get_artist_discography(id).await
+            }
+            async fn get_similar_artists(
+                &self,
+                id: &str,
+            ) -> Result<Vec<ArtistIdentity>, RecommendationError> {
+                self.check()?;
+                self.inner.get_similar_artists(id).await
+            }
+            async fn get_new_releases(
+                &self,
+                limit: usize,
+            ) -> Result<Vec<TrackIdentity>, RecommendationError> {
+                self.check()?;
+                self.inner.get_new_releases(limit).await
+            }
+        }
+        #[async_trait::async_trait]
+        impl RecommendationCandidateProvider for ToggleProvider {
+            fn provider_id(&self) -> &'static str {
+                MOCK_PROVIDER_ID
+            }
+            fn capabilities(&self) -> ProviderCapabilities {
+                RecommendationCandidateProvider::capabilities(&self.inner)
+            }
+            async fn track_radio(
+                &self,
+                id: &str,
+                limit: usize,
+            ) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
+                self.check()?;
+                self.inner.track_radio(id, limit).await
+            }
+            async fn artist_radio(
+                &self,
+                id: &str,
+                limit: usize,
+            ) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
+                self.check()?;
+                self.inner.artist_radio(id, limit).await
+            }
+            async fn genre_radio(
+                &self,
+                genre: &str,
+                limit: usize,
+            ) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
+                self.check()?;
+                self.inner.genre_radio(genre, limit).await
+            }
+            async fn personal_wave(
+                &self,
+                limit: usize,
+            ) -> Result<Vec<RecommendationCandidate>, RecommendationError> {
+                self.check()?;
+                self.inner.personal_wave(limit).await
+            }
+        }
+
+        let tracks: Vec<TrackIdentity> = (401..=408)
+            .map(|id| {
+                TrackIdentity::from_source_track(
+                    &track(
+                        &format!("mock:{id}"),
+                        &format!("Artist {id}"),
+                        &format!("Track {id}"),
+                        &["electronic"],
+                    ),
+                    MOCK_PROVIDER_ID,
+                )
+            })
+            .collect();
+        let toggle = Arc::new(ToggleProvider {
+            inner: MockMusicProvider::new(tracks, vec![]),
+            fail: AtomicBool::new(true),
+        });
+        let resolver = Arc::new(MockMusicProvider::new(vec![], vec![]));
+        let provider = Arc::new(RegisteredProvider {
+            id: MOCK_PROVIDER_ID,
+            enabled: true,
+            catalog: toggle.clone(),
+            recommendations: toggle.clone(),
+            resolver,
+        });
+        let queue = crate::queue::PlaybackQueue::new();
+        queue
+            .replace(
+                0,
+                crate::queue::PlaybackReplacement {
+                    entries: vec![crate::queue::PlaybackEntry {
+                        id: "curr-1".into(),
+                        track: track("mock:1", "Current", "Seed", &["electronic"]),
+                        origin: crate::queue::QueueOrigin::Manual,
+                    }],
+                    current_index: Some(0),
+                    exclusions: Vec::new(),
+                },
+            )
+            .unwrap();
+        let dive = controller();
+        dive.set_provider(Some(provider));
+        dive.set_playback_sync(
+            queue.clone(),
+            crate::audio::PrefetchSlot::new(),
+            Arc::new(|_| {}),
+        );
+        let recovered_calls = Arc::new(AtomicUsize::new(0));
+        let recovered_calls_cb = Arc::clone(&recovered_calls);
+        dive.set_recovery_notify(Arc::new(move || {
+            recovered_calls_cb.fetch_add(1, Ordering::SeqCst);
+        }));
+        {
+            let mut g = dive.inner.lock().unwrap();
+            g.config.language_affinity_preset =
+                crate::recommendations::dive::LanguageAffinityPreset::Flexible;
+            g.config.min_refill_cooldown_secs = 0;
+            g.config.buffer_size = 4;
+        }
+        let now = crate::db::now_epoch();
+        dive.enable_with_seed(
+            DiveSeedContext::from_legacy(None, Some("electronic".into())),
+            now,
+        )
+        .await;
+        assert_eq!(recovered_calls.load(Ordering::SeqCst), 0);
+
+        toggle.fail.store(false, Ordering::Release);
+        dive.refill_if_needed(None, None, now + 10).await;
+        assert_eq!(recovered_calls.load(Ordering::SeqCst), 1);
+
+        let snap = queue.try_state().unwrap();
+        let res = dive.prepare_reservation(&snap).unwrap().unwrap();
+        let committed = dive
+            .commit_reservation(&queue, res.reservation_id, false)
+            .unwrap();
+        assert_eq!(committed.entries.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn phase9_1_current_track_excluded_from_buffer_while_preserving_manual_replay() {
+        use crate::recommendations::providers::mock::{MockMusicProvider, MOCK_PROVIDER_ID};
+        use crate::recommendations::providers::RegisteredProvider;
+
+        let vampir = track("mock:666", "IC3PEAK", "VAMPIR", &["electronic"]);
+        let other = track("mock:777", "Other Artist", "Other Song", &["electronic"]);
+        let pool_tracks = vec![
+            TrackIdentity::from_source_track(&vampir, MOCK_PROVIDER_ID),
+            TrackIdentity::from_source_track(&other, MOCK_PROVIDER_ID),
+        ];
+        let mock = Arc::new(MockMusicProvider::new(pool_tracks, vec![]));
+        let resolver = Arc::new(MockMusicProvider::new(vec![], vec![]));
+        let provider = Arc::new(RegisteredProvider {
+            id: MOCK_PROVIDER_ID,
+            enabled: true,
+            catalog: mock.clone(),
+            recommendations: mock,
+            resolver,
+        });
+        let queue = crate::queue::PlaybackQueue::new();
+        queue
+            .replace(
+                0,
+                crate::queue::PlaybackReplacement {
+                    entries: vec![
+                        crate::queue::PlaybackEntry {
+                            id: "entry-1".into(),
+                            track: track("mock:10", "Seed Artist", "Seed Track", &["electronic"]),
+                            origin: crate::queue::QueueOrigin::Manual,
+                        },
+                        crate::queue::PlaybackEntry {
+                            id: "entry-2".into(),
+                            track: vampir.clone(),
+                            origin: crate::queue::QueueOrigin::Manual,
+                        },
+                    ],
+                    current_index: Some(1),
+                    exclusions: Vec::new(),
+                },
+            )
+            .unwrap();
+        let dive = controller();
+        dive.set_provider(Some(provider));
+        dive.set_playback_sync(
+            queue.clone(),
+            crate::audio::PrefetchSlot::new(),
+            Arc::new(|_| {}),
+        );
+        {
+            let mut g = dive.inner.lock().unwrap();
+            g.config.language_affinity_preset =
+                crate::recommendations::dive::LanguageAffinityPreset::Flexible;
+            g.config.min_refill_cooldown_secs = 0;
+            g.config.buffer_size = 4;
+        }
+        let now = crate::db::now_epoch();
+        dive.enable_with_seed(
+            DiveSeedContext::from_legacy(None, Some("electronic".into())),
+            now,
+        )
+        .await;
+        {
+            let g = dive.inner.lock().unwrap();
+            assert!(
+                !g.queue.items.iter().any(|e| e.track.title == "VAMPIR"),
+                "current track must not be buffered as its own automatic successor"
+            );
+        }
+
+        // Advance past VAMPIR so it is only in played history and no longer blocked.
+        let rev = queue.try_state().unwrap().revision;
+        let past_state = queue
+            .replace(
+                rev,
+                crate::queue::PlaybackReplacement {
+                    entries: vec![
+                        crate::queue::PlaybackEntry {
+                            id: "entry-2".into(),
+                            track: vampir,
+                            origin: crate::queue::QueueOrigin::Manual,
+                        },
+                        crate::queue::PlaybackEntry {
+                            id: "entry-3".into(),
+                            track: track("mock:11", "Next", "Track", &["electronic"]),
+                            origin: crate::queue::QueueOrigin::Manual,
+                        },
+                    ],
+                    current_index: Some(1),
+                    exclusions: Vec::new(),
+                },
+            )
+            .unwrap();
+        let scheduled = playback_scheduled_exclusions(&past_state);
+        assert!(!scheduled.contains("provider:mock:666"));
+    }
+
+    #[tokio::test]
+    async fn phase9_1_anchor_change_cancels_stale_recovery_notification() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let dive = controller();
+        let recovered = Arc::new(AtomicUsize::new(0));
+        let recovered_cb = Arc::clone(&recovered);
+        dive.set_recovery_notify(Arc::new(move || {
+            recovered_cb.fetch_add(1, Ordering::SeqCst);
+        }));
+        let old_rev = dive.anchor_revision();
+        dive.set_seed_context(DiveSeedContext::from_legacy(
+            None,
+            Some("electronic".into()),
+        ));
+        let new_rev = dive.anchor_revision();
+        assert_ne!(old_rev, new_rev);
+        assert_eq!(recovered.load(Ordering::SeqCst), 0);
     }
 }
