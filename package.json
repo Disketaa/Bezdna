@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "lint:css": "node scripts/check-tokens.mjs && stylelint \"src/**/*.css\"",
     "lint:rust": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
-    "lint": "npm run typecheck && node scripts/check-comments.mjs && npm run lint:css && npm run lint:rust",
+    "lint": "npm run typecheck && node scripts/check-comments.mjs && npm run lint:js && npm run lint:css && npm run lint:rust",
     "check:comments": "node scripts/check-comments.mjs",
     "format:comments": "node scripts/format-comments.mjs --write",
     "format:comments:check": "node scripts/format-comments.mjs --check",
@@ -27,7 +27,11 @@
     "test:frontend": "node --test \"src/**/*.test.mjs\"",
     "test": "npm run test:frontend && npm run test:comments",
     "lint:js": "oxlint src scripts bench update vite.config.ts",
-    "lint:aux": "node scripts/lint-aux.mjs"
+    "lint:aux": "node scripts/lint-aux.mjs",
+    "check": "node scripts/check.mjs",
+    "check:quick": "node scripts/check.mjs --quick",
+    "check:simulation": "node scripts/check.mjs --simulation",
+    "check:full": "node scripts/check.mjs --full"
   },
   "devDependencies": {
     "@fontsource/inter": "^5.3.0",

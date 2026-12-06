@@ -31,7 +31,8 @@ Keep the original anchor across automatic transitions. Explicit seed changes inv
 
 ## Storage and Checks
 - `src-tauri/src/config.rs` is the configuration source of truth; `config.example.toml` may lag behind it. `src-tauri/src/db/mod.rs` owns SQLite schema and migrations. Dive, intelligence, fatigue and playback queue have separate persisted state; account for existing data when changing keys or formats. Do not commit credentials.
-- `npm run tauri -- dev`: desktop development. `npm run build`: typecheck, translation/tooltip/token/comment checks, formatting check and Vite build; it does not run tests. `npm run lint`, `npm run format:check`, `npm run format`, `npm run typecheck` are separate commands.
+- `npm run tauri -- dev`: desktop development. `npm run build`: typecheck, translation/tooltip/token/comment checks, formatting check and Vite build; it does not run tests. `npm run lint`, `npm run format:check`, `npm run format`, `npm run typecheck`, `npm run lint:aux` are separate commands.
+- `npm run check:quick`: fast formatting, typecheck, JS/CSS lints. `npm run check`: full quality gate (lints, regular tests, build; skips heavy `evaluation::` simulations). `npm run check:simulation`: recommendation simulations. `npm run check:full`: `check` + `check:simulation`.
 - `npm test`: frontend and comment tests. Use `npm run test:frontend` or `npm run test:comments` for focused checks.
 - `cargo test --manifest-path src-tauri/Cargo.toml --lib`: Rust tests. Append a filter for focused checks.
 - `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`: strict Rust lint.
