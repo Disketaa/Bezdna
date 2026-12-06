@@ -32,6 +32,12 @@ pub struct EligibilityDiagnostics {
     #[serde(default)]
     pub language_excluded: usize,
     #[serde(default)]
+    pub language_pending: usize,
+    #[serde(default)]
+    pub language_confirmed_mismatch: usize,
+    #[serde(default)]
+    pub language_inconclusive: usize,
+    #[serde(default)]
     pub context_or_relevance_rejected: usize,
     pub inserted: usize,
     pub anchor_language_blocked: bool,
