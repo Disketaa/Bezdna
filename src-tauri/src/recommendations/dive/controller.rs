@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use crate::db::Database;
 use crate::recommendations::candidates::expansion::ArtistExpansionConfig;
 use crate::recommendations::candidates::pool::CandidatePool;
+use crate::recommendations::candidates::strategies::RetrievalAdaptation;
 use crate::recommendations::candidates::{CandidateEngine, PooledCandidate, SchedulerConfig};
 use crate::recommendations::discovery::diagnostics::DiscoveryRejectionReason;
 use crate::recommendations::discovery::{DiscoveryConfig, DiscoveryEngine, FamiliarityCategory};
@@ -17,7 +18,7 @@ use crate::recommendations::dive::diagnostics::{DiveDiagnostics, EligibilityDiag
 use crate::recommendations::dive::feedback::process_dive_feedback;
 use crate::recommendations::dive::lifecycle::DiveLifecycle;
 use crate::recommendations::dive::persistence::{DivePersistedState, DivePersistence};
-use crate::recommendations::dive::refill::execute_pool_refill;
+use crate::recommendations::dive::refill::execute_pool_refill_adaptive;
 use crate::recommendations::dive::state::{
     DiveSeedContext, DiveState, RepeatMode, SessionAnchor, TrackLifecycleStage,
 };
@@ -124,7 +125,98 @@ fn retrieval_budget(total: usize, enrichment_available: bool) -> usize {
 }
 
 fn needs_pool_refill(state: &DiveState, pool_size: usize, threshold: usize) -> bool {
-    matches!(state, DiveState::Degraded) || pool_size < threshold
+    matches!(state, DiveState::Degraded | DiveState::Exhausted) || pool_size < threshold
+}
+
+fn remaining_eligible_count(g: &DiveInner) -> usize {
+    if g.pool.items.is_empty() {
+        return 0;
+    }
+    if g.eligibility.raw > 0 {
+        g.eligibility.remaining_eligible
+    } else {
+        g.pool.items.len()
+    }
+}
+
+fn effective_refill_threshold(g: &DiveInner) -> usize {
+    g.config
+        .refill_threshold
+        .max(g.config.buffer_size.clamp(3, 5) * 2)
+}
+
+fn effective_refill_cooldown_secs(g: &DiveInner) -> i64 {
+    let base = g.config.min_refill_cooldown_secs.max(0);
+    if g.consecutive_low_yield_refills == 0 {
+        return base;
+    }
+    let shift = g.consecutive_low_yield_refills.min(3);
+    base.saturating_mul(1_i64 << shift).min(300)
+}
+
+fn needs_eligible_refill(g: &DiveInner) -> bool {
+    if g.eligibility.anchor_language_blocked {
+        return false;
+    }
+    let threshold = effective_refill_threshold(g);
+    let remaining_eligible = remaining_eligible_count(g);
+    let buffer_short =
+        g.eligibility.raw > 0 && g.queue.future_dive_count() < g.config.buffer_size.clamp(3, 5);
+    let eligibility_deficit =
+        g.eligibility.raw > 0 && g.eligibility.requested > g.eligibility.discovery_eligible;
+    eligibility_deficit
+        || buffer_short
+        || needs_pool_refill(&g.state, remaining_eligible, threshold)
+}
+
+fn adaptive_retrieval_plan(g: &DiveInner, is_recovery: bool) -> RetrievalAdaptation {
+    let artist_diversity_constrained = g.eligibility.artist_diversity_rejected > 0
+        || g.eligibility.starvation_reason.as_deref() == Some("artist_diversity");
+    let language_constrained = g.config.language_affinity_preset
+        == crate::recommendations::dive::LanguageAffinityPreset::SourceLanguage
+        && (g.eligibility.language_excluded > 0
+            || g.eligibility.after_language < g.eligibility.after_ranking);
+    let cooldown_or_queue_constrained = g.eligibility.cooldown_excluded
+        + g.eligibility.queue_excluded
+        > g.eligibility.after_queue_and_cooldown;
+    let context_constrained =
+        g.eligibility.context_or_relevance_rejected > g.eligibility.discovery_eligible;
+    let low_yield = g.consecutive_low_yield_refills > 0
+        || (g.refill_count > 0 && g.last_refill_yield < g.config.buffer_size);
+    let sparse_large_pool =
+        g.eligibility.raw >= 30 && remaining_eligible_count(g) < g.config.buffer_size.clamp(3, 5);
+
+    let depth_level = if artist_diversity_constrained
+        || g.consecutive_low_yield_refills >= 1
+        || sparse_large_pool
+    {
+        2
+    } else if is_recovery
+        || low_yield
+        || language_constrained
+        || cooldown_or_queue_constrained
+        || context_constrained
+    {
+        1
+    } else {
+        0
+    };
+
+    RetrievalAdaptation {
+        depth_level,
+        track_radio_max_seeds: if depth_level >= 1 { 2 } else { 1 },
+        artist_radio_max_seeds: if depth_level >= 1 { 3 } else { 2 },
+        similar_artists_max_requests: if depth_level >= 2 {
+            7
+        } else if depth_level == 1 {
+            5
+        } else {
+            4
+        },
+        catalog_max_pages: 3,
+        prefer_diverse_artists: artist_diversity_constrained,
+        exhausted_scopes: g.exhausted_scopes.clone(),
+    }
 }
 /** Settings that change which candidates are eligible or how they are ordered.
 Refill timing, pool sizing and other operational knobs are deliberately not
@@ -558,11 +650,15 @@ pub(crate) struct DiveInner {
     pub(crate) last_refill_latency_ms: Option<u64>,
     pub(crate) last_refill_at: Option<i64>,
     pub(crate) last_refill_attempt_at: Option<i64>,
+    pub(crate) last_event_now: Option<i64>,
     pub(crate) last_refill_yield: usize,
+    pub(crate) consecutive_low_yield_refills: u32,
     seen_candidates: HashSet<String>,
+    exhausted_scopes: HashSet<String>,
     recovery_cursor: crate::recommendations::candidates::engine::CatalogRecoveryCursor,
     eligibility: EligibilityDiagnostics,
     recovery_task: Option<tokio::task::AbortHandle>,
+    recovery_task_delayed: bool,
     pub(crate) shown_keys: HashSet<String>,
     buffered_exposure_dirty: bool,
     pub(crate) trace_session_id: SessionId,
@@ -618,11 +714,15 @@ impl DiveInner {
             last_refill_latency_ms: self.last_refill_latency_ms,
             last_refill_at: self.last_refill_at,
             last_refill_attempt_at: self.last_refill_attempt_at,
+            last_event_now: self.last_event_now,
             last_refill_yield: self.last_refill_yield,
+            consecutive_low_yield_refills: self.consecutive_low_yield_refills,
             seen_candidates: self.seen_candidates.clone(),
+            exhausted_scopes: self.exhausted_scopes.clone(),
             recovery_cursor: self.recovery_cursor.clone(),
             eligibility: self.eligibility.clone(),
             recovery_task: None,
+            recovery_task_delayed: false,
             shown_keys: self.shown_keys.clone(),
             buffered_exposure_dirty: self.buffered_exposure_dirty,
             trace_session_id: self.trace_session_id,
@@ -1140,11 +1240,15 @@ impl DiveController {
                 last_refill_latency_ms: None,
                 last_refill_at: None,
                 last_refill_attempt_at: None,
+                last_event_now: None,
                 last_refill_yield: 0,
+                consecutive_low_yield_refills: 0,
                 seen_candidates: HashSet::new(),
+                exhausted_scopes: HashSet::new(),
                 recovery_cursor: Default::default(),
                 eligibility: EligibilityDiagnostics::default(),
                 recovery_task: None,
+                recovery_task_delayed: false,
                 shown_keys: HashSet::new(),
                 buffered_exposure_dirty: false,
                 trace_session_id: SessionId::new(),
@@ -1800,12 +1904,14 @@ impl DiveController {
             task.abort();
         }
         g.seen_candidates.clear();
+        g.exhausted_scopes.clear();
         g.recovery_cursor = Default::default();
         g.eligibility = EligibilityDiagnostics::default();
         g.pool.items.clear();
         g.last_refill_at = None;
         g.last_refill_attempt_at = None;
         g.last_refill_yield = 0;
+        g.consecutive_low_yield_refills = 0;
         let before = g.queue.items.clone();
         /* Drop every Dive-sourced entry so candidates from a previous anchor
         revision cannot leak into the new context. Manual/Playlist/Album entries
@@ -1946,10 +2052,12 @@ impl DiveController {
                 task.abort();
             }
             g.seen_candidates.clear();
+            g.exhausted_scopes.clear();
             g.recovery_cursor = Default::default();
             g.last_refill_at = None;
             g.last_refill_attempt_at = None;
             g.last_refill_yield = 0;
+            g.consecutive_low_yield_refills = 0;
             g.queue.remove_future_dive_items();
             g.trace_generation = None;
             g.trace_ordinals.clear();
@@ -2051,6 +2159,7 @@ impl DiveController {
             g.trace_ordinals.clear();
             g.config.use_infinite_dive = true;
             g.state = DiveState::Initializing;
+            g.last_event_now = Some(now);
             let _ = DivePersistence::save(
                 &self.db,
                 &DivePersistedState {
@@ -2800,6 +2909,47 @@ impl DiveController {
         }
     }
 
+    pub(crate) fn maybe_schedule_proactive_refill(&self, now: i64) {
+        let Ok(_transaction) = self.transaction_guard.try_lock() else {
+            return;
+        };
+        let Ok(mut g) = self.inner.try_lock() else {
+            return;
+        };
+        self.schedule_proactive_refill_locked(&mut g, now);
+    }
+
+    fn schedule_proactive_refill_locked(&self, g: &mut DiveInner, now: i64) {
+        g.last_event_now = Some(now);
+        if matches!(
+            g.state,
+            DiveState::Disabled | DiveState::Refilling | DiveState::Initializing
+        ) {
+            return;
+        }
+        if g.reservation.is_some() || g.eligibility.anchor_language_blocked {
+            return;
+        }
+        if !needs_eligible_refill(g) {
+            return;
+        }
+        if g.consecutive_low_yield_refills >= 3 && g.eligibility.cooldown_excluded == 0 {
+            return;
+        }
+        let cooldown = effective_refill_cooldown_secs(g);
+        let delay = if let Some(last) = g.last_refill_attempt_at.max(g.last_refill_at) {
+            let elapsed = now.saturating_sub(last);
+            if elapsed < cooldown {
+                cooldown.saturating_sub(elapsed) as u64
+            } else {
+                0
+            }
+        } else {
+            0
+        };
+        self.schedule_recovery_locked(g, delay);
+    }
+
     pub(crate) async fn refill_after_unsuccessful_append(&self, now: i64) {
         self.refill_with_policy(now, true).await;
     }
@@ -2809,17 +2959,33 @@ impl DiveController {
             .as_ref()
             .is_some_and(|task| !task.is_finished())
         {
-            return;
+            if delay_secs == 0 && g.recovery_task_delayed {
+                if let Some(task) = g.recovery_task.take() {
+                    task.abort();
+                }
+                g.recovery_task_delayed = false;
+            } else {
+                return;
+            }
         }
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
             return;
         };
         let controller = self.clone();
         let revision = g.anchor_revision;
+        let scheduled_now = g.last_event_now.map(|event_now| {
+            let wall = crate::db::now_epoch();
+            if wall.abs_diff(event_now) > 60 {
+                event_now.saturating_add(delay_secs as i64)
+            } else {
+                wall
+            }
+        });
+        g.recovery_task_delayed = delay_secs > 0;
         let task = runtime.spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(delay_secs)).await;
             let _gate = controller.refill_gate.lock().await;
-            let now = crate::db::now_epoch();
+            let wall_now = crate::db::now_epoch();
             let generation = {
                 let _transaction = controller
                     .transaction_guard
@@ -2827,14 +2993,22 @@ impl DiveController {
                     .expect("transaction guard");
                 let mut g = controller.inner.lock().expect("wave lock");
                 g.recovery_task = None;
-                if g.anchor_revision != revision || matches!(g.state, DiveState::Disabled) {
+                g.recovery_task_delayed = false;
+                if g.anchor_revision != revision
+                    || matches!(g.state, DiveState::Disabled)
+                    || g.reservation.is_some()
+                {
                     return;
                 }
+                let now = match (scheduled_now, g.last_event_now) {
+                    (Some(sched), Some(latest)) if wall_now.abs_diff(latest) > 60 => {
+                        sched.max(latest)
+                    }
+                    _ => wall_now,
+                };
                 if let Some(last) = g.last_refill_attempt_at.max(g.last_refill_at) {
-                    let remaining = g
-                        .config
-                        .min_refill_cooldown_secs
-                        .saturating_sub(now.saturating_sub(last));
+                    let remaining =
+                        effective_refill_cooldown_secs(&g).saturating_sub(now.saturating_sub(last));
                     if remaining > 0 {
                         controller.schedule_recovery_locked(&mut g, remaining as u64);
                         return;
@@ -2846,7 +3020,7 @@ impl DiveController {
                 g.trace_generation = Some(GenerationId::new());
                 g.trace_ordinals.clear();
                 g.state = DiveState::Refilling;
-                (id, cancel, g.config.clone(), g.seed.clone())
+                (id, cancel, g.config.clone(), g.seed.clone(), now)
             };
             controller
                 .refill_pool_internal(
@@ -2854,7 +3028,7 @@ impl DiveController {
                     generation.0,
                     generation.1,
                     generation.2,
-                    now,
+                    generation.4,
                     false,
                 )
                 .await;
@@ -2887,31 +3061,27 @@ impl DiveController {
         let should_refill = {
             let _transaction = self.transaction_guard.lock().expect("transaction guard");
             let mut g = self.inner.lock().expect("wave lock");
+            g.last_event_now = Some(now);
             if matches!(g.state, DiveState::Disabled) {
                 return;
             }
-            let effective_threshold = if g.last_refill_yield > 0 {
-                g.config
-                    .refill_threshold
-                    .min((g.last_refill_yield / 3).max(4))
-            } else {
-                g.config.refill_threshold
-            };
-            let eligibility_deficit = g.eligibility.raw > 0
-                && !g.eligibility.anchor_language_blocked
-                && g.eligibility.requested > g.eligibility.discovery_eligible;
+            if !force && !needs_eligible_refill(&g) {
+                return;
+            }
             if !force
-                && !eligibility_deficit
-                && !needs_pool_refill(&g.state, g.pool.items.len(), effective_threshold)
+                && g.consecutive_low_yield_refills >= 3
+                && g.eligibility.cooldown_excluded == 0
             {
                 return;
             }
+            let cooldown = if force {
+                g.config.min_refill_cooldown_secs.max(0)
+            } else {
+                effective_refill_cooldown_secs(&g)
+            };
             if let Some(last_ts) = g.last_refill_attempt_at.max(g.last_refill_at) {
-                if now.saturating_sub(last_ts) < g.config.min_refill_cooldown_secs {
-                    let remaining = g
-                        .config
-                        .min_refill_cooldown_secs
-                        .saturating_sub(now.saturating_sub(last_ts));
+                if now.saturating_sub(last_ts) < cooldown {
+                    let remaining = cooldown.saturating_sub(now.saturating_sub(last_ts));
                     self.schedule_recovery_locked(&mut g, remaining as u64);
                     return;
                 }
@@ -3023,7 +3193,7 @@ impl DiveController {
                 .take(32)
                 .collect(),
         };
-        let (known_keys, recovery_cursor, russian_radio) = {
+        let (known_keys, recovery_cursor, russian_radio, adaptation) = {
             let g = self.inner.lock().expect("wave lock");
             if !g.lifecycle.is_current(gen_id) {
                 return;
@@ -3054,7 +3224,8 @@ impl DiveController {
                     g.anchor_language_state,
                     hint,
                 );
-            (keys, g.recovery_cursor.clone(), russian_radio)
+            let adaptation = adaptive_retrieval_plan(&g, !keys.is_empty());
+            (keys, g.recovery_cursor.clone(), russian_radio, adaptation)
         };
         let enrichment_available = self
             .genre_services()
@@ -3063,7 +3234,7 @@ impl DiveController {
             self.candidate_engine.retrieval_request_budget(),
             enrichment_available,
         );
-        let outcome = execute_pool_refill(
+        let outcome = execute_pool_refill_adaptive(
             &self.candidate_engine,
             provider.clone(),
             &snap,
@@ -3077,6 +3248,7 @@ impl DiveController {
             recovery_cursor,
             russian_radio,
             retrieval_budget,
+            adaptation,
         )
         .await;
 
@@ -3214,6 +3386,7 @@ impl DiveController {
         }
 
         g.seen_candidates.extend(known_keys);
+        g.exhausted_scopes.extend(out.newly_exhausted_scopes);
         g.recovery_cursor = out.paging.clone();
         g.seen_candidates.extend(
             out.pool
@@ -3221,7 +3394,13 @@ impl DiveController {
                 .iter()
                 .map(|item| item.track.canonical_key.clone()),
         );
-        tracing::info!(target: "dive", novel_count = out.novel_count, returned = out.pool.items.len(), "[REFILL] candidate novelty");
+        tracing::info!(
+            target: "dive",
+            novel_count = out.novel_count,
+            novel_eligible_count = out.novel_eligible_count,
+            returned = out.pool.items.len(),
+            "[REFILL] candidate novelty"
+        );
         let blocked = snap.explicit_dislikes.clone();
         g.pool = CandidateEngine::refresh_pool_incremental(g.pool.clone(), out.pool, &blocked);
         let keys: Vec<_> = g
@@ -3237,7 +3416,12 @@ impl DiveController {
             }
         }
         g.last_refill_at = Some(now);
-        g.last_refill_yield = out.novel_count;
+        g.last_refill_yield = out.novel_eligible_count;
+        if out.novel_eligible_count > 0 {
+            g.consecutive_low_yield_refills = 0;
+        } else if !out.diagnostics.degraded {
+            g.consecutive_low_yield_refills = g.consecutive_low_yield_refills.saturating_add(1);
+        }
         g.refill_count += 1;
         g.total_api_requests += out.diagnostics.total_api_requests;
         g.last_refill_latency_ms = Some(out.latency_ms);
@@ -3263,12 +3447,10 @@ impl DiveController {
         );
         self.refresh_buffer_for_exclusions_locked(&mut g, &snap, now, None, playback.as_ref());
         if schedule_on_deficit
-            && !g.eligibility.anchor_language_blocked
-            && g.queue.future_dive_count() < g.config.buffer_size.clamp(3, 5)
-            && (g.pool.items.is_empty()
-                || g.eligibility.requested > g.eligibility.discovery_eligible)
+            && needs_eligible_refill(&g)
+            && (g.consecutive_low_yield_refills < 3 || g.eligibility.cooldown_excluded > 0)
         {
-            let delay = g.config.min_refill_cooldown_secs.max(0) as u64;
+            let delay = effective_refill_cooldown_secs(&g).max(0) as u64;
             self.schedule_recovery_locked(&mut g, delay);
         }
         self.trace_event(
@@ -4715,6 +4897,135 @@ impl DiveController {
         }
     }
 
+    fn evaluate_remaining_eligibility_locked(
+        &self,
+        g: &mut DiveInner,
+        snap: &crate::recommendations::intelligence::persistence::UserTasteSnapshot,
+        now: i64,
+        playback: Option<&crate::queue::PlaybackState>,
+    ) {
+        let mut ranking_ctx = ranking_context_for_seed(&g.seed);
+        let mut rankable_pool = g.pool.clone();
+        let mut cooldown_count = 0;
+        let mut queue_excluded = 0;
+        rankable_pool.items.retain(|candidate| {
+            *ranking_ctx
+                .source_list_sizes
+                .entry(format!("{:?}", candidate.primary_origin.source_kind))
+                .or_insert(0) += 1;
+            let key = &candidate.track.canonical_key;
+            if playback
+                .and_then(|state| composition_rejection(g, &candidate.track, state, now))
+                .is_some()
+            {
+                queue_excluded += 1;
+                return false;
+            }
+            let (excluded, trace_reason) = candidate_queue_or_cooldown_exclusion(
+                candidate,
+                g,
+                snap.explicit_dislikes.contains(key),
+                now,
+                None,
+            );
+            if excluded {
+                if matches!(trace_reason, Some(trace::ExclusionReason::Cooldown)) {
+                    cooldown_count += 1;
+                } else {
+                    queue_excluded += 1;
+                }
+                return false;
+            }
+            true
+        });
+        let mut ranked = if rankable_pool.items.is_empty() {
+            Vec::new()
+        } else {
+            self.ranking_engine.rank(&rankable_pool, snap, &ranking_ctx)
+        };
+        let after_ranking = ranked.len();
+        Self::apply_popularity_adjustment(&mut ranked, g, now);
+        Self::apply_language_adjustment(&mut ranked, g, now);
+        let after_language = ranked.len();
+        let mut fat_res = g.fatigue.apply_strict(
+            ranked,
+            &g.favorites,
+            &snap.explicit_dislikes,
+            after_language,
+            now,
+        );
+        cooldown_count += fat_res
+            .items
+            .iter()
+            .filter(|item| {
+                !matches!(
+                    item.fatigue.cooldown_status,
+                    crate::recommendations::fatigue::CooldownStatus::Clear
+                )
+            })
+            .count();
+        fat_res.items.retain(|item| {
+            !matches!(
+                item.fatigue.cooldown_status,
+                crate::recommendations::fatigue::CooldownStatus::Relaxed { .. }
+                    | crate::recommendations::fatigue::CooldownStatus::Active { .. }
+            )
+        });
+        let after_fatigue = fat_res.items.len();
+        let mut scratch_discovery = g.discovery.clone();
+        let projected = projected_playback(g, playback, true);
+        let dres = scratch_discovery.select_with_projected_artists(
+            fat_res,
+            snap,
+            g.config.buffer_size.clamp(3, 5),
+            g.config.genre_affinity_preset,
+            g.config.discovery_preset,
+            Some(projected),
+        );
+        let context_or_relevance_rejected = dres
+            .rejections
+            .iter()
+            .filter(|r| {
+                matches!(
+                    r.reason,
+                    DiscoveryRejectionReason::ContextGate
+                        | DiscoveryRejectionReason::RelevanceFloor
+                )
+            })
+            .count();
+        let artist_diversity_rejected = dres
+            .rejections
+            .iter()
+            .filter(|r| {
+                matches!(
+                    r.reason,
+                    DiscoveryRejectionReason::ArtistDiversityConsecutive
+                        | DiscoveryRejectionReason::ArtistDiversityShortWindow
+                        | DiscoveryRejectionReason::ArtistDiversityLongWindow
+                )
+            })
+            .count();
+        g.eligibility = EligibilityDiagnostics {
+            raw: g.pool.items.len(),
+            requested: 0,
+            queue_excluded,
+            cooldown_excluded: cooldown_count,
+            after_queue_and_cooldown: rankable_pool.items.len(),
+            after_ranking,
+            after_language,
+            after_fatigue,
+            discovery_eligible: dres.diagnostics.eligible_count,
+            remaining_eligible: dres.diagnostics.eligible_count,
+            language_excluded: after_ranking.saturating_sub(after_language),
+            context_or_relevance_rejected,
+            inserted: 0,
+            anchor_language_blocked: false,
+            artist_diversity_rejected,
+            starvation_reason: None,
+            sources: g.eligibility.sources.clone(),
+        };
+    }
+
     fn refresh_buffer_for_exclusions_locked(
         &self,
         g: &mut DiveInner,
@@ -4772,6 +5083,9 @@ impl DiveController {
                 + usize::from(g.queue.items.is_empty())
         };
         if needed == 0 {
+            if !g.pool.items.is_empty() && g.eligibility.raw != g.pool.items.len() {
+                self.evaluate_remaining_eligibility_locked(g, snap, now, playback);
+            }
             return;
         }
         g.eligibility = EligibilityDiagnostics {
@@ -4849,6 +5163,10 @@ impl DiveController {
         Self::apply_popularity_adjustment(&mut ranked, g, now);
         Self::apply_language_adjustment(&mut ranked, g, now);
         g.eligibility.after_language = ranked.len();
+        g.eligibility.language_excluded = g
+            .eligibility
+            .after_ranking
+            .saturating_sub(g.eligibility.after_language);
         for item in &ranked {
             for source in candidate_source_names(&item.candidate) {
                 g.eligibility
@@ -5177,6 +5495,26 @@ impl DiveController {
                 "[DIVE] Additional rejected candidates omitted from terminal summary"
             );
         }
+        let context_or_relevance_rejected = dres
+            .rejections
+            .iter()
+            .filter(|r| {
+                matches!(
+                    r.reason,
+                    DiscoveryRejectionReason::ContextGate
+                        | DiscoveryRejectionReason::RelevanceFloor
+                )
+            })
+            .count();
+        let recording_dups = dres
+            .rejections
+            .iter()
+            .filter(|r| {
+                matches!(r.reason, DiscoveryRejectionReason::BufferLimit)
+                    && r.fallback_state.as_deref() == Some("recording_already_scheduled")
+            })
+            .count();
+        g.eligibility.context_or_relevance_rejected = context_or_relevance_rejected;
         let eligible_count = dres.diagnostics.eligible_count;
         g.eligibility.discovery_eligible = if dres.diagnostics.needs_candidate_replenishment
             && g.eligibility.artist_diversity_rejected > 0
@@ -5189,6 +5527,14 @@ impl DiveController {
             && g.eligibility.artist_diversity_rejected > 0
         {
             g.eligibility.starvation_reason = Some("artist_diversity".into());
+        } else if dres.diagnostics.needs_candidate_replenishment {
+            if g.eligibility.language_excluded > 0 && g.eligibility.after_language == 0 {
+                g.eligibility.starvation_reason = Some("language".into());
+            } else if g.eligibility.cooldown_excluded > g.eligibility.after_fatigue {
+                g.eligibility.starvation_reason = Some("cooldown".into());
+            } else if context_or_relevance_rejected > 0 {
+                g.eligibility.starvation_reason = Some("context_gate".into());
+            }
         }
         let needs_replenishment = dres.diagnostics.needs_candidate_replenishment;
         if !dres.decisions.is_empty() {
@@ -5212,6 +5558,15 @@ impl DiveController {
             .map(|entry| entry.track.canonical_key.clone())
             .collect();
         g.eligibility.inserted = chosen_keys.len();
+        g.eligibility.remaining_eligible = if dres.diagnostics.needs_candidate_replenishment
+            && g.eligibility.artist_diversity_rejected > 0
+        {
+            0
+        } else {
+            eligible_count
+                .saturating_sub(chosen_keys.len())
+                .saturating_sub(recording_dups)
+        };
         for candidate in &g.pool.items {
             if chosen_keys.contains(&candidate.track.canonical_key) {
                 for source in candidate_source_names(candidate) {
@@ -5958,6 +6313,7 @@ impl DiveController {
                 );
                 if let Ok(mut g) = self.inner.lock() {
                     g.apply_refresh_result(scratch.take().expect("scratch inner"));
+                    self.schedule_proactive_refill_locked(&mut g, now);
                 }
             }
             let refresh_ms = refresh_started.elapsed().as_secs_f64() * 1000.0;
@@ -6139,6 +6495,7 @@ impl DiveController {
         let snap = self.intelligence.lock().expect("intel lock").snapshot();
         let playback = self.language_playback_snapshot();
         let mut g = self.inner.lock().expect("wave lock");
+        g.last_event_now = Some(now);
         let before_current = g.queue.current_index;
         let before_history = g.queue.played_history.len();
         let next = g.queue.advance_next().cloned();
@@ -6148,6 +6505,7 @@ impl DiveController {
         }
         if !matches!(g.state, DiveState::Disabled) {
             self.refresh_buffer_for_exclusions_locked(&mut g, &snap, now, None, playback.as_ref());
+            self.schedule_proactive_refill_locked(&mut g, now);
         }
         next
     }

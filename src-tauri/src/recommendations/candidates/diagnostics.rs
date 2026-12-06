@@ -21,6 +21,8 @@ pub struct SourceContribution {
     pub cache_hit: bool,
     #[serde(default)]
     pub cache_refresh: bool,
+    #[serde(default)]
+    pub exhausted_scopes: Vec<String>,
     pub error: Option<String>,
 }
 

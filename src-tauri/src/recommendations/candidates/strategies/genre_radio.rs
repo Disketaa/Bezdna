@@ -116,6 +116,7 @@ mod tests {
                 expanded_artists: Vec::new(),
                 russian_radio: false,
                 now: 0,
+                adaptation: Default::default(),
             };
 
             assert_eq!(

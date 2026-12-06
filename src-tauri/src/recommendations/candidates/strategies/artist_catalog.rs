@@ -1,15 +1,91 @@
 use async_trait::async_trait;
 
+use crate::recommendations::candidates::expansion::ArtistNodeRole;
+use crate::recommendations::candidates::pool::ProfileAffinityLink;
 use crate::recommendations::candidates::strategies::{
     artist_seed_cache_key, wrap_tracks, CandidateStrategy, StrategyContext, StrategyOutput,
 };
 use crate::recommendations::error::RecommendationError;
-use crate::recommendations::models::CandidateSourceKind;
+use crate::recommendations::models::{ArtistIdentity, CandidateSourceKind};
 use crate::recommendations::providers::{CatalogPage, ProviderCapabilities, RegisteredProvider};
 
 pub struct ArtistCatalogStrategy;
 
 impl ArtistCatalogStrategy {
+    fn selected_artist(
+        ctx: &StrategyContext,
+        provider_id: Option<&str>,
+    ) -> Option<(ArtistIdentity, ProfileAffinityLink)> {
+        let mut candidates: Vec<(ArtistIdentity, ProfileAffinityLink)> = Vec::new();
+        if ctx.adaptation.prefer_diverse_artists {
+            for node in ctx
+                .expanded_artists
+                .iter()
+                .filter(|n| !matches!(n.role, ArtistNodeRole::SeedArtist))
+            {
+                candidates.push((
+                    node.identity.clone(),
+                    ProfileAffinityLink {
+                        long_term_affinity: node.artist_affinity,
+                        short_term_affinity: 0.0,
+                        session_affinity: 0.0,
+                        matched_via: "similar_artists".into(),
+                        additional_similar_artist_ids: Vec::new(),
+                    },
+                ));
+            }
+        }
+        candidates.extend(ctx.seed_artists.iter().cloned());
+        if !ctx.adaptation.prefer_diverse_artists && ctx.adaptation.depth_level >= 1 {
+            for node in ctx
+                .expanded_artists
+                .iter()
+                .filter(|n| !matches!(n.role, ArtistNodeRole::SeedArtist))
+            {
+                candidates.push((
+                    node.identity.clone(),
+                    ProfileAffinityLink {
+                        long_term_affinity: node.artist_affinity,
+                        short_term_affinity: 0.0,
+                        session_affinity: 0.0,
+                        matched_via: "similar_artists".into(),
+                        additional_similar_artist_ids: Vec::new(),
+                    },
+                ));
+            }
+        }
+        if ctx.adaptation.depth_level == 0 && !ctx.adaptation.prefer_diverse_artists {
+            let first = candidates.into_iter().next()?;
+            if let Some(pid) = provider_id {
+                let ext = first.0.external_refs.iter().find(|r| r.provider == pid)?;
+                if ctx
+                    .adaptation
+                    .exhausted_scopes
+                    .contains(&format!("artist_catalog:{}", ext.external_id))
+                {
+                    return None;
+                }
+            }
+            return Some(first);
+        }
+        for (artist, link) in candidates {
+            if let Some(pid) = provider_id {
+                let Some(ext) = artist.external_refs.iter().find(|r| r.provider == pid) else {
+                    continue;
+                };
+                if ctx
+                    .adaptation
+                    .exhausted_scopes
+                    .contains(&format!("artist_catalog:{}", ext.external_id))
+                {
+                    continue;
+                }
+            }
+            return Some((artist, link));
+        }
+        None
+    }
+
     /** Fetch one recovery page without changing the normal strategy execution.
     The caller owns traversal, stopping, deduplication, and cursor persistence.
     Candidate source ranks are relative to each page; `api_requests` counts
@@ -21,11 +97,6 @@ impl ArtistCatalogStrategy {
         cursor: Option<&str>,
         limit: usize,
     ) -> Result<CatalogPage<StrategyOutput>, RecommendationError> {
-        if limit == 0 {
-            return Err(RecommendationError::InvalidSeed(
-                "page limit must be positive".into(),
-            ));
-        }
         let Some((artist, link)) = ctx.seed_artists.first() else {
             return Ok(CatalogPage::Page {
                 items: StrategyOutput {
@@ -36,6 +107,24 @@ impl ArtistCatalogStrategy {
                 next_cursor: None,
             });
         };
+        self.execute_recovery_page_for_artist(provider, artist, link, ctx.now, cursor, limit)
+            .await
+    }
+
+    pub async fn execute_recovery_page_for_artist(
+        &self,
+        provider: &RegisteredProvider,
+        artist: &ArtistIdentity,
+        link: &ProfileAffinityLink,
+        now: i64,
+        cursor: Option<&str>,
+        limit: usize,
+    ) -> Result<CatalogPage<StrategyOutput>, RecommendationError> {
+        if limit == 0 {
+            return Err(RecommendationError::InvalidSeed(
+                "page limit must be positive".into(),
+            ));
+        }
         let Some(ext) = artist
             .external_refs
             .iter()
@@ -64,7 +153,7 @@ impl ArtistCatalogStrategy {
                     Some(ext.external_id.clone()),
                     Some(artist.name.clone()),
                     Some(link.clone()),
-                    ctx.now,
+                    now,
                 );
                 Ok(CatalogPage::Page {
                     items: StrategyOutput {
@@ -94,8 +183,31 @@ impl CandidateStrategy for ArtistCatalogStrategy {
     }
 
     fn cache_key(&self, ctx: &StrategyContext) -> Option<String> {
-        artist_seed_cache_key(&ctx.seed_artists[..ctx.seed_artists.len().min(1)])
-            .map(|key| format!("strat:artist_catalog:{key}"))
+        let selected = Self::selected_artist(ctx, None)?;
+        artist_seed_cache_key(&[selected]).map(|key| format!("strat:artist_catalog:{key}"))
+    }
+
+    fn target_scopes(&self, ctx: &StrategyContext, provider_id: &str) -> Vec<String> {
+        Self::selected_artist(ctx, Some(provider_id))
+            .and_then(|(artist, _)| {
+                artist
+                    .external_refs
+                    .iter()
+                    .find(|r| r.provider == provider_id)
+                    .map(|r| format!("artist_catalog:{}", r.external_id))
+            })
+            .into_iter()
+            .collect()
+    }
+
+    fn all_scopes_exhausted(&self, ctx: &StrategyContext, provider_id: &str) -> bool {
+        let has_any = ctx
+            .seed_artists
+            .iter()
+            .map(|(a, _)| a)
+            .chain(ctx.expanded_artists.iter().map(|n| &n.identity))
+            .any(|a| a.external_refs.iter().any(|r| r.provider == provider_id));
+        has_any && Self::selected_artist(ctx, Some(provider_id)).is_none()
     }
 
     async fn execute(
@@ -104,7 +216,7 @@ impl CandidateStrategy for ArtistCatalogStrategy {
         ctx: &StrategyContext,
         limit: usize,
     ) -> Result<StrategyOutput, RecommendationError> {
-        let Some((artist, link)) = ctx.seed_artists.first() else {
+        let Some((artist, link)) = Self::selected_artist(ctx, Some(provider.id)) else {
             return Ok(StrategyOutput {
                 candidates: Vec::new(),
                 api_requests: 0,
@@ -189,6 +301,7 @@ mod tests {
             expanded_artists: vec![],
             russian_radio: false,
             now: 42,
+            adaptation: Default::default(),
         };
         (mock, provider, ctx)
     }

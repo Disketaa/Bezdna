@@ -26,6 +26,16 @@ impl CandidateStrategy for PersonalWaveStrategy {
         None
     }
 
+    fn target_scopes(&self, ctx: &StrategyContext, _provider_id: &str) -> Vec<String> {
+        vec![format!("personal_wave:{}", ctx.adaptation.depth_level)]
+    }
+
+    fn all_scopes_exhausted(&self, ctx: &StrategyContext, _provider_id: &str) -> bool {
+        ctx.adaptation
+            .exhausted_scopes
+            .contains(&format!("personal_wave:{}", ctx.adaptation.depth_level))
+    }
+
     async fn execute(
         &self,
         provider: &RegisteredProvider,

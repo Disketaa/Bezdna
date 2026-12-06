@@ -21,6 +21,31 @@ use crate::recommendations::providers::{
 };
 
 #[derive(Debug, Clone)]
+pub struct RetrievalAdaptation {
+    pub depth_level: u8,
+    pub track_radio_max_seeds: usize,
+    pub artist_radio_max_seeds: usize,
+    pub similar_artists_max_requests: usize,
+    pub catalog_max_pages: usize,
+    pub prefer_diverse_artists: bool,
+    pub exhausted_scopes: std::collections::HashSet<String>,
+}
+
+impl Default for RetrievalAdaptation {
+    fn default() -> Self {
+        Self {
+            depth_level: 0,
+            track_radio_max_seeds: 1,
+            artist_radio_max_seeds: 2,
+            similar_artists_max_requests: 4,
+            catalog_max_pages: 3,
+            prefer_diverse_artists: false,
+            exhausted_scopes: std::collections::HashSet::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct StrategyContext {
     pub session_id: String,
     // Pairs of provider track ID and display label.
@@ -31,6 +56,7 @@ pub struct StrategyContext {
     pub expanded_artists: Vec<ExpandedArtist>,
     pub russian_radio: bool,
     pub now: i64,
+    pub adaptation: RetrievalAdaptation,
 }
 
 fn artist_seed_cache_key(seeds: &[(ArtistIdentity, ProfileAffinityLink)]) -> Option<String> {
@@ -143,12 +169,54 @@ pub trait CandidateStrategy: Send + Sync {
         output.error.is_none()
     }
 
+    /** Scopes targeted by this strategy call (used to detect and skip exhausted sets). */
+    fn target_scopes(&self, _ctx: &StrategyContext, _provider_id: &str) -> Vec<String> {
+        Vec::new()
+    }
+
+    /** True when all available scopes for this strategy are already marked exhausted. */
+    fn all_scopes_exhausted(&self, _ctx: &StrategyContext, _provider_id: &str) -> bool {
+        false
+    }
+
     async fn execute(
         &self,
         provider: &RegisteredProvider,
         ctx: &StrategyContext,
         limit: usize,
     ) -> Result<StrategyOutput, RecommendationError>;
+}
+
+pub async fn join_up_to_4<F, T>(futs: Vec<F>) -> Vec<T>
+where
+    F: std::future::Future<Output = T>,
+{
+    let mut out = Vec::with_capacity(futs.len());
+    let mut iter = futs.into_iter();
+    loop {
+        match (iter.next(), iter.next(), iter.next(), iter.next()) {
+            (Some(a), Some(b), Some(c), Some(d)) => {
+                let (ra, rb, rc, rd) = tokio::join!(a, b, c, d);
+                out.extend([ra, rb, rc, rd]);
+            }
+            (Some(a), Some(b), Some(c), None) => {
+                let (ra, rb, rc) = tokio::join!(a, b, c);
+                out.extend([ra, rb, rc]);
+                break;
+            }
+            (Some(a), Some(b), None, None) => {
+                let (ra, rb) = tokio::join!(a, b);
+                out.extend([ra, rb]);
+                break;
+            }
+            (Some(a), None, None, None) => {
+                out.push(a.await);
+                break;
+            }
+            _ => break,
+        }
+    }
+    out
 }
 
 pub fn wrap_candidates(
@@ -390,6 +458,7 @@ mod radio_fallback_tests {
             expanded_artists: vec![],
             russian_radio: true,
             now: 1,
+            adaptation: RetrievalAdaptation::default(),
         };
         (Arc::new(provider), radio, budget, cancel, ctx)
     }
@@ -633,6 +702,7 @@ mod cache_key_tests {
                 }),
             }],
             now: 1,
+            adaptation: RetrievalAdaptation::default(),
         }
     }
 

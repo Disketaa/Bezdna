@@ -4,13 +4,56 @@ use std::collections::{HashMap, HashSet};
 use crate::recommendations::candidates::expansion::ArtistNodeRole;
 use crate::recommendations::candidates::pool::ProfileAffinityLink;
 use crate::recommendations::candidates::strategies::{
-    wrap_tracks, CandidateStrategy, StrategyContext, StrategyOutput,
+    join_up_to_4, wrap_tracks, CandidateStrategy, StrategyContext, StrategyOutput,
 };
 use crate::recommendations::error::RecommendationError;
 use crate::recommendations::models::CandidateSourceKind;
 use crate::recommendations::providers::{ProviderCapabilities, RegisteredProvider};
 
 pub struct SimilarArtistsStrategy;
+
+impl SimilarArtistsStrategy {
+    fn selected_nodes<'a>(
+        ctx: &'a StrategyContext,
+        provider_id: Option<&str>,
+    ) -> Vec<&'a crate::recommendations::candidates::expansion::ExpandedArtist> {
+        let max_reqs = ctx.adaptation.similar_artists_max_requests.max(1);
+        let mut seen = HashSet::new();
+        let mut nodes = Vec::new();
+        for node in ctx
+            .expanded_artists
+            .iter()
+            .filter(|a| !matches!(a.role, ArtistNodeRole::SeedArtist))
+        {
+            let ext_id = provider_id.and_then(|pid| {
+                node.identity
+                    .external_refs
+                    .iter()
+                    .find(|r| r.provider == pid)
+                    .map(|r| r.external_id.as_str())
+            });
+            if let Some(id) = ext_id {
+                if ctx
+                    .adaptation
+                    .exhausted_scopes
+                    .contains(&format!("similar_artists:{id}"))
+                {
+                    continue;
+                }
+                if !seen.insert(id.to_string()) {
+                    continue;
+                }
+            } else if provider_id.is_some() {
+                continue;
+            }
+            nodes.push(node);
+            if nodes.len() >= max_reqs {
+                break;
+            }
+        }
+        nodes
+    }
+}
 
 #[async_trait]
 impl CandidateStrategy for SimilarArtistsStrategy {
@@ -27,18 +70,44 @@ impl CandidateStrategy for SimilarArtistsStrategy {
     }
 
     fn cache_key(&self, ctx: &StrategyContext) -> Option<String> {
-        let nodes: Vec<_> = ctx
-            .expanded_artists
-            .iter()
-            .filter(|node| !matches!(node.role, ArtistNodeRole::SeedArtist))
+        let nodes: Vec<_> = Self::selected_nodes(ctx, None)
+            .into_iter()
             .map(|node| (&node.identity, node.artist_affinity.to_bits(), &node.proof))
             .collect();
         if nodes.is_empty() {
             return None;
         }
-        serde_json::to_string(&nodes)
-            .ok()
-            .map(|key| format!("strat:similar_artists:{key}"))
+        serde_json::to_string(&nodes).ok().map(|key| {
+            format!(
+                "strat:similar_artists:{}:{key}",
+                ctx.adaptation.similar_artists_max_requests
+            )
+        })
+    }
+
+    fn target_scopes(&self, ctx: &StrategyContext, provider_id: &str) -> Vec<String> {
+        Self::selected_nodes(ctx, Some(provider_id))
+            .into_iter()
+            .filter_map(|node| {
+                node.identity
+                    .external_refs
+                    .iter()
+                    .find(|r| r.provider == provider_id)
+                    .map(|r| format!("similar_artists:{}", r.external_id))
+            })
+            .collect()
+    }
+
+    fn all_scopes_exhausted(&self, ctx: &StrategyContext, provider_id: &str) -> bool {
+        let has_any = ctx.expanded_artists.iter().any(|node| {
+            !matches!(node.role, ArtistNodeRole::SeedArtist)
+                && node
+                    .identity
+                    .external_refs
+                    .iter()
+                    .any(|r| r.provider == provider_id)
+        });
+        has_any && Self::selected_nodes(ctx, Some(provider_id)).is_empty()
     }
 
     async fn execute(
@@ -49,52 +118,78 @@ impl CandidateStrategy for SimilarArtistsStrategy {
     ) -> Result<StrategyOutput, RecommendationError> {
         let mut batches = Vec::new();
         let mut reqs = 0;
-        let mut artists = HashSet::new();
+        let max_reqs = ctx.adaptation.similar_artists_max_requests.max(1);
+        let mut errors = Vec::new();
 
-        for node in ctx
-            .expanded_artists
-            .iter()
-            .filter(|a| !matches!(a.role, ArtistNodeRole::SeedArtist))
-        {
-            if limit == 0 || reqs >= 4 {
-                break;
-            }
-            let Some(ext) = node
-                .identity
-                .external_refs
-                .iter()
-                .find(|r| r.provider == provider.id)
-            else {
-                continue;
-            };
-            if !artists.insert(ext.external_id.clone()) {
-                continue;
-            }
-            reqs += 1;
-            if let Ok(tracks) = provider.catalog.get_artist_popular(&ext.external_id).await {
-                let link = ProfileAffinityLink {
-                    long_term_affinity: node.artist_affinity,
-                    short_term_affinity: 0.0,
-                    session_affinity: 0.0,
-                    matched_via: node
-                        .proof
-                        .as_ref()
-                        .map(|p| format!("{}:{}", p.relation, p.from_artist_id))
-                        .unwrap_or_else(|| "similar_artists".into()),
-                    additional_similar_artist_ids: Vec::new(),
-                };
-                batches.push(
-                    wrap_tracks(
-                        tracks,
-                        provider.id,
-                        CandidateSourceKind::SimilarArtists,
-                        Some(ext.external_id.clone()),
-                        Some(node.identity.name.clone()),
-                        Some(link),
-                        ctx.now,
-                    )
-                    .into_iter(),
-                );
+        let nodes: Vec<_> = Self::selected_nodes(ctx, Some(provider.id))
+            .into_iter()
+            .take(max_reqs)
+            .collect();
+        if limit == 0 || nodes.is_empty() {
+            return Ok(StrategyOutput {
+                candidates: Vec::new(),
+                api_requests: 0,
+                error: None,
+            });
+        }
+        let futs: Vec<_> = nodes
+            .into_iter()
+            .filter_map(|node| {
+                let ext = node
+                    .identity
+                    .external_refs
+                    .iter()
+                    .find(|r| r.provider == provider.id)?;
+                Some(async move {
+                    let res = provider.catalog.get_artist_popular(&ext.external_id).await;
+                    (node, ext.external_id.clone(), res)
+                })
+            })
+            .collect();
+        for (node, ext_id, res) in join_up_to_4(futs).await {
+            match res {
+                Ok(tracks) => {
+                    reqs += 1;
+                    let link = ProfileAffinityLink {
+                        long_term_affinity: node.artist_affinity,
+                        short_term_affinity: 0.0,
+                        session_affinity: 0.0,
+                        matched_via: node
+                            .proof
+                            .as_ref()
+                            .map(|p| format!("{}:{}", p.relation, p.from_artist_id))
+                            .unwrap_or_else(|| "similar_artists".into()),
+                        additional_similar_artist_ids: Vec::new(),
+                    };
+                    batches.push(
+                        wrap_tracks(
+                            tracks,
+                            provider.id,
+                            CandidateSourceKind::SimilarArtists,
+                            Some(ext_id),
+                            Some(node.identity.name.clone()),
+                            Some(link),
+                            ctx.now,
+                        )
+                        .into_iter(),
+                    );
+                }
+                Err(
+                    err @ (RecommendationError::Cancelled
+                    | RecommendationError::CallCancelled
+                    | RecommendationError::CallBudgetExhausted
+                    | RecommendationError::RateLimited { .. }
+                    | RecommendationError::AuthRequired { .. }),
+                ) => {
+                    if batches.is_empty() {
+                        return Err(err);
+                    }
+                    errors.push(err.to_string());
+                }
+                Err(err) => {
+                    reqs += 1;
+                    errors.push(err.to_string());
+                }
             }
         }
 
@@ -132,10 +227,11 @@ impl CandidateStrategy for SimilarArtistsStrategy {
                 break;
             }
         }
+        let error = (!errors.is_empty() && all.is_empty()).then(|| errors.join("; "));
         Ok(StrategyOutput {
             candidates: all,
             api_requests: reqs,
-            error: None,
+            error,
         })
     }
 }
@@ -174,6 +270,7 @@ mod tests {
             expanded_artists: nodes,
             russian_radio: false,
             now: 42,
+            adaptation: Default::default(),
         }
     }
 

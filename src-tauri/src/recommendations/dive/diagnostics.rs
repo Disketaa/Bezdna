@@ -27,6 +27,12 @@ pub struct EligibilityDiagnostics {
     pub after_language: usize,
     pub after_fatigue: usize,
     pub discovery_eligible: usize,
+    #[serde(default)]
+    pub remaining_eligible: usize,
+    #[serde(default)]
+    pub language_excluded: usize,
+    #[serde(default)]
+    pub context_or_relevance_rejected: usize,
     pub inserted: usize,
     pub anchor_language_blocked: bool,
     #[serde(default)]

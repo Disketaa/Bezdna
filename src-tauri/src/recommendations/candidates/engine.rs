@@ -4,9 +4,10 @@
 //! and provider-agnostic `RegisteredProvider` traits without calling Yandex API
 //! directly and without implementing /5 ranking or fatigue algorithms.
 
-use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use crate::recommendations::candidates::cache::CandidatePoolCache;
 use crate::recommendations::candidates::deduplication::{filter_and_deduplicate, FilterConfig};
@@ -27,15 +28,132 @@ use crate::recommendations::candidates::strategies::new_releases::NewReleasesStr
 use crate::recommendations::candidates::strategies::personal_wave::PersonalWaveStrategy;
 use crate::recommendations::candidates::strategies::similar_artists::SimilarArtistsStrategy;
 use crate::recommendations::candidates::strategies::track_radio::TrackRadioStrategy;
-use crate::recommendations::candidates::strategies::{CandidateStrategy, StrategyContext};
+use crate::recommendations::candidates::strategies::{
+    CandidateStrategy, RetrievalAdaptation, StrategyContext,
+};
 use crate::recommendations::intelligence::persistence::UserTasteSnapshot;
-use crate::recommendations::models::ArtistIdentity;
+use crate::recommendations::listening::ListeningEventKind;
+use crate::recommendations::models::{provider_for_track_id, ArtistIdentity};
 use crate::recommendations::providers::RegisteredProvider;
+
+type SimilarArtistsCache = Mutex<HashMap<(String, String), (Instant, Vec<ArtistIdentity>)>>;
+
+struct CachedSimilarCatalog<'a> {
+    inner: &'a dyn crate::recommendations::providers::CatalogProvider,
+    cache: &'a SimilarArtistsCache,
+    live_requests: AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl crate::recommendations::providers::CatalogProvider for CachedSimilarCatalog<'_> {
+    fn provider_id(&self) -> &'static str {
+        self.inner.provider_id()
+    }
+    fn capabilities(&self) -> crate::recommendations::providers::ProviderCapabilities {
+        self.inner.capabilities()
+    }
+    async fn search_tracks(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> Result<
+        Vec<crate::recommendations::models::TrackIdentity>,
+        crate::recommendations::error::RecommendationError,
+    > {
+        self.inner.search_tracks(query, limit).await
+    }
+    async fn get_track(
+        &self,
+        external_track_id: &str,
+    ) -> Result<
+        Option<crate::recommendations::models::TrackIdentity>,
+        crate::recommendations::error::RecommendationError,
+    > {
+        self.inner.get_track(external_track_id).await
+    }
+    async fn get_artist_popular(
+        &self,
+        external_artist_id: &str,
+    ) -> Result<
+        Vec<crate::recommendations::models::TrackIdentity>,
+        crate::recommendations::error::RecommendationError,
+    > {
+        self.inner.get_artist_popular(external_artist_id).await
+    }
+    async fn get_artist_discography(
+        &self,
+        external_artist_id: &str,
+    ) -> Result<
+        Vec<crate::recommendations::models::TrackIdentity>,
+        crate::recommendations::error::RecommendationError,
+    > {
+        self.inner.get_artist_discography(external_artist_id).await
+    }
+    async fn get_artist_discography_page(
+        &self,
+        external_artist_id: &str,
+        cursor: Option<&str>,
+        limit: usize,
+    ) -> Result<
+        crate::recommendations::providers::CatalogPage<
+            Vec<crate::recommendations::models::TrackIdentity>,
+        >,
+        crate::recommendations::error::RecommendationError,
+    > {
+        self.inner
+            .get_artist_discography_page(external_artist_id, cursor, limit)
+            .await
+    }
+    async fn get_similar_artists(
+        &self,
+        external_artist_id: &str,
+    ) -> Result<Vec<ArtistIdentity>, crate::recommendations::error::RecommendationError> {
+        let key = (
+            self.inner.provider_id().to_string(),
+            external_artist_id.to_string(),
+        );
+        if let Ok(mut guard) = self.cache.lock() {
+            if let Some((expires_at, artists)) = guard.get(&key) {
+                if *expires_at > Instant::now() {
+                    return Ok(artists.clone());
+                }
+            }
+            guard.remove(&key);
+        }
+        self.live_requests.fetch_add(1, Ordering::Relaxed);
+        let artists = self.inner.get_similar_artists(external_artist_id).await?;
+        if let Ok(mut guard) = self.cache.lock() {
+            guard.insert(
+                key,
+                (Instant::now() + Duration::from_secs(300), artists.clone()),
+            );
+        }
+        Ok(artists)
+    }
+    async fn get_new_releases(
+        &self,
+        limit: usize,
+    ) -> Result<
+        Vec<crate::recommendations::models::TrackIdentity>,
+        crate::recommendations::error::RecommendationError,
+    > {
+        self.inner.get_new_releases(limit).await
+    }
+    async fn artist_monthly_listeners(
+        &self,
+        external_artist_id: &str,
+    ) -> Result<Option<u64>, crate::recommendations::error::RecommendationError> {
+        self.inner
+            .artist_monthly_listeners(external_artist_id)
+            .await
+    }
+}
 
 pub struct CandidateEngine {
     strategies: Vec<Arc<dyn CandidateStrategy>>,
     cache: Arc<CandidatePoolCache>,
     single_flight: Arc<SingleFlight>,
+    similar_artists_cache: SimilarArtistsCache,
     scheduler: SchedulerConfig,
     expansion: ArtistExpansionConfig,
 }
@@ -45,6 +163,43 @@ pub struct CatalogRecoveryCursor {
     scope: Option<(String, String)>,
     cursor: Option<String>,
     exhausted: bool,
+    cursors_by_scope: HashMap<(String, String), (Option<String>, bool)>,
+}
+
+impl CatalogRecoveryCursor {
+    fn is_scope_exhausted(&self, scope: &(String, String)) -> bool {
+        if self.scope.as_ref() == Some(scope) && self.exhausted {
+            return true;
+        }
+        self.cursors_by_scope
+            .get(scope)
+            .is_some_and(|(_, exhausted)| *exhausted)
+    }
+
+    fn activate_scope(&mut self, scope: (String, String)) {
+        if self.scope.as_ref() == Some(&scope) {
+            return;
+        }
+        if let Some(prev) = self.scope.take() {
+            self.cursors_by_scope
+                .insert(prev, (self.cursor.take(), self.exhausted));
+        }
+        if let Some((cursor, exhausted)) = self.cursors_by_scope.get(&scope).cloned() {
+            self.cursor = cursor;
+            self.exhausted = exhausted;
+        } else {
+            self.cursor = None;
+            self.exhausted = false;
+        }
+        self.scope = Some(scope);
+    }
+
+    fn save_current(&mut self) {
+        if let Some(ref scope) = self.scope {
+            self.cursors_by_scope
+                .insert(scope.clone(), (self.cursor.clone(), self.exhausted));
+        }
+    }
 }
 
 impl CandidateEngine {
@@ -62,6 +217,7 @@ impl CandidateEngine {
             strategies,
             cache: Arc::new(CandidatePoolCache::default()),
             single_flight: Arc::new(SingleFlight::default()),
+            similar_artists_cache: Mutex::new(HashMap::new()),
             scheduler,
             expansion,
         }
@@ -172,6 +328,7 @@ impl CandidateEngine {
             expanded_artists: Vec::new(),
             russian_radio: false,
             now,
+            adaptation: RetrievalAdaptation::default(),
         };
         (ctx, expansion_seeds, known_listened_ids)
     }
@@ -249,6 +406,51 @@ impl CandidateEngine {
         paging: &mut CatalogRecoveryCursor,
         russian_radio: bool,
     ) -> (CandidatePool, CandidateEngineDiagnostics) {
+        let adaptation = if recovery {
+            RetrievalAdaptation {
+                depth_level: 1,
+                ..RetrievalAdaptation::default()
+            }
+        } else {
+            RetrievalAdaptation::default()
+        };
+        self.generate_pool_adaptive(
+            provider,
+            snapshot,
+            explicit_seed_track,
+            explicit_seed_genre,
+            artist_ids,
+            artist_name,
+            session_id,
+            now,
+            cancel,
+            known_keys,
+            recovery,
+            paging,
+            russian_radio,
+            adaptation,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn generate_pool_adaptive(
+        &self,
+        provider: Arc<RegisteredProvider>,
+        snapshot: &UserTasteSnapshot,
+        explicit_seed_track: Option<(String, String)>,
+        explicit_seed_genre: Option<String>,
+        artist_ids: &[String],
+        artist_name: Option<&str>,
+        session_id: String,
+        now: i64,
+        cancel: &Arc<AtomicBool>,
+        known_keys: &HashSet<String>,
+        recovery: bool,
+        paging: &mut CatalogRecoveryCursor,
+        russian_radio: bool,
+        adaptation: RetrievalAdaptation,
+    ) -> (CandidatePool, CandidateEngineDiagnostics) {
         let (mut ctx, mut expansion_seeds, known_listened_ids) = self.build_context(
             snapshot,
             explicit_seed_track,
@@ -257,6 +459,62 @@ impl CandidateEngine {
             now,
         );
         ctx.russian_radio = russian_radio;
+        ctx.adaptation = adaptation;
+
+        if ctx.adaptation.track_radio_max_seeds > 1 {
+            let max_seeds = ctx.adaptation.track_radio_max_seeds;
+            let mut seen_track_ids: HashSet<String> =
+                ctx.seed_tracks.iter().map(|(id, _)| id.clone()).collect();
+            let mut extra_tracks = Vec::new();
+            let mut append_track = |track: &crate::recommendations::models::TrackIdentity| {
+                if ctx.seed_tracks.len() + extra_tracks.len() >= max_seeds {
+                    return;
+                }
+                if snapshot.explicit_dislikes.contains(&track.canonical_key) {
+                    return;
+                }
+                let Some(ext_id) = track.provider_track_id(provider.id) else {
+                    return;
+                };
+                let prefixed = if provider.id == "yandex" && !ext_id.starts_with("ym:") {
+                    format!("ym:{ext_id}")
+                } else if provider.id == "mock" && !ext_id.starts_with("mock:") {
+                    format!("mock:{ext_id}")
+                } else {
+                    ext_id.to_string()
+                };
+                if provider_for_track_id(&prefixed) != provider.id && provider.id != "mock" {
+                    return;
+                }
+                let scope_key = format!("track_radio:{prefixed}");
+                if ctx.adaptation.exhausted_scopes.contains(&scope_key)
+                    || !seen_track_ids.insert(prefixed.clone())
+                {
+                    return;
+                }
+                extra_tracks.push((prefixed, track.title.clone()));
+            };
+            if let Some(events) = &snapshot.events {
+                for event in events.iter().rev() {
+                    let positive = matches!(
+                        event.kind,
+                        ListeningEventKind::Like
+                            | ListeningEventKind::Replay
+                            | ListeningEventKind::ManualSelect
+                    ) || (matches!(event.kind, ListeningEventKind::PlaybackEnd)
+                        && event.completion_ratio >= 0.6);
+                    if positive {
+                        append_track(&event.track);
+                    }
+                }
+            }
+            if let Some(fav) = &snapshot.favorites_seed {
+                for track in &fav.favorite_tracks {
+                    append_track(track);
+                }
+            }
+            ctx.seed_tracks.extend(extra_tracks);
+        }
 
         let mut anchors = Vec::new();
         for id in artist_ids.iter().filter(|id| !id.trim().is_empty()) {
@@ -309,17 +567,40 @@ impl CandidateEngine {
             ctx.seed_artists = anchors;
         }
 
+        let expansion_cfg = match ctx.adaptation.depth_level {
+            0 => ArtistExpansionConfig {
+                max_depth: self.expansion.max_depth,
+                max_requests: self.expansion.max_requests,
+                max_artists_total: self.expansion.max_artists_total,
+            },
+            1 => ArtistExpansionConfig {
+                max_depth: self.expansion.max_depth,
+                max_requests: self.expansion.max_requests.min(6),
+                max_artists_total: self.expansion.max_artists_total.max(32),
+            },
+            _ => ArtistExpansionConfig {
+                max_depth: 2,
+                max_requests: self.expansion.max_requests.min(4),
+                max_artists_total: self.expansion.max_artists_total.max(36),
+            },
+        };
+
         let expansion_reqs =
             if provider.catalog.capabilities().similar_artists && !expansion_seeds.is_empty() {
-                let (expanded, reqs) = ArtistExpander::expand(
-                    provider.catalog.as_ref(),
+                let cached_catalog = CachedSimilarCatalog {
+                    inner: provider.catalog.as_ref(),
+                    cache: &self.similar_artists_cache,
+                    live_requests: AtomicUsize::new(0),
+                };
+                let (expanded, _) = ArtistExpander::expand(
+                    &cached_catalog,
                     expansion_seeds,
                     &known_listened_ids,
-                    &self.expansion,
+                    &expansion_cfg,
                 )
                 .await;
                 ctx.expanded_artists = expanded;
-                reqs
+                cached_catalog.live_requests.load(Ordering::Relaxed)
             } else {
                 0
             };
@@ -338,7 +619,9 @@ impl CandidateEngine {
         /* A wider retrieval window can expose the tail of a provider response
         before known candidates are removed. It does not alter ranking weights. */
         let mut scheduler = self.scheduler.clone();
-        if recovery {
+        if ctx.adaptation.depth_level >= 2 {
+            scheduler.target_pool_size = scheduler.target_pool_size.saturating_mul(5);
+        } else if recovery || ctx.adaptation.depth_level >= 1 {
             scheduler.target_pool_size = scheduler.target_pool_size.saturating_mul(2);
         }
         let ctx = Arc::new(ctx);
@@ -356,122 +639,217 @@ impl CandidateEngine {
         )
         .await;
 
-        /* Providers may opt into opaque artist-catalog cursors. The traversal is
-        deliberately bounded; unsupported providers retain their normal path. */
-        let scope = ctx.seed_artists.first().and_then(|(artist, _)| {
-            artist
-                .external_refs
-                .iter()
-                .find(|reference| reference.provider == provider.id)
-                .map(|reference| (provider.id.to_string(), reference.external_id.clone()))
-        });
-        if recovery && paging.scope != scope {
-            *paging = CatalogRecoveryCursor {
-                scope,
-                ..Default::default()
+        /* Providers may opt into opaque artist-catalog cursors. When the primary
+        artist is exhausted or diversity-constrained, rotate through unexhausted
+        seed and expanded artists while preserving per-artist cursors. */
+        if recovery && provider.catalog.capabilities().artist_discography {
+            let mut paging_artists: Vec<(ArtistIdentity, ProfileAffinityLink)> = Vec::new();
+            let mut seen_scopes = HashSet::new();
+            let mut push_paging_artist = |artist: &ArtistIdentity, link: ProfileAffinityLink| {
+                let Some(reference) = artist
+                    .external_refs
+                    .iter()
+                    .find(|reference| reference.provider == provider.id)
+                else {
+                    return;
+                };
+                let scope = (provider.id.to_string(), reference.external_id.clone());
+                if ctx
+                    .adaptation
+                    .exhausted_scopes
+                    .contains(&format!("artist_catalog_page:{}", reference.external_id))
+                    || paging.is_scope_exhausted(&scope)
+                    || !seen_scopes.insert(scope)
+                {
+                    return;
+                }
+                paging_artists.push((artist.clone(), link));
             };
-        }
-        if recovery
-            && paging.scope.is_some()
-            && !paging.exhausted
-            && provider.catalog.capabilities().artist_discography
-        {
+            if ctx.adaptation.prefer_diverse_artists {
+                for node in ctx
+                    .expanded_artists
+                    .iter()
+                    .filter(|n| !matches!(n.role, ArtistNodeRole::SeedArtist))
+                {
+                    push_paging_artist(
+                        &node.identity,
+                        ProfileAffinityLink {
+                            long_term_affinity: node.artist_affinity,
+                            short_term_affinity: 0.0,
+                            session_affinity: 0.0,
+                            matched_via: "similar_artists".into(),
+                            additional_similar_artist_ids: Vec::new(),
+                        },
+                    );
+                }
+            }
+            for (artist, link) in &ctx.seed_artists {
+                push_paging_artist(artist, link.clone());
+            }
+            if !ctx.adaptation.prefer_diverse_artists && ctx.adaptation.depth_level >= 1 {
+                for node in ctx
+                    .expanded_artists
+                    .iter()
+                    .filter(|n| !matches!(n.role, ArtistNodeRole::SeedArtist))
+                {
+                    push_paging_artist(
+                        &node.identity,
+                        ProfileAffinityLink {
+                            long_term_affinity: node.artist_affinity,
+                            short_term_affinity: 0.0,
+                            session_affinity: 0.0,
+                            matched_via: "similar_artists".into(),
+                            additional_similar_artist_ids: Vec::new(),
+                        },
+                    );
+                }
+            }
+
             let strategy = ArtistCatalogStrategy;
             let page_size = (scheduler.target_pool_size / 10).clamp(1, 50);
-            let mut cursors = HashSet::new();
-            if let Some(cursor) = &paging.cursor {
-                cursors.insert(cursor.clone());
-            }
-            for _ in 0..3 {
-                if cancel.load(Ordering::Acquire) {
+            let max_pages = ctx.adaptation.catalog_max_pages.max(1);
+            let mut pages_fetched = 0usize;
+
+            let mut stop_paging = false;
+            for (artist, link) in paging_artists {
+                if pages_fetched >= max_pages || stop_paging || cancel.load(Ordering::Acquire) {
                     break;
                 }
-                let started = std::time::Instant::now();
-                match strategy
-                    .execute_recovery_page(&provider, &ctx, paging.cursor.as_deref(), page_size)
-                    .await
-                {
-                    Ok(crate::recommendations::providers::CatalogPage::Unsupported) => {
-                        paging.exhausted = true;
+                let ext_id = artist
+                    .external_refs
+                    .iter()
+                    .find(|reference| reference.provider == provider.id)
+                    .map(|r| r.external_id.clone())
+                    .unwrap_or_default();
+                let scope = (provider.id.to_string(), ext_id.clone());
+                paging.activate_scope(scope);
+                let mut cursors = HashSet::new();
+                if let Some(cursor) = &paging.cursor {
+                    cursors.insert(cursor.clone());
+                }
+                while pages_fetched < max_pages && !paging.exhausted {
+                    if cancel.load(Ordering::Acquire) {
                         break;
                     }
-                    Ok(crate::recommendations::providers::CatalogPage::Page {
-                        items,
-                        next_cursor,
-                    }) => {
-                        let mut seen = HashSet::new();
-                        let mut novel = HashSet::new();
-                        let mut eligible = HashSet::new();
-                        let mut novel_eligible = HashSet::new();
-                        for item in &items.candidates {
-                            let key = &item.track.canonical_key;
-                            if key.trim().is_empty() {
-                                continue;
-                            }
-                            if known_keys.contains(key) {
-                                seen.insert(key.clone());
-                            } else {
-                                novel.insert(key.clone());
-                            }
-                            if item.playable
-                                && !item.track.id.0.trim().is_empty()
-                                && !item.track.external_refs.is_empty()
-                                && !snapshot.explicit_dislikes.contains(key)
-                            {
-                                eligible.insert(key.clone());
-                                if !known_keys.contains(key) {
-                                    novel_eligible.insert(key.clone());
+                    pages_fetched += 1;
+                    let started = std::time::Instant::now();
+                    match strategy
+                        .execute_recovery_page_for_artist(
+                            &provider,
+                            &artist,
+                            &link,
+                            ctx.now,
+                            paging.cursor.as_deref(),
+                            page_size,
+                        )
+                        .await
+                    {
+                        Ok(crate::recommendations::providers::CatalogPage::Unsupported) => {
+                            paging.exhausted = true;
+                            paging.save_current();
+                            break;
+                        }
+                        Ok(crate::recommendations::providers::CatalogPage::Page {
+                            items,
+                            next_cursor,
+                        }) => {
+                            let mut seen = HashSet::new();
+                            let mut novel = HashSet::new();
+                            let mut eligible = HashSet::new();
+                            let mut novel_eligible = HashSet::new();
+                            for item in &items.candidates {
+                                let key = &item.track.canonical_key;
+                                if key.trim().is_empty() {
+                                    continue;
+                                }
+                                if known_keys.contains(key) {
+                                    seen.insert(key.clone());
+                                } else {
+                                    novel.insert(key.clone());
+                                }
+                                if item.playable
+                                    && !item.track.id.0.trim().is_empty()
+                                    && !item.track.external_refs.is_empty()
+                                    && !snapshot.explicit_dislikes.contains(key)
+                                {
+                                    eligible.insert(key.clone());
+                                    if !known_keys.contains(key) {
+                                        novel_eligible.insert(key.clone());
+                                    }
                                 }
                             }
-                        }
-                        contributions.push(SourceContribution {
-                            strategy: "artist_catalog_page".into(),
-                            quota_share: 0.10,
-                            target_count: page_size,
-                            raw_count: items.candidates.len(),
-                            seen_count: seen.len(),
-                            novel_count: novel.len(),
-                            eligible_count: eligible.len(),
-                            novel_eligible_count: novel_eligible.len(),
-                            latency_ms: started.elapsed().as_millis() as u64,
-                            api_requests: items.api_requests,
-                            cache_hit: false,
-                            cache_refresh: false,
-                            error: None,
-                        });
-                        raw.extend(
-                            items
-                                .candidates
-                                .into_iter()
-                                .filter(|item| !known_keys.contains(&item.track.canonical_key)),
-                        );
-                        match next_cursor {
-                            Some(next) if cursors.insert(next.clone()) => {
-                                paging.cursor = Some(next)
-                            }
-                            _ => {
-                                paging.exhausted = true;
+                            let mut exhausted_scopes = Vec::new();
+                            let exhausted_now = match next_cursor {
+                                Some(ref next) if cursors.insert(next.clone()) => {
+                                    paging.cursor = Some(next.clone());
+                                    false
+                                }
+                                _ => {
+                                    paging.exhausted = true;
+                                    if novel_eligible.is_empty() {
+                                        exhausted_scopes
+                                            .push(format!("artist_catalog_page:{ext_id}"));
+                                    }
+                                    true
+                                }
+                            };
+                            paging.save_current();
+                            contributions.push(SourceContribution {
+                                strategy: "artist_catalog_page".into(),
+                                quota_share: 0.10,
+                                target_count: page_size,
+                                raw_count: items.candidates.len(),
+                                seen_count: seen.len(),
+                                novel_count: novel.len(),
+                                eligible_count: eligible.len(),
+                                novel_eligible_count: novel_eligible.len(),
+                                latency_ms: started.elapsed().as_millis() as u64,
+                                api_requests: items.api_requests,
+                                cache_hit: false,
+                                cache_refresh: false,
+                                exhausted_scopes,
+                                error: None,
+                            });
+                            raw.extend(
+                                items
+                                    .candidates
+                                    .into_iter()
+                                    .filter(|item| !known_keys.contains(&item.track.canonical_key)),
+                            );
+                            if exhausted_now {
                                 break;
                             }
                         }
-                    }
-                    Err(error) => {
-                        contributions.push(SourceContribution {
-                            strategy: "artist_catalog_page".into(),
-                            quota_share: 0.10,
-                            target_count: page_size,
-                            raw_count: 0,
-                            seen_count: 0,
-                            novel_count: 0,
-                            eligible_count: 0,
-                            novel_eligible_count: 0,
-                            latency_ms: started.elapsed().as_millis() as u64,
-                            api_requests: 1,
-                            cache_hit: false,
-                            cache_refresh: false,
-                            error: Some(error.to_string()),
-                        });
-                        break;
+                        Err(error) => {
+                            let fatal = matches!(
+                                error,
+                                crate::recommendations::error::RecommendationError::Cancelled
+                                    | crate::recommendations::error::RecommendationError::CallCancelled
+                                    | crate::recommendations::error::RecommendationError::CallBudgetExhausted
+                                    | crate::recommendations::error::RecommendationError::RateLimited { .. }
+                                    | crate::recommendations::error::RecommendationError::AuthRequired { .. }
+                            );
+                            contributions.push(SourceContribution {
+                                strategy: "artist_catalog_page".into(),
+                                quota_share: 0.10,
+                                target_count: page_size,
+                                raw_count: 0,
+                                seen_count: 0,
+                                novel_count: 0,
+                                eligible_count: 0,
+                                novel_eligible_count: 0,
+                                latency_ms: started.elapsed().as_millis() as u64,
+                                api_requests: 1,
+                                cache_hit: false,
+                                cache_refresh: false,
+                                exhausted_scopes: Vec::new(),
+                                error: Some(error.to_string()),
+                            });
+                            if fatal {
+                                stop_paging = true;
+                            }
+                            break;
+                        }
                     }
                 }
             }

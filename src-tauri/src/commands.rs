@@ -1252,13 +1252,17 @@ where
         };
         match dive.commit_reservation(queue, reservation.reservation_id, select_new) {
             Ok(state) => {
-                return record_commit_exposure(dive, state, &reservation.playback_entry_id)
+                let receipt = record_commit_exposure(dive, state, &reservation.playback_entry_id);
+                dive.maybe_schedule_proactive_refill(crate::db::now_epoch());
+                return receipt;
             }
             Err(C::AlreadyCommitted {
                 state,
                 playback_entry_id,
             }) => {
-                return record_commit_exposure(dive, *state, &playback_entry_id);
+                let receipt = record_commit_exposure(dive, *state, &playback_entry_id);
+                dive.maybe_schedule_proactive_refill(crate::db::now_epoch());
+                return receipt;
             }
             Err(C::DurableEntryMissing {
                 reservation_id,

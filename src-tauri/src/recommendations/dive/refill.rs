@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use crate::recommendations::candidates::diagnostics::CandidateEngineDiagnostics;
 use crate::recommendations::candidates::engine::CatalogRecoveryCursor;
 use crate::recommendations::candidates::pool::CandidatePool;
+use crate::recommendations::candidates::strategies::RetrievalAdaptation;
 use crate::recommendations::candidates::CandidateEngine;
 use crate::recommendations::dive::config::DiveConfig;
 use crate::recommendations::dive::state::DiveSeedContext;
@@ -21,6 +22,8 @@ pub struct RefillOutcome {
     pub diagnostics: CandidateEngineDiagnostics,
     pub latency_ms: u64,
     pub novel_count: usize,
+    pub novel_eligible_count: usize,
+    pub newly_exhausted_scopes: Vec<String>,
     pub paging: CatalogRecoveryCursor,
 }
 
@@ -30,8 +33,67 @@ fn novel_key_count<'a>(keys: impl Iterator<Item = &'a str>, known_keys: &HashSet
         .len()
 }
 
+fn novel_eligible_key_count(
+    pool: &CandidatePool,
+    known_keys: &HashSet<String>,
+    dislikes: &HashSet<String>,
+) -> usize {
+    pool.items
+        .iter()
+        .filter(|item| {
+            let key = item.track.canonical_key.as_str();
+            item.playable
+                && !key.trim().is_empty()
+                && !item.track.id.0.trim().is_empty()
+                && !item.track.external_refs.is_empty()
+                && !dislikes.contains(key)
+                && !known_keys.contains(key)
+        })
+        .map(|item| item.track.canonical_key.as_str())
+        .collect::<HashSet<_>>()
+        .len()
+}
+
 fn refill_finished(novel_count: usize, attempt: u32, max_retries: u32) -> bool {
     novel_count > 0 || attempt >= max_retries
+}
+
+fn is_fatal_error(err: &str) -> bool {
+    let lower = err.to_ascii_lowercase();
+    lower.contains("rate limit")
+        || lower.contains("429")
+        || lower.contains("auth")
+        || lower.contains("401")
+        || lower.contains("cancelled")
+}
+
+fn is_transient_error(err: &str) -> bool {
+    !(is_fatal_error(err)
+        || err.contains("budget exhausted")
+        || err.contains("used unconstrained fallback"))
+}
+
+fn escalate_adaptation(adaptation: &mut RetrievalAdaptation) -> bool {
+    let before = (
+        adaptation.depth_level,
+        adaptation.track_radio_max_seeds,
+        adaptation.artist_radio_max_seeds,
+        adaptation.similar_artists_max_requests,
+        adaptation.catalog_max_pages,
+    );
+    adaptation.depth_level = (adaptation.depth_level + 1).min(2);
+    adaptation.track_radio_max_seeds = adaptation.track_radio_max_seeds.max(2);
+    adaptation.artist_radio_max_seeds = adaptation.artist_radio_max_seeds.max(3);
+    adaptation.similar_artists_max_requests = adaptation.similar_artists_max_requests.max(7);
+    adaptation.catalog_max_pages = adaptation.catalog_max_pages.max(3);
+    let after = (
+        adaptation.depth_level,
+        adaptation.track_radio_max_seeds,
+        adaptation.artist_radio_max_seeds,
+        adaptation.similar_artists_max_requests,
+        adaptation.catalog_max_pages,
+    );
+    before != after
 }
 
 async fn cancellable_backoff(duration: Duration, cancel: &AtomicBool) -> bool {
@@ -78,9 +140,53 @@ pub async fn execute_pool_refill(
     now: i64,
     cancel: &Arc<AtomicBool>,
     known_keys: &HashSet<String>,
+    paging: CatalogRecoveryCursor,
+    russian_radio: bool,
+    retrieval_budget: usize,
+) -> Option<RefillOutcome> {
+    let adaptation = if !known_keys.is_empty() {
+        RetrievalAdaptation {
+            depth_level: 1,
+            ..RetrievalAdaptation::default()
+        }
+    } else {
+        RetrievalAdaptation::default()
+    };
+    execute_pool_refill_adaptive(
+        candidate_engine,
+        provider,
+        snapshot,
+        seed,
+        session_id,
+        generation_id,
+        cfg,
+        now,
+        cancel,
+        known_keys,
+        paging,
+        russian_radio,
+        retrieval_budget,
+        adaptation,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn execute_pool_refill_adaptive(
+    candidate_engine: &CandidateEngine,
+    provider: Arc<RegisteredProvider>,
+    snapshot: &UserTasteSnapshot,
+    seed: DiveSeedContext,
+    session_id: String,
+    generation_id: u64,
+    cfg: &DiveConfig,
+    now: i64,
+    cancel: &Arc<AtomicBool>,
+    known_keys: &HashSet<String>,
     mut paging: CatalogRecoveryCursor,
     russian_radio: bool,
     retrieval_budget: usize,
+    mut adaptation: RetrievalAdaptation,
 ) -> Option<RefillOutcome> {
     let t0 = Instant::now();
     let (provider, budget) = crate::recommendations::candidates::budget::with_provider_call_budget(
@@ -91,13 +197,16 @@ pub async fn execute_pool_refill(
     let provider = Arc::new(provider);
     let mut attempt = 0u32;
     let mut previous_contributions = Vec::new();
+    let mut newly_exhausted_scopes = Vec::new();
+    let mut seen_exhausted = HashSet::new();
 
     loop {
         if cancel.load(Ordering::Acquire) {
             return None;
         }
+        let recovery = !known_keys.is_empty() || attempt > 0 || adaptation.depth_level >= 1;
         let (pool, mut diag) = candidate_engine
-            .generate_pool_for_recovery(
+            .generate_pool_adaptive(
                 Arc::clone(&provider),
                 snapshot,
                 anchor_track(&seed, provider.id)
@@ -109,14 +218,24 @@ pub async fn execute_pool_refill(
                 now,
                 cancel,
                 known_keys,
-                !known_keys.is_empty() || attempt > 0,
+                recovery,
                 &mut paging,
                 russian_radio,
+                adaptation.clone(),
             )
             .await;
 
         if cancel.load(Ordering::Acquire) {
             return None;
+        }
+
+        for contribution in &diag.contributions {
+            for scope in &contribution.exhausted_scopes {
+                if seen_exhausted.insert(scope.clone()) {
+                    newly_exhausted_scopes.push(scope.clone());
+                }
+                adaptation.exhausted_scopes.insert(scope.clone());
+            }
         }
 
         let novel_count = novel_key_count(
@@ -125,9 +244,35 @@ pub async fn execute_pool_refill(
                 .map(|item| item.track.canonical_key.as_str()),
             known_keys,
         );
-        if refill_finished(novel_count, attempt, cfg.max_retries)
-            || budget.count() >= budget.limit()
+        let novel_eligible_count =
+            novel_eligible_key_count(&pool, known_keys, &snapshot.explicit_dislikes);
+        let has_fatal_error = diag
+            .contributions
+            .iter()
+            .filter_map(|c| c.error.as_deref())
+            .any(is_fatal_error);
+        let has_transient_error = diag
+            .contributions
+            .iter()
+            .filter_map(|c| c.error.as_deref())
+            .any(is_transient_error);
+
+        let escalated = if novel_eligible_count == 0
+            && !has_fatal_error
+            && attempt < cfg.max_retries
+            && budget.count() < budget.limit()
         {
+            escalate_adaptation(&mut adaptation)
+        } else {
+            false
+        };
+
+        let should_stop = refill_finished(novel_eligible_count, attempt, cfg.max_retries)
+            || budget.count() >= budget.limit()
+            || has_fatal_error
+            || (!has_transient_error && !escalated);
+
+        if should_stop {
             previous_contributions.append(&mut diag.contributions);
             diag.contributions = previous_contributions;
             diag.total_api_requests = budget.count();
@@ -137,17 +282,21 @@ pub async fn execute_pool_refill(
                 diagnostics: diag,
                 latency_ms: t0.elapsed().as_millis() as u64,
                 novel_count,
+                novel_eligible_count,
+                newly_exhausted_scopes,
                 paging,
             });
         }
 
         previous_contributions.append(&mut diag.contributions);
         attempt += 1;
-        let backoff = cfg
-            .base_backoff_ms
-            .saturating_mul(1u64.checked_shl(attempt - 1).unwrap_or(u64::MAX));
-        if !cancellable_backoff(Duration::from_millis(backoff.min(5_000)), cancel).await {
-            return None;
+        if has_transient_error {
+            let backoff = cfg
+                .base_backoff_ms
+                .saturating_mul(1u64.checked_shl(attempt - 1).unwrap_or(u64::MAX));
+            if !cancellable_backoff(Duration::from_millis(backoff.min(5_000)), cancel).await {
+                return None;
+            }
         }
     }
 }

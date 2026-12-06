@@ -87,12 +87,14 @@ fn finish(
     known: &HashSet<String>,
     blocked: &HashSet<String>,
     recovery: bool,
+    target_scopes: &[String],
 ) -> (Vec<PooledCandidate>, SourceContribution) {
     contribution.raw_count = items.len();
     let mut seen = HashSet::new();
     let mut novel = HashSet::new();
     let mut eligible_keys = HashSet::new();
     let mut novel_eligible = HashSet::new();
+    let mut novel_eligible_refs: HashSet<String> = HashSet::new();
     for item in &items {
         let key = &item.track.canonical_key;
         if key.trim().is_empty() {
@@ -107,6 +109,14 @@ fn finish(
             eligible_keys.insert(key);
             if !known.contains(key) {
                 novel_eligible.insert(key);
+                if let Some(seed_ref) = &item.primary_origin.seed_ref {
+                    novel_eligible_refs.insert(seed_ref.clone());
+                }
+                for origin in &item.all_origins {
+                    if let Some(seed_ref) = &origin.seed_ref {
+                        novel_eligible_refs.insert(seed_ref.clone());
+                    }
+                }
             }
         }
     }
@@ -114,6 +124,21 @@ fn finish(
     contribution.novel_count = novel.len();
     contribution.eligible_count = eligible_keys.len();
     contribution.novel_eligible_count = novel_eligible.len();
+    if !contribution.cache_hit && contribution.error.is_none() && contribution.api_requests > 0 {
+        let truncated = contribution.raw_count >= contribution.target_count;
+        for scope in target_scopes {
+            let exhausted = if scope.starts_with("personal_wave:") || scope == "new_releases" {
+                contribution.novel_eligible_count == 0 && !truncated
+            } else if let Some((_, id)) = scope.split_once(':') {
+                !novel_eligible_refs.contains(id) && (!truncated || target_scopes.len() > 1)
+            } else {
+                contribution.novel_eligible_count == 0 && !truncated
+            };
+            if exhausted {
+                contribution.exhausted_scopes.push(scope.clone());
+            }
+        }
+    }
     if recovery {
         items.retain(|item| !known.contains(&item.track.canonical_key));
     }
@@ -185,12 +210,17 @@ pub async fn run_strategies_scheduled(
                 api_requests: 0,
                 cache_hit: false,
                 cache_refresh: false,
+                exhausted_scopes: Vec::new(),
                 error: None,
             };
             if cancel.load(Ordering::Acquire) {
                 contribution.error = Some("cancelled".into());
                 return (Vec::new(), contribution, false);
             }
+            if strat.all_scopes_exhausted(&ctx, provider.id) {
+                return (Vec::new(), contribution, false);
+            }
+            let target_scopes = strat.target_scopes(&ctx, provider.id);
 
             let cache_key = strat
                 .cache_key(&ctx)
@@ -200,8 +230,14 @@ pub async fn run_strategies_scheduled(
                 if let Some(cached) = cache.get(ck) {
                     if !recovery || has_novel_eligible(&cached, &known_keys, &blocked_keys) {
                         contribution.cache_hit = true;
-                        let (items, contribution) =
-                            finish(cached, contribution, &known_keys, &blocked_keys, recovery);
+                        let (items, contribution) = finish(
+                            cached,
+                            contribution,
+                            &known_keys,
+                            &blocked_keys,
+                            recovery,
+                            &target_scopes,
+                        );
                         return (items, contribution, false);
                     }
                     bypassed_cache = true;
@@ -210,8 +246,14 @@ pub async fn run_strategies_scheduled(
                 if let Some(cached) = cache.get(ck) {
                     if !recovery || has_novel_eligible(&cached, &known_keys, &blocked_keys) {
                         contribution.cache_hit = true;
-                        let (items, contribution) =
-                            finish(cached, contribution, &known_keys, &blocked_keys, recovery);
+                        let (items, contribution) = finish(
+                            cached,
+                            contribution,
+                            &known_keys,
+                            &blocked_keys,
+                            recovery,
+                            &target_scopes,
+                        );
                         return (items, contribution, false);
                     }
                     bypassed_cache = true;
@@ -266,6 +308,7 @@ pub async fn run_strategies_scheduled(
                         &known_keys,
                         &blocked_keys,
                         recovery,
+                        &target_scopes,
                     );
                     (items, contribution, degraded)
                 }
@@ -396,6 +439,7 @@ mod cache_key_tests {
             expanded_artists: vec![],
             russian_radio: false,
             now: 1,
+            adaptation: Default::default(),
         });
         let strategies: Vec<Arc<dyn CandidateStrategy>> = vec![strategy];
         let config = SchedulerConfig {

@@ -27,6 +27,14 @@ impl CandidateStrategy for NewReleasesStrategy {
         Some("strat:new_releases".to_string())
     }
 
+    fn target_scopes(&self, _ctx: &StrategyContext, _provider_id: &str) -> Vec<String> {
+        vec!["new_releases".to_string()]
+    }
+
+    fn all_scopes_exhausted(&self, ctx: &StrategyContext, _provider_id: &str) -> bool {
+        ctx.adaptation.exhausted_scopes.contains("new_releases")
+    }
+
     async fn execute(
         &self,
         provider: &RegisteredProvider,
