@@ -2623,7 +2623,7 @@ mod tests {
         NotEvaluated,
     }
 
-    #[derive(Debug, Clone, Default, Serialize)]
+    #[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
     struct ConfusionMatrix {
         tp: usize,
         fp: usize,
@@ -2643,7 +2643,7 @@ mod tests {
         }
     }
 
-    #[derive(Debug, Clone, Serialize)]
+    #[derive(Debug, Clone, Serialize, serde::Deserialize)]
     struct CaseEvaluationMetrics {
         case_name: String,
         buffer_capacity: usize,
@@ -2855,86 +2855,92 @@ mod tests {
         }
     }
 
-    #[test]
-    fn phase9_2_representative_evaluation_baseline() {
-        struct LabeledCand {
-            cand: PooledCandidate,
-            relevant: bool,
-            label: &'static str,
-        }
+    struct LabeledCand {
+        cand: PooledCandidate,
+        relevant: bool,
+        label: &'static str,
+    }
 
-        fn make_track(
-            id: &str,
-            artist_id: &str,
-            artist: &str,
-            title: &str,
-            genres: &[&str],
-            confidence: Option<f64>,
-        ) -> TrackIdentity {
-            let raw = Track {
-                id: format!("ym:{id}"),
-                title: title.to_string(),
-                artist: artist.to_string(),
-                duration_ms: 210_000,
-                release_year: Some(2022),
-                thumbnail_url: None,
-                avatar_url: None,
-                artist_id: Some(artist_id.to_string()),
-                artist_credits: vec![],
-                permalink_url: None,
+    struct CaseSpec {
+        name: &'static str,
+        anchor: TrackIdentity,
+        seed_genres: Vec<&'static str>,
+        candidates: Vec<LabeledCand>,
+        provider_requests: usize,
+    }
+
+    fn rep_track(
+        id: &str,
+        artist_id: &str,
+        artist: &str,
+        title: &str,
+        genres: &[&str],
+        confidence: Option<f64>,
+    ) -> TrackIdentity {
+        let raw = Track {
+            id: format!("ym:{id}"),
+            title: title.to_string(),
+            artist: artist.to_string(),
+            duration_ms: 210_000,
+            release_year: Some(2022),
+            thumbnail_url: None,
+            avatar_url: None,
+            artist_id: Some(artist_id.to_string()),
+            artist_credits: vec![],
+            permalink_url: None,
+            playable: true,
+            unavailable_kind: None,
+            unavailable_reason: None,
+            genres: genres.iter().map(|g| (*g).to_string()).collect(),
+            tags: vec![],
+            genre_source: confidence.map(|_| "yandex".to_string()),
+            genre_source_level: None,
+            genre_confidence: confidence,
+            recording_mbid: None,
+        };
+        TrackIdentity::from_source_track(&raw, "yandex")
+    }
+
+    fn rep_cand(
+        track: TrackIdentity,
+        kind: CandidateSourceKind,
+        seed_ref: Option<&str>,
+        rank: usize,
+        relevant: bool,
+        label: &'static str,
+    ) -> LabeledCand {
+        let origin = CandidateOrigin {
+            provider: "yandex".into(),
+            source_kind: kind,
+            seed_ref: seed_ref.map(str::to_string),
+            station_id: None,
+            raw_score: None,
+            requested_language_constraint: None,
+        };
+        LabeledCand {
+            cand: PooledCandidate {
+                track,
+                primary_origin: origin.clone(),
+                all_origins: vec![origin],
+                seed_label: None,
+                fetched_at: 1_750_000_000,
+                source_rank: rank,
+                profile_link: None,
                 playable: true,
-                unavailable_kind: None,
-                unavailable_reason: None,
-                genres: genres.iter().map(|g| (*g).to_string()).collect(),
-                tags: vec![],
-                genre_source: confidence.map(|_| "yandex".to_string()),
-                genre_source_level: None,
-                genre_confidence: confidence,
-                recording_mbid: None,
-            };
-            TrackIdentity::from_source_track(&raw, "yandex")
+                cache_hit: false,
+            },
+            relevant,
+            label,
         }
+    }
 
-        fn make_cand(
-            track: TrackIdentity,
-            kind: CandidateSourceKind,
-            seed_ref: Option<&str>,
-            rank: usize,
-            relevant: bool,
-            label: &'static str,
-        ) -> LabeledCand {
-            let origin = CandidateOrigin {
-                provider: "yandex".into(),
-                source_kind: kind,
-                seed_ref: seed_ref.map(str::to_string),
-                station_id: None,
-                raw_score: None,
-                requested_language_constraint: None,
-            };
-            LabeledCand {
-                cand: PooledCandidate {
-                    track,
-                    primary_origin: origin.clone(),
-                    all_origins: vec![origin],
-                    seed_label: None,
-                    fetched_at: 1_750_000_000,
-                    source_rank: rank,
-                    profile_link: None,
-                    playable: true,
-                    cache_hit: false,
-                },
-                relevant,
-                label,
-            }
-        }
+    fn evaluate_representative_cases(verbose: bool) -> Vec<CaseEvaluationMetrics> {
+        use crate::recommendations::ranking::config::RankingV2Config;
+        use crate::recommendations::ranking::engine::BezdnaRankingEngine;
+        use crate::recommendations::ranking::scoring::RankingContext;
 
-        struct CaseSpec {
-            name: &'static str,
-            anchor: TrackIdentity,
-            seed_genres: Vec<&'static str>,
-            candidates: Vec<LabeledCand>,
-            provider_requests: usize,
-        }
+        let make_track = rep_track;
+        let make_cand = rep_cand;
 
         let cases = vec![
             CaseSpec {
@@ -3741,7 +3747,9 @@ mod tests {
         let snap = intel.snapshot();
         let mut baseline_snapshots = Vec::with_capacity(cases.len());
 
-        println!("=== PHASE 9.2.2 REPRESENTATIVE EVALUATION BASELINE (UNMODIFIED ENGINE) ===");
+        if verbose {
+            println!("=== REPRESENTATIVE EVALUATION CASES ===");
+        }
         for case in &cases {
             let ctx = RankingContext {
                 anchor_track_id: Some(case.anchor.id.0.clone()),
@@ -3802,73 +3810,359 @@ mod tests {
                 "every candidate must be accounted for"
             );
 
-            println!(
-                "CASE [{}]: RankP@5={} RankP@10={} | GateAcc={} GateCM(TP={},FP={},TN={},FN={}) GateEval={}/{} NotEval={} GateFAR={} GateFRR={} | SelPrec={} SelCM(TP={},FP={},TN={},FN={},CapOmitRel={},NotEvalRel={}) SelFAR={} SelFRR={} | fill={}/4 starved={} artist_div={} comp_dups={} novelty={} compat={} req/elig={}",
-                m.case_name,
-                fmt_opt(m.ranking_p5),
-                fmt_opt(m.ranking_p10),
-                fmt_opt(m.gate_acceptance),
-                m.gate_cm.tp,
-                m.gate_cm.fp,
-                m.gate_cm.tn,
-                m.gate_cm.fn_count,
-                m.gate_evaluated,
-                m.total_candidates,
-                m.gate_not_evaluated,
-                fmt_opt(m.gate_far),
-                fmt_opt(m.gate_frr),
-                fmt_opt(m.sel_precision),
-                m.sel_cm.tp,
-                m.sel_cm.fp,
-                m.sel_cm.tn,
-                m.sel_cm.fn_count,
-                m.cap_omitted_relevant,
-                m.not_evaluated_relevant,
-                fmt_opt(m.sel_far),
-                fmt_opt(m.sel_frr),
-                m.filled,
-                m.starved,
-                fmt_opt(m.artist_diversity),
-                m.comp_dups,
-                fmt_opt(m.novelty),
-                fmt_opt(m.mean_compat),
-                fmt_opt(m.req_per_eligible),
-            );
-            for rej in &disc.rejections {
-                let (_, lbl) = truth_by_key[rej.item.item.candidate.track.canonical_key.as_str()];
+            if verbose {
                 println!(
-                    "  REJECTED [{}] ({}): reason={:?} score={:.2} compat={:.2} genre_match={:?}",
-                    rej.item.item.candidate.track.primary_artist_name(),
-                    lbl,
-                    rej.reason,
-                    rej.item.item.breakdown.final_score,
-                    rej.item.item.breakdown.context_compatibility.score,
-                    rej.item.item.breakdown.context_compatibility.genre_match,
+                    "CASE [{}]: RankP@5={} RankP@10={} | GateAcc={} GateCM(TP={},FP={},TN={},FN={}) GateEval={}/{} NotEval={} GateFAR={} GateFRR={} | SelPrec={} SelCM(TP={},FP={},TN={},FN={},CapOmitRel={},NotEvalRel={}) SelFAR={} SelFRR={} | fill={}/4 starved={} artist_div={} comp_dups={} novelty={} compat={} req/elig={}",
+                    m.case_name,
+                    fmt_opt(m.ranking_p5),
+                    fmt_opt(m.ranking_p10),
+                    fmt_opt(m.gate_acceptance),
+                    m.gate_cm.tp,
+                    m.gate_cm.fp,
+                    m.gate_cm.tn,
+                    m.gate_cm.fn_count,
+                    m.gate_evaluated,
+                    m.total_candidates,
+                    m.gate_not_evaluated,
+                    fmt_opt(m.gate_far),
+                    fmt_opt(m.gate_frr),
+                    fmt_opt(m.sel_precision),
+                    m.sel_cm.tp,
+                    m.sel_cm.fp,
+                    m.sel_cm.tn,
+                    m.sel_cm.fn_count,
+                    m.cap_omitted_relevant,
+                    m.not_evaluated_relevant,
+                    fmt_opt(m.sel_far),
+                    fmt_opt(m.sel_frr),
+                    m.filled,
+                    m.starved,
+                    fmt_opt(m.artist_diversity),
+                    m.comp_dups,
+                    fmt_opt(m.novelty),
+                    fmt_opt(m.mean_compat),
+                    fmt_opt(m.req_per_eligible),
                 );
-            }
-            for dec in &disc.decisions {
-                let (rel, lbl) = truth_by_key[dec.item.item.candidate.track.canonical_key.as_str()];
-                println!(
-                    "  ACCEPTED [{}] (relevant={} {}): score={:.2} compat={:.2} genre_match={:?}",
-                    dec.item.item.candidate.track.primary_artist_name(),
-                    rel,
-                    lbl,
-                    dec.item.item.breakdown.final_score,
-                    dec.item.item.breakdown.context_compatibility.score,
-                    dec.item.item.breakdown.context_compatibility.genre_match,
-                );
+                for rej in &disc.rejections {
+                    let (_, lbl) =
+                        truth_by_key[rej.item.item.candidate.track.canonical_key.as_str()];
+                    println!(
+                        "  REJECTED [{}] ({}): reason={:?} score={:.2} compat={:.2} genre_match={:?}",
+                        rej.item.item.candidate.track.primary_artist_name(),
+                        lbl,
+                        rej.reason,
+                        rej.item.item.breakdown.final_score,
+                        rej.item.item.breakdown.context_compatibility.score,
+                        rej.item.item.breakdown.context_compatibility.genre_match,
+                    );
+                }
+                for dec in &disc.decisions {
+                    let (rel, lbl) =
+                        truth_by_key[dec.item.item.candidate.track.canonical_key.as_str()];
+                    println!(
+                        "  ACCEPTED [{}] (relevant={} {}): score={:.2} compat={:.2} genre_match={:?}",
+                        dec.item.item.candidate.track.primary_artist_name(),
+                        rel,
+                        lbl,
+                        dec.item.item.breakdown.final_score,
+                        dec.item.item.breakdown.context_compatibility.score,
+                        dec.item.item.breakdown.context_compatibility.genre_match,
+                    );
+                }
             }
             baseline_snapshots.push(m);
         }
+        baseline_snapshots
+    }
 
+    #[test]
+    fn phase9_2_representative_evaluation_baseline() {
+        let snapshots = evaluate_representative_cases(true);
         let snap_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("target")
             .join("evaluation_reports_quick");
         let _ = fs::create_dir_all(&snap_dir);
-        let snap_path = snap_dir.join("phase9_2_2_baseline_snapshot.json");
-        if let Ok(json) = serde_json::to_string_pretty(&baseline_snapshots) {
+        let snap_path = snap_dir.join("phase9_3_snapshot.json");
+        if let Ok(json) = serde_json::to_string_pretty(&snapshots) {
             let _ = fs::write(&snap_path, json);
         }
+    }
+
+    #[test]
+    fn phase9_3_validation_against_frozen_baseline() {
+        let baseline_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("src")
+            .join("recommendations")
+            .join("evaluation")
+            .join("baselines")
+            .join("phase9_2_2_baseline_snapshot.json");
+        let baseline_json =
+            fs::read_to_string(&baseline_path).expect("frozen Phase 9.2.2 baseline snapshot");
+        let before: Vec<CaseEvaluationMetrics> =
+            serde_json::from_str(&baseline_json).expect("valid baseline JSON");
+        let after = evaluate_representative_cases(false);
+        assert_eq!(before.len(), after.len());
+
+        let mut before_filled = 0usize;
+        let mut before_cap = 0usize;
+        let mut before_sel_tp = 0usize;
+        let mut before_sel_fp = 0usize;
+        let mut before_gate_fn = 0usize;
+        let mut before_gate_tp = 0usize;
+        let mut before_gate_fp = 0usize;
+        let mut before_gate_tn = 0usize;
+
+        let mut after_filled = 0usize;
+        let mut after_cap = 0usize;
+        let mut after_sel_tp = 0usize;
+        let mut after_sel_fp = 0usize;
+        let mut after_gate_fn = 0usize;
+        let mut after_gate_tp = 0usize;
+        let mut after_gate_fp = 0usize;
+        let mut after_gate_tn = 0usize;
+        let mut after_comp_dups = 0usize;
+
+        println!("=== PHASE 9.3 VALIDATION VS FROZEN PHASE 9.2.2 BASELINE ===");
+        for (b, a) in before.iter().zip(after.iter()) {
+            assert_eq!(b.case_name, a.case_name);
+            before_filled += b.filled;
+            before_cap += b.buffer_capacity;
+            before_sel_tp += b.sel_cm.tp;
+            before_sel_fp += b.sel_cm.fp;
+            before_gate_fn += b.gate_cm.fn_count;
+            before_gate_tp += b.gate_cm.tp;
+            before_gate_fp += b.gate_cm.fp;
+            before_gate_tn += b.gate_cm.tn;
+
+            after_filled += a.filled;
+            after_cap += a.buffer_capacity;
+            after_sel_tp += a.sel_cm.tp;
+            after_sel_fp += a.sel_cm.fp;
+            after_gate_fn += a.gate_cm.fn_count;
+            after_gate_tp += a.gate_cm.tp;
+            after_gate_fp += a.gate_cm.fp;
+            after_gate_tn += a.gate_cm.tn;
+            after_comp_dups += a.comp_dups;
+
+            println!(
+                "COMPARE [{}]: fill {}/{}->{}/{} | GateCM(TP={},FP={},TN={},FN={})->(TP={},FP={},TN={},FN={}) | SelPrec {}->{}",
+                a.case_name,
+                b.filled,
+                b.buffer_capacity,
+                a.filled,
+                a.buffer_capacity,
+                b.gate_cm.tp,
+                b.gate_cm.fp,
+                b.gate_cm.tn,
+                b.gate_cm.fn_count,
+                a.gate_cm.tp,
+                a.gate_cm.fp,
+                a.gate_cm.tn,
+                a.gate_cm.fn_count,
+                fmt_opt(b.sel_precision),
+                fmt_opt(a.sel_precision),
+            );
+        }
+
+        let before_fill_rate = before_filled as f64 / before_cap as f64;
+        let before_sel_prec = before_sel_tp as f64 / (before_sel_tp + before_sel_fp) as f64;
+        let before_gate_frr = before_gate_fn as f64 / (before_gate_fn + before_gate_tp) as f64;
+        let before_gate_far = before_gate_fp as f64 / (before_gate_fp + before_gate_tn) as f64;
+
+        let after_fill_rate = after_filled as f64 / after_cap as f64;
+        let after_sel_prec = after_sel_tp as f64 / (after_sel_tp + after_sel_fp) as f64;
+        let after_gate_frr = after_gate_fn as f64 / (after_gate_fn + after_gate_tp) as f64;
+        let after_gate_far = after_gate_fp as f64 / (after_gate_fp + after_gate_tn) as f64;
+
+        println!(
+            "AGGREGATE: fill {:.1}%->{:.1}% | SelPrec {:.1}%->{:.1}% | GateFRR {:.1}%->{:.1}% | GateFAR {:.1}%->{:.1}% | comp_dups={}",
+            before_fill_rate * 100.0,
+            after_fill_rate * 100.0,
+            before_sel_prec * 100.0,
+            after_sel_prec * 100.0,
+            before_gate_frr * 100.0,
+            after_gate_frr * 100.0,
+            before_gate_far * 100.0,
+            after_gate_far * 100.0,
+            after_comp_dups,
+        );
+
+        assert!(after_fill_rate >= 0.90, "buffer fill {after_fill_rate}");
+        assert!(after_sel_prec >= 0.85, "sel prec {after_sel_prec}");
+        assert!(after_gate_frr <= 0.20, "gate frr {after_gate_frr}");
+        assert!(
+            after_gate_far <= before_gate_far + 1e-9,
+            "gate far regressed: {after_gate_far} > {before_gate_far}"
+        );
+        assert_eq!(after_comp_dups, 0);
+    }
+
+    #[test]
+    fn phase9_3_regression_cases_compatibility_and_fallbacks() {
+        use crate::recommendations::intelligence::timescale::DecayedScore;
+        use crate::recommendations::ranking::config::RankingV2Config;
+        use crate::recommendations::ranking::engine::BezdnaRankingEngine;
+        use crate::recommendations::ranking::scoring::RankingContext;
+
+        let ranker = BezdnaRankingEngine::new(RankingV2Config::default());
+        let intel = ListeningIntelligenceEngine::new(RecommendationEngineConfig::default());
+        let anchor = rep_track(
+            "900",
+            "art-anc",
+            "Anchor",
+            "Main",
+            &["indie pop", "pop"],
+            Some(0.9),
+        );
+
+        // Conflicting genre & artist relationship, misleading tag, familiar mismatch, missing genres.
+        let sim_mismatch = rep_cand(
+            rep_track(
+                "901",
+                "art-sim",
+                "Similar Mismatch",
+                "Rock Anthem",
+                &["rock", "rusrock"],
+                Some(0.9),
+            ),
+            CandidateSourceKind::SimilarArtists,
+            Some("art-anc"),
+            0,
+            true,
+            "conflict_rel",
+        );
+        let missing_rel = rep_cand(
+            rep_track("902", "art-miss-rel", "NoTag Radio", "Untitled", &[], None),
+            CandidateSourceKind::TrackRadio,
+            Some("900"),
+            1,
+            true,
+            "missing_rel",
+        );
+        let familiar_incompat = rep_cand(
+            rep_track(
+                "903",
+                "art-fam-bad",
+                "Metal Star",
+                "Doom",
+                &["metal"],
+                Some(0.95),
+            ),
+            CandidateSourceKind::PersonalWave,
+            None,
+            2,
+            false,
+            "familiar_mismatch",
+        );
+        let misleading_broad = rep_cand(
+            rep_track(
+                "904",
+                "art-mislead",
+                "Wrong Broad",
+                "Pop Bait",
+                &["pop"],
+                Some(0.6),
+            ),
+            CandidateSourceKind::PersonalWave,
+            None,
+            3,
+            false,
+            "misleading_broad",
+        );
+        let missing_unlinked = rep_cand(
+            rep_track(
+                "905",
+                "art-miss-unlinked",
+                "Random Empty",
+                "Nothing",
+                &[],
+                None,
+            ),
+            CandidateSourceKind::PersonalWave,
+            None,
+            4,
+            false,
+            "missing_unlinked",
+        );
+
+        let fam_key = familiar_incompat.cand.track.canonical_key.clone();
+        let _ = intel.snapshot();
+        let mut snap = intel.snapshot();
+        snap.liked_tracks.insert(
+            fam_key.clone(),
+            crate::recommendations::intelligence::LikeRecord {
+                weight: 1.0,
+                timestamp: 100,
+                artist_shares: vec![("bzd:artist:yandex:art-fam-bad".into(), 1.0)],
+                genres: vec!["metal".into()],
+            },
+        );
+        snap.timescales
+            .long_term
+            .tracks
+            .insert(fam_key.clone(), DecayedScore::default());
+
+        let pool = CandidatePool {
+            items: vec![
+                sim_mismatch.cand.clone(),
+                missing_rel.cand.clone(),
+                familiar_incompat.cand.clone(),
+                misleading_broad.cand.clone(),
+                missing_unlinked.cand.clone(),
+            ],
+            target_size: 10,
+            created_at: 1_750_000_000,
+        };
+        let ctx = RankingContext {
+            anchor_track_id: Some(anchor.id.0.clone()),
+            anchor_artist_ids: vec![anchor.primary_artist_id().unwrap().0.clone()],
+            seed_genres: vec!["indie pop".into(), "pop".into()],
+            ..Default::default()
+        };
+        let mut ranked = ranker.rank(&pool, &snap, &ctx);
+        for item in &mut ranked {
+            if item.candidate.track.canonical_key == fam_key {
+                item.breakdown.final_score = 0.99;
+                item.breakdown.provider_score = 1.0;
+            }
+        }
+        let fat = FatigueEngine::new(FatigueConfig::default()).apply(
+            ranked,
+            &HashSet::new(),
+            &HashSet::new(),
+            5,
+            1_750_000_000,
+        );
+        let res = DiscoveryEngine::new(DiscoveryConfig::default()).select(fat, &snap, 4);
+        let keys: Vec<&str> = res
+            .decisions
+            .iter()
+            .map(|d| d.item.item.candidate.track.canonical_key.as_str())
+            .collect();
+        assert!(keys.contains(&sim_mismatch.cand.track.canonical_key.as_str()));
+        assert!(keys.contains(&missing_rel.cand.track.canonical_key.as_str()));
+        assert!(!keys.contains(&fam_key.as_str()));
+        assert!(!keys.contains(&missing_unlinked.cand.track.canonical_key.as_str()));
+
+        /* Under an uninformative anchor (missing anchor genres and no relationships),
+        uncertain/missing candidates enter Degraded fallback rather than ConfirmedMismatch. */
+        let uninf_pool = CandidatePool {
+            items: vec![missing_unlinked.cand.clone()],
+            target_size: 4,
+            created_at: 1_750_000_000,
+        };
+        let uninf_ranked = ranker.rank(&uninf_pool, &snap, &RankingContext::default());
+        let uninf_fat = FatigueEngine::new(FatigueConfig::default()).apply(
+            uninf_ranked,
+            &HashSet::new(),
+            &HashSet::new(),
+            4,
+            1_750_000_000,
+        );
+        let uninf_res =
+            DiscoveryEngine::new(DiscoveryConfig::default()).select(uninf_fat, &snap, 4);
+        assert_eq!(uninf_res.decisions.len(), 1);
+        assert_eq!(uninf_res.decisions[0].fallback_state, "Degraded");
     }
 
     fn synth_decision_or_rejection(

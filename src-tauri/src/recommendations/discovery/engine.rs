@@ -21,7 +21,7 @@ use crate::recommendations::fatigue::FatigueResult;
 use crate::recommendations::intelligence::persistence::UserTasteSnapshot;
 use crate::recommendations::models::CandidateSourceKind;
 use crate::recommendations::ranking::scorers::genre::GenreMatch;
-use crate::recommendations::ranking::scoring::ContextCompatibility;
+use crate::recommendations::ranking::scoring::{CompatibilityState, ContextCompatibility};
 
 pub struct DiscoveryResult {
     pub decisions: Vec<DiscoveryDecision>,
@@ -85,6 +85,7 @@ enum FallbackTier {
     GenreRadio,
     AdjacentGenre,
     UnknownWithRelationship,
+    RelationshipBackedConflict,
     FamiliarAfterCooldown,
     Degraded,
 }
@@ -121,11 +122,40 @@ fn min_context_confidence(config: &DiscoveryConfig) -> f64 {
 }
 
 fn has_confirmed_context_relationship(context: &ContextCompatibility) -> bool {
-    context.artist_relationship > 0.5 || context.seed_relationship > 0.5
+    context.has_confirmed_relationship()
+        || (context.seed_confidence >= 0.50 && context.seed_relationship >= 0.60)
 }
 
 fn has_known_genre_match(context: &ContextCompatibility) -> bool {
     !matches!(context.genre_match, Some(GenreMatch::Unknown) | None)
+}
+
+fn effective_genre_confidence(context: &ContextCompatibility, total_confidence: f64) -> f64 {
+    if context.genre_confidence.is_finite() && context.genre_confidence > 0.0 {
+        context.genre_confidence.clamp(0.0, 1.0)
+    } else if !has_confirmed_context_relationship(context) {
+        total_confidence
+    } else {
+        0.0
+    }
+}
+
+fn is_confirmed_mismatch(context: &ContextCompatibility, min_confidence: f64) -> bool {
+    if context.evidence_state == CompatibilityState::ConfirmedMismatch {
+        return true;
+    }
+    if context.genre_match != Some(GenreMatch::Mismatch) {
+        return false;
+    }
+    if has_confirmed_context_relationship(context) {
+        return false;
+    }
+    let confidence = if context.confidence.is_finite() {
+        context.confidence.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    effective_genre_confidence(context, confidence) >= min_confidence
 }
 
 fn context_selection_tier(
@@ -141,30 +171,15 @@ fn context_selection_tier(
         0.0
     };
     let min_confidence = min_context_confidence(config);
-    let explicit_familiar_preference = explicit_preference
-        && !matches!(
-            category,
-            FamiliarityCategory::AdjacentGenre | FamiliarityCategory::UnexploredTerritory
-        );
-    if confidence >= min_confidence && context.genre_match == Some(GenreMatch::Mismatch) {
+    let has_relationship = has_confirmed_context_relationship(context);
+    let explicit_familiar_fallback = explicit_preference
+        && category == FamiliarityCategory::FamiliarTrack
+        && context.genre_match != Some(GenreMatch::Mismatch);
+
+    /* Never allow familiarity, popularity, or quota deficits to override a
+    confirmed musical mismatch when no anchor relationship supports it. */
+    if is_confirmed_mismatch(context, min_confidence) {
         return None;
-    }
-    if anchor_is_informative
-        && !explicit_familiar_preference
-        && !has_known_genre_match(context)
-        && !has_confirmed_context_relationship(context)
-    {
-        return None;
-    }
-    if confidence < min_confidence {
-        return if anchor_is_informative
-            && !explicit_familiar_preference
-            && !has_confirmed_context_relationship(context)
-        {
-            None
-        } else {
-            Some(ContextTier::Acceptable)
-        };
     }
 
     let score = if context.score.is_finite() {
@@ -185,15 +200,39 @@ fn context_selection_tier(
         0.65_f64.max(min_compatibility)
     };
 
-    if score >= preferred_compatibility {
+    /* Valid artist or track relationships remain eligible even with a genre tag
+    mismatch, though they stay in Acceptable below clean context matches. */
+    if has_relationship && context.genre_match == Some(GenreMatch::Mismatch) {
+        return Some(ContextTier::Acceptable);
+    }
+
+    if anchor_is_informative
+        && !explicit_familiar_fallback
+        && !has_known_genre_match(context)
+        && !has_relationship
+    {
+        return None;
+    }
+    if confidence < min_confidence {
+        return if anchor_is_informative && !explicit_familiar_fallback && !has_relationship {
+            None
+        } else {
+            Some(ContextTier::Acceptable)
+        };
+    }
+
+    if score >= preferred_compatibility
+        && (context.genre_match != Some(GenreMatch::Related) || has_relationship || score >= 0.80)
+    {
         Some(ContextTier::Preferred)
-    } else if score >= min_compatibility || explicit_familiar_preference {
+    } else if score >= min_compatibility || explicit_familiar_fallback || has_relationship {
         Some(ContextTier::Acceptable)
     } else {
         None
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn fallback_tier(
     context: &ContextCompatibility,
     category: FamiliarityCategory,
@@ -213,6 +252,7 @@ fn fallback_tier(
     } else {
         0.5
     };
+    let min_confidence = min_context_confidence(config);
     let min_compatibility = if config.min_context_compatibility.is_finite() {
         config.min_context_compatibility.clamp(0.0, 1.0)
     } else {
@@ -225,23 +265,38 @@ fn fallback_tier(
     } else {
         0.65_f64.max(min_compatibility)
     };
+    let has_relationship = has_confirmed_context_relationship(context);
 
-    if confidence >= min_context_confidence(config) && score >= preferred_compatibility {
+    if has_relationship && context.genre_match == Some(GenreMatch::Mismatch) {
+        return FallbackTier::RelationshipBackedConflict;
+    }
+
+    let strong_genre_corroborated = !matches!(
+        context.genre_match,
+        Some(GenreMatch::Mismatch | GenreMatch::Unknown | GenreMatch::Thematic) | None
+    ) && (has_relationship
+        || (has_genre_radio_origin && context.genre_match != Some(GenreMatch::BroadMatch))
+        || (context.genre_match == Some(GenreMatch::Exact) && confidence >= 0.70)
+        || (context.genre_match == Some(GenreMatch::Related)
+            && score > preferred_compatibility
+            && confidence >= 0.70));
+    if confidence >= min_confidence && score >= preferred_compatibility && strong_genre_corroborated
+    {
         return FallbackTier::StrongContext;
     }
-    if confidence >= min_context_confidence(config)
+    if confidence >= min_confidence
         && has_track_radio_origin
-        && context.seed_relationship >= 0.75
+        && (context.track_relationship >= 0.75 || context.seed_relationship >= 0.75)
     {
         return FallbackTier::TrackRadio;
     }
-    if confidence >= min_context_confidence(config)
+    if confidence >= min_confidence
         && has_artist_radio_origin
         && context.artist_relationship >= 0.75
     {
         return FallbackTier::ArtistRadio;
     }
-    if confidence >= min_context_confidence(config)
+    if confidence >= min_confidence
         && has_genre_radio_origin
         && context.genre_compatibility >= min_compatibility
         && !matches!(
@@ -251,7 +306,7 @@ fn fallback_tier(
     {
         return FallbackTier::GenreRadio;
     }
-    if confidence >= min_context_confidence(config)
+    if confidence >= min_confidence
         && matches!(
             context.genre_match,
             Some(GenreMatch::Related | GenreMatch::BroadMatch)
@@ -259,14 +314,17 @@ fn fallback_tier(
     {
         return FallbackTier::AdjacentGenre;
     }
-    if confidence >= min_context_confidence(config)
+    if confidence >= min_confidence
         && context.genre_match == Some(GenreMatch::Unknown)
-        && (context.artist_relationship >= 0.75 || context.seed_relationship >= 0.60)
+        && (context.artist_relationship >= 0.75
+            || context.track_relationship >= 0.75
+            || context.seed_relationship >= 0.60)
     {
         return FallbackTier::UnknownWithRelationship;
     }
     if category == FamiliarityCategory::FamiliarTrack
         && matches!(cooldown_status, CooldownStatus::Clear)
+        && context.genre_match != Some(GenreMatch::Mismatch)
         && score >= min_compatibility
     {
         return FallbackTier::FamiliarAfterCooldown;
@@ -790,6 +848,7 @@ mod tests {
             FallbackTier::GenreRadio,
             FallbackTier::AdjacentGenre,
             FallbackTier::UnknownWithRelationship,
+            FallbackTier::RelationshipBackedConflict,
             FallbackTier::FamiliarAfterCooldown,
             FallbackTier::Degraded,
         ] {
@@ -810,16 +869,29 @@ mod tests {
                     context.confidence = 1.0;
                     context.genre_match = Some(GenreMatch::Unknown);
                     context.seed_relationship = 0.8;
+                    context.seed_confidence = 1.0;
                 }
                 FallbackTier::ArtistRadio => {
                     context.confidence = 1.0;
                     context.genre_match = Some(GenreMatch::Unknown);
                     context.artist_relationship = 0.8;
+                    context.artist_confidence = 1.0;
+                }
+                FallbackTier::RelationshipBackedConflict => {
+                    context.score = 0.60;
+                    context.confidence = 0.85;
+                    context.genre_compatibility = 0.15;
+                    context.genre_confidence = 0.65;
+                    context.genre_match = Some(GenreMatch::Mismatch);
+                    context.artist_relationship = 0.85;
+                    context.artist_confidence = 0.85;
+                    context.evidence_state = CompatibilityState::RelationshipBackedConflict;
                 }
                 FallbackTier::GenreRadio | FallbackTier::AdjacentGenre => {
                     context.confidence = 1.0;
                     context.genre_match = Some(GenreMatch::BroadMatch);
                     context.genre_compatibility = 0.55;
+                    context.genre_confidence = 0.50;
                 }
                 FallbackTier::FamiliarAfterCooldown | FallbackTier::Degraded => {}
             }
@@ -1329,23 +1401,27 @@ mod tests {
     }
 
     #[test]
-    fn test_h_artist_affinity_does_not_override_a_confident_genre_mismatch() {
+    fn test_h_familiar_artist_affinity_without_anchor_link_does_not_override_mismatch() {
         let config = DiscoveryConfig::default();
-        let house_by_anchor_artist = ContextCompatibility::calculate(
+        let house_by_unrelated_familiar_artist = ContextCompatibility::evaluate(
             0.15,
-            1.0,
+            0.5,
+            0.5,
             0.5,
             1.0,
-            1.0,
+            0.0,
+            0.0,
             0.0,
             Some(GenreMatch::Mismatch),
         );
 
-        assert!(house_by_anchor_artist.confidence >= config.min_context_confidence_for_gate);
-        assert!(house_by_anchor_artist.score < config.min_context_compatibility);
+        assert!(
+            house_by_unrelated_familiar_artist.confidence >= config.min_context_confidence_for_gate
+        );
+        assert!(house_by_unrelated_familiar_artist.score < config.min_context_compatibility);
         assert_eq!(
             context_selection_tier(
-                &house_by_anchor_artist,
+                &house_by_unrelated_familiar_artist,
                 FamiliarityCategory::NewTrackFamiliarArtist,
                 false,
                 true,
@@ -1356,7 +1432,7 @@ mod tests {
     }
 
     #[test]
-    fn confirmed_genre_mismatch_cannot_be_overridden_by_relationship_score() {
+    fn confirmed_artist_or_track_relationship_stays_eligible_as_conflict_fallback() {
         let config = DiscoveryConfig::default();
         let mismatch_with_origin_relationship = ContextCompatibility::calculate(
             0.45,
@@ -1368,17 +1444,140 @@ mod tests {
             Some(GenreMatch::Mismatch),
         );
 
-        assert!(mismatch_with_origin_relationship.score >= config.min_context_compatibility);
+        assert_eq!(
+            mismatch_with_origin_relationship.evidence_state,
+            CompatibilityState::RelationshipBackedConflict
+        );
         assert_eq!(
             context_selection_tier(
                 &mismatch_with_origin_relationship,
-                FamiliarityCategory::NewTrackFamiliarArtist,
+                FamiliarityCategory::RelatedArtist,
                 false,
+                true,
+                &config,
+            ),
+            Some(ContextTier::Acceptable)
+        );
+        assert_eq!(
+            fallback_tier(
+                &mismatch_with_origin_relationship,
+                FamiliarityCategory::RelatedArtist,
+                &CooldownStatus::Clear,
+                false,
+                true,
                 false,
                 &config,
             ),
-            None
+            FallbackTier::RelationshipBackedConflict
         );
+    }
+
+    #[test]
+    fn familiarity_popularity_and_quotas_never_override_confirmed_mismatch() {
+        use crate::recommendations::candidates::pool::{CandidatePool, PooledCandidate};
+        use crate::recommendations::config::RecommendationEngineConfig;
+        use crate::recommendations::fatigue::{FatigueConfig, FatigueEngine};
+        use crate::recommendations::intelligence::timescale::DecayedScore;
+        use crate::recommendations::intelligence::ListeningIntelligenceEngine;
+        use crate::recommendations::models::{ArtistIdentity, CandidateOrigin};
+        use crate::recommendations::ranking::{
+            config::RankingV2Config, engine::BezdnaRankingEngine, scoring::RankingContext,
+        };
+        use std::collections::HashSet;
+
+        let tracks = crate::recommendations::evaluation::fixtures::offline_catalog_tracks();
+        let mut familiar_mismatch = tracks[0].clone();
+        familiar_mismatch.canonical_key = "fam-mismatch".into();
+        familiar_mismatch.artists = vec![ArtistIdentity::from_provider(
+            "yandex",
+            Some("unrelated-fam"),
+            "Slipknot",
+        )];
+        familiar_mismatch.genres = vec!["metal".into()];
+
+        let mut compatible = tracks[1].clone();
+        compatible.canonical_key = "compat-new".into();
+        compatible.artists = vec![ArtistIdentity::from_provider(
+            "yandex",
+            Some("compat-art"),
+            "Brian Eno",
+        )];
+        compatible.genres = vec!["ambient".into()];
+
+        let origin = CandidateOrigin {
+            provider: "yandex".into(),
+            source_kind: CandidateSourceKind::PersonalWave,
+            station_id: None,
+            seed_ref: None,
+            raw_score: None,
+            requested_language_constraint: None,
+        };
+        let pool = CandidatePool {
+            items: vec![familiar_mismatch.clone(), compatible]
+                .into_iter()
+                .enumerate()
+                .map(|(i, track)| PooledCandidate {
+                    track,
+                    primary_origin: origin.clone(),
+                    all_origins: vec![origin.clone()],
+                    seed_label: None,
+                    fetched_at: 100,
+                    source_rank: i,
+                    profile_link: None,
+                    playable: true,
+                    cache_hit: false,
+                })
+                .collect(),
+            target_size: 2,
+            created_at: 100,
+        };
+        let mut snap =
+            ListeningIntelligenceEngine::new(RecommendationEngineConfig::default()).snapshot();
+        snap.liked_tracks.insert(
+            familiar_mismatch.canonical_key.clone(),
+            crate::recommendations::intelligence::LikeRecord {
+                weight: 1.0,
+                timestamp: 100,
+                artist_shares: vec![("unrelated-fam".into(), 1.0)],
+                genres: vec!["metal".into()],
+            },
+        );
+        snap.timescales.long_term.tracks.insert(
+            familiar_mismatch.canonical_key.clone(),
+            DecayedScore::default(),
+        );
+
+        let ctx = RankingContext {
+            seed_genres: vec!["ambient".into()],
+            ..RankingContext::default()
+        };
+        let mut ranked =
+            BezdnaRankingEngine::new(RankingV2Config::default()).rank(&pool, &snap, &ctx);
+        for item in &mut ranked {
+            if item.candidate.track.canonical_key == "fam-mismatch" {
+                item.breakdown.final_score = 0.99;
+                item.breakdown.provider_score = 1.0;
+            } else {
+                item.breakdown.final_score = 0.55;
+            }
+        }
+        let adjusted = FatigueEngine::new(FatigueConfig::default()).apply(
+            ranked,
+            &HashSet::new(),
+            &HashSet::new(),
+            2,
+            100,
+        );
+        let res = DiscoveryEngine::default().select(adjusted, &snap, 2);
+
+        assert!(res
+            .decisions
+            .iter()
+            .all(|d| d.item.item.candidate.track.canonical_key != "fam-mismatch"));
+        assert!(res.rejections.iter().any(|r| {
+            r.item.item.candidate.track.canonical_key == "fam-mismatch"
+                && matches!(r.reason, DiscoveryRejectionReason::ContextGate)
+        }));
     }
 
     #[test]

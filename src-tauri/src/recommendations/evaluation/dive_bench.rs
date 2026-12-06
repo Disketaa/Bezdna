@@ -716,6 +716,7 @@ mod tests {
                 seed_relationship: 0.8,
                 confidence: 1.0,
                 genre_match: Some(genre_match),
+                ..ContextCompatibility::default()
             };
         }
         let adjusted = || {

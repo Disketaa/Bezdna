@@ -16,8 +16,8 @@ use crate::recommendations::ranking::scorers::session::SessionScorer;
 use crate::recommendations::ranking::scorers::short_term::ShortTermScorer;
 use crate::recommendations::ranking::scorers::CandidateScorer;
 use crate::recommendations::ranking::scoring::{
-    artist_relationship, seed_relationship, ContextCompatibility, EffectiveWeights, RankedPoolItem,
-    RankingContext, ScoreBreakdownV2,
+    artist_relationship, seed_relationship, track_relationship, ContextCompatibility,
+    EffectiveWeights, RankedPoolItem, RankingContext, ScoreBreakdownV2,
 };
 
 pub struct BezdnaRankingEngine {
@@ -111,14 +111,17 @@ impl BezdnaRankingEngine {
                 let p_out = self.provider_scorer.score(&features, &enriched_ctx, snap);
                 let (artist_score, artist_confidence) =
                     artist_relationship(&features, &enriched_ctx, g_out.genre_match);
+                let (track_score, track_confidence) = track_relationship(&features, &enriched_ctx);
                 let (seed_score, seed_confidence) =
                     seed_relationship(&features, &enriched_ctx, g_out.genre_match);
-                let context_compatibility = ContextCompatibility::calculate(
+                let context_compatibility = ContextCompatibility::evaluate(
                     g_out.score,
                     artist_score,
+                    track_score,
                     seed_score,
                     g_out.confidence,
                     artist_confidence,
+                    track_confidence,
                     seed_confidence,
                     g_out.genre_match,
                 );
