@@ -242,6 +242,12 @@ export class MusicCard extends Component {
         if (requestId !== this.coverRequestId || this.track?.id !== track.id) return;
         this.bgEl?.classList.remove("cover-loading");
         this.setBackgroundImage(url);
+        if (url && this.bgEl && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+          this.bgEl.animate([{ opacity: 0 }, { opacity: 1 }], {
+            duration: 220,
+            easing: "ease-out",
+          });
+        }
         if (!url) return;
         void getCachedAccentHex(track).then((hex) => {
           if (requestId !== this.coverRequestId || this.track?.id !== track.id) return;
