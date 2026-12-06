@@ -40,6 +40,7 @@ body[data-maximized="true"] {
 html[data-visual-hidden] *,
 html[data-visual-hidden] *::before,
 html[data-visual-hidden] *::after {
+  /* stylelint-disable-next-line declaration-no-important -- must override all component animations when window is hidden */
   animation-play-state: paused !important;
 }
 
@@ -186,5 +187,6 @@ hl,
 :root[data-visual-hidden] *,
 :root[data-visual-hidden] *::before,
 :root[data-visual-hidden] *::after {
+  /* stylelint-disable-next-line declaration-no-important -- must override all component animations when window is hidden */
   animation-play-state: paused !important;
 }

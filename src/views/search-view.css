@@ -337,6 +337,7 @@ search-view[hidden],
   position: absolute;
   inset: calc(var(--space-4) * -1);
   z-index: -1;
+  /* stylelint-disable-next-line no-unknown-custom-properties -- dynamically set in search-view.ts */
   background: var(--artist-image) center / cover;
   filter: blur(calc(var(--space-2) * var(--blur-factor))) brightness(1.05) saturate(1.15);
   opacity: 0.5;

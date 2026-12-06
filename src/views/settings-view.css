@@ -162,18 +162,18 @@ settings-view.scroll-container--inset {
   margin-top: var(--space-2);
 }
 
-.settings-view__entry:has(#general-dive):not([hidden]) + #interface-language {
+.settings-view__entry:has(:where(#general-dive)):not([hidden]) + #interface-language {
   border-top: 0;
 }
 
-.settings-view__section[data-section="appearance"]
+:where(.settings-view__section[data-section="appearance"])
   .settings-view__entry:not([hidden])
   ~ .settings-view__entry:not([hidden]):has(#appearance-animation) {
   border-top: var(--border-width) solid var(--color-divider);
   padding-top: calc(var(--space-2) * 2);
 }
 
-.settings-view__section[data-section="appearance"]
+:where(.settings-view__section[data-section="appearance"])
   .settings-view__entry:not([hidden])
   ~ .settings-view__entry:not([hidden]):has(#appearance-animation)::before {
   top: var(--space-2);
@@ -476,7 +476,7 @@ settings-view.scroll-container--inset {
     animation: text-glint 4.8s ease-in-out infinite;
   }
 
-  :root:not([data-no-glint])
+  :where(:root:not([data-no-glint]))
     .settings-view__toggle-row:has(#general-dive:checked)
     .settings-view__marquee
     > span {
@@ -486,7 +486,7 @@ settings-view.scroll-container--inset {
     animation: text-glint 4.8s ease-in-out infinite;
   }
 
-  :root:not([data-no-glint])
+  :where(:root:not([data-no-glint]))
     .settings-view__toggle-row:has(#general-dive:checked)
     .settings-view__marquee
     > span,
@@ -494,13 +494,13 @@ settings-view.scroll-container--inset {
     filter: drop-shadow(0 0 calc(var(--space-1) * var(--blur-factor)) var(--color-interaction));
   }
 
-  :root:not([data-no-glint])
+  :where(:root:not([data-no-glint]))
     .settings-view__toggle-row:has(#general-dive:checked)
     .settings-view__marquee:not(.marquee--overflow) {
     overflow: visible;
   }
 
-  :root:not([data-no-glint])
+  :where(:root:not([data-no-glint]))
     .settings-view__toggle-row:has(#general-dive:checked)
     .settings-view__marquee.marquee--overflow {
     padding-block: var(--space-1);
@@ -508,7 +508,7 @@ settings-view.scroll-container--inset {
   }
 }
 
-:root:not([data-no-glint]) #general-dive:checked + .settings-view__disc {
+:where(:root:not([data-no-glint])) #general-dive:checked + .settings-view__disc {
   background-image: var(--glint-rainbow-gradient);
   background-size: 300% 100%;
   animation:
@@ -516,7 +516,7 @@ settings-view.scroll-container--inset {
     text-glint 4.8s ease-in-out infinite;
 }
 
-:root:not([data-no-glint])
+:where(:root:not([data-no-glint]))
   #general-dive.settings-view__switch--animated:checked
   + .settings-view__disc {
   animation:
@@ -552,8 +552,8 @@ settings-view.scroll-container--inset {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-no-glint]) #general-dive:checked + .settings-view__disc,
-  :root:not([data-no-glint])
+  :where(:root:not([data-no-glint])) #general-dive:checked + .settings-view__disc,
+  :where(:root:not([data-no-glint]))
     #general-dive.settings-view__switch--animated:checked
     + .settings-view__disc {
     background-image: none;

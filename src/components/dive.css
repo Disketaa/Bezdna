@@ -563,15 +563,18 @@ dive-block:has(.dive__queue--expanded:not([hidden]))::after {
 }
 
 .dive__queue:has(> .dive__queue-overflow) {
+  /* stylelint-disable-next-line no-unknown-custom-properties -- dynamically set in dive.ts */
   grid-template-columns: var(--queue-overflow-columns);
 }
 
 .dive__queue--fill {
   justify-content: center;
+  /* stylelint-disable no-unknown-custom-properties -- dynamically set in dive.ts */
   grid-template-columns: repeat(
     var(--queue-fill-count),
     minmax(0, var(--queue-card-width, calc(var(--space-16) * 2)))
   );
+  /* stylelint-enable no-unknown-custom-properties */
 }
 
 .dive__queue-overflow {
