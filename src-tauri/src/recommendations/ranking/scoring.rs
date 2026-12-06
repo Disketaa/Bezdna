@@ -119,23 +119,24 @@ impl ContextCompatibility {
         let seed_confidence = clamp_unit(seed_confidence, 0.0);
 
         /* Combine independent channel confidences without letting absent channels
-        dilute confirmed evidence or double-count TrackRadio in both track & seed. */
-        let non_track_seed_conf = if track_confidence >= seed_confidence {
-            0.0
-        } else {
-            seed_confidence
-        };
+        dilute confirmed evidence or double-count a single origin across track/artist & seed. */
+        let independent_seed_conf =
+            if track_confidence >= seed_confidence || artist_confidence >= seed_confidence {
+                0.0
+            } else {
+                seed_confidence
+            };
         let confidence = (1.0
             - (1.0 - genre_confidence)
                 * (1.0 - artist_confidence)
                 * (1.0 - track_confidence)
-                * (1.0 - non_track_seed_conf))
+                * (1.0 - independent_seed_conf))
             .clamp(0.0, 1.0);
 
         let w_genre = 0.60 * genre_confidence;
         let w_artist = 0.55 * artist_confidence;
         let w_track = 0.65 * track_confidence;
-        let w_seed = 0.45 * non_track_seed_conf;
+        let w_seed = 0.45 * independent_seed_conf;
         let w_sum = w_genre + w_artist + w_track + w_seed;
 
         let score = if w_sum <= 1e-9 {
@@ -164,7 +165,10 @@ impl ContextCompatibility {
             } else {
                 CompatibilityState::InsufficientMetadata
             }
-        } else if (has_relationship && (score >= 0.45 || genre_match != Some(GenreMatch::Mismatch)))
+        } else if (has_artist_rel
+            || (has_relationship
+                && !matches!(genre_match, None | Some(GenreMatch::Unknown))
+                && (score >= 0.45 || genre_match != Some(GenreMatch::Mismatch))))
             || (matches!(genre_match, Some(GenreMatch::Exact | GenreMatch::Related))
                 && confidence >= 0.15)
             || (has_genre_radio_rel
@@ -172,11 +176,12 @@ impl ContextCompatibility {
                 && confidence >= 0.15)
         {
             CompatibilityState::ConfirmedCompatible
-        } else if confidence >= 0.15
-            && matches!(
-                genre_match,
-                Some(GenreMatch::BroadMatch | GenreMatch::Thematic)
-            )
+        } else if has_track_rel
+            || (confidence >= 0.15
+                && matches!(
+                    genre_match,
+                    Some(GenreMatch::BroadMatch | GenreMatch::Thematic)
+                ))
         {
             CompatibilityState::Uncertain
         } else {
@@ -587,9 +592,8 @@ mod tests {
 
         let w_g = 0.60 * 0.7;
         let w_a = 0.55 * 0.5;
-        let w_s = 0.45 * 0.3;
-        let expected_score = (w_g * 1.0 + w_a * 0.8 + w_s * 0.4) / (w_g + w_a + w_s);
-        let expected_conf = 1.0 - (1.0 - 0.7) * (1.0 - 0.5) * (1.0 - 0.3);
+        let expected_score = (w_g * 1.0 + w_a * 0.8) / (w_g + w_a);
+        let expected_conf = 1.0 - (1.0 - 0.7) * (1.0 - 0.5);
         assert!((compatibility.score - expected_score).abs() < 1e-12);
         assert!((compatibility.confidence - expected_conf).abs() < 1e-12);
         assert_eq!(compatibility.genre_match, Some(GenreMatch::Thematic));

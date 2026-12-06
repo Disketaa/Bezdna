@@ -44,6 +44,7 @@ pub fn parent_broad_genre(canonical_genre: &str) -> Option<&'static str> {
         "power electronics" | "martial industrial" | "noise" => Some("Industrial"),
         "dark jazz" | "doom jazz" => Some("Jazz"),
         "phonk" | "drill" => Some("Hip-Hop"),
+        "industrial metal" | "black metal" => Some("Metal"),
         _ => None,
     }
 }

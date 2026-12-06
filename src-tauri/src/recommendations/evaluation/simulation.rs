@@ -629,7 +629,6 @@ fn parse_sim_artist_num(artist_id: &str) -> Option<usize> {
 fn assign_realistic_pool_origins(
     pool: &mut [PooledCandidate],
     anchor: Option<&TrackIdentity>,
-    truth_map: Option<&HashMap<String, GroundTruthTrackLabel>>,
     seed: u64,
     epoch: usize,
 ) {
@@ -654,10 +653,6 @@ fn assign_realistic_pool_origins(
         .map(|r| r.external_id.clone());
     let anchor_artist_bzd = anchor.primary_artist_id().map(|a| a.0.clone());
     let anchor_artist_num = anchor_artist_ref.as_deref().and_then(parse_sim_artist_num);
-    let anchor_clean_genres: Vec<String> = truth_map
-        .and_then(|m| m.get(&anchor.canonical_key))
-        .map(|t| t.clean_genres.clone())
-        .unwrap_or_else(|| anchor.genres.clone());
 
     for cand in pool {
         let h = stable_mix_u64(
@@ -743,19 +738,15 @@ fn assign_realistic_pool_origins(
             }
         }
 
-        let cand_clean_genres: Vec<String> = truth_map
-            .and_then(|m| m.get(&cand.track.canonical_key))
-            .map(|t| t.clean_genres.clone())
-            .unwrap_or_else(|| cand.track.genres.clone());
-        let clean_overlap = cand_clean_genres.iter().any(|cg| {
-            anchor_clean_genres
-                .iter()
-                .any(|ag| ag.eq_ignore_ascii_case(cg))
-        });
+        let algo_overlap = cand
+            .track
+            .genres
+            .iter()
+            .any(|cg| anchor.genres.iter().any(|ag| ag.eq_ignore_ascii_case(cg)));
 
         // TrackRadio surfaces scene/genre matches (even without tags) plus occasional drift.
         let track_radio_roll = (h >> 16) % 100;
-        if ((clean_overlap || same_artist || similar_artist) && track_radio_roll < 60)
+        if ((algo_overlap || same_artist || similar_artist) && track_radio_roll < 60)
             || track_radio_roll < 12
         {
             origins.push(CandidateOrigin {
@@ -1055,7 +1046,6 @@ fn simulate_single_run_with_snapshot_mode(
             assign_realistic_pool_origins(
                 &mut active_pool,
                 active_anchor.as_ref(),
-                truth_map,
                 seed,
                 pool_epoch,
             );
@@ -1091,7 +1081,6 @@ fn simulate_single_run_with_snapshot_mode(
             assign_realistic_pool_origins(
                 &mut active_pool,
                 active_anchor.as_ref(),
-                truth_map,
                 seed,
                 pool_epoch,
             );
@@ -1655,7 +1644,7 @@ pub fn run_pool_scaling_benchmark() -> Vec<PoolScalingRow> {
         let mut rng = SeededRng::new(900 + pool_size as u64);
         let mut items =
             build_pool_from_catalog(&catalog, &HashSet::new(), pool_size, &mut rng, now);
-        assign_realistic_pool_origins(&mut items, catalog.first(), None, 900 + pool_size as u64, 1);
+        assign_realistic_pool_origins(&mut items, catalog.first(), 900 + pool_size as u64, 1);
         let ctx = build_simulation_ranking_context(catalog.first(), &items);
         let pool = CandidatePool {
             items,
