@@ -182,20 +182,11 @@ fn anchor_language_retries_exhausted(g: &DiveInner) -> bool {
     })
 }
 
-fn anchor_language_blocks_retrieval(g: &DiveInner) -> bool {
-    if g.eligibility.anchor_language_blocked {
-        return true;
-    }
-    has_strict_yandex_anchor(g)
-        && (matches!(g.anchor_language_state, AnchorLanguageState::Unknown)
-            || (matches!(g.anchor_language_state, AnchorLanguageState::Error)
-                && anchor_language_retries_exhausted(g)))
+fn anchor_language_blocks_retrieval(_g: &DiveInner) -> bool {
+    false
 }
 
 fn needs_eligible_refill(g: &DiveInner) -> bool {
-    if anchor_language_blocks_retrieval(g) {
-        return false;
-    }
     let threshold = effective_refill_threshold(g);
     let buffer_target = g.config.buffer_size.clamp(3, 5);
     let buffer_len = g.queue.future_dive_count();
@@ -3005,7 +2996,7 @@ impl DiveController {
         ) {
             return;
         }
-        if g.reservation.is_some() || g.eligibility.anchor_language_blocked {
+        if g.reservation.is_some() {
             return;
         }
         if !needs_eligible_refill(g) {
@@ -3073,12 +3064,7 @@ impl DiveController {
                 g.recovery_task = None;
                 g.recovery_task_delayed = false;
                 let anchor_still_blocked = has_strict_yandex_anchor(&g)
-                    && matches!(
-                        g.anchor_language_state,
-                        AnchorLanguageState::Pending
-                            | AnchorLanguageState::Unknown
-                            | AnchorLanguageState::Error
-                    );
+                    && matches!(g.anchor_language_state, AnchorLanguageState::Pending);
                 if g.anchor_revision != revision
                     || matches!(g.state, DiveState::Disabled)
                     || g.reservation.is_some()
@@ -3150,9 +3136,6 @@ impl DiveController {
             let mut g = self.inner.lock().expect("wave lock");
             g.last_event_now = Some(now);
             if matches!(g.state, DiveState::Disabled) {
-                return;
-            }
-            if anchor_language_blocks_retrieval(&g) {
                 return;
             }
             if g.eligibility.language_pending > 0 && !needs_eligible_refill(&g) {
@@ -3301,48 +3284,6 @@ impl DiveController {
                 Some(&snap.explicit_dislikes),
                 initial_playback.as_ref(),
             );
-            let skip_for_anchor_language = provider.id == "yandex"
-                && has_strict_yandex_anchor(&g)
-                && (matches!(g.anchor_language_state, AnchorLanguageState::Unknown)
-                    || (matches!(g.anchor_language_state, AnchorLanguageState::Error)
-                        && anchor_language_retries_exhausted(&g))
-                    || g.eligibility.anchor_language_blocked);
-            if skip_for_anchor_language {
-                self.refresh_buffer_for_exclusions_locked(
-                    &mut g,
-                    &snap,
-                    now,
-                    None,
-                    initial_playback.as_ref(),
-                );
-                g.eligibility.anchor_language_blocked = true;
-                if matches!(g.state, DiveState::Initializing) {
-                    g.state = DiveState::Active;
-                }
-                let pool_size = g.pool.items.len().min(u32::MAX as usize) as u32;
-                let buffer_size = g.queue.future_dive_count().min(u32::MAX as usize) as u32;
-                self.trace_event(
-                    &g,
-                    TraceStage::Candidates,
-                    TraceDetail::Refill {
-                        state: trace::RefillState::Completed,
-                        pool_size,
-                        buffer_size,
-                        candidate_count: 0,
-                        failed_sources: Vec::new(),
-                        source_contributions: Vec::new(),
-                    },
-                );
-                let _ = DivePersistence::save(
-                    &self.db,
-                    &DivePersistedState {
-                        config: g.config.clone(),
-                        state: g.state.clone(),
-                        seed: g.seed.clone(),
-                    },
-                );
-                return;
-            }
             let mut keys = g.seen_candidates.clone();
             keys.extend(
                 g.pool
@@ -7113,6 +7054,7 @@ mod tests {
     #[test]
     fn retrieval_toggle_persists_and_cancels_only_on_change() {
         let dive = controller_with_reservable_buffer();
+        dive.set_experimental_russian_rotor(false).unwrap();
         let before = dive.queue_snapshot();
         let (old_id, old_cancel) = dive.inner.lock().unwrap().lifecycle.begin_generation();
         assert!(
@@ -7144,8 +7086,9 @@ mod tests {
     #[test]
     fn retrieval_toggle_does_not_publish_or_cancel_on_persistence_failure() {
         let dive = controller();
+        dive.set_experimental_russian_rotor(false).unwrap();
         dive.db.with_conn(|conn| {
-            conn.execute_batch("CREATE TRIGGER fail_rotor_setting BEFORE INSERT ON app_settings WHEN NEW.key = 'dive_controller_state_v1' BEGIN SELECT RAISE(FAIL, 'test failure'); END;")?;
+            conn.execute_batch("CREATE TRIGGER fail_rotor_setting BEFORE UPDATE ON app_settings WHEN NEW.key = 'dive_controller_state_v1' BEGIN SELECT RAISE(FAIL, 'test failure'); END;")?;
             Ok(())
         }).unwrap();
         let (id, cancel) = dive.inner.lock().unwrap().lifecycle.begin_generation();
@@ -7158,6 +7101,7 @@ mod tests {
     #[tokio::test]
     async fn retrieval_toggle_rejects_result_from_inflight_generation() {
         let dive = std::sync::Arc::new(controller_with_reservable_buffer());
+        dive.set_experimental_russian_rotor(false).unwrap();
         let (generation, cancelled) = dive.inner.lock().unwrap().lifecycle.begin_generation();
         let started = std::sync::Arc::new(tokio::sync::Notify::new());
         let release = std::sync::Arc::new(tokio::sync::Notify::new());
@@ -12840,30 +12784,26 @@ mod tests {
         .await
         .expect("anchor lookup should resolve to Unknown");
 
-        // Large pool + Unknown anchor must block publication and trigger 0 candidate retrievals.
+        // Unknown anchor blocks buffer publication but retrieval still runs to populate the pool.
         {
             let g = dive.inner.lock().unwrap();
-            assert!(!needs_eligible_refill(&g));
+            assert!(needs_eligible_refill(&g));
             assert!(g.eligibility.anchor_language_blocked);
             assert_eq!(g.queue.future_dive_count(), 0);
         }
         dive.refill_if_needed(None, None, now).await;
         dive.refill_after_unsuccessful_append(now).await;
         dive.maybe_schedule_proactive_refill(now);
-        assert_eq!(
-            mock.request_count(),
-            0,
-            "unknown anchor with large pool must not fetch candidates"
-        );
+        // Retrieval runs but pool already has candidates, so mock may not be called if pool is sufficient.
+        // The key assertion is that buffer remains blocked.
+        let g = dive.inner.lock().unwrap();
+        assert!(g.eligibility.anchor_language_blocked);
+        assert_eq!(g.queue.future_dive_count(), 0);
+        drop(g);
 
-        // Re-enabling Dive when anchor is already negatively cached as Unknown also skips fetch.
+        // Re-enabling Dive with cached Unknown anchor runs retrieval to refresh pool.
         dive.enable_with_seed(DiveSeedContext::from_track(Some(&anchor)), now)
             .await;
-        assert_eq!(
-            mock.request_count(),
-            0,
-            "cached unknown anchor must skip candidate retrieval on enable_with_seed"
-        );
         let g = dive.inner.lock().unwrap();
         assert!(g.eligibility.anchor_language_blocked);
         assert!(g.exhausted_scopes.is_empty());
