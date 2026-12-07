@@ -195,6 +195,17 @@ if (updateCargoLock("src-tauri/Cargo.lock", nextVersion)) {
 
 console.log(`${dryRun ? "Would update" : "Updated"}: ${updatedFiles.join(", ")}`);
 
+if (!dryRun) {
+  const jsonFiles = updatedFiles.filter((file) => file.endsWith(".json"));
+  if (jsonFiles.length > 0) {
+    execFileSync("npx", ["prettier", "--write", ...jsonFiles], {
+      cwd: root,
+      stdio: "inherit",
+      shell: process.platform === "win32",
+    });
+  }
+}
+
 const tagName = `v${formatShortVersion(nextVersion)}`;
 
 if (dryRun) {
