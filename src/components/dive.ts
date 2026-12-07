@@ -1,5 +1,6 @@
 import { Component } from "../core/component";
 import { t, trackCount } from "../core/i18n";
+import { QueueNotificationController, type QueueNotificationIcon } from "./queue-notifications";
 import type { AudioPeaks, Track } from "../core/ipc";
 import "./music-card";
 import type { MusicCard } from "./music-card";
@@ -20,25 +21,6 @@ const SLIDE_DURATION_MS = 320;
 const EXIT_DURATION_MS = 240;
 const ENTER_STAGGER_MS = 35;
 const SLIDE_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
-
-type QueueNotificationIcon =
-  | "shuffle"
-  | "play"
-  | "pause"
-  | "trash"
-  | "repeat"
-  | "send"
-  | "volume"
-  | "volume_mute"
-  | "heart"
-  | "heart_filled"
-  | "broken_heart"
-  | "broken_heart_filled"
-  | "skip_next"
-  | "skip_previous"
-  | "profile"
-  | "dive_on"
-  | "dive_off";
 
 interface DragSession {
   pointerId: number;
@@ -86,11 +68,13 @@ export class Dive extends Component {
     }
   }
   private clearConfirmReset: (() => void) | null = null;
-  private queueNotificationTimer: number | null = null;
-  private queueNotificationSwapTimer: number | null = null;
-  private pendingQueueNotification: { message: string; icon: QueueNotificationIcon } | null = null;
-  private queueNotificationTotal: { kind: "added" | "removed" | "seek"; value: number } | null =
-    null;
+  private readonly notifications = new QueueNotificationController({
+    getHeader: () => this.queueHeader,
+    isQueueHidden: () => Boolean(this.queueEl?.hidden),
+    isEmptyQueue: () => this.tracks.length === 0,
+    onEmptyQueueSync: () => this.syncQueue(),
+    prefersReducedMotion: () => this.prefersReducedMotion(),
+  });
   private layoutAnimations: Animation[] = [];
   private activeQueueAnimations = new Set<Animation>();
   private pendingTransitionSync = false;
@@ -277,13 +261,7 @@ export class Dive extends Component {
     window.removeEventListener("keydown", this.onQueueKeyDown);
     document.removeEventListener("pointerdown", this.onOutsidePointerDown);
     this.clearConfirmReset?.();
-    if (this.queueNotificationTimer !== null) window.clearTimeout(this.queueNotificationTimer);
-    this.queueNotificationTimer = null;
-    if (this.queueNotificationSwapTimer !== null)
-      window.clearTimeout(this.queueNotificationSwapTimer);
-    this.queueNotificationSwapTimer = null;
-    this.pendingQueueNotification = null;
-    this.queueNotificationTotal = null;
+    this.notifications.dispose();
     this.layoutAnimations.forEach((animation) => animation.cancel());
     this.layoutAnimations = [];
     this.queueHeader
@@ -427,97 +405,19 @@ export class Dive extends Component {
   }
 
   showQueueNotification(message: string, icon: QueueNotificationIcon): void {
-    if (!this.queueHeader) return;
-    this.queueNotificationTotal = null;
-    const summary = this.queueHeader.querySelector<HTMLElement>(".dive__queue-summary");
-    const notification = this.queueHeader.querySelector<HTMLElement>(".dive__queue-notification");
-    if (!summary || !notification) return;
-    if (this.queueNotificationTimer !== null) window.clearTimeout(this.queueNotificationTimer);
-    const changed =
-      notification.textContent !== message || summary.dataset.notificationIcon !== icon;
-    const updatingVolume = icon === "volume" && summary.dataset.notificationIcon === icon;
-    if (this.queueNotificationSwapTimer !== null) {
-      this.pendingQueueNotification = { message, icon };
-    } else if (
-      changed &&
-      summary.classList.contains("dive__queue-summary--notifying") &&
-      !updatingVolume
-    ) {
-      this.pendingQueueNotification = { message, icon };
-      summary.classList.add("dive__queue-summary--switching");
-      this.queueNotificationSwapTimer = window.setTimeout(
-        () => {
-          const pending = this.pendingQueueNotification;
-          this.pendingQueueNotification = null;
-          this.queueNotificationSwapTimer = null;
-          if (pending) {
-            notification.textContent = pending.message;
-            summary.dataset.notificationIcon = pending.icon;
-          }
-          summary.classList.remove("dive__queue-summary--switching");
-        },
-        this.prefersReducedMotion() ? 0 : 200,
-      );
-    } else {
-      if (notification.textContent !== message) notification.textContent = message;
-      summary.dataset.notificationIcon = icon;
-    }
-    const wasHidden = this.queueEl?.hidden;
-    this.queueNotificationTimer = window.setTimeout(() => {
-      summary.classList.remove("dive__queue-summary--notifying");
-      this.queueNotificationTimer = window.setTimeout(() => {
-        this.queueNotificationTimer = null;
-        this.queueNotificationTotal = null;
-        notification.textContent = "";
-        if (this.tracks.length === 0) this.syncQueue();
-      }, 200);
-    }, 3000);
-    if (this.tracks.length === 0) this.syncQueue();
-    if (wasHidden) {
-      void summary.offsetWidth;
-      requestAnimationFrame(() => {
-        if (this.queueNotificationTimer !== null)
-          summary.classList.add("dive__queue-summary--notifying");
-      });
-    } else {
-      summary.classList.add("dive__queue-summary--notifying");
-    }
+    this.notifications.show(message, icon);
   }
 
   notifyTracksAdded(count: number): void {
-    this.accumulateQueueNotification("added", count);
+    this.notifications.notifyAdded(count);
   }
 
   notifyTracksRemoved(count = 1): void {
-    this.accumulateQueueNotification("removed", count);
+    this.notifications.notifyRemoved(count);
   }
 
   notifySeek(deltaMs: number, positionMs: number): void {
-    if (Math.abs(deltaMs) < 500) return;
-    this.accumulateQueueNotification("seek", deltaMs, positionMs);
-  }
-
-  private accumulateQueueNotification(
-    kind: "added" | "removed" | "seek",
-    value: number,
-    positionMs = 0,
-  ): void {
-    const total =
-      (this.queueNotificationTotal?.kind === kind ? this.queueNotificationTotal.value : 0) + value;
-    if (kind === "added") {
-      this.showQueueNotification(`+${trackCount(total)}`, "send");
-    } else if (kind === "removed") {
-      this.showQueueNotification(`-${trackCount(total)}`, "trash");
-    } else {
-      const seconds = Math.round(Math.abs(total) / 1000);
-      const position = Math.floor(Math.max(0, positionMs) / 1000);
-      const time = `${Math.floor(position / 60)}:${String(position % 60).padStart(2, "0")}`;
-      this.showQueueNotification(
-        `${t("seekOffset", { value: `${total < 0 ? "-" : "+"}${seconds}` })} • ${time}`,
-        total < 0 ? "skip_previous" : "skip_next",
-      );
-    }
-    this.queueNotificationTotal = { kind, value: total };
+    this.notifications.notifySeek(deltaMs, positionMs);
   }
 
   private syncQueueSummary(): void {
@@ -1456,7 +1356,7 @@ export class Dive extends Component {
       this.layoutAnimations = [];
       syncScrollFade(this.queueEl, false);
       const isEmpty = this.tracks.length === 0;
-      const notifying = isEmpty && this.queueNotificationTimer !== null;
+      const notifying = isEmpty && this.notifications.isActive();
       const showHeaderOnly = !isEmpty || notifying;
       if (!showHeaderOnly) this.queueHeader?.remove();
       this.queueHeader?.classList.remove("dive__queue-header--expanded");

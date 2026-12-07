@@ -1,4 +1,5 @@
 use super::*;
+use crate::recommendations::ResolvedGenre;
 
 #[test]
 fn dive_append_preflight_rejects_stale_before_refill_and_rechecks_afterwards() {
