@@ -20,7 +20,7 @@ transport-controls {
   z-index: 1;
 }
 
-.transport-toggle[toggled]:not([data-static-pause]) .icon-button__icon {
+.transport-toggle[toggled]:not([data-static-pause]) .icon-button__glow {
   display: none;
 }
 
@@ -28,12 +28,21 @@ transport-controls {
   color: var(--color-canvas);
 }
 
-.transport-toggle[toggled] .icon-button,
-.transport-toggle[toggled] .icon-button:hover {
-  filter: drop-shadow(
-    0 0 calc(var(--space-2) * var(--blur-factor))
-      color-mix(in srgb, var(--color-interaction) calc(var(--pause-glow, 0.25) * 100%), transparent)
+.transport-toggle-glow {
+  position: absolute;
+  inset: calc(var(--space-3) * -1);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--color-interaction) 55%, transparent) 0%,
+    color-mix(in srgb, var(--color-interaction) 22%, transparent) 52%,
+    transparent 70%
   );
+  filter: blur(calc(var(--space-2) * var(--blur-factor)));
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity, transform;
+  z-index: 0;
 }
 
 transport-controls icon-button[disabled] .icon-button,

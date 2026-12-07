@@ -76,6 +76,37 @@ impl HttpRangeReader {
         })
     }
 
+    /** Creates a reader pre-seeded with `prefetched_bytes` at offset 0, skipping
+    the initial network `probe_total` round-trip when `known_total` is present. */
+    pub fn new_with_prefetched(
+        url: String,
+        pool: HttpPool,
+        seek_margin: u64,
+        refresher: Option<UrlRefresher>,
+        prefetch_blocks: usize,
+        prefetched_bytes: Vec<u8>,
+        known_total: Option<u64>,
+    ) -> Result<Self, AppError> {
+        let total = match known_total.filter(|&n| n > 0) {
+            Some(total) => total,
+            None => pool
+                .runtime()
+                .block_on(probe_total(pool.client_for_url(&url), &url)),
+        };
+        Ok(Self {
+            pool,
+            url,
+            total,
+            pos: 0,
+            buf: prefetched_bytes,
+            buf_start: 0,
+            seek_margin,
+            refresher,
+            prefetch: VecDeque::new(),
+            prefetch_blocks,
+        })
+    }
+
     pub fn total(&self) -> u64 {
         self.total
     }
@@ -278,6 +309,11 @@ async fn fetch_range(
     Err(io::Error::other(last_err))
 }
 
+pub fn parse_content_range_total(header: &str) -> Option<u64> {
+    let (_, total) = header.split_once('/')?;
+    total.trim().parse::<u64>().ok().filter(|&n| n > 0)
+}
+
 async fn probe_total(client: &reqwest::Client, url: &str) -> u64 {
     if let Ok(response) = client.get(url).header(RANGE, "bytes=0-0").send().await {
         let status = response.status();
@@ -287,12 +323,8 @@ async fn probe_total(client: &reqwest::Client, url: &str) -> u64 {
                 .get(reqwest::header::CONTENT_RANGE)
                 .and_then(|value| value.to_str().ok())
             {
-                if let Some((_, total)) = content_range.split_once('/') {
-                    if let Ok(total) = total.trim().parse::<u64>() {
-                        if total > 0 {
-                            return total;
-                        }
-                    }
+                if let Some(total) = parse_content_range_total(content_range) {
+                    return total;
                 }
             }
         } else if status == StatusCode::OK {

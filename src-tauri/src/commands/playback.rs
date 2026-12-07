@@ -105,6 +105,7 @@ pub async fn play_track(
             is_hls: hit.is_hls,
             prefetched: hit.hls,
             prefetched_bytes: hit.progressive,
+            prefetched_total: hit.progressive_total,
             crossfade_ms,
             play_seq,
         });
@@ -139,6 +140,7 @@ pub async fn play_track(
                     is_hls: true,
                     prefetched: Some(session),
                     prefetched_bytes: None,
+                    prefetched_total: None,
                     crossfade_ms,
                     play_seq,
                 });
@@ -161,6 +163,7 @@ pub async fn play_track(
                     is_hls: fresh_hls,
                     prefetched: None,
                     prefetched_bytes: None,
+                    prefetched_total: None,
                     crossfade_ms,
                     play_seq,
                 });
@@ -175,6 +178,7 @@ pub async fn play_track(
         is_hls: false,
         prefetched: None,
         prefetched_bytes: None,
+        prefetched_total: None,
         crossfade_ms,
         play_seq,
     })
@@ -230,8 +234,8 @@ pub async fn prefetch_track(
     } else {
         None
     };
-    let progressive = if is_hls {
-        None
+    let (progressive, progressive_total) = if is_hls {
+        (None, None)
     } else {
         const PREFETCH_BYTES: usize = 512 * 1024;
         let mut response = state
@@ -251,6 +255,15 @@ pub async fn prefetch_track(
             .map_err(|err| {
                 AppError::Source(format!("prefetch response failed: {}", err.without_url()))
             })?;
+        let total = if response.status() == reqwest::StatusCode::PARTIAL_CONTENT {
+            response
+                .headers()
+                .get(reqwest::header::CONTENT_RANGE)
+                .and_then(|value| value.to_str().ok())
+                .and_then(crate::audio::http_reader::parse_content_range_total)
+        } else {
+            response.content_length().filter(|&n| n > 0)
+        };
         let mut bytes = Vec::with_capacity(PREFETCH_BYTES);
         while bytes.len() < PREFETCH_BYTES {
             let Some(chunk) = response.chunk().await.map_err(|err| {
@@ -265,7 +278,7 @@ pub async fn prefetch_track(
         if bytes.is_empty() {
             return Err(AppError::Source("prefetch returned no audio data".into()));
         }
-        Some(bytes)
+        (Some(bytes), total)
     };
 
     if !state.engine.startup_active.load(Ordering::Acquire) {
@@ -294,6 +307,7 @@ pub async fn prefetch_track(
                         is_hls,
                         hls: hls.clone(),
                         progressive,
+                        progressive_total,
                         valid_until,
                     },
                 )

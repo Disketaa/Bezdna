@@ -63,6 +63,10 @@
   animation: text-glint 4.8s ease-in-out infinite;
 }
 
+:root:not([data-no-glint]) .glint-rainbow[toggled]:not([disabled]) .sidebar__label {
+  color: transparent;
+}
+
 :root:not([data-no-glint]) .glint-rainbow[toggled]:not([disabled]) .sidebar__label::after {
   opacity: 1;
 }
@@ -149,6 +153,10 @@
 
   .glint-text::after {
     animation: none;
+  }
+
+  :root:not([data-no-glint]) .glint-rainbow[toggled]:not([disabled]) .sidebar__label {
+    color: inherit;
   }
 
   :root:not([data-no-glint]) .glint-rainbow[toggled]:not([disabled]) .sidebar__icon,

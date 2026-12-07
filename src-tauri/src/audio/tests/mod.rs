@@ -16,6 +16,7 @@ fn play_generations_supersede_queued_and_resolving_requests() {
         is_hls: false,
         prefetched: None,
         prefetched_bytes: None,
+        prefetched_total: None,
         crossfade_ms: 1000,
         play_seq: seq,
     };
@@ -60,6 +61,7 @@ fn prefetch_slot_rejects_stale_requests_and_expired_links() {
         is_hls: false,
         hls: None,
         progressive: Some(vec![1, 2, 3]),
+        progressive_total: None,
         valid_until,
     };
     let old = slot.begin();

@@ -75,14 +75,12 @@
   flex: none;
 }
 
-:root:not([data-no-glint]) .sidebar__item.glint-rainbow[toggled] .sidebar__icon-glow,
-:root:not([data-no-glint]) .sidebar__item.glint-rainbow[toggled] .sidebar__label::after {
+:root:not([data-no-glint]) .sidebar__item.glint-rainbow[toggled] .sidebar__icon-glow {
   filter: drop-shadow(0 0 calc(var(--space-1) * var(--blur-factor)) var(--color-interaction));
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-no-glint]) .sidebar__item.glint-rainbow[toggled] .sidebar__icon-glow,
-  :root:not([data-no-glint]) .sidebar__item.glint-rainbow[toggled] .sidebar__label::after {
+  :root:not([data-no-glint]) .sidebar__item.glint-rainbow[toggled] .sidebar__icon-glow {
     filter: none;
   }
 }

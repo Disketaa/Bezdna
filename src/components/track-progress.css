@@ -42,16 +42,37 @@ track-progress {
   -webkit-user-select: none;
 }
 
-track-progress[loading] .range__track {
-  animation: track-progress-pulse 900ms var(--ease-standard) 1s infinite alternate;
+track-progress[loading] .range {
+  pointer-events: none;
+  cursor: default;
 }
 
-@keyframes track-progress-pulse {
-  from {
-    opacity: 0.2;
-  }
+track-progress[loading] .range__track {
+  overflow: hidden;
+}
 
-  to {
-    opacity: 0.85;
+track-progress[loading] .range__track::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    transparent 20%,
+    color-mix(in srgb, var(--color-interaction) 48%, transparent) 50%,
+    transparent 80%,
+    transparent 100%
+  );
+  background-size: 240% 100%;
+  animation: cover-shimmer 1.6s ease-in-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  track-progress[loading] .range__track::after {
+    animation: none;
+    background: none;
   }
 }

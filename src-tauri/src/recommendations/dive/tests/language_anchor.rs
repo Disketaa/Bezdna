@@ -218,6 +218,7 @@ fn language_revalidation_removes_authoritative_future_and_invalidates_prefetch()
             is_hls: false,
             hls: None,
             progressive: Some(vec![1]),
+            progressive_total: None,
             valid_until: None,
         }
     ));
@@ -277,6 +278,7 @@ fn language_revalidation_removes_authoritative_future_and_invalidates_prefetch()
             is_hls: false,
             hls: None,
             progressive: Some(vec![1]),
+            progressive_total: None,
             valid_until: None,
         }
     ));
@@ -369,6 +371,7 @@ fn language_revalidation_removes_authoritative_future_and_invalidates_prefetch()
             is_hls: false,
             hls: None,
             progressive: Some(vec![1]),
+            progressive_total: None,
             valid_until: None,
         }
     ));

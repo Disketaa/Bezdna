@@ -78,6 +78,7 @@ import {
   onDiveRecovered,
   player,
   windowControls,
+  type AudioPeaks,
   type FeedbackType,
   type PlaybackStatus,
   type PlayerState,
@@ -242,6 +243,7 @@ if (app) {
   let prefetchedForIndex = -1;
   let prefetchedTarget = "";
   let prefetchRetriedTarget = "";
+  let prefetchRetryCount = 0;
   let pendingRestorePlay = Boolean(currentTrack);
   let pendingRestoreSeekMs: number | null = null;
   let skipTimer = 0;
@@ -737,9 +739,15 @@ if (app) {
         if (prefetchedTarget !== target || prefetchedForIndex !== requestedIndex) return;
         if (status === "deferred" || status === "superseded") {
           prefetchedForIndex = -1;
-          if (status === "deferred" && isPlaying && prefetchRetriedTarget !== target) {
-            prefetchRetriedTarget = target;
-            window.setTimeout(prefetchNext, 500);
+          if (status === "deferred" && isPlaying) {
+            if (prefetchRetriedTarget !== target) {
+              prefetchRetriedTarget = target;
+              prefetchRetryCount = 0;
+            }
+            if (prefetchRetryCount < 8) {
+              prefetchRetryCount += 1;
+              window.setTimeout(prefetchNext, 500);
+            }
           }
         }
       })
@@ -815,12 +823,15 @@ if (app) {
     lastPositionMs = initialPositionMs;
     dive.setPosition(initialPositionMs);
     saveSession();
+    const hasPrefetchedTarget = Boolean(
+      playbackEntryId && prefetchedTarget === `${playbackEntryId}:${track.id}`,
+    );
     searchView.setActiveTrackId(track.id);
-    searchView.setPlaybackState(track, isPlaying, true);
+    searchView.setPlaybackState(track, isPlaying, !hasPrefetchedTarget);
     prefetchedForIndex = -1;
     progress.setAttribute("position", String(Math.round(initialPositionMs / 1000)));
     progress.setAttribute("duration", String(Math.round(track.duration_ms / 1000)));
-    if (crossfadeMs <= 0) {
+    if (crossfadeMs <= 0 && !hasPrefetchedTarget) {
       progress.toggleAttribute("loading", true);
     }
     transport.toggleAttribute("error", false);
@@ -2228,6 +2239,7 @@ if (app) {
   });
 
   progress.addEventListener("track-seek", (event) => {
+    if (progress.hasAttribute("loading")) return;
     const detail = (event as CustomEvent<{ positionMs: number }>).detail;
     dive.notifySeek(detail.positionMs - lastPositionMs, detail.positionMs);
     // Seeking resets wall-clock baseline so jumping forward never inflates actual listening time
@@ -2291,13 +2303,27 @@ if (app) {
     diveCoordinator.onQueueStateUpdated();
   });
 
+  const scalePeaksByVolume = (peaks: AudioPeaks): AudioPeaks => {
+    const effectiveVolume = currentMuted ? 0 : currentVolume;
+    if (effectiveVolume <= 0.001) return [0, 0, 0, 0];
+    if (effectiveVolume >= 0.999) return peaks;
+    const scale = Math.pow(Math.max(0, Math.min(1, effectiveVolume)), 0.75);
+    return [
+      Math.round(peaks[0] * scale),
+      Math.round(peaks[1] * scale),
+      Math.round(peaks[2] * scale),
+      Math.round(peaks[3] * scale),
+    ];
+  };
+
   const unlistenPeaks = onPlayerPeaks((peaks) => {
     if (!isVisualVisible()) return;
-    cover.setPeaks(peaks);
-    dive.setPeaks(peaks);
-    searchView.setPeaks(peaks);
-    transport.setPeaks(peaks);
-    gradientCanvas.setPeaks(peaks);
+    const scaled = scalePeaksByVolume(peaks);
+    cover.setPeaks(scaled);
+    dive.setPeaks(scaled);
+    searchView.setPeaks(scaled);
+    transport.setPeaks(scaled, peaks);
+    gradientCanvas.setPeaks(scaled);
   });
 
   let visualState: PlayerState | null = null;

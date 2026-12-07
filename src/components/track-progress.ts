@@ -19,7 +19,7 @@ template.innerHTML = `
 `;
 
 export class TrackProgress extends Component {
-  static observedAttributes = ["position", "duration"];
+  static observedAttributes = ["position", "duration", "loading"];
 
   private fill: HTMLDivElement | null = null;
   private current: HTMLSpanElement | null = null;
@@ -66,9 +66,11 @@ export class TrackProgress extends Component {
       attachRange(
         this.range,
         (ratio) => {
+          if (this.hasAttribute("loading")) return;
           this.preview(ratio);
         },
         (ratio) => {
+          if (this.hasAttribute("loading")) return;
           const duration = this.number("duration");
           const position = ratio * duration;
           this.setAttribute("position", String(Math.round(position)));
@@ -95,14 +97,18 @@ export class TrackProgress extends Component {
     }
   }
 
-  protected attributeChangedCallback(): void {
-    if (this.range?.classList.contains("range--dragging")) {
+  protected attributeChangedCallback(name: string): void {
+    if (name === "loading" && this.hasAttribute("loading")) {
+      this.seeking = false;
+      this.range?.classList.remove("range--dragging");
+    } else if (this.range?.classList.contains("range--dragging")) {
       return;
     }
     this.apply();
   }
 
   private preview(ratio: number): void {
+    if (this.hasAttribute("loading")) return;
     if (this.raf) {
       cancelAnimationFrame(this.raf);
       this.raf = 0;
@@ -144,6 +150,7 @@ export class TrackProgress extends Component {
   }
 
   seekTo(ratio: number): void {
+    if (this.hasAttribute("loading")) return;
     const clamped = Math.min(Math.max(ratio, 0), 1);
     this.target = clamped * this.duration;
     this.seeking = true;

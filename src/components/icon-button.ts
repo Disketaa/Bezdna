@@ -4,8 +4,10 @@ import "./icon-button.css";
 const template = document.createElement("template");
 template.innerHTML = `
   <button class="icon-button" type="button">
-    <span class="icon-button__icon"></span>
-    <span class="icon-button__icon icon-button__icon--active"></span>
+    <span class="icon-button__glow">
+      <span class="icon-button__icon"></span>
+      <span class="icon-button__icon icon-button__icon--active"></span>
+    </span>
   </button>
 `;
 

@@ -82,6 +82,13 @@ icon-button[toggled] .icon-button__icon {
   background: var(--color-canvas);
 }
 
+.icon-button__glow {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+
 icon-button[ghost] .icon-button {
   width: var(--ghost-size);
   height: var(--ghost-size);

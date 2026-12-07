@@ -56,6 +56,11 @@ album-cover[playing="true"] .album-cover__vinyl {
   text-transform: uppercase;
 }
 
+.album-cover__vinyl-text-year {
+  fill: var(--color-secondary);
+  fill-opacity: 0.35;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .album-cover__vinyl {
     transition: none;

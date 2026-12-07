@@ -455,8 +455,8 @@ settings-view.scroll-container--inset {
 
 .settings-view__disc {
   display: block;
-  width: calc(var(--space-6) - var(--space-1));
-  height: calc(var(--space-6) - var(--space-1));
+  width: calc(var(--space-6) - var(--space-1) - var(--border-width) * 2);
+  height: calc(var(--space-6) - var(--space-1) - var(--border-width) * 2);
   translate: 0 0;
   background: color-mix(in srgb, var(--color-secondary) 65%, var(--color-canvas));
   -webkit-mask: url("../assets/icons/disc.svg") center / contain no-repeat;

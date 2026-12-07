@@ -36,7 +36,7 @@
   padding: 0 var(--space-1);
   border: var(--border-width) solid var(--color-outline);
   border-radius: var(--radius-sm);
-  color: inherit;
+  color: var(--color-secondary);
   font: inherit;
   white-space: nowrap;
 }

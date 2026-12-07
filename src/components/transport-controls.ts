@@ -20,6 +20,7 @@ template.innerHTML = `
     <icon-button class="transport-shuffle" ghost shortcut="R" label="${t("shuffleQueue")}"></icon-button>
     <icon-button class="transport-prev" ghost shortcut="←" label="${t("previous")}"></icon-button>
     <div class="transport-toggle-wrap">
+      <span class="transport-toggle-glow" aria-hidden="true"></span>
       <icon-button class="transport-toggle" shortcut="Space | K"></icon-button>
     </div>
     <icon-button class="transport-next" ghost shortcut="→" label="${t("next")}"></icon-button>
@@ -31,6 +32,7 @@ export class TransportControls extends Component {
   static observedAttributes = ["playing"];
 
   private toggle: HTMLElement | null = null;
+  private toggleGlow: HTMLElement | null = null;
   private spectrum: PauseSpectrum | null = null;
   private prev: HTMLElement | null = null;
   private next: HTMLElement | null = null;
@@ -39,13 +41,23 @@ export class TransportControls extends Component {
   private playing = false;
   private spectrumEnabled = true;
   private glowLoop = new GlowEnvelopeLoop((glow, reduced) => {
-    this.toggle?.style.setProperty("--pause-glow", (reduced ? 0.25 : 0.2 + glow * 0.8).toFixed(3));
+    if (!this.toggleGlow) return;
+    if (!this.playing) {
+      this.toggleGlow.style.opacity = "0";
+      this.toggleGlow.style.transform = "scale(1)";
+      return;
+    }
+    const opacity = reduced ? 0.25 : 0.2 + glow * 0.8;
+    const scale = reduced ? 1 : 0.96 + glow * 0.1;
+    this.toggleGlow.style.opacity = opacity.toFixed(3);
+    this.toggleGlow.style.transform = `scale(${scale.toFixed(4)})`;
   }, DEFAULT_GLOW_ENVELOPE);
 
   protected override render(): void {
     const fragment = template.content.cloneNode(true) as DocumentFragment;
     this.appendChild(fragment);
     this.toggle = this.querySelector<HTMLElement>(".transport-toggle");
+    this.toggleGlow = this.querySelector<HTMLElement>(".transport-toggle-glow");
     this.prev = this.querySelector<HTMLElement>(".transport-prev");
     this.next = this.querySelector<HTMLElement>(".transport-next");
     this.shuffle = this.querySelector<HTMLElement>(".transport-shuffle");
@@ -79,10 +91,10 @@ export class TransportControls extends Component {
     this.glowLoop.stop();
   }
 
-  setPeaks(peaks: AudioPeaks): void {
+  setPeaks(peaks: AudioPeaks, rawPeaks: AudioPeaks = peaks): void {
     if (!this.playing) return;
     this.glowLoop.setPeaks(peaks);
-    this.spectrum?.setPeaks(peaks);
+    this.spectrum?.setPeaks(rawPeaks);
   }
 
   private isPlayingAttribute(): boolean {

@@ -66,3 +66,18 @@ playback-dock .track-progress__time {
   bottom: calc(100% + var(--space-4));
   z-index: 3;
 }
+
+playback-dock icon-button[ghost]:not([toggled]) .icon-button__icon {
+  background: color-mix(in srgb, var(--color-secondary) 52%, transparent);
+}
+
+playback-dock icon-button[ghost]:not([toggled], [disabled]) .icon-button:hover .icon-button__icon {
+  background: var(--color-secondary);
+}
+
+playback-dock icon-button[ghost][toggled]:not([disabled]) .icon-button__glow,
+now-playing:is([dislike-mode], [disliked]) .now-playing__like .icon-button__glow {
+  filter: drop-shadow(
+    0 0 calc(var(--space-1) * var(--blur-factor)) var(--icon-glow-color, var(--color-interaction))
+  );
+}

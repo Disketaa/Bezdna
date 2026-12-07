@@ -258,7 +258,8 @@ export class AlbumCover extends Component {
 
   private frontArt: HTMLDivElement | null = null;
   private backArt: HTMLDivElement | null = null;
-  private vinylText: SVGTextPathElement | null = null;
+  private vinylText: SVGTextElement | null = null;
+  private vinylGenreKey = "";
   private genreAnimation: Animation | null = null;
   private glowEl: HTMLDivElement | null = null;
   private vinylRotor: HTMLDivElement | null = null;
@@ -325,15 +326,36 @@ export class AlbumCover extends Component {
     defs.appendChild(path);
     const text = document.createElementNS(ns, "text");
     text.setAttribute("class", "album-cover__vinyl-text-label");
-    const textPath = document.createElementNS(ns, "textPath");
-    textPath.setAttribute("href", "#album-cover__vinyl-radial");
-    textPath.setAttribute("startOffset", "0");
-    textPath.setAttribute("textLength", "402");
-    textPath.setAttribute("lengthAdjust", "spacing");
-    text.appendChild(textPath);
     svg.append(defs, text);
     this.vinylRotor.appendChild(svg);
-    this.vinylText = textPath;
+    this.vinylText = text;
+  }
+
+  private measureVinylTokens(values: string[]): Map<string, number> {
+    const widths = new Map<string, number>();
+    if (!this.vinylText || typeof document.createElementNS !== "function") {
+      for (const value of values) {
+        widths.set(value, value.length * 11);
+      }
+      return widths;
+    }
+    const ns = "http://www.w3.org/2000/svg";
+    const probe = document.createElementNS(ns, "textPath");
+    probe.setAttribute("href", "#album-cover__vinyl-radial");
+    probe.setAttribute("visibility", "hidden");
+    this.vinylText.appendChild(probe);
+    try {
+      for (const value of values) {
+        if (widths.has(value)) continue;
+        probe.textContent = value;
+        const measured =
+          typeof probe.getComputedTextLength === "function" ? probe.getComputedTextLength() : 0;
+        widths.set(value, measured > 0 ? measured : value.length * 11);
+      }
+    } finally {
+      probe.remove();
+    }
+    return widths;
   }
 
   private applyGenre(): void {
@@ -342,18 +364,97 @@ export class AlbumCover extends Component {
     if (!genre) {
       this.genreAnimation?.cancel();
       this.genreAnimation = null;
+      this.vinylGenreKey = "";
       this.vinylText.textContent = "";
       return;
     }
     const year = (this.getAttribute("year") ?? "").trim();
-    const segment = `${genre.toUpperCase()}${year ? `  ·  ${year}` : ""}  ·  `;
-    const charWidth = 7;
+    const key = `${genre}\0${year}`;
+    if (this.vinylGenreKey === key) return;
+    this.vinylGenreKey = key;
+
     const circumference = 402;
-    const repeats = Math.max(2, Math.floor(circumference / (segment.length * charWidth)));
-    const label = segment.repeat(repeats);
-    if (this.vinylText.textContent === label) return;
+    const minGap = 5;
+    const dot = "·";
+    const letterSpacing =
+      typeof getComputedStyle === "function"
+        ? parseFloat(getComputedStyle(this.vinylText).letterSpacing) || 0
+        : 0;
+    const genreUpper = genre.toUpperCase();
+    const widths = this.measureVinylTokens(year ? [genreUpper, year, dot] : [genreUpper, dot]);
+    const visualWidth = (raw: number): number => Math.max(0, raw - letterSpacing);
+    const dotWidth = visualWidth(widths.get(dot) ?? 8);
+    const yearWidth = year ? visualWidth(widths.get(year) ?? year.length * 11) : 0;
+    const dotsPerRepeat = year ? 2 : 1;
+    const gapsPerRepeat = dotsPerRepeat * 2;
+    const minWidthForGenre = (gWidth: number): number =>
+      gWidth + yearWidth + dotsPerRepeat * dotWidth + gapsPerRepeat * minGap;
+
+    let finalGenre = genreUpper;
+    let finalGenreWidth = visualWidth(widths.get(genreUpper) ?? genreUpper.length * 11);
+    if (minWidthForGenre(finalGenreWidth) > circumference && genreUpper.length > 1) {
+      let low = 1;
+      let high = genreUpper.length - 1;
+      let best = `${genreUpper.slice(0, 1)}…`;
+      let bestWidth = visualWidth(this.measureVinylTokens([best]).get(best) ?? best.length * 11);
+      while (low <= high) {
+        const mid = Math.floor((low + high) / 2);
+        const candidate = `${genreUpper.slice(0, mid).trimEnd()}…`;
+        const candidateWidth = visualWidth(
+          this.measureVinylTokens([candidate]).get(candidate) ?? candidate.length * 11,
+        );
+        if (minWidthForGenre(candidateWidth) <= circumference) {
+          best = candidate;
+          bestWidth = candidateWidth;
+          low = mid + 1;
+        } else {
+          high = mid - 1;
+        }
+      }
+      finalGenre = best;
+      finalGenreWidth = bestWidth;
+    }
+
+    const minRepeat = minWidthForGenre(finalGenreWidth);
+    const repeats = Math.max(1, Math.floor(circumference / minRepeat));
+    const totalContent = repeats * (finalGenreWidth + yearWidth + dotsPerRepeat * dotWidth);
+    const gap = Math.max(0, (circumference - totalContent) / (repeats * gapsPerRepeat));
+
     this.genreAnimation?.cancel();
-    this.vinylText.textContent = label;
+    if (typeof document.createElementNS !== "function") {
+      const unit = year ? `${finalGenre} · ${year} · ` : `${finalGenre} · `;
+      this.vinylText.textContent = unit.repeat(repeats).trimEnd();
+    } else {
+      const ns = "http://www.w3.org/2000/svg";
+      const fragment = document.createDocumentFragment();
+      const tokens = year ? [finalGenre, year] : [finalGenre];
+      const tokenWidths = year ? [finalGenreWidth, yearWidth] : [finalGenreWidth];
+      let offset = 0;
+      for (let r = 0; r < repeats; r += 1) {
+        for (let i = 0; i < tokens.length; i += 1) {
+          const token = tokens[i] ?? "";
+          const tokenWidth = tokenWidths[i] ?? 0;
+          const itemPath = document.createElementNS(ns, "textPath");
+          itemPath.setAttribute("href", "#album-cover__vinyl-radial");
+          itemPath.setAttribute("startOffset", offset.toFixed(2));
+          if (i === 1) itemPath.setAttribute("class", "album-cover__vinyl-text-year");
+          itemPath.textContent = token;
+          fragment.appendChild(itemPath);
+          offset += tokenWidth + gap;
+
+          const dotPath = document.createElementNS(ns, "textPath");
+          dotPath.setAttribute("href", "#album-cover__vinyl-radial");
+          dotPath.setAttribute("startOffset", (offset + dotWidth / 2).toFixed(2));
+          dotPath.setAttribute("text-anchor", "middle");
+          dotPath.style.letterSpacing = "0";
+          dotPath.textContent = dot;
+          fragment.appendChild(dotPath);
+          offset += dotWidth + gap;
+        }
+      }
+      this.vinylText.replaceChildren(fragment);
+    }
+
     if (!prefersReducedMotion()) {
       this.genreAnimation = this.vinylText.animate([{ opacity: 0 }, { opacity: 1 }], {
         duration: 300,

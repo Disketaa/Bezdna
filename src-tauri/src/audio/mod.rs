@@ -75,6 +75,7 @@ pub enum EngineCommand {
         is_hls: bool,
         prefetched: Option<Arc<HlsSession>>,
         prefetched_bytes: Option<Vec<u8>>,
+        prefetched_total: Option<u64>,
         crossfade_ms: u64,
         play_seq: u64,
     },
@@ -98,6 +99,7 @@ pub struct PrefetchEntry {
     pub is_hls: bool,
     pub hls: Option<Arc<HlsSession>>,
     pub progressive: Option<Vec<u8>>,
+    pub progressive_total: Option<u64>,
     pub valid_until: Option<Instant>,
 }
 
@@ -423,31 +425,16 @@ impl EngineState {
     }
 
     fn emit_peaks(&mut self, peaks_fn: &PeaksFn) {
-        let active = (self.status == PlaybackStatus::Playing
+        let active = self.status == PlaybackStatus::Playing
             || (self.status == PlaybackStatus::Paused
                 && self
                     .session
                     .as_ref()
-                    .is_some_and(|s| s.ring.tape_mode() == TAPE_STOPPING)))
-            && self.volume > 0.001;
-        let raw_packed = if active {
+                    .is_some_and(|s| s.ring.tape_mode() == TAPE_STOPPING));
+        let packed = if active {
             self.session.as_ref().map(|s| s.ring.peaks()).unwrap_or(0)
         } else {
             0
-        };
-        let packed = if raw_packed == 0 {
-            0
-        } else if self.volume >= 0.999 {
-            raw_packed
-        } else {
-            let scale = self.volume.clamp(0.0, 1.0).powf(0.75);
-            let bands = peaks::unpack_peaks(raw_packed);
-            peaks::pack_peaks([
-                ((bands[0] as f32) * scale).round() as u8,
-                ((bands[1] as f32) * scale).round() as u8,
-                ((bands[2] as f32) * scale).round() as u8,
-                ((bands[3] as f32) * scale).round() as u8,
-            ])
         };
         if packed != self.last_peaks_packed {
             self.last_peaks_packed = packed;
@@ -501,6 +488,7 @@ impl EngineState {
         command_started: Instant,
         prefetched: Option<Arc<HlsSession>>,
         prefetched_bytes: Option<Vec<u8>>,
+        prefetched_total: Option<u64>,
         crossfade_ms: u64,
         generation: u64,
         play_generation: &Mutex<u64>,
@@ -559,6 +547,7 @@ impl EngineState {
             use_hls,
             prefetched,
             prefetched_bytes,
+            prefetched_total,
             self.duration_ms,
             if self.track_id.is_empty() {
                 None
@@ -654,6 +643,7 @@ impl EngineState {
                 is_hls,
                 prefetched,
                 prefetched_bytes,
+                prefetched_total,
                 crossfade_ms,
                 play_seq,
             } => {
@@ -677,6 +667,7 @@ impl EngineState {
                     command_started,
                     prefetched,
                     prefetched_bytes,
+                    prefetched_total,
                     crossfade_ms,
                     generation.expect("play generation"),
                     play_generation,
@@ -924,6 +915,7 @@ pub fn start_decoder_session(
         use_hls,
         prefetched,
         None,
+        None,
         hint_duration_ms,
         None,
         None,
@@ -940,6 +932,7 @@ pub fn start_decoder_session_with_loudness(
     use_hls: bool,
     prefetched: Option<Arc<HlsSession>>,
     prefetched_bytes: Option<Vec<u8>>,
+    prefetched_total: Option<u64>,
     hint_duration_ms: u64,
     track_id: Option<String>,
     db: Option<Database>,
@@ -962,17 +955,25 @@ pub fn start_decoder_session_with_loudness(
         hls.wait_for_startup()?;
         let reader = Box::new(hls.reader_from_segment(0));
         (Some(hls), reader)
+    } else if let Some(bytes) = prefetched_bytes {
+        let reader = HttpRangeReader::new_with_prefetched(
+            url.clone(),
+            pool.clone(),
+            audio_config.seek_range_margin_bytes,
+            refresher,
+            audio_config.prefetch_blocks,
+            bytes,
+            prefetched_total,
+        )?;
+        (None, Box::new(reader))
     } else {
-        let mut reader = HttpRangeReader::new_with_options(
+        let reader = HttpRangeReader::new_with_options(
             url.clone(),
             pool.clone(),
             audio_config.seek_range_margin_bytes,
             refresher,
             audio_config.prefetch_blocks,
         )?;
-        if let Some(bytes) = prefetched_bytes {
-            reader.set_initial_chunk(bytes);
-        }
         (None, Box::new(reader))
     };
     let reader_ms = t_reader.elapsed().as_millis();
