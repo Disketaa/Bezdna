@@ -4,7 +4,6 @@ Breakcore, House, Ambient, Industrial Ambient, IDM, Drum and Bass, Dark Ambient,
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
 
 use async_trait::async_trait;
 use bezdna_lib::config::Config;
@@ -12,11 +11,11 @@ use bezdna_lib::db::Database;
 use bezdna_lib::error::AppError;
 use bezdna_lib::http_pool::HttpPool;
 use bezdna_lib::recommendations::types::{
-    canonical_track_key, LbRadioMode, ProviderArtistRadioItem, ProviderArtistSim,
+    LbRadioMode, ProviderArtistRadioItem, ProviderArtistSim,
     ProviderPopularity, ProviderRecordingMeta, ProviderRecordingSim, ProviderTagRecording,
     ProviderTagSim, RecommendationProvider,
 };
-use bezdna_lib::recommendations::{FeedbackType, PopularityTier, RadioMode, RecommendationEngine};
+use bezdna_lib::recommendations::{RadioMode, RecommendationEngine};
 use bezdna_lib::sources::{MusicSource, StreamInfo, Track};
 
 const GENRES: [&str; 8] = [
@@ -128,14 +127,6 @@ impl MockListenBrainzWorld {
             api_calls: AtomicUsize::new(0),
             fail_all: AtomicBool::new(false),
         }
-    }
-
-    fn call_count(&self) -> usize {
-        self.api_calls.load(Ordering::Relaxed)
-    }
-
-    fn reset_calls(&self) {
-        self.api_calls.store(0, Ordering::Relaxed);
     }
 
     fn set_outage(&self, down: bool) {
@@ -623,292 +614,6 @@ impl MusicSource for MockSoundCloudSource {
             .map(|(i, r)| self.native_track(i, r))
             .collect())
     }
-}
-
-#[test]
-#[ignore = "superseded by validation_five_batches_per_genre; the 720-track mock cannot satisfy >=500 plays with no-repeat + artist-window caps (catalog exhaustion is now reported, not padded with unrelated tracks)"]
-fn simulates_500_consecutive_recommendations_and_compares_against_baseline() {
-    let pool = HttpPool::new().unwrap();
-    let db = Database::open_in_memory().unwrap();
-    let mut cfg = Config::default();
-    cfg.radio.api_budget_per_generation = 25;
-    let provider = Arc::new(MockListenBrainzWorld::new());
-    let source = Arc::new(MockSoundCloudSource::from_world(&provider));
-
-    let engine = RecommendationEngine::with_provider(
-        db,
-        pool.clone(),
-        cfg,
-        source.clone(),
-        provider.clone(),
-    );
-
-    // Seed user with familiar Breakcore & IDM favorites + 1 explicit Dislike
-    let mut familiar_keys = HashSet::new();
-    for i in 0..4 {
-        let artist = "Breakcore Artist 1";
-        let title = format!("Breakcore Piece 0-{i}");
-        engine
-            .profile()
-            .apply_feedback_persistence(
-                artist,
-                &title,
-                Some(&format!("rec-0-0-{i}")),
-                Some("art-0-0"),
-                &["breakcore".to_string()],
-                FeedbackType::Like,
-                5.0,
-                5.0,
-                Some(190_000),
-                Some(205_000),
-                Some("close"),
-                Some(PopularityTier::Mainstream),
-                1_700_000_000,
-            )
-            .unwrap();
-        familiar_keys.insert(canonical_track_key(artist, &title));
-    }
-    let disliked_key = canonical_track_key("House Artist 1", "House Piece 0-0");
-    engine
-        .profile()
-        .apply_feedback_persistence(
-            "House Artist 1",
-            "House Piece 0-0",
-            Some("rec-1-0-0"),
-            Some("art-1-0"),
-            &["house".to_string()],
-            FeedbackType::Dislike,
-            -5.0,
-            -5.0,
-            None,
-            None,
-            None,
-            None,
-            1_700_000_000,
-        )
-        .unwrap();
-
-    let mut total_recs = 0usize;
-    let mut unheard_recs = 0usize;
-    let mut genre_relevant = 0usize;
-    let mut playable_ok = 0usize;
-    let mut all_keys = Vec::new();
-    let mut unique_artists = HashSet::new();
-    let mut max_artist_in_10 = 0usize;
-    let mut latencies_ms = Vec::new();
-    let mut sessions = 0usize;
-
-    provider.reset_calls();
-
-    // 10 contexts (8 GenreRadio + TrackRadio + DeepDiscovery) * ~54 tracks each = 540 consecutive recommendations
-    let contexts: Vec<(RadioMode, Option<String>)> = GENRES
-        .iter()
-        .map(|g| {
-            (
-                RadioMode::GenreRadio {
-                    genre: g.to_string(),
-                },
-                Some(g.to_lowercase()),
-            )
-        })
-        .chain([
-            (
-                RadioMode::TrackRadio {
-                    artist: "IDM Artist 1".to_string(),
-                    title: "IDM Piece 0-0".to_string(),
-                    track_id: None,
-                },
-                Some("idm".to_string()),
-            ),
-            (
-                RadioMode::DeepDiscovery {
-                    seed_genre: Some("Breakcore".to_string()),
-                },
-                Some("breakcore".to_string()),
-            ),
-        ])
-        .collect();
-
-    pool.runtime().block_on(async {
-        for (mode, expected_genre) in contexts {
-            sessions += 1;
-            let t0 = Instant::now();
-            let snap = engine.start_radio(mode.clone(), Some(55)).await.unwrap();
-            latencies_ms.push(t0.elapsed().as_millis());
-            assert!(
-                !snap.items.is_empty(),
-                "mode {:?} yielded empty queue",
-                mode
-            );
-
-            let mut played = 0usize;
-            let mut session_keys = HashSet::new();
-            let mut recent_10_artists: Vec<String> = Vec::new();
-
-            while played < 54 {
-                let cur_snap = engine.snapshot();
-                if played >= cur_snap.items.len() {
-                    if let Ok(Some(_)) = engine.replenish_if_needed().await {
-                        if engine.snapshot().items.len() <= cur_snap.items.len() {
-                            break;
-                        }
-                        continue;
-                    } else {
-                        break;
-                    }
-                }
-
-                let item = engine.select_queue_index(played).unwrap();
-                total_recs += 1;
-
-                assert!(
-                    session_keys.insert(item.canonical_key.clone()),
-                    "repeated track in same session: {}",
-                    item.canonical_key
-                );
-                assert_ne!(item.canonical_key, disliked_key);
-                assert!(!item.track.title.to_lowercase().contains("nightcore"));
-                assert!(!item.explanation.summary.is_empty());
-
-                if source.resolve(&item.track.id).await.is_ok() {
-                    playable_ok += 1;
-                }
-                if !familiar_keys.contains(&item.canonical_key) {
-                    unheard_recs += 1;
-                }
-                if let Some(ref eg) = expected_genre {
-                    let adj = provider
-                        .adjacent_genres
-                        .get(eg)
-                        .cloned()
-                        .unwrap_or_default();
-                    if item.tags.iter().any(|t| {
-                        t.eq_ignore_ascii_case(eg) || adj.iter().any(|a| a == &t.to_lowercase())
-                    }) {
-                        genre_relevant += 1;
-                    }
-                }
-
-                all_keys.push(item.canonical_key.clone());
-                unique_artists.insert(item.track.artist.clone());
-                recent_10_artists.push(item.track.artist.clone());
-                if recent_10_artists.len() > 10 {
-                    recent_10_artists.remove(0);
-                }
-                let mut counts: HashMap<&str, usize> = HashMap::new();
-                for a in &recent_10_artists {
-                    *counts.entry(a.as_str()).or_insert(0) += 1;
-                }
-                max_artist_in_10 = max_artist_in_10.max(*counts.values().max().unwrap_or(&0));
-
-                let _ = engine.record_listening_session(
-                    &item.track.artist,
-                    &item.track.title,
-                    Some(&item.track.id),
-                    item.recording_mbid.clone(),
-                    item.artist_mbid.clone(),
-                    item.tags.clone(),
-                    item.track.duration_ms * 92 / 100,
-                    item.track.duration_ms,
-                    false,
-                    false,
-                    Some(mode.mode_key().to_string()),
-                    Some(item.discovery_tier.as_str().to_string()),
-                    item.popularity_tier,
-                    true,
-                );
-
-                played += 1;
-                let _ = engine.replenish_if_needed().await;
-            }
-        }
-    });
-
-    // Baseline: raw unmodified lb-radio/tags across the 8 genres (50 per genre)
-    let mut baseline_total = 0usize;
-    let mut baseline_unheard = 0usize;
-    let mut baseline_artists = HashSet::new();
-    let mut baseline_max_artist_10 = 0usize;
-    let mut baseline_playable = 0usize;
-    let cancel = Arc::new(AtomicBool::new(false));
-    pool.runtime().block_on(async {
-        for g in GENRES {
-            let rows = provider
-                .tag_radio_recordings(&[g.to_string()], 0, 100, 50, &cancel)
-                .await
-                .unwrap();
-            let mbids: Vec<String> = rows.into_iter().map(|r| r.recording_mbid).collect();
-            let metas = provider
-                .recording_metadata_batch(&mbids, &cancel)
-                .await
-                .unwrap();
-            let mut win: Vec<String> = Vec::new();
-            for m in metas {
-                baseline_total += 1;
-                let k = canonical_track_key(&m.artist, &m.title);
-                if !familiar_keys.contains(&k) {
-                    baseline_unheard += 1;
-                }
-                baseline_artists.insert(m.artist.clone());
-                win.push(m.artist.clone());
-                if win.len() > 10 {
-                    win.remove(0);
-                }
-                let mut counts: HashMap<&str, usize> = HashMap::new();
-                for a in &win {
-                    *counts.entry(a.as_str()).or_insert(0) += 1;
-                }
-                baseline_max_artist_10 =
-                    baseline_max_artist_10.max(*counts.values().max().unwrap_or(&0));
-                if let Ok(sc_res) = source.search(&format!("{} {}", m.artist, m.title), 5).await {
-                    if let Some(first) = sc_res.first() {
-                        if source.resolve(&first.id).await.is_ok() {
-                            baseline_playable += 1;
-                        }
-                    }
-                }
-            }
-        }
-    });
-
-    let unique_tracks: HashSet<&String> = all_keys.iter().collect();
-    let repetition_rate = 1.0 - (unique_tracks.len() as f64 / total_recs as f64);
-    let unheard_rate = unheard_recs as f64 / total_recs as f64;
-    let unique_artist_rate = unique_artists.len() as f64 / total_recs as f64;
-    let genre_rel_rate = genre_relevant as f64 / total_recs as f64;
-    let playability_rate = playable_ok as f64 / total_recs as f64;
-    let avg_latency_ms = latencies_ms.iter().sum::<u128>() as f64 / latencies_ms.len() as f64;
-    let api_per_session = provider.call_count() as f64 / sessions as f64;
-
-    println!(
-        "\n=== 500+ RECOMMENDATION ENGINE EVALUATION ({total_recs} recs across {sessions} contexts) ===\n\
-         Unheard Recording Rate:   {:.1}% (baseline: {:.1}%)\n\
-         Unique Artist Rate:       {:.1}% (baseline: {:.1}%)\n\
-         Repetition Rate:          {:.1}%\n\
-         Genre Relevance Rate:     {:.1}%\n\
-         Max Artist / 10-Window:   {} (baseline: {})\n\
-         Playable Availability:    {:.1}% (baseline unverified: {:.1}%)\n\
-         Avg Startup Latency:      {:.2}ms\n\
-         Avg API Calls / Session:  {:.1}\n",
-        unheard_rate * 100.0,
-        baseline_unheard as f64 * 100.0 / baseline_total as f64,
-        unique_artist_rate * 100.0,
-        baseline_artists.len() as f64 * 100.0 / baseline_total as f64,
-        repetition_rate * 100.0,
-        genre_rel_rate * 100.0,
-        max_artist_in_10,
-        baseline_max_artist_10,
-        playability_rate * 100.0,
-        baseline_playable as f64 * 100.0 / baseline_total as f64,
-        avg_latency_ms,
-        api_per_session,
-    );
-
-    assert!(total_recs >= 500, "expected >= 500 recs, got {total_recs}");
-    assert!(unheard_rate >= 0.98);
-    assert!(repetition_rate < 0.05);
-    assert!(playability_rate >= 0.99);
-    assert!(max_artist_in_10 <= 3);
 }
 
 #[test]

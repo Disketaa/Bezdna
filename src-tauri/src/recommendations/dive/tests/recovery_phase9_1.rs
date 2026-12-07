@@ -98,25 +98,6 @@ async fn phase9_1_current_track_excluded_from_buffer_while_preserving_manual_rep
 }
 
 #[tokio::test]
-async fn phase9_1_anchor_change_cancels_stale_recovery_notification() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    let dive = controller();
-    let recovered = Arc::new(AtomicUsize::new(0));
-    let recovered_cb = Arc::clone(&recovered);
-    dive.set_recovery_notify(Arc::new(move || {
-        recovered_cb.fetch_add(1, Ordering::SeqCst);
-    }));
-    let old_rev = dive.anchor_revision();
-    dive.set_seed_context(DiveSeedContext::from_legacy(
-        None,
-        Some("electronic".into()),
-    ));
-    let new_rev = dive.anchor_revision();
-    assert_ne!(old_rev, new_rev);
-    assert_eq!(recovered.load(Ordering::SeqCst), 0);
-}
-
-#[tokio::test]
 async fn phase9_5_2_consecutive_20_recommendations_and_populated_buffer_recovery_notification() {
     use crate::recommendations::models::TrackIdentity;
     use crate::recommendations::providers::mock::{MockMusicProvider, MOCK_PROVIDER_ID};

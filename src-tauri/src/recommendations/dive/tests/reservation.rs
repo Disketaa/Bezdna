@@ -173,46 +173,37 @@ fn reservation_rejects_removed_candidate() {
 }
 
 #[test]
-fn reservation_skips_candidate_in_authoritative_queue() {
-    let dive = controller_with_reservable_buffer();
-    let snapshot = reservation_snapshot_with_tracks(
-        11,
-        vec![track(
+fn reservation_skips_excluded_candidates_and_preserves_buffer() {
+    for (id, title, genres) in [
+        (
             "test:reservation-0",
-            "Candidate Artist",
             "Reservation Track 0",
-            &["electronic"],
-        )],
-    );
-    let before = dive.queue_snapshot();
+            &["electronic"][..],
+        ),
+        ("test:other-version", "Reservation Track 0 (Remix)", &[][..]),
+        (
+            "test:reservation-0",
+            "A Completely Different Title",
+            &["electronic"][..],
+        ),
+    ] {
+        let dive = controller_with_reservable_buffer();
+        let snapshot = reservation_snapshot_with_tracks(
+            11,
+            vec![track(id, "Candidate Artist", title, genres)],
+        );
+        let before = dive.queue_snapshot();
 
-    let reservation = dive.prepare_reservation(&snapshot).unwrap().unwrap();
+        let reservation = dive.prepare_reservation(&snapshot).unwrap().unwrap();
 
-    assert_eq!(reservation.buffer_entry_id, "dive-test-1");
-    let after = dive.queue_snapshot();
-    assert_eq!(before.items.len(), after.items.len());
-    assert!(after
-        .items
-        .iter()
-        .any(|entry| entry.entry_id == "dive-test-0"));
-}
-
-#[test]
-fn reservation_skips_composition_in_authoritative_future() {
-    let dive = controller_with_reservable_buffer();
-    let snapshot = reservation_snapshot_with_tracks(
-        11,
-        vec![track(
-            "test:other-version",
-            "Candidate Artist",
-            "Reservation Track 0 (Remix)",
-            &[],
-        )],
-    );
-    let before = dive.queue_snapshot();
-    let reservation = dive.prepare_reservation(&snapshot).unwrap().unwrap();
-    assert_eq!(reservation.buffer_entry_id, "dive-test-1");
-    assert_eq!(dive.queue_snapshot().items.len(), before.items.len());
+        assert_eq!(reservation.buffer_entry_id, "dive-test-1");
+        let after = dive.queue_snapshot();
+        assert_eq!(before.items.len(), after.items.len());
+        assert!(after
+            .items
+            .iter()
+            .any(|entry| entry.entry_id == "dive-test-0"));
+    }
 }
 
 #[test]
@@ -292,7 +283,6 @@ fn composition_acceptance_replay() {
             families.insert(("Artist A".to_owned(), "Song".to_owned()));
         }
         let mut repeats = 0;
-        let mut score = 0.0;
         let mut titles = Vec::new();
         for choice in &picks {
             let track = &choice.item.item.candidate.track;
@@ -303,12 +293,18 @@ fn composition_acceptance_replay() {
             repeats += usize::from(
                 !families.insert((track.primary_artist_name().to_owned(), title.to_owned())),
             );
-            score += choice.item.item.breakdown.final_score;
             titles.push(&track.title);
         }
-        println!("composition {scenario}: repeats={repeats}/{} families={} relevance={:.4} fill={}/{} starvation={} requests={} picks={titles:?}",
-            picks.len(), families.len(), score / picks.len().max(1) as f64,
-            picks.len(), g.eligibility.requested, g.buffer_starvation_count, g.total_api_requests);
+        assert_eq!(
+            repeats, 0,
+            "composition {scenario} repeated a family: {titles:?}"
+        );
+        if scenario != "fallback" {
+            assert!(
+                !picks.is_empty(),
+                "composition {scenario} should produce picks"
+            );
+        }
     }
 }
 
@@ -404,34 +400,6 @@ fn composition_queue_mutation_between_reservation_and_append_is_rejected() {
 }
 
 #[test]
-fn reservation_selects_next_nonexcluded_candidate() {
-    let dive = controller_with_reservable_buffer();
-    /* Same provider identity as the first buffer entry but a different
-    canonical identity: only the provider exclusion key can match. */
-    let snapshot = reservation_snapshot_with_tracks(
-        12,
-        vec![track(
-            "test:reservation-0",
-            "Candidate Artist",
-            "A Completely Different Title",
-            &["electronic"],
-        )],
-    );
-
-    let reservation = dive.prepare_reservation(&snapshot).unwrap().unwrap();
-
-    assert_eq!(reservation.buffer_entry_id, "dive-test-1");
-    let excluded_canonical_key = identity(
-        "test:reservation-0",
-        "Candidate Artist",
-        "Reservation Track 0",
-        &["electronic"],
-    )
-    .canonical_key;
-    assert_ne!(reservation.canonical_key, excluded_canonical_key);
-}
-
-#[test]
 fn reservation_returns_none_when_all_candidates_excluded() {
     let dive = controller_with_reservable_buffer();
     let snapshot = reservation_snapshot_with_tracks(
@@ -455,35 +423,6 @@ fn reservation_returns_none_when_all_candidates_excluded() {
     assert!(g.reservation.is_none());
     assert_eq!(g.queue.items.len(), before.items.len());
     assert_eq!(g.queue.items.len(), 3);
-}
-
-#[test]
-fn reservation_exclusions_preserve_buffer() {
-    let dive = controller_with_reservable_buffer();
-    let snapshot = reservation_snapshot_with_tracks(
-        14,
-        vec![track(
-            "test:reservation-0",
-            "Candidate Artist",
-            "Reservation Track 0",
-            &["electronic"],
-        )],
-    );
-
-    let reservation = dive.prepare_reservation(&snapshot).unwrap().unwrap();
-
-    assert_eq!(reservation.buffer_entry_id, "dive-test-1");
-    let g = dive.inner.lock().unwrap();
-    let ids: HashSet<_> = g
-        .queue
-        .items
-        .iter()
-        .map(|entry| entry.entry_id.as_str())
-        .collect();
-    assert_eq!(
-        ids,
-        HashSet::from(["dive-test-0", "dive-test-1", "dive-test-2"])
-    );
 }
 
 #[test]

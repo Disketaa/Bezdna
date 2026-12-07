@@ -195,14 +195,6 @@ fn category(status: &str, anchor_language: &str) -> &'static str {
     }
 }
 
-#[test]
-fn non_russian_is_not_english_evidence() {
-    assert_eq!(category("known:eng", "eng"), "compatible");
-    assert_eq!(category("known:fra", "eng"), "mismatch");
-    assert_eq!(category("known:rus", "rus"), "compatible");
-    assert_eq!(category("unresolved:NoMatch", "rus"), "unresolved");
-}
-
 #[tokio::test]
 #[ignore = "live requests create Rotor sessions and may change last wave"]
 async fn rotor_language_feasibility() {

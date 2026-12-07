@@ -395,9 +395,14 @@ mod tests {
         assert_eq!(src.sample_rate().get(), 8000);
         assert_eq!(src.channels().get(), 1);
         src.try_seek(Duration::from_secs(1)).unwrap();
-        assert!(src.next().is_some());
+        let s1 = src.next().expect("sample after 1s seek");
+        assert!(s1 > 0.20, "expected sample near 1s (~0.244), got {s1}");
         src.try_seek(Duration::from_millis(250)).unwrap();
-        assert!(src.next().is_some());
+        let s2 = src.next().expect("sample after 250ms seek");
+        assert!(
+            s2 < 0.10 && s2 < s1,
+            "expected sample near 250ms (~0.061) < {s1}, got {s2}"
+        );
     }
 
     #[test]

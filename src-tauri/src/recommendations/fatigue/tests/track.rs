@@ -2,40 +2,40 @@ use super::*;
 use crate::recommendations::evaluation::fixtures::offline_catalog_tracks;
 
 #[test]
-fn original_updates_exact_and_base_records_once_each() {
-    let track = offline_catalog_tracks().remove(0);
-    let base_key = TrackFatigueStore::base_recording_key(&track);
-    assert_eq!(track.canonical_key, base_key);
+fn original_and_remix_update_exact_and_base_records_once_each() {
+    for is_remix in [false, true] {
+        let mut track = offline_catalog_tracks().remove(0);
+        if is_remix {
+            track.title = "Roygbiv (Club Remix)".into();
+            track.canonical_key =
+                format!("{}::remix", TrackFatigueStore::base_recording_key(&track));
+            track.version_kind = TrackVersionKind::Remix;
+        }
+        let base_key = TrackFatigueStore::base_recording_key(&track);
+        assert_eq!(track.canonical_key != base_key, is_remix);
 
-    let mut store = TrackFatigueStore::default();
-    store.record_play(&track, 12_000, true, false, 100, 3_600.0);
+        let mut store = TrackFatigueStore::default();
+        store.record_play(
+            &track,
+            if is_remix { 20_000 } else { 12_000 },
+            !is_remix,
+            is_remix,
+            100,
+            3_600.0,
+        );
 
-    let exact = &store.tracks[&track.canonical_key];
-    let base = &store.base_recordings[&base_key];
-    for record in [exact, base] {
-        assert_eq!(record.play_timestamps.len(), 1);
-        assert_eq!(record.total_listened_ms, 12_000);
-        assert_eq!(record.recent_skip_count, 1);
-        assert_eq!(record.fatigue_load, 1.5);
+        let exact = &store.tracks[&track.canonical_key];
+        let base = &store.base_recordings[&base_key];
+        for record in [exact, base] {
+            assert_eq!(record.play_timestamps.len(), 1);
+            assert_eq!(record.recent_skip_count, u32::from(!is_remix));
+            assert_eq!(record.replay_count, u32::from(is_remix));
+        }
+        if !is_remix {
+            assert_eq!(exact.total_listened_ms, 12_000);
+            assert_eq!(exact.fatigue_load, 1.5);
+        }
     }
-}
-
-#[test]
-fn remix_updates_its_exact_and_base_records_once_each() {
-    let mut track = offline_catalog_tracks().remove(0);
-    track.title = "Roygbiv (Club Remix)".into();
-    track.canonical_key = format!("{}::remix", TrackFatigueStore::base_recording_key(&track));
-    track.version_kind = TrackVersionKind::Remix;
-    let base_key = TrackFatigueStore::base_recording_key(&track);
-    assert_ne!(track.canonical_key, base_key);
-
-    let mut store = TrackFatigueStore::default();
-    store.record_play(&track, 20_000, false, true, 200, 3_600.0);
-
-    assert_eq!(store.tracks[&track.canonical_key].play_timestamps.len(), 1);
-    assert_eq!(store.base_recordings[&base_key].play_timestamps.len(), 1);
-    assert_eq!(store.tracks[&track.canonical_key].replay_count, 1);
-    assert_eq!(store.base_recordings[&base_key].replay_count, 1);
 }
 
 #[test]
@@ -102,14 +102,70 @@ fn old_fatigue_snapshot_remains_readable_without_double_counting() {
 
 #[test]
 fn recording_cooldown_blocks_other_versions_for_six_hours() {
+    let cfg = FatigueConfig::default();
+    for (base_title, var_title, var_key, var_kind, check_offset) in [
+        (
+            "Song",
+            "Song (Club Remix)",
+            Some("remix"),
+            TrackVersionKind::Remix,
+            1,
+        ),
+        (
+            "Song",
+            "Song (Remastered)",
+            None,
+            TrackVersionKind::Original,
+            cfg.favorite_cooldown_secs,
+        ),
+        (
+            "Moog City",
+            "moog city (ambient)",
+            Some("moog_city_ambient"),
+            TrackVersionKind::Original,
+            60,
+        ),
+    ] {
+        let mut original = offline_catalog_tracks().remove(0);
+        original.title = base_title.into();
+        original.canonical_key = TrackFatigueStore::base_recording_key(&original);
+        let mut variant = original.clone();
+        variant.title = var_title.into();
+        if let Some(k) = var_key {
+            variant.canonical_key =
+                format!("{}::{k}", TrackFatigueStore::base_recording_key(&variant));
+        }
+        variant.version_kind = var_kind;
+
+        assert!(
+            TrackFatigueStore::same_recording(&original, &variant),
+            "{var_title}"
+        );
+        let mut store = TrackFatigueStore::default();
+        store.record_play(
+            &original,
+            1_000,
+            false,
+            false,
+            100,
+            cfg.track_recovery_half_life_secs,
+        );
+        assert!(matches!(
+            store.cooldown_status(&variant, true, &cfg, 100 + check_offset),
+            CooldownStatus::Active { ref reason, .. } if reason == "recording_cooldown"
+        ));
+        assert_eq!(
+            store.cooldown_status(&variant, true, &cfg, 100 + cfg.recording_cooldown_secs),
+            CooldownStatus::Clear
+        );
+    }
+
     let mut original = offline_catalog_tracks().remove(0);
     original.title = "Song".into();
     original.canonical_key = TrackFatigueStore::base_recording_key(&original);
-    let mut remix = original.clone();
-    remix.title = "Song (Club Remix)".into();
-    remix.canonical_key = format!("{}::remix", TrackFatigueStore::base_recording_key(&remix));
-    remix.version_kind = TrackVersionKind::Remix;
-    let cfg = FatigueConfig::default();
+    let mut part_two = original.clone();
+    part_two.title = "Song (Part Two)".into();
+    part_two.canonical_key = TrackFatigueStore::base_recording_key(&part_two);
     let mut store = TrackFatigueStore::default();
     store.record_play(
         &original,
@@ -119,20 +175,12 @@ fn recording_cooldown_blocks_other_versions_for_six_hours() {
         100,
         cfg.track_recovery_half_life_secs,
     );
-    assert!(matches!(store.cooldown_status(&remix, true, &cfg, 101),
-        CooldownStatus::Active { ref reason, .. } if reason == "recording_cooldown"));
-    assert_eq!(
-        store.cooldown_status(&remix, true, &cfg, 100 + cfg.recording_cooldown_secs),
-        CooldownStatus::Clear
-    );
     assert_eq!(
         store.cooldown_status(&original, true, &cfg, 100 + cfg.favorite_cooldown_secs),
         CooldownStatus::Clear
     );
-    remix.title = "Song (Part Two)".into();
-    remix.canonical_key = TrackFatigueStore::base_recording_key(&remix);
     assert_eq!(
-        store.cooldown_status(&remix, false, &cfg, 101),
+        store.cooldown_status(&part_two, false, &cfg, 101),
         CooldownStatus::Clear
     );
 }
@@ -174,33 +222,6 @@ fn composition_versions_and_negative_titles_are_conservative() {
     let mut other = version("Ева (Remix)");
     other.artists[0].name = "Другой исполнитель".into();
     assert!(!TrackFatigueStore::same_recording(&original, &other));
-}
-
-#[test]
-fn remaster_sharing_canonical_key_still_uses_six_hour_family_cooldown() {
-    let mut original = offline_catalog_tracks().remove(0);
-    original.title = "Song".into();
-    original.canonical_key = TrackFatigueStore::base_recording_key(&original);
-    let mut remaster = original.clone();
-    remaster.title = "Song (Remastered)".into();
-    let cfg = FatigueConfig::default();
-    let mut store = TrackFatigueStore::default();
-    store.record_play(
-        &original,
-        1000,
-        false,
-        false,
-        100,
-        cfg.track_recovery_half_life_secs,
-    );
-    assert!(
-        matches!(store.cooldown_status(&remaster, true, &cfg, 100 + cfg.favorite_cooldown_secs),
-        CooldownStatus::Active { ref reason, .. } if reason == "recording_cooldown")
-    );
-    assert_eq!(
-        store.cooldown_status(&remaster, true, &cfg, 100 + cfg.recording_cooldown_secs),
-        CooldownStatus::Clear
-    );
 }
 
 #[test]
@@ -291,30 +312,4 @@ fn cooldown_matches_fatigue_evaluation_for_play_history() {
         store.cooldown_status(&track, true, &cfg, 100 + cfg.repeated_skip_cooldown_secs),
         CooldownStatus::Clear
     );
-}
-
-#[test]
-fn ambient_and_alternate_versions_share_recording_group_and_cooldown() {
-    let mut original = offline_catalog_tracks().remove(0);
-    original.title = "Moog City".into();
-    let mut ambient = original.clone();
-    ambient.canonical_key = "moog_city_ambient".into();
-    ambient.title = "moog city (ambient)".into();
-
-    assert!(TrackFatigueStore::same_recording(&original, &ambient));
-
-    let cfg = FatigueConfig::default();
-    let mut store = TrackFatigueStore::default();
-    store.record_play(
-        &original,
-        1_000,
-        false,
-        false,
-        100,
-        cfg.track_recovery_half_life_secs,
-    );
-    assert!(matches!(
-        store.cooldown_status(&ambient, false, &cfg, 100 + 60),
-        CooldownStatus::Active { ref reason, .. } if reason == "recording_cooldown"
-    ));
 }

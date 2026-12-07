@@ -1,89 +1,45 @@
 use super::*;
 
-#[test]
-fn reservation_invalidated_on_anchor_change() {
-    let dive = controller_with_reservable_buffer();
-    let reservation = dive
-        .prepare_reservation(&reservation_snapshot(20))
-        .unwrap()
-        .unwrap();
-
-    dive.set_seed_context(DiveSeedContext::from_track(Some(&track(
-        "ym:900",
-        "New Anchor",
-        "New Anchor",
-        &["ambient"],
-    ))));
-
-    let g = dive.inner.lock().unwrap();
-    assert!(g.reservation.is_none());
-    assert_eq!(
-        DiveController::validate_reservation_locked(&g, reservation.reservation_id),
-        Err(ReservationError::NotFound)
-    );
-}
-
 #[tokio::test]
-async fn reservation_invalidated_on_generation_start() {
-    let dive = controller_with_reservable_buffer();
-    let reservation = dive
-        .prepare_reservation(&reservation_snapshot(21))
-        .unwrap()
-        .unwrap();
-
-    dive.enable_with_seed(
-        DiveSeedContext::from_track(Some(&track(
-            "ym:901",
-            "Generation Anchor",
-            "Generation Anchor",
-            &["electronic"],
-        ))),
-        crate::db::now_epoch(),
-    )
-    .await;
-
-    let g = dive.inner.lock().unwrap();
-    assert!(g.reservation.is_none());
-    assert_eq!(
-        DiveController::validate_reservation_locked(&g, reservation.reservation_id),
-        Err(ReservationError::NotFound)
-    );
-}
-
-#[test]
-fn reservation_invalidated_on_generation_cancel() {
-    let dive = controller_with_reservable_buffer();
-    let reservation = dive
-        .prepare_reservation(&reservation_snapshot(22))
-        .unwrap()
-        .unwrap();
-
-    dive.invalidate();
-
-    let g = dive.inner.lock().unwrap();
-    assert!(g.reservation.is_none());
-    assert_eq!(
-        DiveController::validate_reservation_locked(&g, reservation.reservation_id),
-        Err(ReservationError::NotFound)
-    );
-}
-
-#[test]
-fn reservation_invalidated_on_dive_disable() {
-    let dive = controller_with_reservable_buffer();
-    let reservation = dive
-        .prepare_reservation(&reservation_snapshot(23))
-        .unwrap()
-        .unwrap();
-
-    assert_eq!(dive.disable(), DiveState::Disabled);
-
-    let g = dive.inner.lock().unwrap();
-    assert!(g.reservation.is_none());
-    assert_eq!(
-        DiveController::validate_reservation_locked(&g, reservation.reservation_id),
-        Err(ReservationError::NotFound)
-    );
+async fn reservation_invalidated_on_lifecycle_triggers() {
+    for trigger in [
+        "anchor_change",
+        "generation_start",
+        "generation_cancel",
+        "dive_disable",
+    ] {
+        let dive = controller_with_reservable_buffer();
+        let reservation = dive
+            .prepare_reservation(&reservation_snapshot(20))
+            .unwrap()
+            .unwrap();
+        match trigger {
+            "anchor_change" => {
+                dive.set_seed_context(DiveSeedContext::from_track(Some(&track(
+                    "ym:900",
+                    "New Anchor",
+                    "New Anchor",
+                    &["ambient"],
+                ))));
+            }
+            "generation_start" => {
+                dive.enable_with_seed(
+                    DiveSeedContext::from_track(Some(&track(
+                        "ym:901",
+                        "Generation Anchor",
+                        "Generation Anchor",
+                        &["electronic"],
+                    ))),
+                    crate::db::now_epoch(),
+                )
+                .await;
+            }
+            "generation_cancel" => dive.invalidate(),
+            "dive_disable" => assert_eq!(dive.disable(), DiveState::Disabled),
+            _ => unreachable!(),
+        }
+        assert_reservation_gone(&dive, reservation.reservation_id);
+    }
 }
 
 #[test]
@@ -205,49 +161,30 @@ fn reservation_invalidated_on_selection_config_change() {
 }
 
 #[test]
-fn reservation_invalidated_on_dislike() {
-    let dive = controller_with_reservable_buffer();
-    let reservation = dive
-        .prepare_reservation(&reservation_snapshot(35))
-        .unwrap()
-        .unwrap();
-
-    let disliked = track(
-        "test:disliked",
-        "Disliked Artist",
-        "Disliked Track",
-        &["electronic"],
-    );
-    let mut event = playback_event("pb-dislike", &disliked);
-    event.kind = ListeningEventKind::Dislike;
-    dive.on_playback_event(event, None, 10);
-
-    assert_reservation_gone(&dive, reservation.reservation_id);
-}
-
-#[test]
 fn reservation_invalidated_on_relevant_playback_feedback() {
-    let dive = controller_with_reservable_buffer();
-    let reservation = dive
-        .prepare_reservation(&reservation_snapshot(36))
-        .unwrap()
-        .unwrap();
-
-    let played = track(
-        "test:played",
-        "Played Artist",
-        "Played Track",
-        &["electronic"],
-    );
-    let mut event = playback_event("pb-played", &played);
-    event.kind = ListeningEventKind::PlaybackEnd;
-    event.started_at = 0;
-    event.ended_at = 180;
-    event.actual_listened_ms = 180_000;
-    event.completion_ratio = 1.0;
-    dive.on_playback_event(event, None, 20);
-
-    assert_reservation_gone(&dive, reservation.reservation_id);
+    for kind in [ListeningEventKind::Dislike, ListeningEventKind::PlaybackEnd] {
+        let dive = controller_with_reservable_buffer();
+        let reservation = dive
+            .prepare_reservation(&reservation_snapshot(35))
+            .unwrap()
+            .unwrap();
+        let t = track(
+            "test:feedback",
+            "Feedback Artist",
+            "Feedback Track",
+            &["electronic"],
+        );
+        let mut event = playback_event("pb-feedback", &t);
+        event.kind = kind;
+        if kind == ListeningEventKind::PlaybackEnd {
+            event.started_at = 0;
+            event.ended_at = 180;
+            event.actual_listened_ms = 180_000;
+            event.completion_ratio = 1.0;
+        }
+        dive.on_playback_event(event, None, 10);
+        assert_reservation_gone(&dive, reservation.reservation_id);
+    }
 }
 
 #[test]

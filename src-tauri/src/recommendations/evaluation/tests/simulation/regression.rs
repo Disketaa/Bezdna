@@ -1,19 +1,6 @@
 use super::*;
 
 #[test]
-fn phase9_2_representative_evaluation_baseline() {
-    let snapshots = evaluate_representative_cases(true);
-    let snap_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("target")
-        .join("evaluation_reports_quick");
-    let _ = fs::create_dir_all(&snap_dir);
-    let snap_path = snap_dir.join("phase9_3_snapshot.json");
-    if let Ok(json) = serde_json::to_string_pretty(&snapshots) {
-        let _ = fs::write(&snap_path, json);
-    }
-}
-
-#[test]
 fn phase9_3_validation_against_frozen_baseline() {
     let baseline_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("src")

@@ -71,14 +71,16 @@ fn unknown_genres_require_a_confirmed_relationship_when_anchor_is_informative() 
         ),
         None
     );
-    assert!(context_selection_tier(
-        &unknown_with_artist_relationship,
-        FamiliarityCategory::RelatedArtist,
-        false,
-        true,
-        &config,
-    )
-    .is_some());
+    assert_eq!(
+        context_selection_tier(
+            &unknown_with_artist_relationship,
+            FamiliarityCategory::RelatedArtist,
+            false,
+            true,
+            &config,
+        ),
+        Some(ContextTier::Preferred)
+    );
 }
 
 #[test]

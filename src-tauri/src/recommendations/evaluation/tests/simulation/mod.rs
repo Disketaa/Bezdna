@@ -8,36 +8,6 @@ mod holdout;
 mod regression;
 mod starvation;
 
-#[test]
-#[ignore = "long-running Day30 performance measurement"]
-fn simulation_day30_journal_performance() {
-    use std::hash::{Hash, Hasher};
-    let catalog = build_simulation_catalog(60, 10);
-    let mut trace = Vec::new();
-    let started = Instant::now();
-    let mut row = simulate_single_run_with_snapshot_mode(
-        SimulationHorizon::Day30,
-        BaselineAlgorithm::FullBezdnaDive,
-        UserPersona::MixedTaste,
-        101,
-        &catalog,
-        None,
-        None,
-        None,
-        false,
-        Some(&mut trace),
-    );
-    let elapsed = started.elapsed();
-    row.avg_step_us = 0.0;
-    let mut digest = std::collections::hash_map::DefaultHasher::new();
-    trace.hash(&mut digest);
-    println!(
-        "Day30 wall={elapsed:?} trace_hash={} row={}",
-        digest.finish(),
-        serde_json::to_string(&row).unwrap()
-    );
-}
-
 fn compare_snapshot_modes(horizon: SimulationHorizon, algorithm: BaselineAlgorithm) {
     let catalog = build_simulation_catalog(60, 10);
     let mut traces = [Vec::new(), Vec::new()];

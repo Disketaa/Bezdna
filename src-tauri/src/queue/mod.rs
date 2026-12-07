@@ -1063,8 +1063,13 @@ mod tests {
     fn competing_writers_cannot_both_commit_same_revision() {
         let queue = RadioQueue::new(50);
         let other = queue.clone();
-        let thread =
-            std::thread::spawn(move || other.insert(0, 0, item("other"), QueueOrigin::Manual));
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let b2 = barrier.clone();
+        let thread = std::thread::spawn(move || {
+            b2.wait();
+            other.insert(0, 0, item("other"), QueueOrigin::Manual)
+        });
+        barrier.wait();
         let result = queue.insert(0, 0, item("first"), QueueOrigin::Manual);
         let other_result = thread.join().unwrap();
         assert_ne!(result.is_ok(), other_result.is_ok());
