@@ -599,5 +599,5 @@ impl Default for DiscoveryEngine {
 }
 
 #[cfg(test)]
-#[path = "tests/engine.rs"]
+#[path = "tests/engine/mod.rs"]
 mod tests;

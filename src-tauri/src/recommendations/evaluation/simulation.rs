@@ -2364,5 +2364,5 @@ pub fn write_simulation_reports(report: &SimulationReport, out_dir: &Path) -> Pa
 }
 
 #[cfg(test)]
-#[path = "tests/simulation.rs"]
+#[path = "tests/simulation/mod.rs"]
 mod tests;

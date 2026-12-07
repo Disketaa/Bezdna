@@ -273,5 +273,5 @@ pub async fn run_dive_integration_suite() -> DiveBenchmarkReport {
 }
 
 #[cfg(test)]
-#[path = "tests/dive_bench.rs"]
+#[path = "tests/dive_bench/mod.rs"]
 mod tests;
