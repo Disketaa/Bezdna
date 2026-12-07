@@ -1,35 +1,22 @@
-use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, RwLock};
 
 use serde::Serialize;
 
-use crate::config::{Config, RadioConfig};
+use crate::config::Config;
 use crate::db::{now_epoch, Database};
 use crate::error::AppError;
 use crate::http_pool::HttpPool;
-use crate::queue::RadioQueue;
 use crate::recommendations::cache::ResponseCache;
-use crate::recommendations::candidates::{candidate_context, CandidateGenerator};
-use crate::recommendations::catalog::{self, CatalogSeed};
-use crate::recommendations::diversity::DiversityReranker;
 use crate::recommendations::enrich::{GenreEnricher, ResolvedGenre};
-use crate::recommendations::exploration::ExplorationEngine;
 use crate::recommendations::feedback::{FeedbackProcessor, FeedbackRequest};
 use crate::recommendations::history::HistoryStore;
 use crate::recommendations::listenbrainz::ListenBrainzClient;
-use crate::recommendations::matching::TrackMatcher;
 use crate::recommendations::profile::{ExplicitTrackState, TasteProfileStore};
-use crate::recommendations::ranking::Ranker;
 use crate::recommendations::types::{
-    canonical_track_key, normalize_artist, FeedbackType, PopularityTier, RadioMode,
-    RadioQueueSnapshot, RadioTrackItem, RecommendationProvider,
+    canonical_track_key, FeedbackType, PopularityTier, RecommendationProvider,
 };
 use crate::sources::MusicSource;
-
-const INITIAL_QUEUE_TARGET: usize = 6;
-const REPLENISH_BATCH_TARGET: usize = 5;
-const REPLENISH_THRESHOLD: usize = 2;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct RecommendationSettingsSnapshot {
@@ -53,9 +40,6 @@ pub struct RecommendationEngine {
     profile: TasteProfileStore,
     history: HistoryStore,
     feedback: FeedbackProcessor,
-    matcher: TrackMatcher,
-    source: Arc<dyn MusicSource>,
-    queue: RadioQueue,
     enricher: GenreEnricher,
     intelligence:
         Arc<std::sync::Mutex<crate::recommendations::intelligence::ListeningIntelligenceEngine>>,
@@ -64,8 +48,13 @@ pub struct RecommendationEngine {
 }
 
 impl RecommendationEngine {
-    pub fn new(db: Database, pool: HttpPool, config: Config, source: Arc<dyn MusicSource>) -> Self {
-        let saved_depth = db
+    pub fn new(
+        db: Database,
+        pool: HttpPool,
+        config: Config,
+        _source: Arc<dyn MusicSource>,
+    ) -> Self {
+        let _saved_depth = db
             .get_setting("discovery_depth")
             .ok()
             .flatten()
@@ -86,8 +75,6 @@ impl RecommendationEngine {
         let profile = TasteProfileStore::new(db.clone(), config.radio.clone());
         let history = HistoryStore::new(db.clone());
         let feedback = FeedbackProcessor::new(profile.clone(), config.radio.feedback.clone());
-        let matcher = TrackMatcher::new(db.clone(), config.radio.min_match_confidence);
-        let queue = RadioQueue::new(saved_depth);
         let enricher = GenreEnricher::new(db.clone());
         let intel_cfg = crate::recommendations::config::RecommendationEngineConfig::from(&config);
         let intelligence = Arc::new(std::sync::Mutex::new(
@@ -109,7 +96,6 @@ impl RecommendationEngine {
         );
         dive.set_genre_provider(Arc::clone(&lb));
         dive.set_genre_enricher(enricher.clone());
-        dive.attach_radio_queue(queue.clone());
         Self {
             db,
             pool,
@@ -119,9 +105,6 @@ impl RecommendationEngine {
             profile,
             history,
             feedback,
-            matcher,
-            source,
-            queue,
             enricher,
             intelligence,
             playback_seq: Arc::new(std::sync::atomic::AtomicU64::new(0)),
@@ -133,15 +116,12 @@ impl RecommendationEngine {
         db: Database,
         pool: HttpPool,
         config: Config,
-        source: Arc<dyn MusicSource>,
         provider: Arc<dyn RecommendationProvider>,
     ) -> Self {
         let cache = ResponseCache::new(db.clone(), config.listenbrainz.cache_ttl_secs);
         let profile = TasteProfileStore::new(db.clone(), config.radio.clone());
         let history = HistoryStore::new(db.clone());
         let feedback = FeedbackProcessor::new(profile.clone(), config.radio.feedback.clone());
-        let matcher = TrackMatcher::new(db.clone(), config.radio.min_match_confidence);
-        let queue = RadioQueue::new(config.radio.default_discovery_depth);
         let enricher = GenreEnricher::new(db.clone());
         let intel_cfg = crate::recommendations::config::RecommendationEngineConfig::from(&config);
         let intelligence = Arc::new(std::sync::Mutex::new(
@@ -162,7 +142,6 @@ impl RecommendationEngine {
         );
         dive.set_genre_provider(Arc::clone(&provider));
         dive.set_genre_enricher(enricher.clone());
-        dive.attach_radio_queue(queue.clone());
         Self {
             db,
             pool,
@@ -172,9 +151,6 @@ impl RecommendationEngine {
             profile,
             history,
             feedback,
-            matcher,
-            source,
-            queue,
             enricher,
             intelligence,
             playback_seq: Arc::new(std::sync::atomic::AtomicU64::new(0)),
@@ -200,10 +176,6 @@ impl RecommendationEngine {
 
     pub fn dive(&self) -> &crate::recommendations::dive::DiveController {
         &self.dive
-    }
-
-    pub fn queue(&self) -> &RadioQueue {
-        &self.queue
     }
 
     pub fn profile(&self) -> &TasteProfileStore {
@@ -290,7 +262,6 @@ impl RecommendationEngine {
                 crate::recommendations::config::RecommendationEngineConfig::default(),
             );
         }
-        self.queue.clear_future_dive_items();
         Ok(self.settings_snapshot())
     }
 
@@ -331,455 +302,7 @@ impl RecommendationEngine {
         let clamped = depth.min(100);
         self.db
             .set_setting("discovery_depth", &clamped.to_string())?;
-        self.queue.set_discovery_depth(clamped);
         Ok(clamped)
-    }
-
-    pub fn snapshot(&self) -> RadioQueueSnapshot {
-        self.queue.snapshot(self.has_optional_token())
-    }
-
-    pub async fn start_radio(
-        &self,
-        mode: RadioMode,
-        discovery_depth: Option<u8>,
-    ) -> Result<RadioQueueSnapshot, AppError> {
-        let depth = match discovery_depth {
-            Some(d) => self.set_discovery_depth(d)?,
-            None => {
-                self.queue
-                    .snapshot(self.has_optional_token())
-                    .discovery_depth
-            }
-        };
-
-        let (session_id, cancel) = self.queue.begin_session(mode.clone(), depth);
-        let seed_genre = match &mode {
-            RadioMode::GenreRadio { genre } => Some(genre.clone()),
-            RadioMode::DeepDiscovery { seed_genre } => seed_genre.clone(),
-            _ => None,
-        };
-        self.profile.reset_session(seed_genre);
-
-        let provider = Arc::clone(&self.provider.read().expect("provider lock"));
-        let radio_cfg = self.config.read().expect("config lock").radio.clone();
-        let seed_rng =
-            radio_cfg.seed ^ (now_epoch() as u64) ^ (session_id.wrapping_mul(0x9E37_79B9));
-
-        let (candidates, _stats) = match CandidateGenerator::generate(
-            provider.as_ref(),
-            &self.profile,
-            &self.cache,
-            &mode,
-            depth,
-            radio_cfg.api_budget_per_generation,
-            seed_rng,
-            session_id,
-            Arc::clone(&cancel),
-        )
-        .await
-        {
-            Ok(res) => res,
-            Err(err) => {
-                let msg = Some(format!("Discovery temporarily unavailable: {err}"));
-                self.queue
-                    .finish_initial_load(session_id, Vec::new(), Vec::new(), msg);
-                return Ok(self.snapshot());
-            }
-        };
-
-        if cancel.load(Ordering::Acquire) {
-            return Ok(self.snapshot());
-        }
-
-        let context = candidate_context(&mode);
-        let exclude_keys: HashSet<String> = self
-            .history
-            .previous_generation_keys(&context)
-            .unwrap_or_default()
-            .into_iter()
-            .collect();
-        let ranked = Ranker::rank_candidates(
-            candidates,
-            &self.profile,
-            &self.history,
-            &mode,
-            &radio_cfg,
-            24,
-            &exclude_keys,
-        );
-        let tier_dist = ExplorationEngine::tier_distribution(depth, &self.profile);
-        let mmr_lambda = ExplorationEngine::effective_mmr_lambda(radio_cfg.mmr_lambda, depth);
-        let reranked = DiversityReranker::rerank(
-            ranked,
-            36,
-            mmr_lambda,
-            tier_dist,
-            &radio_cfg,
-            radio_cfg.ranking_temperature,
-            seed_rng,
-        );
-
-        let split_at = reranked.len().min(INITIAL_QUEUE_TARGET * 3);
-        let (head, tail) = reranked.split_at(split_at);
-        let mut resolved = self
-            .matcher
-            .resolve_batch_bounded(
-                Arc::clone(&self.source),
-                head.to_vec(),
-                INITIAL_QUEUE_TARGET,
-                radio_cfg.match_concurrency,
-                Arc::clone(&cancel),
-            )
-            .await;
-
-        if cancel.load(Ordering::Acquire) {
-            return Ok(self.snapshot());
-        }
-
-        // Progressive catalog-aware fallback: if external recording candidates
-        /* could not be matched to the playback catalog, expand the pool via
-        artist/related/genre discovery instead of terminating. */
-        let mut pending = tail.to_vec();
-        if resolved.len() < INITIAL_QUEUE_TARGET {
-            let need = INITIAL_QUEUE_TARGET - resolved.len();
-            let (extra, extra_pending) = self
-                .catalog_fallback_resolve(&mode, depth, &radio_cfg, &cancel, pending, need)
-                .await;
-            resolved.extend(extra);
-            pending = extra_pending;
-        }
-
-        if cancel.load(Ordering::Acquire) {
-            return Ok(self.snapshot());
-        }
-
-        let now = now_epoch();
-        let exposure_items: Vec<(String, String)> = resolved
-            .iter()
-            .map(|r| {
-                self.profile
-                    .mark_session_recommended(&r.canonical_key, r.recording_mbid.as_deref());
-                (r.canonical_key.clone(), normalize_artist(&r.track.artist))
-            })
-            .collect();
-        if !exposure_items.is_empty() {
-            let _ = self.history.record_exposure_batch_ctx(
-                &exposure_items,
-                false,
-                now,
-                &context,
-                session_id,
-            );
-        }
-
-        let status_msg = if resolved.is_empty() {
-            Some("No playable SoundCloud matches found for these ListenBrainz candidates. Try increasing Discovery Depth or switching seed.".to_string())
-        } else {
-            None
-        };
-        tracing::info!(
-            resolved = resolved.len(),
-            target = INITIAL_QUEUE_TARGET,
-            pending = pending.len(),
-            mode = mode.mode_key(),
-            "radio initial load resolved"
-        );
-        self.queue
-            .finish_initial_load(session_id, resolved, pending, status_msg);
-
-        Ok(self.snapshot())
-    }
-
-    pub async fn replenish_if_needed(&self) -> Result<Option<RadioQueueSnapshot>, AppError> {
-        let Some((session_id, mode, depth, cancel, pending_len, gen_counter)) =
-            self.queue.needs_replenishment(REPLENISH_THRESHOLD)
-        else {
-            return Ok(None);
-        };
-
-        let radio_cfg = self.config.read().expect("config lock").radio.clone();
-        let context = candidate_context(&mode);
-        let mut new_pending: Option<Vec<crate::recommendations::ranking::RankedCandidate>> = None;
-
-        let to_resolve = if pending_len >= REPLENISH_BATCH_TARGET {
-            self.queue
-                .pop_pending_candidates(session_id, REPLENISH_BATCH_TARGET * 3)
-                .unwrap_or_default()
-        } else {
-            let provider = Arc::clone(&self.provider.read().expect("provider lock"));
-            let seed_rng = radio_cfg.seed
-                ^ (now_epoch() as u64)
-                ^ gen_counter.wrapping_mul(0xBF58_476D_1CE4_E5B9);
-            let candidates = CandidateGenerator::generate(
-                provider.as_ref(),
-                &self.profile,
-                &self.cache,
-                &mode,
-                depth,
-                radio_cfg.api_budget_per_generation,
-                seed_rng,
-                gen_counter,
-                Arc::clone(&cancel),
-            )
-            .await
-            .map(|(c, _)| c)
-            .unwrap_or_default();
-
-            if cancel.load(Ordering::Acquire) {
-                self.queue.set_regenerating(session_id, false, None);
-                return Ok(None);
-            }
-
-            let exclude_keys: HashSet<String> = self
-                .history
-                .previous_generation_keys(&context)
-                .unwrap_or_default()
-                .into_iter()
-                .collect();
-            let ranked = Ranker::rank_candidates(
-                candidates,
-                &self.profile,
-                &self.history,
-                &mode,
-                &radio_cfg,
-                18,
-                &exclude_keys,
-            );
-            let tier_dist = ExplorationEngine::tier_distribution(depth, &self.profile);
-            let mmr_lambda = ExplorationEngine::effective_mmr_lambda(radio_cfg.mmr_lambda, depth);
-            let reranked = DiversityReranker::rerank(
-                ranked,
-                30,
-                mmr_lambda,
-                tier_dist,
-                &radio_cfg,
-                radio_cfg.ranking_temperature,
-                seed_rng,
-            );
-            let split_at = reranked.len().min(REPLENISH_BATCH_TARGET * 3);
-            let (head, tail) = reranked.split_at(split_at);
-            new_pending = Some(tail.to_vec());
-            head.to_vec()
-        };
-
-        let mut resolved = self
-            .matcher
-            .resolve_batch_bounded(
-                Arc::clone(&self.source),
-                to_resolve,
-                REPLENISH_BATCH_TARGET,
-                radio_cfg.match_concurrency,
-                Arc::clone(&cancel),
-            )
-            .await;
-
-        if cancel.load(Ordering::Acquire) {
-            self.queue.set_regenerating(session_id, false, None);
-            return Ok(None);
-        }
-
-        /* If matching exhausts the external pool, use the catalog to keep the queue populated. */
-        if resolved.len() < REPLENISH_BATCH_TARGET {
-            let need = REPLENISH_BATCH_TARGET - resolved.len();
-            let tail = new_pending.take().unwrap_or_default();
-            let (extra, extra_pending) = self
-                .catalog_fallback_resolve(&mode, depth, &radio_cfg, &cancel, tail, need)
-                .await;
-            resolved.extend(extra);
-            new_pending = if extra_pending.is_empty() {
-                None
-            } else {
-                Some(extra_pending)
-            };
-        }
-
-        if cancel.load(Ordering::Acquire) {
-            self.queue.set_regenerating(session_id, false, None);
-            return Ok(None);
-        }
-
-        let now = now_epoch();
-        let exposure_items: Vec<(String, String)> = resolved
-            .iter()
-            .map(|r| {
-                self.profile
-                    .mark_session_recommended(&r.canonical_key, r.recording_mbid.as_deref());
-                (r.canonical_key.clone(), normalize_artist(&r.track.artist))
-            })
-            .collect();
-        if !exposure_items.is_empty() {
-            let _ = self.history.record_exposure_batch_ctx(
-                &exposure_items,
-                false,
-                now,
-                &context,
-                gen_counter,
-            );
-        }
-
-        self.queue
-            .append_replenished(session_id, resolved, new_pending, None);
-        Ok(Some(self.snapshot()))
-    }
-
-    /** Build catalog-discovery seed material from the radio mode and taste
-    profile. The selected genre is always preserved; artist hints enable
-    artist-level discovery when exact recording matching fails. */
-    fn build_catalog_seed(&self, mode: &RadioMode) -> CatalogSeed {
-        let now = now_epoch();
-        let mut artists: Vec<String> = self
-            .profile
-            .top_seed_artists(3)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|a| a.name)
-            .collect();
-        let mut genres: Vec<String> = self
-            .profile
-            .top_seed_tags(3)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|t| t.name)
-            .collect();
-        for t in self.profile.session_top_tags(2, now) {
-            if !genres.iter().any(|g| g.eq_ignore_ascii_case(&t.name)) {
-                genres.push(t.name);
-            }
-        }
-
-        match mode {
-            RadioMode::GenreRadio { genre } => {
-                genres = vec![genre.clone()];
-            }
-            RadioMode::DeepDiscovery { seed_genre } => {
-                let g = seed_genre.clone().or_else(|| genres.first().cloned());
-                genres = g.into_iter().collect();
-            }
-            RadioMode::TrackRadio { artist, .. } => {
-                artists = vec![artist.clone()];
-            }
-            RadioMode::ArtistRadio { artist } => {
-                artists = vec![artist.clone()];
-            }
-            RadioMode::ForYou => {}
-        }
-
-        artists.retain(|a| !a.trim().is_empty());
-        artists.dedup();
-        genres.retain(|g| !g.trim().is_empty());
-        genres.dedup();
-
-        CatalogSeed { genres, artists }
-    }
-
-    /** Resolve additional queue items from catalog-aware fallback candidates
-    (native playback-catalog tracks) when external matching under-fills the
-    queue. Existing ranked `tail` candidates are preserved and re-ranked
-    together with native candidates using the same personalization, novelty,
-    MMR and anti-repetition pipeline. */
-    async fn catalog_fallback_resolve(
-        &self,
-        mode: &RadioMode,
-        depth: u8,
-        radio_cfg: &RadioConfig,
-        cancel: &Arc<AtomicBool>,
-        tail: Vec<crate::recommendations::ranking::RankedCandidate>,
-        need: usize,
-    ) -> (
-        Vec<RadioTrackItem>,
-        Vec<crate::recommendations::ranking::RankedCandidate>,
-    ) {
-        if need == 0 {
-            return (Vec::new(), tail);
-        }
-        let seed = self.build_catalog_seed(mode);
-        if seed.is_empty() {
-            return (Vec::new(), tail);
-        }
-
-        let (native, stats) = catalog::discover_native_candidates(
-            self.source.as_ref(),
-            &seed,
-            depth,
-            radio_cfg.api_budget_per_generation,
-            Arc::clone(cancel),
-        )
-        .await;
-
-        tracing::info!(
-            stages = ?stats.stages_attempted,
-            native_candidates = stats.native_candidates,
-            rejected = stats.rejected,
-            requests = stats.requests,
-            mode = mode.mode_key(),
-            "catalog fallback discovery"
-        );
-
-        if cancel.load(Ordering::Acquire) || native.is_empty() {
-            return (Vec::new(), tail);
-        }
-
-        let context = candidate_context(mode);
-        let exclude_keys: HashSet<String> = self
-            .history
-            .previous_generation_keys(&context)
-            .unwrap_or_default()
-            .into_iter()
-            .collect();
-        let ranked_native = Ranker::rank_candidates(
-            native,
-            &self.profile,
-            &self.history,
-            mode,
-            radio_cfg,
-            24,
-            &exclude_keys,
-        );
-        let tier_dist = ExplorationEngine::tier_distribution(depth, &self.profile);
-        let mmr_lambda = ExplorationEngine::effective_mmr_lambda(radio_cfg.mmr_lambda, depth);
-        let combined: Vec<crate::recommendations::ranking::RankedCandidate> =
-            tail.into_iter().chain(ranked_native).collect();
-        let reranked = DiversityReranker::rerank(
-            combined,
-            (need * 3).max(12),
-            mmr_lambda,
-            tier_dist,
-            radio_cfg,
-            radio_cfg.ranking_temperature,
-            crate::db::now_epoch() as u64,
-        );
-
-        let resolved = self
-            .matcher
-            .resolve_batch_bounded(
-                Arc::clone(&self.source),
-                reranked.clone(),
-                need,
-                radio_cfg.match_concurrency,
-                Arc::clone(cancel),
-            )
-            .await;
-
-        let resolved_keys: HashSet<String> =
-            resolved.iter().map(|r| r.canonical_key.clone()).collect();
-        let pending: Vec<crate::recommendations::ranking::RankedCandidate> = reranked
-            .into_iter()
-            .filter(|r| !resolved_keys.contains(&r.candidate.canonical_key))
-            .collect();
-
-        (resolved, pending)
-    }
-
-    pub fn select_queue_index(&self, index: usize) -> Option<RadioTrackItem> {
-        let item = self.queue.set_current_index(index)?;
-        self.on_track_started(
-            &item.track.artist,
-            &item.track.title,
-            Some(&item.track.id),
-            item.was_unheard,
-        );
-        Some(item)
     }
 
     pub fn on_track_started(
@@ -1036,12 +559,8 @@ impl RecommendationEngine {
             event_type,
             FeedbackType::Dislike | FeedbackType::LessLikeThis
         ) {
-            if let Some(id) = track_id {
-                queue_changed = self.queue.remove_by_track_id(id);
-            }
+            if let Some(_id) = track_id {}
             if event_type == FeedbackType::LessLikeThis {
-                let sid = self.queue.snapshot(self.has_optional_token()).session_id;
-                self.queue.drop_unplayed_tail(sid);
                 queue_changed = true;
             }
         }
@@ -1316,243 +835,9 @@ impl RecommendationEngine {
     }
 }
 
-/// Provider-agnostic Foundation Engine.
-///
-/// Orchestrates `RegisteredProvider` instances using capability flags without
-/// ever calling any specific music provider's HTTP API directly.
-pub struct FoundationEngine {
-    providers: Vec<crate::recommendations::providers::RegisteredProvider>,
-    fatigue: Box<dyn crate::recommendations::fatigue::FatiguePolicy>,
-    discovery: Box<dyn crate::recommendations::discovery::DiscoveryPolicy>,
-    storage: Option<crate::recommendations::storage::RecommendationStorage>,
-}
-
-impl FoundationEngine {
-    pub fn new(
-        providers: Vec<crate::recommendations::providers::RegisteredProvider>,
-        storage: Option<crate::recommendations::storage::RecommendationStorage>,
-    ) -> Self {
-        Self {
-            providers,
-            fatigue: Box::new(crate::recommendations::fatigue::PassthroughFatiguePolicy),
-            discovery: Box::new(crate::recommendations::discovery::BaselineDiscoveryPolicy),
-            storage,
-        }
-    }
-
-    pub async fn recommend(
-        &self,
-        req: &crate::recommendations::models::RecommendationRequest,
-    ) -> crate::recommendations::models::RecommendationResult {
-        use crate::recommendations::models::{
-            CandidateSourceKind, ProviderCallDiagnostic, RecommendationCandidate,
-            RecommendationResult, ScoreBreakdown, ScoredCandidate,
-        };
-
-        let _novelty_target = self.discovery.target_novelty_ratio(&req.context);
-        if let Some(ref store) = self.storage {
-            let _ = store.save_session_context(&req.context);
-        }
-
-        let mut all_candidates: Vec<RecommendationCandidate> = Vec::new();
-        let mut diagnostics: Vec<ProviderCallDiagnostic> = Vec::new();
-        let mut degraded = false;
-
-        for provider in self.providers.iter().filter(|p| p.enabled) {
-            let caps = provider.recommendations.capabilities();
-            let started = std::time::Instant::now();
-
-            let (source_kind, res) = match &req.context.mode {
-                RadioMode::ForYou | RadioMode::DeepDiscovery { .. } => {
-                    if !caps.personal_wave {
-                        continue;
-                    }
-                    (
-                        CandidateSourceKind::PersonalWave,
-                        provider.recommendations.personal_wave(req.limit).await,
-                    )
-                }
-                RadioMode::GenreRadio { genre } => {
-                    if !caps.genre_radio {
-                        continue;
-                    }
-                    (
-                        CandidateSourceKind::GenreRadio,
-                        provider.recommendations.genre_radio(genre, req.limit).await,
-                    )
-                }
-                RadioMode::TrackRadio { track_id, .. } => {
-                    if !caps.track_radio {
-                        continue;
-                    }
-                    let seed = track_id
-                        .as_deref()
-                        .or_else(|| {
-                            req.context
-                                .seed_tracks
-                                .first()
-                                .and_then(|t| t.provider_track_id(provider.id))
-                        })
-                        .unwrap_or("");
-                    (
-                        CandidateSourceKind::TrackRadio,
-                        provider.recommendations.track_radio(seed, req.limit).await,
-                    )
-                }
-                RadioMode::ArtistRadio { artist } => {
-                    if !caps.artist_radio {
-                        continue;
-                    }
-                    let seed = req
-                        .context
-                        .seed_artists
-                        .first()
-                        .and_then(|a| {
-                            a.external_refs
-                                .iter()
-                                .find(|r| r.provider == provider.id)
-                                .map(|r| r.external_id.as_str())
-                        })
-                        .unwrap_or(artist.as_str());
-                    (
-                        CandidateSourceKind::ArtistRadio,
-                        provider.recommendations.artist_radio(seed, req.limit).await,
-                    )
-                }
-            };
-
-            let latency_ms = started.elapsed().as_millis() as u64;
-            match res {
-                Ok(cands) => {
-                    diagnostics.push(ProviderCallDiagnostic {
-                        provider: provider.id.to_string(),
-                        source_kind,
-                        latency_ms,
-                        candidate_count: cands.len(),
-                        error: None,
-                    });
-                    all_candidates.extend(cands);
-                }
-                Err(err) => {
-                    degraded = true;
-                    diagnostics.push(ProviderCallDiagnostic {
-                        provider: provider.id.to_string(),
-                        source_kind,
-                        latency_ms,
-                        candidate_count: 0,
-                        error: Some(err.to_string()),
-                    });
-                }
-            }
-        }
-
-        let deduped = RecommendationCandidate::deduplicate(all_candidates);
-        let filtered: Vec<_> = deduped
-            .into_iter()
-            .filter(|c| !req.exclude_track_ids.contains(&c.track.id))
-            .filter(|c| !self.fatigue.is_track_fatigued(&c.track.id))
-            .collect();
-        let filtered = self.fatigue.filter_or_penalize(filtered);
-        let filtered = self.discovery.tag_novelty(filtered);
-
-        let scored: Vec<ScoredCandidate> = filtered
-            .into_iter()
-            .take(req.limit)
-            .map(|candidate| ScoredCandidate {
-                candidate,
-                scores: ScoreBreakdown {
-                    seed_similarity: None,
-                    long_term_affinity: None,
-                    session_affinity: None,
-                    novelty: None,
-                    genre_relevance: None,
-                    popularity_alignment: None,
-                    repetition_penalty: 0.0,
-                    negative_feedback_penalty: 0.0,
-                    overexposure_penalty: 0.0,
-                    final_score: 0.0,
-                },
-            })
-            .collect();
-
-        RecommendationResult {
-            request_id: req.context.session_id.clone(),
-            candidates: scored,
-            provider_diagnostics: diagnostics,
-            degraded,
-        }
-    }
-}
-
 #[cfg(test)]
-mod foundation_tests {
+mod tests {
     use super::*;
-    use crate::recommendations::evaluation::fixtures::{
-        offline_catalog_artists, offline_catalog_tracks,
-    };
-    use crate::recommendations::models::{RecommendationContext, RecommendationRequest};
-    use crate::recommendations::providers::mock::MockMusicProvider;
-    use crate::recommendations::providers::RegisteredProvider;
-    use crate::recommendations::storage::RecommendationStorage;
-
-    #[test]
-    fn mock_provider_plugs_into_foundation_engine_and_isolates_failures() {
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        let db = Database::open_in_memory().unwrap();
-        let storage = RecommendationStorage::new(db);
-
-        let failing = Arc::new(MockMusicProvider::new(
-            offline_catalog_tracks(),
-            offline_catalog_artists(),
-        ));
-        failing.set_fail_next(true);
-
-        let healthy = Arc::new(MockMusicProvider::new(
-            offline_catalog_tracks(),
-            offline_catalog_artists(),
-        ));
-
-        let engine = FoundationEngine::new(
-            vec![
-                RegisteredProvider {
-                    id: "mock-failing",
-                    enabled: true,
-                    catalog: failing.clone(),
-                    recommendations: failing,
-                    resolver: healthy.clone(),
-                },
-                RegisteredProvider {
-                    id: "mock",
-                    enabled: true,
-                    catalog: healthy.clone(),
-                    recommendations: healthy.clone(),
-                    resolver: healthy,
-                },
-            ],
-            Some(storage),
-        );
-
-        let req = RecommendationRequest {
-            context: RecommendationContext {
-                session_id: "test-session-1".into(),
-                mode: RadioMode::ForYou,
-                seed_tracks: vec![],
-                seed_artists: vec![],
-                seed_genres: vec![],
-                discovery_depth: 50,
-                recent_track_ids: vec![],
-                recent_artist_ids: vec![],
-            },
-            limit: 5,
-            exclude_track_ids: Default::default(),
-            allow_explicit: true,
-        };
-
-        let res = rt.block_on(engine.recommend(&req));
-        assert!(res.degraded);
-        assert_eq!(res.provider_diagnostics.len(), 2);
-        assert_eq!(res.candidates.len(), 5);
-    }
 
     #[test]
     fn live_record_listening_session_feeds_listening_intelligence() {

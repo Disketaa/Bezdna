@@ -553,39 +553,6 @@ impl YandexSource {
         parse_rotor_page(&response, None, Some(&seeds))
     }
 
-    /** Explicitly fetches one more page, sending at most one HTTP request. Queue
-    entries are numeric Yandex track IDs, optionally prefixed with `ym:`. */
-    pub async fn rotor_session_continue(
-        &self,
-        session_id: &str,
-        queue: &[String],
-    ) -> Result<RotorSessionPage, AppError> {
-        if !valid_rotor_session_id(session_id) {
-            return Err(AppError::Source(
-                "invalid Yandex Music rotor session ID".into(),
-            ));
-        }
-        let queue: Vec<&str> = queue
-            .iter()
-            .map(|id| id.strip_prefix("ym:").unwrap_or(id))
-            .collect();
-        if queue
-            .iter()
-            .any(|id| id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()))
-        {
-            return Err(AppError::Source(
-                "invalid Yandex Music rotor queue ID".into(),
-            ));
-        }
-        let response = self
-            .rotor_post(
-                &format!("/rotor/session/{session_id}/tracks"),
-                &serde_json::json!({"queue": queue}),
-            )
-            .await?;
-        parse_rotor_page(&response, Some(session_id), None)
-    }
-
     /** Fetches tracks from a Yandex Music Rotor station (e.g. `user:onyourwave`,
     `track:{id}`, `artist:{id}`, `genre:{genre}`). */
     pub async fn rotor_station_tracks(&self, station_id: &str) -> Result<Vec<Track>, AppError> {

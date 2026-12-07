@@ -12,14 +12,6 @@ pub struct SourceRouter {
 }
 
 impl SourceRouter {
-    pub fn new(primary: Arc<dyn MusicSource>, secondary: Arc<dyn MusicSource>) -> Self {
-        Self {
-            primary,
-            secondary,
-            secondary_enabled: true,
-        }
-    }
-
     pub fn with_secondary_enabled(
         primary: Arc<dyn MusicSource>,
         secondary: Arc<dyn MusicSource>,
@@ -175,7 +167,7 @@ mod tests {
     }
 
     fn router(primary_fails: bool) -> SourceRouter {
-        SourceRouter::new(
+        SourceRouter::with_secondary_enabled(
             Arc::new(FakeSource {
                 id: "ym:1",
                 fail: primary_fails,
@@ -184,6 +176,7 @@ mod tests {
                 id: "sc:2",
                 fail: false,
             }),
+            true,
         )
     }
 

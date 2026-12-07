@@ -29,7 +29,7 @@ pub mod storage;
 pub mod trace;
 pub mod types;
 
-pub use engine::{FoundationEngine, RecommendationEngine, RecommendationSettingsSnapshot};
+pub use engine::{RecommendationEngine, RecommendationSettingsSnapshot};
 pub use enrich::{GenreEnricher, ResolvedGenre};
 pub use types::{
     DiscoveryTier, FeedbackType, PopularityTier, RadioMode, RadioQueueSnapshot, RadioTrackItem,

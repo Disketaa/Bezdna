@@ -9,8 +9,7 @@ use crate::audio::loudness::AudioSettings;
 use crate::audio::{analyze_prefetched_hls, is_hls_url, EngineCommand, PrefetchEntry};
 use crate::error::AppError;
 use crate::recommendations::{
-    FeedbackType, PopularityTier, RadioMode, RadioQueueSnapshot, RadioTrackItem,
-    RecommendationSettingsSnapshot, ResolvedGenre,
+    FeedbackType, PopularityTier, RecommendationSettingsSnapshot, ResolvedGenre,
 };
 use crate::sources::{SearchAlbum, SearchArtist, SearchItem, Track};
 use crate::AppState;
@@ -19,7 +18,6 @@ use crate::AppState;
 pub struct FeedbackResponse {
     pub explicit_state: String,
     pub queue_changed: bool,
-    pub snapshot: RadioQueueSnapshot,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -633,85 +631,10 @@ pub fn window_set_title(window: tauri::WebviewWindow, title: String) -> Result<(
         .map_err(|err| AppError::Audio(format!("set title: {err}")))
 }
 
-#[tauri::command]
-pub async fn radio_start(
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-    mode: RadioMode,
-    discovery_depth: Option<u8>,
-) -> Result<RadioQueueSnapshot, AppError> {
-    let snapshot = state
-        .recommendations
-        .start_radio(mode, discovery_depth)
-        .await?;
-    let _ = app.emit("radio:updated", &snapshot);
-    Ok(snapshot)
-}
-
-#[tauri::command]
-pub fn radio_snapshot(state: State<'_, AppState>) -> RadioQueueSnapshot {
-    state.recommendations.snapshot()
-}
-
-#[tauri::command]
-pub fn radio_set_depth(state: State<'_, AppState>, depth: u8) -> Result<u8, AppError> {
-    state.recommendations.set_discovery_depth(depth)
-}
-
-#[tauri::command]
-pub async fn radio_play_index(
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-    index: usize,
-) -> Result<Option<RadioTrackItem>, AppError> {
-    let item = state.recommendations.select_queue_index(index);
-    let recs = state.recommendations.clone();
-    let app_handle = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if let Ok(Some(updated)) = recs.replenish_if_needed().await {
-            let _ = app_handle.emit("radio:updated", &updated);
-        }
-    });
-    Ok(item)
-}
-
-#[tauri::command]
-pub async fn radio_replenish(
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-) -> Result<RadioQueueSnapshot, AppError> {
-    if let Some(updated) = state.recommendations.replenish_if_needed().await? {
-        let _ = app.emit("radio:updated", &updated);
-        return Ok(updated);
-    }
-    Ok(state.recommendations.snapshot())
-}
-
-#[tauri::command]
-pub async fn radio_skip_unavailable(
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-    track_id: String,
-) -> Result<RadioQueueSnapshot, AppError> {
-    state.recommendations.queue().remove_by_track_id(&track_id);
-    if let Some(updated) = state.recommendations.replenish_if_needed().await? {
-        let _ = app.emit("radio:updated", &updated);
-        return Ok(updated);
-    }
-    let snap = state.recommendations.snapshot();
-    let _ = app.emit("radio:updated", &snap);
-    Ok(snap)
-}
-
-#[tauri::command]
-pub fn radio_cancel(state: State<'_, AppState>) {
-    state.recommendations.queue().cancel_current();
-}
-
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn feedback_submit(
-    app: tauri::AppHandle,
+    _app: tauri::AppHandle,
     state: State<'_, AppState>,
     track_id: Option<String>,
     artist: String,
@@ -742,24 +665,9 @@ pub async fn feedback_submit(
         )
         .await?;
 
-    if queue_changed {
-        let recs = state.recommendations.clone();
-        let app_handle = app.clone();
-        tauri::async_runtime::spawn(async move {
-            if let Ok(Some(updated)) = recs.replenish_if_needed().await {
-                let _ = app_handle.emit("radio:updated", &updated);
-            }
-        });
-    }
-
-    let snapshot = state.recommendations.snapshot();
-    if queue_changed {
-        let _ = app.emit("radio:updated", &snapshot);
-    }
     Ok(FeedbackResponse {
         explicit_state: explicit_state.as_str().to_string(),
         queue_changed,
-        snapshot,
     })
 }
 
@@ -960,7 +868,6 @@ pub async fn dive_enable(
     state: State<'_, AppState>,
     track: Option<crate::sources::Track>,
 ) -> Result<crate::recommendations::dive::DiveState, AppError> {
-    state.recommendations.queue().cancel_current();
     Ok(state
         .recommendations
         .dive()
@@ -1369,15 +1276,6 @@ pub fn dive_export_trace(state: State<'_, AppState>) -> Result<String, AppError>
         .recommendations
         .dive()
         .export_trace_json()
-        .map_err(AppError::from)
-}
-
-#[tauri::command]
-pub fn dive_export_dive_trace(state: State<'_, AppState>) -> Result<String, AppError> {
-    state
-        .recommendations
-        .dive()
-        .export_detailed_trace_jsonl()
         .map_err(AppError::from)
 }
 

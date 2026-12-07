@@ -180,7 +180,6 @@ export interface YandexAuthStatus {
 interface IpcEventMap {
   "player:state": PlayerState;
   "player:peaks": AudioPeaks;
-  "radio:updated": RadioQueueSnapshot;
   "playback:queue": PlaybackState;
   "dive:recovered": void;
   "updater:progress": UpdateProgress;
@@ -320,16 +319,6 @@ export const player = {
   stop: () => invoke<void>("player_stop"),
   toggleFullscreen: () => invoke<boolean>("toggle_fullscreen"),
 
-  radioStart: (mode: RadioMode, discoveryDepth?: number) =>
-    invoke<RadioQueueSnapshot>("radio_start", { mode, discoveryDepth }),
-  radioSnapshot: () => invoke<RadioQueueSnapshot>("radio_snapshot"),
-  radioSetDepth: (depth: number) => invoke<number>("radio_set_depth", { depth }),
-  radioPlayIndex: (index: number) => invoke<RadioTrackItem | null>("radio_play_index", { index }),
-  radioReplenish: () => invoke<RadioQueueSnapshot>("radio_replenish"),
-  radioSkipUnavailable: (trackId: string) =>
-    invoke<RadioQueueSnapshot>("radio_skip_unavailable", { trackId }),
-  radioCancel: () => invoke<void>("radio_cancel"),
-
   diveEnable: (track: Track | null) => invoke<DiveState>("dive_enable", { track }),
   diveRestoreAnchor: (track: Track) => invoke<void>("dive_restore_anchor", { track }),
   diveSetSeed: (
@@ -424,11 +413,6 @@ export const player = {
 
   getDiveConfig: () => invoke<DiveConfig>("dive_get_config"),
 
-  setExperimentalRussianRotor: (enabled: boolean) =>
-    invoke<DiveConfig>("dive_set_experimental_russian_rotor", { enabled }),
-
-  updateDiveConfig: (config: DiveConfig) => invoke<DiveConfig>("dive_update_config", { config }),
-
   setDivePopularityPreset: (preset: DiveConfig["popularity_preset"]) =>
     invoke<DiveConfig>("dive_set_popularity_preset", { preset }),
 
@@ -440,6 +424,8 @@ export const player = {
 
   setDiveLanguageAffinityPreset: (preset: DiveConfig["language_affinity_preset"]) =>
     invoke<DiveConfig>("dive_set_language_affinity_preset", { preset }),
+  setExperimentalRussianRotor: (enabled: boolean) =>
+    invoke<DiveConfig>("dive_set_experimental_russian_rotor", { enabled }),
 
   clearRecommendationData: () =>
     invoke<RecommendationSettingsSnapshot>("recommendation_data_clear"),
@@ -467,10 +453,6 @@ export function onPlayerState(handler: (state: PlayerState) => void): () => void
 
 export function onPlayerPeaks(handler: (peaks: AudioPeaks) => void): () => void {
   return listen("player:peaks", handler);
-}
-
-export function onRadioUpdated(handler: (snapshot: RadioQueueSnapshot) => void): () => void {
-  return listen("radio:updated", handler);
 }
 
 export function onPlaybackQueueUpdated(handler: (state: PlaybackState) => void): () => void {

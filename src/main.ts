@@ -6,7 +6,6 @@ import "@fontsource/inter/cyrillic-400.css";
 import "@fontsource/inter/cyrillic-500.css";
 import "@fontsource/inter/cyrillic-600.css";
 import "@fontsource/inter/cyrillic-700.css";
-import globeUrl from "./assets/icons/globe.svg?url";
 import signalUrl from "./assets/icons/signal.svg?url";
 import settingsUrl from "./assets/icons/settings.svg?url";
 import "./styles/base.css";
@@ -62,8 +61,6 @@ import "./views/search-view";
 import type { SearchView } from "./views/search-view";
 import type { SearchInput } from "./components/search-input";
 import { getAppearanceSettings, type AppearanceSettings } from "./core/appearance-settings";
-import "./views/explore-view";
-import type { ExploreView } from "./views/explore-view";
 import "./views/settings-view";
 import type { SettingsView } from "./views/settings-view";
 import { applyAccentColor, getAverageColor, type CoverPalette } from "./core/averagecolor";
@@ -78,7 +75,6 @@ import {
 import {
   onPlayerPeaks,
   onPlayerState,
-  onRadioUpdated,
   onPlaybackQueueUpdated,
   onDiveRecovered,
   player,
@@ -86,14 +82,11 @@ import {
   type FeedbackType,
   type PlaybackStatus,
   type PlayerState,
-  type RadioMode,
-  type RadioQueueSnapshot,
-  type RadioTrackItem,
   type Track,
 } from "./core/ipc";
 
 const SESSION_KEY = "bezdna:session";
-type TabId = "explore" | "dive" | "settings";
+type TabId = "dive" | "settings";
 
 interface SavedSession {
   track: Track | null;
@@ -114,11 +107,7 @@ function loadSavedSession(): SavedSession | null {
     const parsed = JSON.parse(raw) as Partial<SavedSession>;
     if (!parsed || typeof parsed !== "object") return null;
     const tab: TabId =
-      parsed.activeTab === "explore" ||
-      parsed.activeTab === "dive" ||
-      parsed.activeTab === "settings"
-        ? parsed.activeTab
-        : "dive";
+      parsed.activeTab === "dive" || parsed.activeTab === "settings" ? parsed.activeTab : "dive";
     return {
       track: parsed.track && typeof parsed.track.id === "string" ? parsed.track : null,
       queue: Array.isArray(parsed.queue) ? parsed.queue : [],
@@ -194,7 +183,6 @@ if (app) {
   settingsSearchInput.setAttribute("settings", "");
   settingsSearchBox.appendChild(settingsSearchInput);
   settingsSearch.appendChild(settingsSearchBox);
-  const exploreView = document.createElement("explore-view") as ExploreView;
   const settingsView = document.createElement("settings-view") as SettingsView;
 
   const cover = document.createElement("album-cover") as AlbumCover;
@@ -206,7 +194,7 @@ if (app) {
   row.className = "dive__row";
   row.append(cover);
   dive.append(row, meta);
-  main.append(exploreView, dive, settingsView);
+  main.append(dive, settingsView);
 
   let activeTab: TabId = saved?.activeTab ?? "dive";
   const queueExecutor = new PlaybackQueueExecutor({
@@ -340,13 +328,9 @@ if (app) {
     }
     pendingSkip = null;
   };
-  let isRadioQueue = false;
-  let radioSnapshot: RadioQueueSnapshot | null = null;
   let actualListenedMs = 0;
   let playTickWallMs: number | null = null;
   let currentTrackFailed = false;
-  let consecutiveRadioSkips = 0;
-  const MAX_CONSECUTIVE_RADIO_SKIPS = 5;
 
   const saveSession = (): void => {
     try {
@@ -377,13 +361,12 @@ if (app) {
   sidebar.className = "sidebar";
   const primaryTabs: Array<{ id: TabId; label: string; icon?: string; disabled?: boolean }> = [
     { id: "dive", label: t("dive"), icon: signalUrl },
-    { id: "explore", label: t("explore"), icon: globeUrl, disabled: true },
   ];
   const tabButtons = new Map<TabId, HTMLButtonElement>();
   let previousTab: TabId | null = null;
   const nowPlaying = document.createElement("now-playing") as NowPlaying;
   const setTab = (nextId: TabId): void => {
-    const resolvedId: TabId = nextId === "explore" ? "dive" : nextId;
+    const resolvedId: TabId = nextId;
     const changed = resolvedId !== activeTab;
     const direction = resolvedId === "settings" ? 1 : -1;
     if (resolvedId !== activeTab) {
@@ -391,7 +374,6 @@ if (app) {
     }
     activeTab = resolvedId;
     nowPlaying.toggleAttribute("dive-active", resolvedId === "dive");
-    exploreView.hidden = true;
     dive.setQueueOnly(resolvedId !== "dive");
     settingsView.hidden = resolvedId !== "settings";
     searchView.hidden = resolvedId === "settings";
@@ -587,16 +569,10 @@ if (app) {
     transport.removeAttribute("error-message");
     searchView.setActiveTrackId(null);
     searchView.setPlaybackState(null, false);
-    exploreView.setCurrentTrackFeedbackVisible(false);
     resetTheme();
   };
 
   const explicitStateOverride = new Map<string, "liked" | "disliked" | "none">();
-
-  const currentRadioItem = (): RadioTrackItem | null => {
-    if (!isRadioQueue || !radioSnapshot || queueIndex < 0) return null;
-    return radioSnapshot.items[queueIndex] ?? null;
-  };
 
   const flushListeningTime = (): void => {
     if (playTickWallMs !== null) {
@@ -611,7 +587,6 @@ if (app) {
       actualListenedMs = 0;
       return;
     }
-    const rItem = currentRadioItem();
     const listened = Math.round(actualListenedMs);
     const playbackId = currentPlaybackId;
     actualListenedMs = 0;
@@ -621,27 +596,17 @@ if (app) {
       trackId: currentTrack.id,
       artist: currentTrack.artist,
       title: currentTrack.title,
-      recordingMbid: currentTrack.recording_mbid ?? rItem?.recording_mbid ?? null,
-      artistMbid: rItem?.artist_mbid ?? null,
-      tags: [
-        ...new Set([
-          ...(currentTrack.genres ?? []),
-          ...(currentTrack.tags ?? []),
-          ...(rItem?.tags ?? []),
-        ]),
-      ],
+      recordingMbid: currentTrack.recording_mbid ?? null,
+      artistMbid: null,
+      tags: [...new Set([...(currentTrack.genres ?? []), ...(currentTrack.tags ?? [])])],
       actualListenedMs: listened,
       durationMs: currentTrack.duration_ms,
       wasIntentionalSkip,
       isTechnicalFailure,
-      radioMode: currentTrack.dive_generated
-        ? "dive"
-        : rItem
-          ? radioSnapshot?.mode.mode
-          : undefined,
-      discoveryTier: rItem?.discovery_tier,
-      popularityTier: rItem?.popularity_tier ?? null,
-      wasDiscovery: rItem?.was_unheard ?? false,
+      radioMode: currentTrack.dive_generated ? "dive" : undefined,
+      discoveryTier: undefined,
+      popularityTier: null,
+      wasDiscovery: false,
     };
     playbackFeedback = playbackFeedback
       .then(() => player.recordListen(payload))
@@ -673,7 +638,6 @@ if (app) {
     });
     meta.removeAttribute("year");
     meta.removeAttribute("tracks");
-    exploreView.setCurrentTrackFeedbackVisible(true);
     void player
       .getTrackExplicitState(track.artist, track.title)
       .then((st) => {
@@ -687,7 +651,6 @@ if (app) {
       })
       .catch(() => {});
 
-    const rItem = currentRadioItem();
     if (genreTimer !== null) window.clearTimeout(genreTimer);
     genreTimer = window.setTimeout(
       () => {
@@ -709,8 +672,8 @@ if (app) {
                 durationMs: track.duration_ms,
                 genreSource: track.genre_source ?? null,
                 genres: track.genres ?? [],
-                tags: track.tags ?? rItem?.tags ?? [],
-                recordingMbid: track.recording_mbid ?? rItem?.recording_mbid ?? null,
+                tags: track.tags ?? [],
+                recordingMbid: track.recording_mbid ?? null,
                 trackId: requestTrackId,
                 playbackId: requestPlaybackId,
                 revision,
@@ -844,12 +807,6 @@ if (app) {
     const target = `${candidateEntryId}:${candidate.id}`;
     if (prefetchedForIndex === queueIndex && prefetchedTarget === target) return;
     if (candidate.playable === false) {
-      if (isRadioQueue) {
-        void player
-          .radioSkipUnavailable(candidate.id)
-          .then((snap) => applyRadioSnapshot(snap, false))
-          .catch(() => {});
-      }
       return;
     }
     prefetchedForIndex = queueIndex;
@@ -868,39 +825,10 @@ if (app) {
           }
         }
       })
-      .catch((error) => {
+      .catch(() => {
         if (prefetchedTarget !== target || prefetchedForIndex !== requestedIndex) return;
         prefetchedForIndex = -1;
-        if (isRadioQueue) {
-          console.warn("prefetch failed, skipping unavailable radio track", candidate.id, error);
-          void player
-            .radioSkipUnavailable(candidate.id)
-            .then((snap) => applyRadioSnapshot(snap, false))
-            .catch(() => {});
-        }
       });
-  };
-
-  const skipUnavailableRadioTrack = (failedId: string, reason: string): void => {
-    if (!isRadioQueue) return;
-    const isNetworkError = reason.toLowerCase().includes("network failure");
-    if (isNetworkError && consecutiveRadioSkips >= 2) {
-      return;
-    }
-    if (consecutiveRadioSkips >= MAX_CONSECUTIVE_RADIO_SKIPS) {
-      return;
-    }
-    consecutiveRadioSkips += 1;
-    void player
-      .radioSkipUnavailable(failedId)
-      .then((snap) => {
-        applyRadioSnapshot(snap, false);
-        if (queue.length > 0) {
-          const nextIdx = Math.min(queueIndex, queue.length - 1);
-          if (nextIdx >= 0) playAtIndex(nextIdx, false);
-        }
-      })
-      .catch(() => {});
   };
 
   const CROSSFADE_MS = 1000;
@@ -963,7 +891,6 @@ if (app) {
         if (!reason.toLowerCase().includes("network failure")) {
           searchView.markTrackUnavailable(track.id, reason);
         }
-        skipUnavailableRadioTrack(track.id, reason);
       });
     transport.toggleAttribute("playing", true);
     setNowPlaying(track);
@@ -1059,13 +986,6 @@ if (app) {
       }
       syncDiveQueue();
       playTrackItem(track, crossfadeMs, initialPositionMs, targetId, automatic, transition);
-      if (isRadioQueue) {
-        void player.radioPlayIndex(confirmedIdx).catch(() => {});
-        if (radioSnapshot) {
-          radioSnapshot = { ...radioSnapshot, current_index: confirmedIdx };
-          exploreView.setSnapshot(radioSnapshot);
-        }
-      }
     } catch (error) {
       console.error("playAtIndex failed", error);
     } finally {
@@ -1139,41 +1059,6 @@ if (app) {
       if (ready && diveEnabled) prepareDiveTrack(false, Boolean(currentTrack));
       else if (!diveTrackPending) dive.setDiveLoading(false);
     });
-  };
-
-  const applyRadioSnapshot = (snap: RadioQueueSnapshot, startPlayingFirst: boolean): void => {
-    radioSnapshot = snap;
-    exploreView.setSnapshot(snap);
-    if (!isRadioQueue && !startPlayingFirst) return;
-    if (startPlayingFirst) {
-      isRadioQueue = true;
-      historyIds = [];
-    }
-    const entries = snap.items.map((item) => makeEntry(item.track, "manual"));
-    let selectedIdx: number | null = null;
-    if (startPlayingFirst) {
-      selectedIdx = entries.length > 0 ? 0 : null;
-    } else if (currentTrack) {
-      const idx = entries.findIndex((e) => e.track.id === currentTrack?.id);
-      selectedIdx = idx >= 0 ? idx : null;
-    }
-    const selectedId = selectedIdx !== null ? (entries[selectedIdx]?.id ?? null) : null;
-    void queueExecutor
-      .execute(replaceQueue(entries, selectedId))
-      .then((confirmed) => {
-        if (!isRadioQueue) return;
-        applyConfirmedState(confirmed);
-        if (startPlayingFirst && queue.length > 0) {
-          syncDiveQueue();
-          playTrackItem(queue[0]!, undefined, 0, selectedId ?? undefined);
-        } else if (currentTrack) {
-          syncDiveQueue();
-          prefetchNext();
-        } else {
-          syncDiveQueue();
-        }
-      })
-      .catch((error) => console.error("applyRadioSnapshot failed", error));
   };
 
   const applyPreloadedGenre = (
@@ -1391,7 +1276,6 @@ if (app) {
         }
         const { id: diveEntryId, track } = newEntry;
         const appendedIndex = indexForEntryIdInState(confirmed, diveEntryId);
-        isRadioQueue = false;
         diveDebug("prepareDiveTrack:queue-appended", {
           request,
           diveEntryId,
@@ -1654,34 +1538,8 @@ if (app) {
       });
   };
 
-  const startRadioSession = (mode: RadioMode, depth?: number): void => {
-    consecutiveRadioSkips = 0;
-    if (mode.mode === "genre_radio") {
-      setManualDiveSeed(null, false, mode.genre);
-    } else if (mode.mode === "deep_discovery") {
-      setManualDiveSeed(null, false, mode.seed_genre);
-    } else if (mode.mode === "artist_radio" || mode.mode === "track_radio") {
-      setManualDiveSeed(currentTrack, false, null, mode.artist);
-    } else {
-      setManualDiveSeed(null, false);
-    }
-    exploreView.setLoading(true);
-    void player
-      .radioStart(mode, depth)
-      .then((snap) => {
-        if (currentTrack && snap.items.length > 0) {
-          submitCurrentListen(true, currentTrackFailed);
-        }
-        applyRadioSnapshot(snap, snap.items.length > 0);
-      })
-      .catch((err) => {
-        exploreView.setLoading(false, `Radio failed: ${String(err)}`);
-      });
-  };
-
   const sendTrackFeedback = (eventType: FeedbackType, syncLiked = true): void => {
     if (!currentTrack) return;
-    const rItem = currentRadioItem();
     const targetTrack = currentTrack;
     void player
       .submitFeedback({
@@ -1690,12 +1548,12 @@ if (app) {
         trackId: targetTrack.id,
         artist: targetTrack.artist,
         title: targetTrack.title,
-        recordingMbid: rItem?.recording_mbid ?? null,
-        artistMbid: rItem?.artist_mbid ?? null,
-        tags: rItem?.tags ?? [],
+        recordingMbid: null,
+        artistMbid: null,
+        tags: [],
         eventType,
-        discoveryTier: rItem?.discovery_tier,
-        popularityTier: rItem?.popularity_tier ?? null,
+        discoveryTier: undefined,
+        popularityTier: null,
       })
       .then((res) => {
         if (syncLiked && currentTrack?.id === targetTrack.id) {
@@ -1703,11 +1561,8 @@ if (app) {
           nowPlaying.setDisliked(res.explicit_state === "disliked");
         }
         if (!settingsView.hidden) void settingsView.refresh();
-        if (isRadioQueue && currentTrack?.id === targetTrack.id) {
-          applyRadioSnapshot(res.snapshot, false);
-        }
         if (eventType === "dislike" && currentTrack?.id === targetTrack.id) {
-          const nextIdx = isRadioQueue ? Math.min(queueIndex, queue.length - 1) : queueIndex + 1;
+          const nextIdx = queueIndex + 1;
           if (nextIdx >= 0 && nextIdx < queue.length && queue[nextIdx]?.id !== targetTrack.id) {
             submitCurrentListen(true, currentTrackFailed);
             void playAtIndex(nextIdx, false, undefined, 0, true);
@@ -1725,7 +1580,7 @@ if (app) {
     const tracks = (detail.tracks ?? (detail.track ? [detail.track] : [])).filter(
       (track) => track.playable !== false,
     );
-    if (!tracks.length || isRadioQueue) {
+    if (!tracks.length) {
       event.preventDefault();
       return;
     }
@@ -1776,8 +1631,6 @@ if (app) {
     if (currentTrack) {
       submitCurrentListen(true, currentTrackFailed);
     }
-    isRadioQueue = false;
-    consecutiveRadioSkips = 0;
     const list = (detail.queue ?? [detail.track]).filter((item) => item.playable !== false);
     const idx = list.findIndex((item) => item.id === detail.track.id);
     const entries = (idx >= 0 ? list : [detail.track]).map((item) => makeEntry(item, "manual"));
@@ -1859,15 +1712,6 @@ if (app) {
       .execute(moveEntryBefore(fromEntry.id, anchorEntry?.id ?? null))
       .then((confirmed) => {
         applyConfirmedState(confirmed);
-        if (isRadioQueue && radioSnapshot) {
-          const items = [...radioSnapshot.items];
-          const [movedItem] = items.splice(fromIndex, 1);
-          if (movedItem) {
-            items.splice(toIndex, 0, movedItem);
-          }
-          radioSnapshot = { ...radioSnapshot, items, current_index: queueIndex };
-          exploreView.setSnapshot(radioSnapshot);
-        }
         prefetchedForIndex = -1;
         prefetchNext();
         saveSession();
@@ -1880,9 +1724,6 @@ if (app) {
     invalidateDivePending(true);
     managedDivePreload = null;
     if (currentTrack) submitCurrentListen(true, currentTrackFailed);
-    if (isRadioQueue) void player.radioCancel().catch(() => {});
-    isRadioQueue = false;
-    radioSnapshot = null;
     void queueExecutor
       .execute(replaceQueue([], null))
       .then(async (confirmed) => {
@@ -1929,11 +1770,6 @@ if (app) {
       .execute(removeEntry(targetEntry.id))
       .then((confirmed) => {
         applyConfirmedState(confirmed);
-        if (isRadioQueue && radioSnapshot) {
-          const items = radioSnapshot.items.filter((_, i) => i !== index);
-          radioSnapshot = { ...radioSnapshot, items, current_index: confirmed.current_index };
-          exploreView.setSnapshot(radioSnapshot);
-        }
 
         if (queue.length === 0) {
           historyIds = [];
@@ -1970,60 +1806,6 @@ if (app) {
       .catch((error) => console.error("queue-remove failed", error));
   });
 
-  exploreView.addEventListener("radio-start", (event) => {
-    const detail = (event as CustomEvent<{ mode: RadioMode; depth: number }>).detail;
-    startRadioSession(detail.mode, detail.depth);
-  });
-
-  exploreView.addEventListener("seed-select", (event) => {
-    const seed = (event as CustomEvent<{ seed: string }>).detail.seed;
-    setManualDiveSeed(null, false, seed === "for_you" ? null : seed);
-  });
-
-  exploreView.addEventListener("radio-select-index", (event) => {
-    const idx = (event as CustomEvent<{ index: number }>).detail.index;
-    if (currentTrack) {
-      submitCurrentListen(true, currentTrackFailed);
-    }
-    isRadioQueue = true;
-    if (radioSnapshot) {
-      const entries = radioSnapshot.items.map((i) => makeEntry(i.track, "manual"));
-      const selectedId = entries[idx]?.id ?? null;
-      void queueExecutor
-        .execute(replaceQueue(entries, selectedId))
-        .then((confirmed) => {
-          if (!isRadioQueue) return;
-          applyConfirmedState(confirmed);
-          syncDiveQueue();
-          const track = queue[queueIndex];
-          if (track) playTrackItem(track, undefined, 0, entryIdAt(queueIndex) ?? undefined);
-        })
-        .catch((error) => console.error("radio-select-index failed", error));
-      return;
-    }
-    void playAtIndex(idx);
-  });
-
-  exploreView.addEventListener("explore-feedback", (event) => {
-    const eventType = (event as CustomEvent<{ eventType: FeedbackType }>).detail.eventType;
-    sendTrackFeedback(eventType);
-  });
-
-  exploreView.addEventListener("explore-seed-current", (event) => {
-    if (!currentTrack) return;
-    const kind = (event as CustomEvent<{ kind: "track" | "artist" }>).detail.kind;
-    const mode: RadioMode =
-      kind === "track"
-        ? {
-            mode: "track_radio",
-            artist: currentTrack.artist,
-            title: currentTrack.title,
-            track_id: currentTrack.id,
-          }
-        : { mode: "artist_radio", artist: currentTrack.artist };
-    startRadioSession(mode);
-  });
-
   nowPlaying.addEventListener("like-toggle", (event) => {
     const liked = (event as CustomEvent<{ liked: boolean }>).detail.liked;
     if (currentTrack) {
@@ -2051,12 +1833,7 @@ if (app) {
     sendTrackFeedback(disliked ? "dislike" : "undislike");
   });
 
-  settingsView.addEventListener("settings-updated", () => {
-    void player
-      .radioSnapshot()
-      .then((snap) => exploreView.setSnapshot(snap))
-      .catch(() => {});
-  });
+  settingsView.addEventListener("settings-updated", () => {});
 
   const resumeRestoredTrack = (): void => {
     if (!currentTrack) return;
@@ -2655,7 +2432,6 @@ if (app) {
   const queueReady = initPlaybackQueue();
 
   transport.addEventListener("transport-shuffle", () => {
-    if (isRadioQueue) return;
     void queueExecutor
       .execute(shuffleUpcomingEntries())
       .then((confirmed) => {
@@ -2794,10 +2570,6 @@ if (app) {
   });
 
   void player.setVolume(currentMuted ? 0 : currentVolume).catch(() => {});
-  void player
-    .radioSnapshot()
-    .then((snap) => exploreView.setSnapshot(snap))
-    .catch(() => {});
 
   const unlistenReveal = initRevealOutline();
   const unlistenDiveRecovered = onDiveRecovered(() => {
@@ -2827,9 +2599,6 @@ if (app) {
     ) {
       prepareDiveTrack(false, true);
     }
-  });
-  const unlistenRadio = onRadioUpdated((snap) => {
-    applyRadioSnapshot(snap, false);
   });
 
   const unlistenPeaks = onPlayerPeaks((peaks) => {
@@ -2946,9 +2715,7 @@ if (app) {
         });
       console.log("Now playing", {
         track: { id: currentTrack.id, title: currentTrack.title, artist: currentTrack.artist },
-        queue: isRadioQueue
-          ? (radioSnapshot?.mode ?? { mode: "radio" })
-          : { name: null, type: "queue" },
+        queue: { name: null, type: "queue" },
         queueIndex,
         tracks: queue.map(({ id, title, artist }) => ({ id, title, artist })),
       });
@@ -2964,12 +2731,10 @@ if (app) {
       transport.toggleAttribute("error", true);
       transport.setAttribute("error-message", errMsg);
       if (currentTrack) {
-        skipUnavailableRadioTrack(currentTrack.id, errMsg);
       }
     }
 
     if (playing) {
-      consecutiveRadioSkips = 0;
       if (playTickWallMs === null) {
         playTickWallMs = performance.now();
       }
@@ -3034,7 +2799,6 @@ if (app) {
     unlistenDiveRecovered();
     unlistenPlaybackQueue();
     unlistenVisibility();
-    unlistenRadio();
     unlistenPeaks();
     unlistenState();
     if (coverObjectUrl) {

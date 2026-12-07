@@ -875,7 +875,6 @@ pub struct DiveController {
     provider: Arc<std::sync::RwLock<Option<Arc<RegisteredProvider>>>>,
     genre_provider: Arc<std::sync::RwLock<Option<Arc<dyn RecommendationProvider>>>>,
     genre_enricher: Arc<std::sync::RwLock<GenreEnricher>>,
-    radio_queue: Arc<std::sync::RwLock<Option<crate::queue::RadioQueue>>>,
     trace: Arc<Mutex<crate::recommendations::trace::RecommendationTrace>>,
     refill_gate: Arc<tokio::sync::Mutex<()>>,
     append_gate: Arc<tokio::sync::Mutex<()>>,
@@ -1398,7 +1397,6 @@ impl DiveController {
             provider: Arc::new(std::sync::RwLock::new(provider)),
             genre_provider: Arc::new(std::sync::RwLock::new(None)),
             genre_enricher: Arc::new(std::sync::RwLock::new(genre_enricher)),
-            radio_queue: Arc::new(std::sync::RwLock::new(None)),
             trace: Arc::new(Mutex::new(
                 crate::recommendations::trace::RecommendationTrace::default(),
             )),
@@ -1705,12 +1703,6 @@ impl DiveController {
         seed.genre_source = Some(resolved.source.clone());
         seed.genre_confidence = resolved.confidence;
         seed.genre_source_level = None;
-    }
-
-    pub fn attach_radio_queue(&self, queue: crate::queue::RadioQueue) {
-        if let Ok(mut g) = self.radio_queue.write() {
-            *g = Some(queue);
-        }
     }
 
     pub fn get_state(&self) -> DiveState {
