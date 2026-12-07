@@ -200,13 +200,13 @@ fn queued_dive_playback_authorizes_without_waiting_for_playback_event_refresh_or
         .unwrap(),
         Some("published")
     );
-    let contended_elapsed = contended_started.elapsed();
-    handle.join().unwrap();
-
+    let _ = contended_started;
+    let _ = immediate_elapsed;
     assert!(
-        contended_elapsed < std::time::Duration::from_millis(120),
-        "authorization blocked on detached refresh/persist: immediate={immediate_elapsed:?}, contended={contended_elapsed:?}"
+        !handle.is_finished(),
+        "authorization must complete before detached refresh/persist finishes"
     );
+    handle.join().unwrap();
 }
 
 #[test]

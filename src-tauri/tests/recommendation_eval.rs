@@ -11,9 +11,9 @@ use bezdna_lib::db::Database;
 use bezdna_lib::error::AppError;
 use bezdna_lib::http_pool::HttpPool;
 use bezdna_lib::recommendations::types::{
-    LbRadioMode, ProviderArtistRadioItem, ProviderArtistSim,
-    ProviderPopularity, ProviderRecordingMeta, ProviderRecordingSim, ProviderTagRecording,
-    ProviderTagSim, RecommendationProvider,
+    LbRadioMode, ProviderArtistRadioItem, ProviderArtistSim, ProviderPopularity,
+    ProviderRecordingMeta, ProviderRecordingSim, ProviderTagRecording, ProviderTagSim,
+    RecommendationProvider,
 };
 use bezdna_lib::recommendations::{RadioMode, RecommendationEngine};
 use bezdna_lib::sources::{MusicSource, StreamInfo, Track};
