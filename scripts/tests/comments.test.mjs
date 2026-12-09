@@ -646,6 +646,31 @@ test("formatter: preserves internal whitespace in multi-line comments", () => {
   assert.ok(result.output.includes("const x = 1;"));
 });
 
+test("formatter: compacts simple JSDoc prose blocks", () => {
+  const src =
+    "/**\n * Owns every listener and the grid overlay.\n * The shell stays free of inspector state.\n */\nconst x = 1;";
+  const comments = parseTS(src);
+  applyProtection(comments);
+  const result = formatFile(src, comments);
+  assert.strictEqual(result.changed, 1);
+  assert.strictEqual(
+    result.output,
+    "/** Owns every listener and the grid overlay.\nThe shell stays free of inspector state. */\nconst x = 1;",
+  );
+});
+
+test("formatter: leaves tagged, linked and fenced JSDoc untouched", () => {
+  for (const body of [
+    "/**\n * Joins two tracks.\n * @param a first track\n */\nconst x = 1;",
+    "/**\n * See https://example.com for details.\n * More prose follows.\n */\nconst x = 1;",
+    "/**\n * Usage:\n * ```ts\n * run();\n * ```\n */\nconst x = 1;",
+  ]) {
+    const comments = parseTS(body);
+    applyProtection(comments);
+    assert.strictEqual(formatFile(body, comments).changed, 0);
+  }
+});
+
 function withTempRepo(fn) {
   const dir = mkdtempSync(join(tmpdir(), "bezdna-comments-"));
   try {

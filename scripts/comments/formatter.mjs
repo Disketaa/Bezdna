@@ -186,6 +186,46 @@ function canonicalizeBlock(comment, source) {
   return result.join(newline);
 }
 
+/* Compact simple JSDoc/Rustdoc prose blocks without touching tags, code,
+links or other rendering-sensitive documentation syntax. */
+function canonicalizeDocBlock(comment, source) {
+  if (!isDocComment(comment) || !comment.text.startsWith("*")) return null;
+  if (isInlineBlockComment(comment, source)) return null;
+
+  const body = comment.text.slice(1);
+  if (/@|```|~~~|https?:\/\/|\/\*|\*\//.test(body)) return null;
+
+  const newline = body.includes("\r\n") ? "\r\n" : body.includes("\r") ? "\r" : "\n";
+  const indent = baseIndentAt(source, comment.startLine - 1);
+  const lines = body.split(/\r\n|\r|\n/);
+  const stripped = lines.map((line, i) => {
+    if (i === 0) return line.replace(/^ /, "");
+    const part = line.startsWith(indent) ? line.slice(indent.length) : line;
+    return part.replace(/^[ \t]*\*(?:[ \t]|$)/, "");
+  });
+
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.trim() !== "" && !/^[ \t]*\*(?:[ \t]|$)/.test(line)) return null;
+  }
+
+  const nonEmptyStart = stripped.findIndex((line) => line.trim() !== "");
+  if (nonEmptyStart < 0) return null;
+  const nonEmptyEnd = stripped.findLastIndex((line) => line.trim() !== "");
+  const content = stripped.slice(nonEmptyStart, nonEmptyEnd + 1);
+  if (!content.every((line) => line.trim() === "" || /^\p{L}/u.test(line.trim()))) return null;
+  if (!/^[\p{L}\p{M}\p{N}\s',.;:!?()’"/-]*$/u.test(content.join(" "))) return null;
+
+  const result = [`/** ${content[0].trim()}`];
+  for (let i = 1; i < content.length; i++) {
+    const line = content[i].trim();
+    result.push(line ? `${indent}${line}` : "");
+  }
+  result[result.length - 1] += " */";
+  if (result.some((line) => line.length > COMMENT_STYLE.printWidth)) return null;
+  return result.join(newline);
+}
+
 /* The first line's indentation is outside the replacement span. */
 function convertRustOuterDocToBlock(ordinary, source, baseIndent, newline) {
   if (ordinary.length < 1) return null;
@@ -444,7 +484,7 @@ function buildChanges(source, comments, blocks, language, file) {
     if (isUsed(comment)) continue;
     if (isPurelyDecorative(comment.text) || extractDecorativeHeading(comment.text) !== null)
       continue;
-    const replacement = canonicalizeBlock(comment, source);
+    const replacement = canonicalizeDocBlock(comment, source) ?? canonicalizeBlock(comment, source);
     if (replacement === null) continue;
     if (replacement === source.slice(comment.start, comment.end)) continue;
 

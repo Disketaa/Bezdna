@@ -147,11 +147,9 @@ function colorDistance(a: Rgb, b: Rgb): number {
   return Math.sqrt(dr * dr + dg * dg + db * db);
 }
 
-/**
- * Derives a high-contrast, dark-UI accent color preserving the cover's hue.
- * Ensures legibility both as foreground on --color-acrylic and as background
- * behind --color-canvas icons/text.
- */
+/** Derives a high-contrast, dark-UI accent color preserving the cover's hue.
+Ensures legibility both as foreground on --color-acrylic and as background
+behind --color-canvas icons/text. */
 function deriveAccentColor(source: Rgb): Rgb {
   const hsl = rgbToHsl(source);
   const isNeutral = hsl.s < 0.08;

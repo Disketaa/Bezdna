@@ -140,11 +140,9 @@ function matchesTrack(track: Track, detail: TraceDetail): boolean {
   );
 }
 
-/**
- * The audit is intentionally a plain-text report with machine-readable JSONL
- * sections instead of indented JSON documents. Every diagnostic value is
- * preserved, but the output stays compact and greppable.
- */
+/** The audit is intentionally a plain-text report with machine-readable JSONL
+sections instead of indented JSON documents. Every diagnostic value is
+preserved, but the output stays compact and greppable. */
 function appendDiagnostics(lines: string[], diagnostics: DiveDiagnostics): void {
   const eligibility = diagnostics.eligibility;
   lines.push(

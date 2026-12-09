@@ -112,9 +112,7 @@ export async function fetchCoverBytes(
   return promise;
 }
 
-/**
- * Returns a cached object URL for a track's album cover, suitable for card backgrounds.
- */
+/** Returns a cached object URL for a track's album cover, suitable for card backgrounds. */
 export async function getCachedCoverUrl(track: Track): Promise<string | null> {
   if (!track.thumbnail_url) return null;
 
@@ -135,9 +133,7 @@ export async function getCachedCoverUrl(track: Track): Promise<string | null> {
   return promise;
 }
 
-/**
- * Returns a cached object URL for a track's author avatar.
- */
+/** Returns a cached object URL for a track's author avatar. */
 export async function getCachedAvatarUrl(track: Track): Promise<string | null> {
   const primary = avatarUrlForTrack(track);
   const key = primary || (track.artist_id ? `yandex:${track.artist_id}` : "");
@@ -180,9 +176,7 @@ export function rememberTrackAccentHex(trackId: string, accentHex: string): void
   setBoundedCache(accentHexCache, trackId, accentHex, MAX_URL_CACHE);
 }
 
-/**
- * Returns a cached accent hex color derived from a track's album cover.
- */
+/** Returns a cached accent hex color derived from a track's album cover. */
 export async function getCachedAccentHex(track: Track): Promise<string | null> {
   if (!track.thumbnail_url) return null;
 
