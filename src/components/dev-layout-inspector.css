@@ -1,0 +1,31 @@
+.layout-inspector {
+  --layout-inspector-grid-size: var(--layout-inspector-grid, var(--space-1));
+  --layout-inspector-minor: color-mix(in srgb, var(--color-interaction) 14%, transparent);
+  --layout-inspector-major: color-mix(in srgb, var(--color-interaction) 34%, transparent);
+
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: block;
+  overflow: hidden;
+  background-image:
+    linear-gradient(to right, var(--layout-inspector-major) var(--border-width), transparent 0),
+    linear-gradient(to bottom, var(--layout-inspector-major) var(--border-width), transparent 0),
+    linear-gradient(to right, var(--layout-inspector-minor) var(--border-width), transparent 0),
+    linear-gradient(to bottom, var(--layout-inspector-minor) var(--border-width), transparent 0);
+  background-size:
+    calc(var(--layout-inspector-grid-size) * 8) calc(var(--layout-inspector-grid-size) * 8),
+    calc(var(--layout-inspector-grid-size) * 8) calc(var(--layout-inspector-grid-size) * 8),
+    var(--layout-inspector-grid-size) var(--layout-inspector-grid-size),
+    var(--layout-inspector-grid-size) var(--layout-inspector-grid-size);
+  cursor: grab;
+  caret-color: transparent;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.layout-inspector--dragging {
+  cursor: grabbing;
+}

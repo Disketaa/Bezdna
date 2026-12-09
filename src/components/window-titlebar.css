@@ -130,3 +130,14 @@ body[data-maximized="true"] .titlebar__btn--close {
   height: var(--space-3);
   pointer-events: none;
 }
+
+window-titlebar .titlebar__inspector[ghost] .icon-button {
+  width: var(--titlebar-btn-width);
+  height: 100%;
+  border-radius: 0;
+}
+
+window-titlebar .titlebar__inspector[ghost] .icon-button__icon {
+  width: var(--space-4);
+  height: var(--space-4);
+}

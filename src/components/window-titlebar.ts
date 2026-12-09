@@ -1,8 +1,10 @@
+import gridIconUrl from "../assets/icons/grid.svg?url";
 import { Component } from "../core/component";
 import { t } from "../core/i18n";
 import { windowControls } from "../core/ipc";
 import { APP_VERSION } from "../core/version";
 import { openChangelogModal } from "./changelog-modal";
+import "./icon-button";
 import "./window-titlebar.css";
 
 const MAXIMIZE_ICON = `
@@ -29,6 +31,7 @@ template.innerHTML = `
       ${
         import.meta.env.DEV
           ? `
+        <icon-button class="titlebar__inspector" ghost icon="${gridIconUrl}" label="${t("layoutInspector")}" label-active="${t("layoutInspectorActive")}" shortcut="Shift + ;"></icon-button>
         <button class="titlebar__btn titlebar__btn--queue-log" type="button" aria-label="${t("copyQueueLog")}" data-tooltip="${t("copyQueueLog")}">
           <svg class="titlebar__icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="5" y="4" width="8" height="10" rx="1" />
@@ -79,6 +82,12 @@ export class WindowTitlebar extends Component {
       this.maximizeBtn = this.querySelector<HTMLButtonElement>(".titlebar__btn--maximize");
 
       if (import.meta.env.DEV) {
+        const inspectorButton = this.querySelector<HTMLElement>(".titlebar__inspector");
+        if (inspectorButton) {
+          void import("./dev-layout-inspector").then(({ initLayoutInspector }) => {
+            initLayoutInspector({ trigger: inspectorButton });
+          });
+        }
         const logButton = this.querySelector<HTMLButtonElement>(".titlebar__btn--queue-log");
         logButton?.addEventListener("click", async () => {
           try {
