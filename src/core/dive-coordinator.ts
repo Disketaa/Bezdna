@@ -25,7 +25,6 @@ export interface DiveCoordinatorDeps {
   getManagedDivePreload: () => string | null;
   setManagedDivePreload: (id: string | null) => void;
   setDiveLoading: (loading: boolean, clear?: boolean) => void;
-  markDiveTrack: (track: Track, entryId: string) => void;
   awaitSeedAndFeedback: () => Promise<boolean>;
   appendDive: (
     expectedCurrentId: string | null,
@@ -295,7 +294,6 @@ export function createDiveCoordinator(deps: DiveCoordinatorDeps): DiveCoordinato
         )
           return;
         deps.setManagedDivePreload(diveEntryId);
-        deps.markDiveTrack(track, diveEntryId);
         deps.applyConfirmedState(confirmed);
         deps.setDiveLoading(false, false);
         deps.syncDiveQueue();

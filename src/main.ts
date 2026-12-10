@@ -1,15 +1,4 @@
-import "@fontsource/inter/latin-400.css";
-import "@fontsource/inter/latin-500.css";
-import "@fontsource/inter/latin-600.css";
-import "@fontsource/inter/latin-700.css";
-import "@fontsource/inter/cyrillic-400.css";
-import "@fontsource/inter/cyrillic-500.css";
-import "@fontsource/inter/cyrillic-600.css";
-import "@fontsource/inter/cyrillic-700.css";
-import signalUrl from "./assets/icons/signal.svg?url";
-import settingsUrl from "./assets/icons/settings.svg?url";
 import "./styles/base.css";
-import "./core/tooltip";
 import { t } from "./core/i18n";
 import { isHistoryNavigation, SKIP_SETTLE_MS, stepQueuedSkip } from "./core/queue-navigation";
 import {
@@ -26,59 +15,18 @@ import {
   selectEntry,
   shuffleUpcomingEntries,
 } from "./core/playback-queue";
-import { stepScroll } from "./core/scroll-fade";
-import { recordPlaybackTiming } from "./components/dev-queue-log";
-import { animatePageTransition } from "./core/page-transition";
-import "./styles/reveal-outline.css";
 import "./views/layout.css";
-import "./components/album-cover";
-import type { AlbumCover } from "./components/album-cover";
-import "./components/album-metadata";
-import type { AlbumMetadata } from "./components/album-metadata";
-import "./components/dive";
-import type { Dive } from "./components/dive";
-import "./components/playback-dock";
-import "./components/transport-controls";
-import "./components/track-progress";
-import "./components/volume-control";
-import "./components/now-playing";
-import type { NowPlaying } from "./components/now-playing";
-import type { TransportControls } from "./components/transport-controls";
-import type { VolumeControl } from "./components/volume-control";
-import type { TrackProgress } from "./components/track-progress";
-import { animatePress } from "./core/press";
-import "./components/gradient-canvas";
-import type { GradientCanvas } from "./components/gradient-canvas";
-import "./components/window-titlebar";
+import { initializeApplicationControls } from "./core/application-controls";
 import { checkForUpdates } from "./core/updater";
 import { APP_VERSION } from "./core/version";
-import { openChangelogModal } from "./components/changelog-modal";
-import { openYandexModal } from "./components/yandex-modal";
-import "./views/search-view";
-import type { SearchView } from "./views/search-view";
-import type { SearchInput } from "./components/search-input";
-import { getAppearanceSettings, type AppearanceSettings } from "./core/appearance-settings";
-import "./views/settings-view";
-import type { SettingsView } from "./views/settings-view";
-import { getAverageColor } from "./core/averagecolor";
-import { createAppearanceController } from "./core/appearance-controller";
+import { modalState } from "./core/modal-state";
 import { createDiveCoordinator } from "./core/dive-coordinator";
-import { initRevealOutline } from "./core/reveal";
-import { isVisualVisible, watchVisualVisibility } from "./core/visual-visibility";
 import {
-  createObjectUrlFromBytes,
-  fetchCoverBytes,
-  getCachedAvatarUrl,
-  rememberTrackAccentHex,
-} from "./core/cover";
-import {
-  onPlayerPeaks,
   onPlayerState,
   onPlaybackQueueUpdated,
   onDiveRecovered,
   player,
   windowControls,
-  type AudioPeaks,
   type FeedbackType,
   type PlaybackStatus,
   type PlayerState,
@@ -89,6 +37,14 @@ const SESSION_KEY = "bezdna:session";
 import { loadSavedSession, type SavedSession, type TabId } from "./core/session-storage";
 
 const DIVE_DEBUG_ENABLED = false;
+
+const recordPlaybackTiming = (stage: string, fields: Record<string, unknown>): void => {
+  if (import.meta.env.DEV) {
+    void import("./dev/queue-diagnostics").then((diagnostics) =>
+      diagnostics.recordPlaybackTiming(stage, fields),
+    );
+  }
+};
 
 type PlaybackTransition = {
   origin: "next" | "previous" | "queue" | "manual" | "direct" | "dive";
@@ -119,36 +75,19 @@ const diveDebug = (event: string, details: Record<string, unknown> = {}): void =
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (app) {
+  const applicationControls = initializeApplicationControls();
   const tracePlaybackTransitions = playbackLatencyEnabled();
   const saved = loadSavedSession();
-  const gradientCanvas = document.createElement("gradient-canvas") as GradientCanvas;
   const layout = document.createElement("div");
   layout.className = "layout";
 
   const main = document.createElement("div");
   main.className = "main";
-  const searchView = document.createElement("search-view") as SearchView;
-  const settingsSearch = document.createElement("div");
-  settingsSearch.className = "settings-search";
-  settingsSearch.hidden = true;
-  const settingsSearchBox = document.createElement("div");
-  settingsSearchBox.className = "search-view";
-  const settingsSearchInput = document.createElement("search-input") as SearchInput;
-  settingsSearchInput.setAttribute("settings", "");
-  settingsSearchBox.appendChild(settingsSearchInput);
-  settingsSearch.appendChild(settingsSearchBox);
-  const settingsView = document.createElement("settings-view") as SettingsView;
+  const searchView = applicationControls.search;
+  const settingsView = applicationControls.settings;
 
-  const cover = document.createElement("album-cover") as AlbumCover;
-  cover.setAttribute("alt", "");
-  const meta = document.createElement("album-metadata") as AlbumMetadata;
-  const dive = document.createElement("dive-block") as Dive;
-  dive.setAttribute("data-empty", "");
-  const row = document.createElement("div");
-  row.className = "dive__row";
-  row.append(cover);
-  dive.append(row, meta);
-  main.append(dive, settingsView);
+  const meta = applicationControls.metadata;
+  const dive = applicationControls.dive;
 
   let activeTab: TabId = saved?.activeTab ?? "dive";
   const queueExecutor = new PlaybackQueueExecutor({
@@ -257,11 +196,6 @@ if (app) {
       previousIndex,
       playbackState.entries.map((entry) => (entry.origin === "dive" ? entry.id : null)),
     );
-    const single = queue.length === 1 && !!currentTrack;
-    (transport as TransportControls).setNavigationAvailable(
-      single || previousIndex >= 0,
-      diveEnabled || single || queue.some((track, i) => i > index && track.playable !== false),
-    );
   };
   const cancelQueuedSkip = (): void => {
     if (skipTimer) window.clearTimeout(skipTimer);
@@ -301,33 +235,18 @@ if (app) {
     renderDiveQueue(queueIndex);
   };
 
-  const sidebar = document.createElement("nav");
-  sidebar.className = "sidebar";
-  const primaryTabs: Array<{ id: TabId; label: string; icon?: string; disabled?: boolean }> = [
-    { id: "dive", label: t("dive"), icon: signalUrl },
-  ];
-  const tabButtons = new Map<TabId, HTMLButtonElement>();
   let previousTab: TabId | null = null;
-  const nowPlaying = document.createElement("now-playing") as NowPlaying;
+  const nowPlaying = applicationControls.feedback;
   const setTab = (nextId: TabId): void => {
     const resolvedId: TabId = nextId;
-    const changed = resolvedId !== activeTab;
-    const direction = resolvedId === "settings" ? 1 : -1;
     if (resolvedId !== activeTab) {
       previousTab = activeTab;
     }
     activeTab = resolvedId;
-    nowPlaying.toggleAttribute("dive-active", resolvedId === "dive");
     dive.setQueueOnly(resolvedId !== "dive");
     settingsView.hidden = resolvedId !== "settings";
     searchView.hidden = resolvedId === "settings";
-    settingsSearch.hidden = resolvedId !== "settings";
     if (searchView.hidden) searchView.closeSearch();
-    if (settingsSearch.hidden) settingsSearchInput.blur();
-    if (changed) animatePageTransition(resolvedId === "settings" ? settingsView : dive, direction);
-    for (const [id, btn] of tabButtons) {
-      btn.classList.toggle("sidebar__item--active", id === resolvedId);
-    }
     if (resolvedId === "settings") {
       void settingsView.refresh();
     }
@@ -341,117 +260,26 @@ if (app) {
     }
   };
 
-  primaryTabs.forEach((tab, index) => {
-    const button = document.createElement("button");
-    button.className = tab.disabled ? "sidebar__item" : "sidebar__item reveal-outline";
-    if (tab.id === "dive") button.classList.add("glint-rainbow");
-    button.type = "button";
-    if (tab.disabled) {
-      button.disabled = true;
-    } else if (index < 9) {
-      button.dataset.tooltip = t("open");
-      button.dataset.shortcut = String(index + 1);
-    }
-    if (tab.icon) {
-      const iconEl = document.createElement("span");
-      iconEl.className = "sidebar__icon";
-      iconEl.setAttribute("aria-hidden", "true");
-      iconEl.style.maskImage = `url("${tab.icon}")`;
-      iconEl.style.webkitMaskImage = `url("${tab.icon}")`;
-      if (tab.id === "dive") {
-        const iconWrap = document.createElement("span");
-        iconWrap.className = "sidebar__icon-glow";
-        iconWrap.appendChild(iconEl);
-        button.appendChild(iconWrap);
-      } else {
-        button.appendChild(iconEl);
-      }
-    }
-    if (tab.id === "dive") {
-      const labelEl = document.createElement("span");
-      labelEl.className = "sidebar__label glint-text";
-      labelEl.dataset.text = tab.label;
-      labelEl.textContent = tab.label;
-      button.appendChild(labelEl);
-    } else {
-      button.append(document.createTextNode(tab.label));
-    }
-    if (!tab.disabled) {
-      button.addEventListener("click", () => setTab(tab.id));
-    }
-    tabButtons.set(tab.id, button);
-    sidebar.appendChild(button);
-  });
-
-  const settingsBtn = document.createElement("button");
-  const sidebarDivider = document.createElement("div");
-  sidebarDivider.className = "sidebar__divider";
-  sidebarDivider.setAttribute("role", "separator");
-  sidebar.appendChild(sidebarDivider);
-  settingsBtn.className = "sidebar__item reveal-outline";
-  settingsBtn.type = "button";
-  settingsBtn.dataset.tooltip = t("open");
-  settingsBtn.dataset.shortcut = "~";
-  const settingsIcon = document.createElement("span");
-  settingsIcon.className = "sidebar__icon";
-  settingsIcon.setAttribute("aria-hidden", "true");
-  settingsIcon.style.maskImage = `url("${settingsUrl}")`;
-  settingsIcon.style.webkitMaskImage = `url("${settingsUrl}")`;
-  settingsBtn.append(settingsIcon, document.createTextNode(t("settings")));
-  settingsBtn.addEventListener("click", () => setTab("settings"));
-  tabButtons.set("settings", settingsBtn);
-  sidebar.appendChild(settingsBtn);
-
   setTab(activeTab);
 
-  const dock = document.createElement("playback-dock");
   nowPlaying.addEventListener("open-dive", () => {
     setTab("dive");
   });
-  const transport = document.createElement("transport-controls") as TransportControls;
-  const progress = document.createElement("track-progress");
-  const volume = document.createElement("volume-control");
-  const dockAudioControls = document.createElement("div");
-  dockAudioControls.className = "playback-dock__audio-controls";
-  dockAudioControls.append(volume);
+  const transport = applicationControls.transport;
+  const progress = applicationControls.progress;
+  const volume = applicationControls.volume;
   volume.setAttribute("volume", String(currentVolume));
   volume.toggleAttribute("muted", currentMuted);
-  dock.append(nowPlaying, transport, progress, dockAudioControls);
 
-  const titlebar = document.createElement("window-titlebar");
-  layout.append(sidebar, main);
-  app.replaceChildren(gradientCanvas, titlebar, layout, searchView, settingsSearch, dock);
-  const appearanceController = createAppearanceController({
-    cover,
-    dive,
-    searchView,
-    transport,
-    gradientCanvas,
-  });
-  appearanceController.applyAppearance(getAppearanceSettings());
-  settingsView.addEventListener("appearance-changed", (event) =>
-    appearanceController.applyAppearance((event as CustomEvent<AppearanceSettings>).detail),
-  );
-  settingsSearchInput.addEventListener("search-input-changed", () =>
-    settingsView.searchSettings(settingsSearchInput.getValue()),
-  );
-  settingsSearchInput.addEventListener("search", (event) =>
-    settingsView.searchSettings((event as CustomEvent<{ query: string }>).detail.query),
-  );
-  settingsSearchInput.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      settingsSearchInput.clear();
-      settingsSearchInput.blur();
-    }
-  });
-  transport.querySelector(".transport-repeat")?.toggleAttribute("toggled", repeat);
-
-  let coverRequestId = 0;
-  let coverObjectUrl: string | null = null;
+  layout.append(main);
+  app.replaceChildren(layout);
+  if (import.meta.env.DEV) {
+    void import("./dev/titlebar").then(() => {
+      app.prepend(document.createElement("window-titlebar"));
+    });
+  }
+  let trackContextRequestId = 0;
   let genreTimer: number | null = null;
-
-  const resetTheme = (): void => appearanceController.resetTheme();
 
   const syncWindowTitle = (track: Track | null): void => {
     const title = track
@@ -464,25 +292,9 @@ if (app) {
 
   const clearNowPlaying = (): void => {
     syncWindowTitle(null);
-    dive.setAttribute("data-empty", "");
     if (genreTimer !== null) window.clearTimeout(genreTimer);
     genreTimer = null;
-    ++coverRequestId;
-    meta.setAttribute("track-title", t("noTrack"));
-    meta.setAttribute("author", t("findTrack"));
-    meta.removeAttribute("year");
-    meta.removeAttribute("tracks");
-    cover.removeAttribute("src");
-    cover.removeAttribute("cover-loading");
-    cover.setAttribute("alt", "");
-    cover.setAttribute("genre", "");
-    cover.removeAttribute("year");
-    cover.setAttribute("playing", "false");
-    nowPlaying.removeAttribute("track-title");
-    nowPlaying.removeAttribute("artist");
-    nowPlaying.removeAttribute("cover");
-    nowPlaying.removeAttribute("cover-loading");
-    nowPlaying.removeAttribute("avatar");
+    ++trackContextRequestId;
     nowPlaying.setLiked(false);
     nowPlaying.setDisliked(false);
     progress.setAttribute("position", "0");
@@ -493,7 +305,6 @@ if (app) {
     transport.removeAttribute("error-message");
     searchView.setActiveTrackId(null);
     searchView.setPlaybackState(null, false);
-    resetTheme();
   };
 
   const explicitStateOverride = new Map<string, "liked" | "disliked" | "none">();
@@ -539,29 +350,15 @@ if (app) {
 
   const setNowPlaying = (track: Track): void => {
     syncWindowTitle(track);
-    dive.removeAttribute("data-empty");
-    nowPlaying.setAttribute("track-title", track.title);
-    nowPlaying.setAttribute("artist", track.artist);
     nowPlaying.setLiked(false);
     nowPlaying.setDisliked(false);
-    meta.setAttribute("track-title", track.title);
-    meta.setAttribute("author", track.artist);
-    const initialGenre = track.genres?.find((genre) => genre.trim()) || t("music");
-    const requestId = ++coverRequestId;
+    const requestId = ++trackContextRequestId;
     const isCurrentGenreRequest = (): boolean =>
-      requestId === coverRequestId && currentTrack === track;
-    cover.setAttribute("genre", "");
-    if (track.release_year) cover.setAttribute("year", String(track.release_year));
-    else cover.removeAttribute("year");
+      requestId === trackContextRequestId && currentTrack === track;
     const hasListenBrainzToken = player
       .getRecommendationSettings()
       .then((settings) => settings.has_optional_token)
       .catch(() => false);
-    void hasListenBrainzToken.then((hasToken) => {
-      if (!hasToken && isCurrentGenreRequest()) cover.setAttribute("genre", initialGenre);
-    });
-    meta.removeAttribute("year");
-    meta.removeAttribute("tracks");
     void player
       .getTrackExplicitState(track.artist, track.title)
       .then((st) => {
@@ -579,10 +376,9 @@ if (app) {
     genreTimer = window.setTimeout(
       () => {
         genreTimer = null;
-        if (requestId !== coverRequestId) return;
+        if (requestId !== trackContextRequestId) return;
         const requestTrackId = track.id;
         const requestPlaybackId = currentPlaybackId;
-        let genreResolved = false;
         void diveSeedReady
           .then((ready) => (ready ? player.diveAnchorRevision() : undefined))
           .catch(() => undefined)
@@ -624,96 +420,25 @@ if (app) {
             if (resolved.recording_mbid && !track.recording_mbid) {
               track.recording_mbid = resolved.recording_mbid;
             }
-            if (isCurrentGenreRequest()) {
-              const hasToken = await hasListenBrainzToken;
-              if (!isCurrentGenreRequest()) return;
-              if (hasToken) {
-                cover.setAttribute("genre", usableGenres[0] || initialGenre);
-              }
-              genreResolved = true;
-              diveDebug("setNowPlaying:genre-refresh", {
-                trackId: track.id,
-                title: track.title,
-                diveGenerated: Boolean(track.dive_generated),
-                previousGenres: track.genres,
-                resolvedGenres: resolved.genres,
-                diveApply: resolved.dive_apply,
-                usableGenres,
-                requestPlaybackId,
-                currentPlaybackId,
-                managedDivePreload,
-                diveTrackPending: diveCoordinator.isPending(),
-              });
-            }
+            if (!isCurrentGenreRequest()) return;
+            diveDebug("setNowPlaying:genre-refresh", {
+              trackId: track.id,
+              title: track.title,
+              diveGenerated: Boolean(track.dive_generated),
+              previousGenres: track.genres,
+              resolvedGenres: resolved.genres,
+              diveApply: resolved.dive_apply,
+              usableGenres,
+              requestPlaybackId,
+              currentPlaybackId,
+              managedDivePreload,
+              diveTrackPending: diveCoordinator.isPending(),
+            });
           })
-          .catch(() => {
-            if (!genreResolved && isCurrentGenreRequest())
-              cover.setAttribute("genre", initialGenre);
-          });
+          .catch(() => {});
       },
       track.dive_generated ? 0 : GENRE_ENRICHMENT_DEBOUNCE_MS,
     );
-    nowPlaying.removeAttribute("cover");
-    nowPlaying.removeAttribute("avatar");
-    cover.setAttribute("alt", track.title);
-
-    if (track.avatar_url || track.artist_id) {
-      void getCachedAvatarUrl(track).then((objectUrl) => {
-        if (requestId !== coverRequestId || !objectUrl) return;
-        nowPlaying.setAttribute("avatar", objectUrl);
-      });
-    }
-
-    const coverUrl = track.thumbnail_url ?? "";
-    if (!coverUrl) {
-      nowPlaying.removeAttribute("cover-loading");
-      cover.removeAttribute("cover-loading");
-      cover.removeAttribute("src");
-      resetTheme();
-      return;
-    }
-
-    nowPlaying.toggleAttribute("cover-loading", true);
-    cover.toggleAttribute("cover-loading", true);
-
-    void fetchCoverBytes(track, "large")
-      .then(async (bytes) => {
-        if (requestId !== coverRequestId) return;
-        const objectUrl = createObjectUrlFromBytes(bytes);
-        const previousCoverUrl = coverObjectUrl;
-        coverObjectUrl = objectUrl;
-        nowPlaying.removeAttribute("cover-loading");
-        cover.removeAttribute("cover-loading");
-        nowPlaying.setAttribute("cover", objectUrl);
-        cover.setAttribute("src", objectUrl);
-        if (previousCoverUrl && previousCoverUrl !== objectUrl) {
-          window.setTimeout(() => {
-            if (coverObjectUrl !== previousCoverUrl) {
-              URL.revokeObjectURL(previousCoverUrl);
-            }
-          }, 800);
-        }
-
-        try {
-          const palette = await getAverageColor(objectUrl);
-          if (requestId !== coverRequestId) return;
-          rememberTrackAccentHex(track.id, palette.accentHex);
-          appearanceController.setPalette(palette);
-        } catch (error) {
-          if (requestId === coverRequestId) {
-            console.warn("cover color extraction failed", error);
-            resetTheme();
-          }
-        }
-      })
-      .catch((error) => {
-        if (requestId === coverRequestId) {
-          console.warn("cover load failed", error);
-          nowPlaying.removeAttribute("cover-loading");
-          cover.removeAttribute("cover-loading");
-          resetTheme();
-        }
-      });
   };
 
   const prefetchNext = (): void => {
@@ -731,7 +456,6 @@ if (app) {
     }
     prefetchedForIndex = queueIndex;
     prefetchedTarget = target;
-    void fetchCoverBytes(candidate).catch(() => {});
     const requestedIndex = queueIndex;
     void player
       .prefetchTrack(candidate.id, candidateEntryId, currentEntryId)
@@ -1028,8 +752,7 @@ if (app) {
     setManagedDivePreload: (id) => {
       managedDivePreload = id;
     },
-    setDiveLoading: (loading, clear) => dive.setDiveLoading(loading, clear),
-    markDiveTrack: (track, entryId) => dive.markDiveTrack(track, entryId),
+    setDiveLoading: (loading) => dive.setDiveLoading(loading),
     awaitSeedAndFeedback: () =>
       Promise.all([diveSeedReady, playbackFeedback]).then(([ready]) => ready),
     appendDive: (expectedCurrentId, isValid) =>
@@ -1518,8 +1241,7 @@ if (app) {
       .catch((error) => console.error("queue-remove failed", error));
   });
 
-  nowPlaying.addEventListener("like-toggle", (event) => {
-    const liked = (event as CustomEvent<{ liked: boolean }>).detail.liked;
+  const setTrackLike = (liked: boolean): void => {
     if (currentTrack) {
       explicitStateOverride.set(currentTrack.id, liked ? "liked" : "none");
       dive.showQueueNotification(
@@ -1532,17 +1254,22 @@ if (app) {
     } else {
       sendTrackFeedback("unlike");
     }
+  };
+  nowPlaying.addEventListener("like-toggle", (event) => {
+    setTrackLike((event as CustomEvent<{ liked: boolean }>).detail.liked);
   });
 
-  nowPlaying.addEventListener("dislike-toggle", (event) => {
+  const setTrackDislike = (disliked: boolean): void => {
     if (!currentTrack) return;
-    const disliked = (event as CustomEvent<{ disliked: boolean }>).detail.disliked;
     explicitStateOverride.set(currentTrack.id, disliked ? "disliked" : "none");
     dive.showQueueNotification(
       t(disliked ? "trackDisliked" : "dislikeRemoved"),
       disliked ? "broken_heart_filled" : "broken_heart",
     );
     sendTrackFeedback(disliked ? "dislike" : "undislike");
+  };
+  nowPlaying.addEventListener("dislike-toggle", (event) => {
+    setTrackDislike((event as CustomEvent<{ disliked: boolean }>).detail.disliked);
   });
 
   settingsView.addEventListener("settings-updated", () => {});
@@ -1774,22 +1501,13 @@ if (app) {
     dive.notifySeek(next - lastPositionMs, next);
     lastPositionMs = next;
     dive.setPosition(next);
-    if (durationMs > 0) {
-      (progress as TrackProgress).seekTo(next / durationMs);
-    }
     void player.seek(next);
   };
-
-  const likeButton = (): HTMLElement | null =>
-    nowPlaying.querySelector<HTMLElement>(".now-playing__like");
-
-  const transportPress = (which: "toggle" | "prev" | "next"): void =>
-    (transport as TransportControls).press(which);
 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (document.documentElement.hasAttribute("data-layout-inspector-active")) return;
     if (
-      !document.querySelector("modal-dialog[open]") &&
+      !modalState.isOpen &&
       (event.ctrlKey || event.metaKey) &&
       !event.altKey &&
       (event.code === "KeyK" || event.key.toLowerCase() === "k" || event.keyCode === 75) &&
@@ -1797,7 +1515,7 @@ if (app) {
     ) {
       event.preventDefault();
       event.stopPropagation();
-      if (activeTab === "settings") settingsSearchInput.focusAndSelect();
+      if (activeTab === "settings") settingsView.focusSearch();
       else searchView.focusSearch();
       return;
     }
@@ -1826,24 +1544,21 @@ if (app) {
     // Media keys work regardless of focus
     if (is("MediaPlayPause") || key === "MediaPlayPause" || keyCode === 179) {
       event.preventDefault();
-      transportPress("toggle");
       togglePlayback();
       return;
     }
     if (is("MediaTrackNext") || key === "MediaTrackNext" || keyCode === 176) {
       event.preventDefault();
-      transportPress("next");
       queueSkip(1);
       return;
     }
     if (is("MediaTrackPrevious") || key === "MediaTrackPrevious" || keyCode === 177) {
       event.preventDefault();
-      transportPress("prev");
       queueSkip(-1);
       return;
     }
 
-    if (document.querySelector("modal-dialog[open]")) return;
+    if (modalState.isOpen) return;
 
     if (is("Space") || key === " " || keyCode === 32) {
       const target = event.target;
@@ -1855,7 +1570,6 @@ if (app) {
       event.preventDefault();
       event.stopPropagation();
       if (!event.repeat) {
-        transportPress("toggle");
         togglePlayback();
       }
       return;
@@ -1886,8 +1600,9 @@ if (app) {
       if (!currentTrack) return;
       event.preventDefault();
       if (!event.repeat) {
-        animatePress(likeButton());
-        nowPlaying.toggleDislike();
+        const disliked = !nowPlaying.hasAttribute("disliked");
+        nowPlaying.setDisliked(disliked);
+        setTrackDislike(disliked);
       }
       return;
     }
@@ -1920,16 +1635,13 @@ if (app) {
       if (!dive.hidden && dive.toggleQueue()) event.preventDefault();
     } else if (is("ArrowLeft") || key === "ArrowLeft" || keyCode === 37) {
       event.preventDefault();
-      transportPress("prev");
       queueSkip(-1);
     } else if (is("ArrowRight") || key === "ArrowRight" || keyCode === 39) {
       event.preventDefault();
-      transportPress("next");
       queueSkip(1);
     } else if (is("KeyM") || key === "m" || key === "M" || keyCode === 77) {
       event.preventDefault();
-      animatePress(volume.querySelector<HTMLElement>(".volume__button"));
-      (volume as VolumeControl).toggleMute();
+      volume.toggleMute();
     } else if (
       is("KeyW", "ArrowUp") ||
       key === "w" ||
@@ -1938,8 +1650,7 @@ if (app) {
       keyCode === 38
     ) {
       event.preventDefault();
-      if (activeTab === "settings") stepScroll(settingsView, -1);
-      else if (!dive.scrollExpandedQueue(-1)) adjustVolume(0.05);
+      if (activeTab !== "settings") adjustVolume(0.05);
     } else if (
       is("KeyS", "ArrowDown") ||
       key === "s" ||
@@ -1948,12 +1659,10 @@ if (app) {
       keyCode === 40
     ) {
       event.preventDefault();
-      if (activeTab === "settings") stepScroll(settingsView, 1);
-      else if (!dive.scrollExpandedQueue(1)) adjustVolume(-0.05);
+      if (activeTab !== "settings") adjustVolume(-0.05);
     } else if (is("KeyA") || key === "a" || key === "A" || keyCode === 65) {
       event.preventDefault();
       if (dive.isQueueExpanded) {
-        transportPress("prev");
         queueSkip(-1);
       } else {
         seekBy(-5000);
@@ -1961,7 +1670,6 @@ if (app) {
     } else if (is("KeyD") || key === "d" || key === "D" || keyCode === 68) {
       event.preventDefault();
       if (dive.isQueueExpanded) {
-        transportPress("next");
         queueSkip(1);
       } else {
         seekBy(5000);
@@ -1975,14 +1683,19 @@ if (app) {
     } else if (is("KeyK") || key === "k" || key === "K" || keyCode === 75) {
       event.preventDefault();
       if (!event.repeat) {
-        transportPress("toggle");
         togglePlayback();
       }
     } else if (is("KeyF") || key === "f" || key === "F" || keyCode === 70) {
       if (!currentTrack) return;
       event.preventDefault();
-      animatePress(likeButton());
-      likeButton()?.click();
+      if (nowPlaying.hasAttribute("disliked")) {
+        nowPlaying.setDisliked(false);
+        setTrackDislike(false);
+      } else {
+        const liked = !nowPlaying.hasAttribute("liked");
+        nowPlaying.setLiked(liked);
+        setTrackLike(liked);
+      }
     } else if (
       is("KeyR") &&
       !event.repeat &&
@@ -1992,17 +1705,13 @@ if (app) {
       !event.shiftKey
     ) {
       event.preventDefault();
-      transport.querySelector<HTMLElement>(".transport-shuffle")?.click();
+      shuffleQueue();
     } else if (!event.repeat && is("Backquote")) {
       event.preventDefault();
       toggleTab("settings");
-    } else if (!event.repeat && /^Digit[1-9]$/.test(code)) {
-      const index = Number(code.slice(5)) - 1;
-      const tab = primaryTabs[index];
-      if (tab && !tab.disabled) {
-        event.preventDefault();
-        toggleTab(tab.id);
-      }
+    } else if (!event.repeat && is("Digit1")) {
+      event.preventDefault();
+      toggleTab("dive");
     }
   };
   window.addEventListener("keydown", onKeyDown, true);
@@ -2011,9 +1720,8 @@ if (app) {
     const lastSeen = localStorage.getItem(lastSeenKey);
     const hasExistingProfile = lastSeen !== null || localStorage.length > 0;
     if (lastSeen !== APP_VERSION) {
-      localStorage.setItem(lastSeenKey, APP_VERSION);
       if (hasExistingProfile) {
-        requestAnimationFrame(() => openChangelogModal(lastSeen));
+        modalState.request("changelog", { lastSeen });
       }
     }
   } catch {
@@ -2030,31 +1738,14 @@ if (app) {
 
   window.setTimeout(() => {
     void (async () => {
-      const updateShown = await checkForUpdates();
+      await checkForUpdates();
       if (!isFirstLaunch) return;
-      try {
-        localStorage.setItem(firstLaunchKey, "1");
-      } catch {
-        // Ignore storage failures.
-      }
-      const openOnboardingYandex = (): void => {
-        void player
-          .yandexAuthStatus()
-          .then((status) => {
-            if (status.status !== "connected" && !document.querySelector("modal-dialog[open]")) {
-              openYandexModal(() => {});
-            }
-          })
-          .catch(() => {});
-      };
-      if (updateShown) {
-        const updateModal = document.querySelector("update-modal");
-        if (updateModal) {
-          updateModal.addEventListener("modal-close", () => openOnboardingYandex(), { once: true });
-          return;
-        }
-      }
-      openOnboardingYandex();
+      void player
+        .yandexAuthStatus()
+        .then((status) => {
+          if (status.status !== "connected") modalState.request("yandex-onboarding", status);
+        })
+        .catch(() => {});
     })();
   }, 2500);
   window.addEventListener("keydown", (event) => {
@@ -2063,7 +1754,7 @@ if (app) {
       !event.defaultPrevented &&
       !event.repeat &&
       activeTab === "settings" &&
-      !document.querySelector("modal-dialog[open]")
+      !modalState.isOpen
     ) {
       event.preventDefault();
       setTab("dive");
@@ -2144,7 +1835,7 @@ if (app) {
   };
   const queueReady = initPlaybackQueue();
 
-  transport.addEventListener("transport-shuffle", () => {
+  const shuffleQueue = (): void => {
     void queueExecutor
       .execute(shuffleUpcomingEntries())
       .then((confirmed) => {
@@ -2156,7 +1847,8 @@ if (app) {
         saveSession();
       })
       .catch((error) => console.error("shuffle failed", error));
-  });
+  };
+  transport.addEventListener("transport-shuffle", shuffleQueue);
 
   transport.addEventListener("transport-repeat", (event) => {
     repeat = (event as CustomEvent<{ active: boolean }>).detail.active;
@@ -2164,27 +1856,9 @@ if (app) {
     saveSession();
   });
 
-  const triggerDiveActivationGlint = (): void => {
-    if (
-      document.documentElement.hasAttribute("data-no-glint") ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    )
-      return;
-    document
-      .querySelectorAll(".dive-activation-glint, .dive-screen-glint")
-      .forEach((glint) => glint.remove());
-    for (const className of ["dive-activation-glint", "dive-screen-glint"]) {
-      const glint = document.createElement("div");
-      glint.className = className;
-      glint.setAttribute("aria-hidden", "true");
-      glint.addEventListener("animationend", () => glint.remove(), { once: true });
-      document.body.appendChild(glint);
-    }
-  };
   const applyDiveState = (state: { state: string }): void => {
     diveEnabled = state.state !== "disabled";
     if (!diveEnabled) invalidateDivePending(true);
-    tabButtons.get("dive")?.toggleAttribute("toggled", diveEnabled);
     settingsView.setDiveState(diveEnabled);
     renderDiveQueue(queueIndex);
   };
@@ -2206,8 +1880,6 @@ if (app) {
     diveTogglePending = true;
     const wasEnabled = diveEnabled;
     const nextEnabled = (event as CustomEvent<{ enabled: boolean }>).detail.enabled;
-    tabButtons.get("dive")?.toggleAttribute("toggled", nextEnabled);
-    if (!wasEnabled && nextEnabled) triggerDiveActivationGlint();
     invalidateDivePending(!nextEnabled);
     diveCoordinator.clearEmptyResult();
     const request = nextEnabled ? player.diveEnable(currentTrack) : player.diveDisable();
@@ -2229,7 +1901,6 @@ if (app) {
         try {
           applyDiveState(await player.diveGetState());
         } catch {
-          tabButtons.get("dive")?.toggleAttribute("toggled", wasEnabled);
           settingsView.setDiveState(wasEnabled);
         }
       })
@@ -2285,7 +1956,6 @@ if (app) {
 
   void player.setVolume(currentMuted ? 0 : currentVolume).catch(() => {});
 
-  const unlistenReveal = initRevealOutline();
   const unlistenDiveRecovered = onDiveRecovered(() => diveCoordinator.onRecovered());
   const unlistenPlaybackQueue = onPlaybackQueueUpdated((state) => {
     if (state.revision <= playbackState.revision) return;
@@ -2304,46 +1974,13 @@ if (app) {
     diveCoordinator.onQueueStateUpdated();
   });
 
-  const scalePeaksByVolume = (peaks: AudioPeaks): AudioPeaks => {
-    const effectiveVolume = currentMuted ? 0 : currentVolume;
-    if (effectiveVolume <= 0.001) return [0, 0, 0, 0];
-    if (effectiveVolume >= 0.999) return peaks;
-    const scale = Math.pow(Math.max(0, Math.min(1, effectiveVolume)), 0.75);
-    return [
-      Math.round(peaks[0] * scale),
-      Math.round(peaks[1] * scale),
-      Math.round(peaks[2] * scale),
-      Math.round(peaks[3] * scale),
-    ];
-  };
-
-  const unlistenPeaks = onPlayerPeaks((peaks) => {
-    if (!isVisualVisible()) return;
-    const scaled = scalePeaksByVolume(peaks);
-    cover.setPeaks(scaled);
-    dive.setPeaks(scaled);
-    searchView.setPeaks(scaled);
-    transport.setPeaks(scaled, peaks);
-    gradientCanvas.setPeaks(scaled);
-  });
-
-  let visualState: PlayerState | null = null;
-  const renderPlayerState = (state: PlayerState): void => {
+  const updatePlayerControlState = (state: PlayerState): void => {
     progress.setAttribute("position", String(Math.round(lastPositionMs / 1000)));
     progress.toggleAttribute("loading", state.status === "loading");
     progress.setAttribute("duration", String(Math.round(state.duration_ms / 1000)));
-    document.body.dataset.playing = isPlaying ? "true" : "false";
     transport.toggleAttribute("playing", isPlaying);
-    cover.setAttribute("playing", isPlaying ? "true" : "false");
     dive.setPlaying(isPlaying);
-    gradientCanvas.setPlaying(isPlaying);
   };
-
-  const unlistenVisibility = watchVisualVisibility(document, (visible) => {
-    document.documentElement.toggleAttribute("data-visual-hidden", !visible);
-    cover.setVisualVisible(visible);
-    if (visible && visualState) renderPlayerState(visualState);
-  });
 
   const unlistenState = onPlayerState((state) => {
     if (state.play_seq !== activePlaySeq) {
@@ -2459,8 +2096,7 @@ if (app) {
       flushListeningTime();
     }
 
-    visualState = state;
-    if (isVisualVisible()) renderPlayerState(state);
+    updatePlayerControlState(state);
     if (playing && (lastStatus !== "playing" || firstPlayingForSequence)) {
       prefetchNext();
       prepareDiveTrack(false, true);
@@ -2512,15 +2148,10 @@ if (app) {
     if (skipTimer) window.clearTimeout(skipTimer);
     window.removeEventListener("beforeunload", onBeforeUnload);
     window.removeEventListener("keydown", onKeyDown, true);
-    unlistenReveal();
     unlistenDiveRecovered();
     unlistenPlaybackQueue();
-    unlistenVisibility();
-    unlistenPeaks();
+    searchView.dispose();
+    settingsView.dispose();
     unlistenState();
-    if (coverObjectUrl) {
-      URL.revokeObjectURL(coverObjectUrl);
-      coverObjectUrl = null;
-    }
   });
 }

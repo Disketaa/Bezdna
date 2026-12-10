@@ -1,0 +1,427 @@
+@import url("./tokens.css");
+
+.layout-inspector {
+  --inspector-border: color-mix(in srgb, var(--dev-color-secondary) 40%, var(--dev-color-acrylic));
+  --inspector-control-text: color-mix(
+    in srgb,
+    var(--dev-color-secondary) 75%,
+    var(--dev-color-acrylic)
+  );
+  --guide-position: 0;
+  --tick-position: 0;
+  --measurement-length: 0;
+
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: block;
+  overflow: hidden;
+  cursor: default;
+  caret-color: transparent;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.layout-inspector__grid,
+.layout-inspector__elements {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.layout-inspector__grid {
+  opacity: var(--layout-inspector-opacity, 1);
+}
+
+.layout-inspector--dragging {
+  cursor: crosshair;
+}
+
+.layout-inspector__controls {
+  position: fixed;
+  top: calc(var(--dev-space-6) + var(--dev-space-3));
+  right: var(--dev-space-3);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--dev-space-1);
+  padding: var(--dev-space-1);
+  border: var(--dev-border-width) solid var(--inspector-border);
+  border-radius: var(--dev-radius-md);
+  background: var(--dev-color-acrylic);
+}
+
+.layout-inspector__btn,
+.layout-inspector__setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dev-space-4);
+  padding: var(--dev-space-1) var(--dev-space-2);
+  border: none;
+  border-radius: var(--dev-radius-sm);
+  background: transparent;
+  color: var(--inspector-control-text);
+  font: inherit;
+  font-size: var(--dev-font-size-caption);
+  cursor: pointer;
+}
+
+.layout-inspector__btn:hover,
+.layout-inspector__setting:hover {
+  background: color-mix(in srgb, var(--dev-color-interaction) 14%, transparent);
+}
+
+.layout-inspector__settings {
+  display: grid;
+  gap: var(--dev-space-1);
+}
+
+.layout-inspector__actions {
+  display: grid;
+  gap: var(--dev-space-1);
+}
+
+.layout-inspector__shortcut {
+  color: var(--inspector-control-text);
+}
+
+.layout-inspector__setting[aria-checked="true"] {
+  color: var(--dev-color-interaction);
+}
+
+.layout-inspector__guides {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.layout-inspector__snap-edges {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.layout-inspector__snap-edge {
+  position: absolute;
+  background: var(--dev-color-layout-container);
+  opacity: 0.8;
+}
+
+.layout-inspector__snap-edge--x {
+  width: calc(var(--dev-border-width) * 3);
+  transform: translateX(-50%);
+}
+
+.layout-inspector__snap-edge--y {
+  height: calc(var(--dev-border-width) * 3);
+  transform: translateY(-50%);
+}
+
+.layout-inspector__guide {
+  position: absolute;
+  pointer-events: auto;
+}
+
+.layout-inspector__guide::after {
+  content: "";
+  position: absolute;
+  background: var(--dev-color-layout-guide);
+}
+
+.layout-inspector__guide::after,
+.layout-inspector__center-guide {
+  transition: transform var(--dev-motion-fast) var(--dev-ease-standard);
+}
+
+.layout-inspector__guide--x {
+  top: 0;
+  bottom: 0;
+  left: var(--guide-position);
+  width: var(--dev-space-2);
+  transform: translateX(-50%);
+  cursor: ew-resize;
+}
+
+.layout-inspector__guide--x::after {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: var(--dev-border-width);
+}
+
+.layout-inspector__guide--x:hover::after,
+.layout-inspector__guide--x.layout-inspector__guide--active::after,
+.layout-inspector__guide--x.layout-inspector__guide--snapped::after,
+.layout-inspector__center-guide--x.layout-inspector__guide--snapped {
+  transform: scaleX(3);
+}
+
+.layout-inspector__guide--y:hover::after,
+.layout-inspector__guide--y.layout-inspector__guide--active::after,
+.layout-inspector__guide--y.layout-inspector__guide--snapped::after,
+.layout-inspector__center-guide--y.layout-inspector__guide--snapped {
+  transform: scaleY(3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .layout-inspector__guide::after,
+  .layout-inspector__center-guide {
+    transition: none;
+  }
+}
+
+.layout-inspector__guide--y {
+  inset: var(--guide-position) 0 auto;
+  height: var(--dev-space-2);
+  transform: translateY(-50%);
+  cursor: ns-resize;
+}
+
+.layout-inspector__guide--y::after {
+  right: 0;
+  left: 0;
+  top: 50%;
+  height: var(--dev-border-width);
+}
+
+.layout-inspector__ruler {
+  position: absolute;
+  z-index: 1;
+  overflow: hidden;
+  background: var(--dev-color-acrylic);
+  color: color-mix(in srgb, var(--dev-color-secondary) 55%, var(--dev-color-acrylic));
+  font-size: var(--dev-font-size-caption);
+  touch-action: none;
+}
+
+.layout-inspector__ruler--x {
+  top: 0;
+  right: 0;
+  left: var(--dev-space-6);
+  height: var(--dev-space-6);
+  cursor: ns-resize;
+}
+
+.layout-inspector__ruler--y {
+  top: var(--dev-space-6);
+  bottom: 0;
+  left: 0;
+  width: var(--dev-space-6);
+  cursor: ew-resize;
+}
+
+.layout-inspector__tick {
+  position: absolute;
+  white-space: nowrap;
+}
+
+.layout-inspector__ruler--x .layout-inspector__tick {
+  left: calc(var(--tick-position) - var(--dev-space-6));
+  bottom: 0;
+  padding-left: var(--dev-space-1);
+  border-left: var(--dev-border-width) solid var(--inspector-border);
+}
+
+.layout-inspector__ruler--y .layout-inspector__tick {
+  top: calc(var(--tick-position) - var(--dev-space-6));
+  right: 0;
+  padding-top: var(--dev-space-1);
+  border-top: var(--dev-border-width) solid var(--inspector-border);
+  writing-mode: vertical-rl;
+}
+
+.layout-inspector--deleting-guide,
+.layout-inspector--deleting-guide * {
+  cursor: no-drop;
+}
+
+.layout-inspector__ruler-corner {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  width: var(--dev-space-6);
+  height: var(--dev-space-6);
+  background: var(--dev-color-acrylic);
+  border-right: var(--dev-border-width) solid var(--inspector-border);
+  border-bottom: var(--dev-border-width) solid var(--inspector-border);
+}
+
+.layout-inspector__tick:not(.layout-inspector__tick--major) {
+  width: var(--dev-border-width);
+  height: var(--dev-space-1);
+  padding: 0;
+}
+
+.layout-inspector__ruler--y .layout-inspector__tick:not(.layout-inspector__tick--major) {
+  width: var(--dev-space-1);
+  height: var(--dev-border-width);
+}
+
+.layout-inspector__guide-info,
+.layout-inspector__element-info,
+.layout-inspector__measurement span {
+  padding: var(--dev-space-1) var(--dev-space-2);
+  border: var(--dev-border-width) solid var(--inspector-border);
+  border-radius: var(--dev-radius-sm);
+  background: var(--dev-color-acrylic);
+  color: color-mix(in srgb, var(--dev-color-primary) 75%, var(--dev-color-secondary));
+  font-size: var(--dev-font-size-caption);
+  white-space: pre;
+  pointer-events: none;
+}
+
+.layout-inspector__guide-info,
+.layout-inspector__element-info {
+  position: fixed;
+  z-index: 3;
+}
+
+.layout-inspector__element-highlight {
+  position: fixed;
+  color: color-mix(in srgb, var(--dev-color-layout-text) 50%, var(--dev-color-secondary));
+  background: color-mix(in srgb, var(--dev-color-layout-text) 9%, transparent);
+  pointer-events: none;
+}
+
+.layout-inspector__element-highlight rect {
+  animation: layout-inspector-dashes var(--dev-motion-inspector-dashes) linear infinite;
+}
+
+@keyframes layout-inspector-dashes {
+  to {
+    stroke-dashoffset: -7;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .layout-inspector__element-highlight rect {
+    animation: none;
+  }
+}
+
+.layout-inspector__element-info {
+  max-width: 70vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.layout-inspector__guide-symbol {
+  color: color-mix(in srgb, var(--dev-color-secondary) 70%, var(--dev-color-acrylic));
+}
+
+.layout-inspector__guide-symbol svg {
+  display: inline-block;
+  width: var(--dev-space-3);
+  height: var(--dev-space-3);
+  vertical-align: middle;
+}
+
+.layout-inspector__guide-symbol--start svg {
+  transform: rotate(180deg);
+}
+
+.layout-inspector__guide-info--vertical .layout-inspector__guide-symbol--start svg {
+  transform: rotate(-90deg);
+}
+
+.layout-inspector__guide-info--vertical .layout-inspector__guide-symbol--end svg {
+  transform: rotate(90deg);
+}
+
+.layout-inspector__center-guide {
+  position: absolute;
+  background: color-mix(in srgb, var(--dev-color-layout-center-guide) 60%, transparent);
+  pointer-events: none;
+}
+
+.layout-inspector__center-guide--x {
+  top: 0;
+  bottom: 0;
+  left: var(--guide-position);
+  width: var(--dev-border-width);
+}
+
+.layout-inspector__center-guide--y {
+  top: var(--guide-position);
+  right: 0;
+  left: 0;
+  height: var(--dev-border-width);
+}
+
+.layout-inspector__measurement {
+  position: fixed;
+  z-index: 2;
+  width: var(--measurement-length);
+  height: var(--dev-border-width);
+  background: var(--dev-color-layout-guide);
+  color: var(--dev-color-layout-guide);
+  pointer-events: none;
+}
+
+.layout-inspector__measurement::before,
+.layout-inspector__measurement::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: var(--dev-space-1);
+  height: var(--dev-space-1);
+  border-top: var(--dev-border-width) solid currentcolor;
+  border-left: var(--dev-border-width) solid currentcolor;
+}
+
+.layout-inspector__measurement::before {
+  left: 0;
+  transform: translateY(-50%) rotate(-45deg);
+}
+
+.layout-inspector__measurement::after {
+  right: 0;
+  transform: translateY(-50%) rotate(135deg);
+}
+
+.layout-inspector__measurement span {
+  position: absolute;
+  left: 50%;
+  bottom: var(--dev-space-1);
+  transform: translateX(-50%);
+}
+
+.layout-inspector__measurement--off-grid span {
+  border-color: color-mix(in srgb, var(--dev-color-danger) 45%, var(--inspector-border));
+  background: color-mix(in srgb, var(--dev-color-danger) 12%, var(--dev-color-acrylic));
+  color: color-mix(in srgb, var(--dev-color-danger) 65%, var(--dev-color-primary));
+}
+
+.layout-inspector__measurement--vertical {
+  width: var(--dev-border-width);
+  height: var(--measurement-length);
+}
+
+.layout-inspector__measurement--vertical::before,
+.layout-inspector__measurement--vertical::after {
+  top: auto;
+  left: 50%;
+}
+
+.layout-inspector__measurement--vertical::before {
+  top: 0;
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.layout-inspector__measurement--vertical::after {
+  bottom: 0;
+  transform: translateX(-50%) rotate(225deg);
+}
+
+.layout-inspector__measurement--vertical span {
+  top: 50%;
+  bottom: auto;
+  left: var(--dev-space-1);
+  transform: translateY(-50%);
+}

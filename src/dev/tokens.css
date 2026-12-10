@@ -1,0 +1,31 @@
+:root {
+  --dev-color-canvas: #0e0f18;
+  --dev-font-size-body: 14px;
+  --dev-font-size-caption: 12px;
+  --dev-space-1: 4px;
+  --dev-space-2: 8px;
+  --dev-space-3: 12px;
+  --dev-space-4: 16px;
+  --dev-space-6: 24px;
+  --dev-radius-sm: 8px;
+  --dev-radius-md: 12px;
+  --dev-border-width: 1px;
+  --dev-titlebar-height: 36px;
+  --dev-titlebar-button-width: 44px;
+  --dev-ghost-size: 40px;
+  --dev-icon-box-size: 24px;
+  --dev-color-acrylic: color-mix(in srgb, #cebafa 10%, #282a3b);
+  --dev-color-interaction: #cebafa;
+  --dev-color-primary: #f4f1fc;
+  --dev-color-secondary: color-mix(in srgb, #cebafa 18%, #a6a6bc);
+  --dev-color-danger: #f28b82;
+  --dev-color-layout-guide: #4aa3ff;
+  --dev-color-layout-center-guide: #bd8cff;
+  --dev-color-layout-element: #ffb454;
+  --dev-color-layout-text: #6ee7b7;
+  --dev-color-layout-icon: #60a5fa;
+  --dev-color-layout-container: #f472b6;
+  --dev-motion-fast: 120ms;
+  --dev-motion-inspector-dashes: 1.4s;
+  --dev-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+}
