@@ -17,6 +17,7 @@ interface SavedLayout {
   transformOrigin: string;
   titlebarPointerEvents: string;
   triggerPointerEvents: string;
+  focusedElement: HTMLElement | null;
 }
 
 const DOUBLE_CLICK_DELAY = 220;
@@ -83,16 +84,6 @@ function loadInspectorState(): {
   return defaults;
 }
 
-function isEditingTarget(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLElement &&
-    (target.isContentEditable ||
-      Boolean(
-        target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])"),
-      ))
-  );
-}
-
 /** Development-only viewport inspector. It owns every listener, style mutation
 and the grid overlay so the application shell stays free of inspector state. */
 export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => void {
@@ -130,6 +121,7 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
   let elementsDirty = true;
   let elementObserver: MutationObserver | null = null;
   let elementResizeObserver: ResizeObserver | null = null;
+  const externalDialogs = new Map<HTMLElement, { transform: string; transformOrigin: string }>();
   const elementColors = [
     "--color-layout-element",
     "--color-layout-text",
@@ -292,7 +284,7 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
           name: `${element.localName}${element.id ? `#${element.id}` : ""}${Array.from(element.classList, (name) => `.${name}`).join("")}`,
         });
       };
-      const walker = document.createTreeWalker(app, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      const filter: NodeFilter = {
         acceptNode: (node) => {
           if (!(node instanceof Element)) return NodeFilter.FILTER_ACCEPT;
           if (
@@ -305,10 +297,22 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
           if (style.display === "none" || style.visibility === "hidden") return NodeFilter.FILTER_REJECT;
           return NodeFilter.FILTER_ACCEPT;
         },
-      });
+      };
       const range = document.createRange();
-      while (walker.nextNode()) {
-        const node = walker.currentNode;
+      const visible = (element: HTMLElement): boolean => {
+        const style = getComputedStyle(element);
+        return style.display !== "none" && style.visibility !== "hidden" && element.getClientRects().length > 0;
+      };
+      const dialogs = Array.from(document.querySelectorAll<HTMLElement>("modal-dialog[open]"));
+      const dialog = dialogs.reverse().find(visible);
+      const search = app.querySelector<HTMLElement>(".search-view--open");
+      const root = dialog?.querySelector<HTMLElement>(".modal-dialog__panel") ??
+        (search && visible(search) ? search : app);
+      {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, filter);
+        let current: Node | null = root === app ? walker.nextNode() : root;
+        while (current) {
+        const node = current;
         if (node instanceof Element) {
           if (node.matches("button, input, select, textarea, img, svg, .mask-icon, [class$='__icon']")) {
             const color = node.matches("img, svg, .mask-icon, [class$='__icon']") ? 2 : 0;
@@ -321,6 +325,8 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
           if (node.parentElement) {
             for (const rect of range.getClientRects()) addRect(rect, 1, node.parentElement);
           }
+        }
+        current = walker.nextNode();
         }
       }
       elementRects.sort((a, b) => Number(b.color === 3) - Number(a.color === 3));
@@ -560,6 +566,9 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     viewRaf = 0;
     // 2D transform without will-change keeps Chromium rasterizing at the zoomed scale.
     app.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
+    for (const dialog of externalDialogs.keys()) {
+      dialog.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
+    }
     if (overlay) {
       renderElements();
       overlay.style.setProperty(
@@ -590,7 +599,8 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
   };
 
   const onPointerDown = (event: PointerEvent): void => {
-    if (!overlay || (event.button !== 0 && event.button !== 2)) return;
+    event.stopPropagation();
+    if (!overlay || (event.button !== 0 && event.button !== 1 && event.button !== 2)) return;
     const elementInfo = overlay.querySelector<HTMLElement>(".layout-inspector__element-info");
     if (elementInfo) elementInfo.hidden = true;
     event.preventDefault();
@@ -699,6 +709,7 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
       transformOrigin: app.style.transformOrigin,
       titlebarPointerEvents: titlebar?.style.pointerEvents ?? "",
       triggerPointerEvents: trigger.style.pointerEvents,
+      focusedElement: document.activeElement instanceof HTMLElement ? document.activeElement : null,
     };
 
     overlay = document.createElement("div");
@@ -761,6 +772,7 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     overlay.addEventListener("drop", blockInput);
     overlay.addEventListener("dragover", blockInput);
     overlay.addEventListener("contextmenu", blockInput);
+    overlay.addEventListener("click", (event) => event.stopPropagation());
 
     const controls = document.createElement("div");
     controls.className = "layout-inspector__controls";
@@ -908,6 +920,14 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     document.body.append(overlay);
 
     app.style.transformOrigin = "0 0";
+    for (const dialog of document.querySelectorAll<HTMLElement>("modal-dialog")) {
+      if (app.contains(dialog)) continue;
+      externalDialogs.set(dialog, {
+        transform: dialog.style.transform,
+        transformOrigin: dialog.style.transformOrigin,
+      });
+      dialog.style.transformOrigin = "0 0";
+    }
     elementsDirty = true;
     const invalidateElements = (): void => {
       elementsDirty = true;
@@ -919,8 +939,17 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
       childList: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ["class", "hidden"],
+      attributeFilter: ["class", "hidden", "open"],
     });
+    for (const dialog of externalDialogs.keys()) {
+      elementObserver.observe(dialog, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ["class", "hidden", "open"],
+      });
+    }
     elementResizeObserver = new ResizeObserver(invalidateElements);
     elementResizeObserver.observe(app);
     applyView();
@@ -952,10 +981,16 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     guideElements.clear();
     app.style.transform = saved.transform;
     app.style.transformOrigin = saved.transformOrigin;
+    for (const [dialog, styles] of externalDialogs) {
+      dialog.style.transform = styles.transform;
+      dialog.style.transformOrigin = styles.transformOrigin;
+    }
+    externalDialogs.clear();
     if (titlebar) titlebar.style.pointerEvents = saved.titlebarPointerEvents;
     trigger.style.pointerEvents = saved.triggerPointerEvents;
     trigger.removeAttribute("toggled");
     document.documentElement.removeAttribute("data-layout-inspector-active");
+    if (saved.focusedElement?.isConnected) saved.focusedElement.focus({ preventScroll: true });
     saved = null;
   };
 
@@ -987,13 +1022,14 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
   };
 
   const onTriggerPointerDown = (event: PointerEvent): void => {
+    event.stopPropagation();
     if (active) event.preventDefault();
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
     const toggleShortcut =
-      event.code === "Semicolon" &&
-      event.shiftKey &&
+      event.code === "F1" &&
+      !event.shiftKey &&
       !event.ctrlKey &&
       !event.metaKey &&
       !event.altKey;
@@ -1005,7 +1041,6 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
         }
         return;
       }
-      if (!active && isEditingTarget(event.target)) return;
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation();

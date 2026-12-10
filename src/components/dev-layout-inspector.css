@@ -29,7 +29,7 @@
 }
 
 .layout-inspector--dragging {
-  cursor: pointer;
+  cursor: crosshair;
 }
 
 .layout-inspector__controls {

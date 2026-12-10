@@ -98,7 +98,7 @@ export class ModalDialog extends Component {
   private readonly titleId = `modal-title-${++modalUid}`;
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
-    if (!this.hasAttribute("open")) return;
+    if (!this.hasAttribute("open") || document.documentElement.hasAttribute("data-layout-inspector-active")) return;
     if (
       event.key === "MediaPlayPause" ||
       event.key === "MediaTrackNext" ||
@@ -150,7 +150,7 @@ export class ModalDialog extends Component {
   };
 
   private readonly onFocusIn = (event: FocusEvent): void => {
-    if (!this.hasAttribute("open") || !this.panelEl) return;
+    if (!this.hasAttribute("open") || !this.panelEl || document.documentElement.hasAttribute("data-layout-inspector-active")) return;
     if (event.target instanceof Node && !this.panelEl.contains(event.target)) {
       this.panelEl.focus();
     }

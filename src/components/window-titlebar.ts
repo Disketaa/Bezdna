@@ -31,7 +31,7 @@ template.innerHTML = `
       ${
         import.meta.env.DEV
           ? `
-        <icon-button class="titlebar__inspector" ghost icon="${gridIconUrl}" label="${t("layoutInspector")}" label-active="${t("layoutInspectorActive")}" shortcut="Shift + ;"></icon-button>
+        <icon-button class="titlebar__inspector" ghost icon="${gridIconUrl}" label="${t("layoutInspector")}" label-active="${t("layoutInspectorActive")}" shortcut="F1"></icon-button>
         <button class="titlebar__btn titlebar__btn--queue-log" type="button" aria-label="${t("copyQueueLog")}" data-tooltip="${t("copyQueueLog")}">
           <svg class="titlebar__icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="5" y="4" width="8" height="10" rx="1" />
