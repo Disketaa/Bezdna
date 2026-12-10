@@ -1,0 +1,63 @@
+bezdna-button {
+  display: block;
+  flex: none;
+  height: 100%;
+  width: var(--size-titlebar-button-width);
+}
+
+bezdna-button[variant="icon-text"] {
+  width: auto;
+  min-width: var(--size-titlebar-button-width);
+  flex: 0 1 auto;
+}
+
+bezdna-button > button {
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: var(--primitive-space-2);
+  border: 0;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+bezdna-button[variant="icon-text"] > button {
+  justify-content: flex-start;
+  gap: var(--primitive-space-2);
+  padding: 0 var(--primitive-space-4);
+  font: inherit;
+}
+
+bezdna-button[variant="icon-text"] img {
+  flex: none;
+  width: var(--primitive-space-4);
+  height: var(--primitive-space-4);
+}
+
+bezdna-button > button:is(:hover, :focus-visible),
+bezdna-button:is([data-preview="hover"], [data-preview="focus"]) > button {
+  background: var(--color-titlebar-highlight);
+}
+
+bezdna-button > button:active,
+bezdna-button[data-preview="pressed"] > button {
+  background: var(--color-titlebar-pressed);
+}
+
+bezdna-button[variant="close"] > button:is(:hover, :focus-visible),
+bezdna-button[variant="close"]:is([data-preview="hover"], [data-preview="focus"]) > button {
+  background: var(--color-titlebar-close-highlight);
+}
+
+bezdna-button[variant="close"] > button:active,
+bezdna-button[variant="close"][data-preview="pressed"] > button {
+  background: var(--color-titlebar-close-pressed);
+}
+
+bezdna-button[data-preview="focus"] > button {
+  outline: auto;
+}

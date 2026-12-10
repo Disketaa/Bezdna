@@ -1,0 +1,7 @@
+bezdna-divider {
+  display: block;
+  flex: none;
+  width: var(--primitive-space-1);
+  height: 100%;
+  background: currentcolor;
+}

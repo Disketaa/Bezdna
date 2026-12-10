@@ -1,0 +1,18 @@
+bezdna-titlebar {
+  display: block;
+  overflow-x: auto;
+}
+
+.bezdna-titlebar {
+  display: flex;
+  height: var(--size-titlebar-height);
+  min-width: min-content;
+}
+
+.bezdna-titlebar__drag {
+  flex: 1;
+}
+
+.bezdna-titlebar__group {
+  display: flex;
+}

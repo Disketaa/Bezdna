@@ -1,0 +1,15 @@
+@import url("../design/typography.css");
+@import url("./tokens.css");
+
+body {
+  color-scheme: dark;
+  color: var(--dev-color-primary);
+  background: var(--dev-color-canvas);
+  font-family: var(--font-family-ui);
+  font-size: var(--font-size-ui);
+}
+
+.gallery-example {
+  height: var(--size-titlebar-height);
+  min-width: 0;
+}

@@ -10,6 +10,7 @@ import "./layout-inspector.css";
 
 interface LayoutInspectorOptions {
   trigger: HTMLElement;
+  onActiveChange: (active: boolean) => void;
 }
 
 interface SavedLayout {
@@ -94,7 +95,10 @@ function loadInspectorState(): {
 
 /** Development-only viewport inspector. It owns every listener, style mutation
 and the grid overlay so the application shell stays free of inspector state. */
-export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => void {
+export function initLayoutInspector({
+  trigger,
+  onActiveChange,
+}: LayoutInspectorOptions): () => void {
   const app = document.querySelector<HTMLElement>("#app");
   if (!app) return () => {};
 
@@ -1008,8 +1012,7 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     applyView();
     if (titlebar) titlebar.style.pointerEvents = "none";
     trigger.style.pointerEvents = "auto";
-    trigger.setAttribute("aria-pressed", "true");
-    trigger.setAttribute("aria-label", devT("layoutInspectorActive"));
+    onActiveChange(true);
     document.documentElement.setAttribute("data-layout-inspector-active", "");
     overlay.focus({ preventScroll: true });
   };
@@ -1042,8 +1045,7 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     externalDialogs.clear();
     if (titlebar) titlebar.style.pointerEvents = saved.titlebarPointerEvents;
     trigger.style.pointerEvents = saved.triggerPointerEvents;
-    trigger.setAttribute("aria-pressed", "false");
-    trigger.setAttribute("aria-label", devT("layoutInspector"));
+    onActiveChange(false);
     document.documentElement.removeAttribute("data-layout-inspector-active");
     if (saved.focusedElement?.isConnected) saved.focusedElement.focus({ preventScroll: true });
     saved = null;

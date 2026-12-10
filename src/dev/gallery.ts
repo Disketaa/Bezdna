@@ -1,3 +1,6 @@
+import type { BezdnaButton } from "../ui/primitives/button";
+import type { BezdnaTitlebar } from "../modules/titlebar";
+import { createDevelopmentControls } from "./titlebar-controls";
 import { devT } from "./translations";
 import registryText from "../ui/registry.json?raw";
 import tokenText from "../design/tokens.css?raw";
@@ -18,7 +21,7 @@ type Entry = {
   properties: string[];
   examples: Example[];
 };
-const modules = import.meta.glob("../ui/**/*.ts") as Record<string, () => Promise<unknown>>;
+const modules = { ...import.meta.glob("../ui/**/*.ts"), ...import.meta.glob("../modules/**/*.ts") };
 const registry = JSON.parse(registryText) as { components: Entry[] };
 
 export function openGallery(): void {
@@ -50,7 +53,10 @@ export function openGallery(): void {
   const density = dialog.querySelector<HTMLSelectElement>("[data-density]")!;
   const preview = dialog.querySelector<HTMLIFrameElement>("[data-preview]")!;
   preview.srcdoc =
-    '<!doctype html><html><head><link href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;500;600;700&display=swap" rel="stylesheet"></head><body></body></html>';
+    '<!doctype html><html><head><link rel="stylesheet" href="/src/dev/gallery-preview.css"></head><body></body></html>';
+  const previewReady = new Promise<void>((resolve) =>
+    preview.addEventListener("load", () => resolve(), { once: true }),
+  );
   const content = dialog.querySelector<HTMLElement>("[data-content]")!;
   const resize = (): void => {
     preview.style.width = `${Math.max(1, Number(width.value) || 1)}px`;
@@ -73,6 +79,7 @@ export function openGallery(): void {
       content.textContent = `${devT("galleryMissingSource")}: ${entry.source}`;
       return;
     }
+    await previewReady;
     const doc = preview.contentDocument;
     if (!doc) return;
     doc.body.replaceChildren();
@@ -115,7 +122,31 @@ export function openGallery(): void {
         section.append(control);
       }
       section.prepend(label);
-      section.append(component);
+      const frame = doc.createElement("div");
+      frame.className = "gallery-example";
+      if (entry.id === "bezdna-titlebar") {
+        const bar = component as BezdnaTitlebar;
+        if (example.state !== "production") {
+          const tools = createDevelopmentControls(doc);
+          if (example.state && ["hover", "pressed", "focus"].includes(example.state))
+            tools.gallery.setAttribute("data-preview", example.state);
+          bar.developmentControls = tools.buttons;
+        }
+      }
+      if (entry.id === "bezdna-button") {
+        const button = component as BezdnaButton;
+        const logo = doc.createElement("img");
+        logo.src = "/favicon.png";
+        logo.alt = "";
+        logo.width = 16;
+        logo.height = 16;
+        button.label = "Bezdna";
+        button.content =
+          example.variant === "icon-text" ? [logo, doc.createTextNode("Bezdna")] : [logo];
+        if (example.state) button.setAttribute("data-preview", example.state);
+      }
+      frame.append(component);
+      section.append(frame);
       doc.body.append(section);
     }
     resize();

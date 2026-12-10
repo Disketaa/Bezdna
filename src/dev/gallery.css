@@ -1,9 +1,9 @@
 #dev-gallery {
   position: fixed;
-  inset: var(--dev-titlebar-height) 0 0;
+  inset: var(--size-titlebar-height) 0 0;
   width: 100%;
   max-width: none;
-  height: calc(100% - var(--dev-titlebar-height));
+  height: calc(100% - var(--size-titlebar-height));
   max-height: none;
   margin: 0;
   padding: var(--dev-space-4);

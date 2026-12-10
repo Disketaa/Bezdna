@@ -11,6 +11,9 @@
   --space-comfortable: var(--primitive-space-2);
   --space-layout: var(--primitive-space-4);
   --size-touch-target: 44px;
+  --font-family-ui: "Geologica", sans-serif;
+  --font-size-ui: 14px;
+  --line-height-ui: normal;
   --size-titlebar-height: 32px;
   --size-titlebar-button-width: 48px;
   --color-titlebar-highlight: color-mix(in srgb, currentcolor 12%, transparent);

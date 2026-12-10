@@ -1,11 +1,13 @@
-import "../ui/primitives/titlebar";
-import { Component } from "./component";
-import { devT } from "./translations";
+import { BezdnaTitlebar, type TitlebarAction } from "../modules/titlebar";
 import { windowControls } from "../core/ipc";
+import { Component } from "./component";
+import { createDevelopmentControls } from "./titlebar-controls";
+import { devT } from "./translations";
 import "./titlebar.css";
 
 export class WindowTitlebar extends Component {
-  private maximizeBtn: HTMLButtonElement | null = null;
+  private readonly titlebar = new BezdnaTitlebar();
+  private readonly tools = createDevelopmentControls(document);
   private resizeRaf = 0;
   private inspectorCleanup: (() => void) | null = null;
   private inspectorGeneration = 0;
@@ -14,107 +16,45 @@ export class WindowTitlebar extends Component {
     if (this.resizeRaf) return;
     this.resizeRaf = requestAnimationFrame(() => {
       this.resizeRaf = 0;
-      void this.syncMaximized();
+      void windowControls
+        .isMaximized()
+        .then(this.applyMaximized)
+        .catch(() => {});
     });
   };
 
   protected override render(): void {
-    if (!this.querySelector("bezdna-titlebar")) {
-      this.appendChild(document.createElement("bezdna-titlebar"));
-      const labels = {
-        gallery: "gallery",
-        editor: "layoutInspector",
-        "compact-log": "copyQueueLog",
-        "full-log": "copyQueueAudit",
-        minimize: "minimize",
-        maximize: "maximize",
-        close: "close",
-      } as const;
-      for (const [action, key] of Object.entries(labels)) {
-        this.querySelector(`[data-action="${action}"]`)?.setAttribute("aria-label", devT(key));
-      }
-      this.maximizeBtn = this.querySelector<HTMLButtonElement>('[data-action="maximize"]');
-
-      if (import.meta.env.DEV) {
-        this.querySelector<HTMLButtonElement>('[data-action="gallery"]')?.addEventListener(
-          "click",
-          () => {
-            void import("./gallery").then(({ openGallery }) => openGallery());
-          },
-        );
-        const logButton = this.querySelector<HTMLButtonElement>('[data-action="compact-log"]');
-        logButton?.addEventListener("click", async () => {
-          try {
-            const { copyQueueLog } = await import("./queue-diagnostics");
-            await copyQueueLog("compact");
-            logButton.setAttribute("aria-label", devT("queueLogCopied"));
-          } catch (error) {
-            console.error("Failed to copy compact queue log", error);
-            logButton.setAttribute("aria-label", devT("queueLogCopyFailed"));
-          }
-          window.setTimeout(() => {
-            logButton.setAttribute("aria-label", devT("copyQueueLog"));
-          }, 2500);
-        });
-        const auditButton = this.querySelector<HTMLButtonElement>('[data-action="full-log"]');
-        auditButton?.addEventListener("click", async () => {
-          try {
-            const { copyQueueLog } = await import("./queue-diagnostics");
-            await copyQueueLog("full");
-            auditButton.setAttribute("aria-label", devT("queueLogCopied"));
-          } catch (error) {
-            console.error("Failed to copy queue audit", error);
-            auditButton.setAttribute("aria-label", devT("queueLogCopyFailed"));
-          }
-          window.setTimeout(() => {
-            auditButton.setAttribute("aria-label", devT("copyQueueAudit"));
-          }, 2500);
-        });
-      }
-
-      this.querySelector<HTMLButtonElement>('[data-action="minimize"]')?.addEventListener(
-        "click",
-        () => {
-          void windowControls.minimize().catch(() => {});
-        },
-      );
-
-      this.maximizeBtn?.addEventListener("click", () => {
-        void windowControls
-          .toggleMaximize()
-          .then((maximized) => this.applyMaximized(maximized))
-          .catch(() => {});
+    if (!this.titlebar.parentNode) {
+      this.titlebar.windowLabels = {
+        minimize: devT("minimize"),
+        maximize: devT("maximize"),
+        restore: devT("restore"),
+        close: devT("close"),
+      };
+      this.titlebar.developmentControls = this.tools.buttons;
+      this.titlebar.addEventListener("titlebar-action", this.onAction);
+      this.tools.gallery.addEventListener("click", () => {
+        void import("./gallery").then(({ openGallery }) => openGallery());
       });
-
-      this.querySelector<HTMLButtonElement>('[data-action="close"]')?.addEventListener(
-        "click",
-        () => {
-          void windowControls.close().catch(() => {});
-        },
-      );
-
-      this.querySelector<HTMLElement>(".bezdna-titlebar")?.addEventListener("dblclick", (event) => {
-        if ((event.target as HTMLElement).closest(".bezdna-titlebar__controls")) return;
-        void windowControls
-          .toggleMaximize()
-          .then((maximized) => this.applyMaximized(maximized))
-          .catch(() => {});
-      });
+      this.tools.compact.addEventListener("click", () => void this.copyLog("compact"));
+      this.tools.full.addEventListener("click", () => void this.copyLog("full"));
+      this.append(this.titlebar);
     }
 
-    if (import.meta.env.DEV && !this.inspectorCleanup) {
-      const inspectorButton = this.querySelector<HTMLElement>('[data-action="editor"]');
-      if (inspectorButton) {
-        const generation = ++this.inspectorGeneration;
-        void import("./layout-inspector").then(({ initLayoutInspector }) => {
-          if (generation !== this.inspectorGeneration || !this.isConnected) return;
-          this.inspectorCleanup = initLayoutInspector({ trigger: inspectorButton });
-        });
-      }
-    }
-
+    const generation = ++this.inspectorGeneration;
+    void import("./layout-inspector").then(({ initLayoutInspector }) => {
+      if (generation !== this.inspectorGeneration || !this.isConnected || this.inspectorCleanup)
+        return;
+      this.inspectorCleanup = initLayoutInspector({
+        trigger: this.tools.editor,
+        onActiveChange: (active) => {
+          this.tools.editor.pressed = active;
+          this.tools.editor.label = devT(active ? "layoutInspectorActive" : "layoutInspector");
+        },
+      });
+    });
     window.addEventListener("resize", this.onResize);
-    void this.syncMaximized();
+    this.onResize();
   }
 
   disconnectedCallback(): void {
@@ -122,33 +62,42 @@ export class WindowTitlebar extends Component {
     this.inspectorCleanup?.();
     this.inspectorCleanup = null;
     window.removeEventListener("resize", this.onResize);
-    if (this.resizeRaf) {
-      cancelAnimationFrame(this.resizeRaf);
-      this.resizeRaf = 0;
-    }
+    cancelAnimationFrame(this.resizeRaf);
+    this.resizeRaf = 0;
   }
 
-  private async syncMaximized(): Promise<void> {
-    try {
-      const maximized = await windowControls.isMaximized();
-      this.applyMaximized(maximized);
-    } catch {
-      // Ignore outside Tauri (e.g. plain browser preview)
-    }
-  }
+  private readonly onAction = (event: Event): void => {
+    const { action } = (event as CustomEvent<{ action: TitlebarAction }>).detail;
+    if (action === "minimize") void windowControls.minimize().catch(() => {});
+    if (action === "maximize")
+      void windowControls
+        .toggleMaximize()
+        .then(this.applyMaximized)
+        .catch(() => {});
+    if (action === "close") void windowControls.close().catch(() => {});
+  };
 
-  private applyMaximized(maximized: boolean): void {
-    document.body.dataset.maximized = maximized ? "true" : "false";
+  private readonly applyMaximized = (maximized: boolean): void => {
+    if (!this.isConnected) return;
+    document.body.dataset.maximized = String(maximized);
     this.toggleAttribute("maximized", maximized);
-    if (!this.maximizeBtn) return;
-    this.maximizeBtn
-      .querySelector("bezdna-icon")
-      ?.setAttribute("name", maximized ? "minimise" : "maximise");
-    const label = devT(maximized ? "restore" : "maximize");
-    this.maximizeBtn.setAttribute("aria-label", label);
+    this.titlebar.maximized = maximized;
+  };
+
+  private async copyLog(mode: "compact" | "full"): Promise<void> {
+    const button = mode === "compact" ? this.tools.compact : this.tools.full;
+    try {
+      const { copyQueueLog } = await import("./queue-diagnostics");
+      await copyQueueLog(mode);
+      button.label = devT("queueLogCopied");
+    } catch (error) {
+      console.error("Failed to copy queue log", error);
+      button.label = devT("queueLogCopyFailed");
+    }
+    window.setTimeout(() => {
+      button.label = devT(mode === "compact" ? "copyQueueLog" : "copyQueueAudit");
+    }, 2500);
   }
 }
 
-if (!customElements.get("window-titlebar")) {
-  customElements.define("window-titlebar", WindowTitlebar);
-}
+customElements.define("window-titlebar", WindowTitlebar);

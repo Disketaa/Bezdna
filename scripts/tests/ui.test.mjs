@@ -204,3 +204,36 @@ test("draft components may reuse declared draft dependencies only", () =>
     writeFileSync(join(root, "src/ui/registry.json"), JSON.stringify({ components: [icon, bar] }));
     assert.match(inspectUi(root).join("\n"), /draft component/);
   }));
+
+test("raw controls are limited to their canonical implementation and named development tools", () =>
+  fixture((root) => {
+    mkdirSync(join(root, "src/ui/primitives"), { recursive: true });
+    mkdirSync(join(root, "src/dev"), { recursive: true });
+    writeFileSync(join(root, "src/ui/primitives/button.ts"), 'document.createElement("button");');
+    writeFileSync(join(root, "src/dev/gallery.ts"), 'const markup = "<select></select>";');
+    assert.deepEqual(inspectUi(root), []);
+    writeFileSync(join(root, "src/ui/primitives/other.ts"), 'document.createElement("button");');
+    writeFileSync(join(root, "src/dev/other.ts"), 'const markup = "<input>";');
+    const errors = inspectUi(root).join("\n");
+    assert.match(errors, /primitives\/other.ts: unauthorized raw control button/);
+    assert.match(errors, /dev\/other.ts: unauthorized raw control input/);
+  }));
+
+test("typography requires typography tokens or inherited values", () =>
+  fixture((root) => {
+    mkdirSync(join(root, "src/design"), { recursive: true });
+    writeFileSync(
+      join(root, "src/design/tokens.css"),
+      ":root { --font-family-ui: Arial; --space: 4px; }",
+    );
+    const path = join(root, "src/layouts/main.css");
+    writeFileSync(path, ".layout { font-family: var(--font-family-ui); font: inherit; }");
+    assert.deepEqual(inspectUi(root), []);
+    writeFileSync(
+      path,
+      ".layout { font-family: Arial; font-weight: 400; line-height: 1.5; letter-spacing: var(--space); }",
+    );
+    const errors = inspectUi(root).join("\n");
+    for (const property of ["font-family", "font-weight", "line-height", "letter-spacing"])
+      assert.ok(errors.includes("unauthorized typography value for " + property));
+  }));

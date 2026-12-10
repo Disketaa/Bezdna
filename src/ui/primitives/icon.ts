@@ -18,6 +18,10 @@ export class BezdnaIcon extends HTMLElement {
   set name(value: string) {
     this.setAttribute("name", value);
   }
+  set size(value: 16 | 24) {
+    this.setAttribute("size", value === 16 ? "16" : "24");
+  }
+
   private render(): void {
     this.innerHTML = iconMarkup(this.name);
     this.setAttribute("aria-hidden", "true");

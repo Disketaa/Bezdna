@@ -3,6 +3,32 @@ import { join, relative, resolve } from "node:path";
 import ts from "typescript";
 import postcss from "postcss";
 
+const rawControls = new Set(["button", "input", "select", "textarea", "summary"]);
+const rawControlOwners = new Map([
+  ["src/ui/primitives/button.ts", ["button"]],
+  ["src/dev/gallery.ts", ["button", "input", "select"]],
+  ["src/dev/layout-inspector.ts", ["button"]],
+]);
+
+function unauthorizedControl(path, tag) {
+  return rawControls.has(tag) && !rawControlOwners.get(path)?.includes(tag);
+}
+
+function unauthorizedTypography(path, decl, tokens, devTokens) {
+  if (!/^(?:font(?:-.+)?|line-height|letter-spacing|word-spacing)$/.test(decl.prop)) return false;
+  if (path === "src/design/typography.css" && decl.parent?.name === "font-face") return false;
+  const token = /^var\(\s*(--[\w-]+)\s*\)$/.exec(decl.value)?.[1];
+  return (
+    !["inherit", "unset", "initial", "revert", "revert-layer"].includes(decl.value) &&
+    !(
+      token &&
+      ((tokens.has(token) &&
+        /^(?:--font-|--line-height-|--letter-spacing-|--word-spacing-)/.test(token)) ||
+        (path.startsWith("src/dev/") && devTokens.has(token) && token.startsWith("--dev-font-")))
+    )
+  );
+}
+
 export function inspectUi(root) {
   const errors = [];
   const registry = JSON.parse(readFileSync(join(root, "src/ui/registry.json"), "utf8"));
@@ -67,12 +93,22 @@ export function inspectUi(root) {
   } catch (error) {
     if (error.code !== "ENOENT") errors.push(`Invalid tokens: ${error.message}`);
   }
+  const devTokens = new Set();
+  const devTokensPath = join(root, "src/dev/tokens.css");
+  if (cssFiles.includes(devTokensPath)) {
+    postcss
+      .parse(readFileSync(devTokensPath, "utf8"))
+      .walkDecls((decl) => devTokens.add(decl.prop));
+  }
   for (const file of cssFiles) {
     const path = relative(root, file).replaceAll("\\", "/");
-    if (path.startsWith("src/dev/") || path === "src/design/tokens.css") continue;
+    if (path === "src/design/tokens.css" || path === "src/dev/tokens.css") continue;
     try {
       const css = postcss.parse(readFileSync(file, "utf8"), { from: file });
       css.walkDecls((decl) => {
+        if (unauthorizedTypography(path, decl, tokenNames, devTokens))
+          errors.push(`${path}: unauthorized typography value for ${decl.prop}`);
+        if (path.startsWith("src/dev/")) return;
         if (decl.important) errors.push(`${path}: unauthorized !important`);
         if (decl.prop.startsWith("--"))
           errors.push(`${path}: token definition outside design tokens`);
@@ -92,7 +128,7 @@ export function inspectUi(root) {
         )
           errors.push(`${path}: global component override`);
       });
-      if (path.startsWith("src/ui/") && !entries.some((entry) => entry.style === path))
+      if (/^src\/(?:ui|modules)\//.test(path) && !entries.some((entry) => entry.style === path))
         errors.push(`${path}: unowned component style`);
     } catch (error) {
       errors.push(`${path}: invalid CSS: ${error.message}`);
@@ -112,17 +148,14 @@ export function inspectUi(root) {
       owner?.status === "draft" && owner.dependencies?.includes(entry.id);
     graph.set(path, imports);
     function checkMarkup(markup) {
-      if (path.startsWith("src/dev/")) return;
       for (const match of markup.matchAll(/<([a-z][\w-]*)([^>]*)>/gi)) {
         const [, tag, attributes] = match;
-        if (
-          ["button", "input", "select", "textarea"].includes(tag) &&
-          !path.startsWith("src/ui/primitives/")
-        )
+        if (unauthorizedControl(path, tag.toLowerCase()))
           errors.push(`${path}: unauthorized raw control ${tag}`);
+        if (path.startsWith("src/dev/")) continue;
         const entry = entries.find((item) => item.id === tag);
         if (tag.includes("-") && !entry) errors.push(`${path}: unregistered component ${tag}`);
-        if (entry && entry.status !== "approved")
+        if (entry && entry.status !== "approved" && !allowedDraftDependency(entry))
           errors.push(`${path}: ${entry.status} component ${tag} used outside development`);
         const variant = attributes.match(/\bvariant\s*=\s*["']([^"']+)["']/);
         if (entry && variant && !(entry.variants ?? []).includes(variant[1]))
@@ -147,11 +180,7 @@ export function inspectUi(root) {
         ts.isStringLiteral(node.arguments[0])
       ) {
         const tag = node.arguments[0].text;
-        if (
-          ["button", "input", "select", "textarea"].includes(tag) &&
-          !path.startsWith("src/dev/") &&
-          !path.startsWith("src/ui/primitives/")
-        )
+        if (unauthorizedControl(path, tag.toLowerCase()))
           errors.push(`${path}: unauthorized raw control ${tag}`);
         const entry = entries.find((item) => item.id === tag);
         let parent = node.parent;
