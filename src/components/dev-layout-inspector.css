@@ -91,6 +91,28 @@
   pointer-events: none;
 }
 
+.layout-inspector__snap-edges {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.layout-inspector__snap-edge {
+  position: absolute;
+  background: var(--color-layout-container);
+  opacity: 0.8;
+}
+
+.layout-inspector__snap-edge--x {
+  width: calc(var(--border-width) * 3);
+  transform: translateX(-50%);
+}
+
+.layout-inspector__snap-edge--y {
+  height: calc(var(--border-width) * 3);
+  transform: translateY(-50%);
+}
+
 .layout-inspector__guide {
   position: absolute;
   pointer-events: auto;
@@ -360,6 +382,12 @@
   left: 50%;
   bottom: var(--space-1);
   transform: translateX(-50%);
+}
+
+.layout-inspector__measurement--off-grid span {
+  border-color: color-mix(in srgb, var(--color-danger) 45%, var(--inspector-border));
+  background: color-mix(in srgb, var(--color-danger) 12%, var(--color-acrylic));
+  color: color-mix(in srgb, var(--color-danger) 65%, var(--color-primary));
 }
 
 .layout-inspector__measurement--vertical {

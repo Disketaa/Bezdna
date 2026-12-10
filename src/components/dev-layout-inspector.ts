@@ -23,6 +23,12 @@ const DOUBLE_CLICK_DELAY = 220;
 const GRID_SIZE = 4;
 const STORAGE_KEY = "bezdna.dev.layout-inspector";
 type Guide = { axis: "x" | "y"; position: number };
+type ElementRect = { x: number; y: number; width: number; height: number; color: number; name: string };
+type MeasurementSnap = {
+  position: number;
+  element: HTMLElement | null;
+  edge: { rect: ElementRect; axis: "x" | "y" } | null;
+};
 
 function loadInspectorState(): {
   view: LayoutViewport;
@@ -114,15 +120,24 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     y: number;
     clientX: number;
     clientY: number;
+    startSnaps: MeasurementSnap[];
   } | null = null;
   let clickTimer = 0;
   let viewRaf = 0;
   let saved: SavedLayout | null = null;
   let lastPointer: PointerEvent | null = null;
-  let elementRects: { x: number; y: number; width: number; height: number; color: number; name: string }[] = [];
+  let elementRects: ElementRect[] = [];
   let elementsDirty = true;
   let elementObserver: MutationObserver | null = null;
   let elementResizeObserver: ResizeObserver | null = null;
+  const elementColors = [
+    "--color-layout-element",
+    "--color-layout-text",
+    "--color-layout-icon",
+    "--color-layout-container",
+  ];
+  const isRectVisible = (rect: ElementRect): boolean =>
+    rect.color === 3 ? containersVisible : elementsVisible;
 
   const save = (): void => {
     window.clearTimeout(saveTimer);
@@ -149,11 +164,13 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
   const snapMeasurement = (
     coordinate: number,
     axis: "x" | "y",
-  ): { position: number; element: HTMLElement | null } => {
+    crossCoordinate: number,
+  ): MeasurementSnap => {
     const offset = axis === "x" ? view.x : view.y;
     const position = (coordinate - offset) / view.scale;
     let nearest = snapToGrid(coordinate, offset);
     let element: HTMLElement | null = null;
+    let snappedEdge: MeasurementSnap["edge"] = null;
     let threshold = 8 / view.scale;
     if (guidesVisible) {
       const extent = axis === "x" ? app.offsetWidth : app.offsetHeight;
@@ -180,13 +197,54 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
         }
       }
     }
-    return { position: nearest, element };
+    if (containersVisible || elementsVisible) {
+      const crossOffset = axis === "x" ? view.y : view.x;
+      const crossPosition = (crossCoordinate - crossOffset) / view.scale;
+      const margin = 8 / view.scale;
+      for (const rect of elementRects) {
+        if (!isRectVisible(rect)) continue;
+        const crossStart = axis === "x" ? rect.y : rect.x;
+        const crossEnd = crossStart + (axis === "x" ? rect.height : rect.width);
+        if (crossPosition < crossStart - margin || crossPosition > crossEnd + margin) continue;
+        const start = axis === "x" ? rect.x : rect.y;
+        const size = axis === "x" ? rect.width : rect.height;
+        for (const edge of [start, start + size]) {
+          const distance = Math.abs(position - edge);
+          if (distance < threshold) {
+            nearest = edge;
+            element = null;
+            snappedEdge = { rect, axis };
+            threshold = distance;
+          }
+        }
+      }
+    }
+    return { position: nearest, element, edge: snappedEdge };
   };
 
   const clearMeasurementHighlights = (): void => {
     overlay?.querySelectorAll(".layout-inspector__guide--snapped").forEach((element) => {
       element.classList.remove("layout-inspector__guide--snapped");
     });
+    overlay?.querySelector(".layout-inspector__snap-edges")?.replaceChildren();
+  };
+
+  const highlightMeasurementSnaps = (snaps: MeasurementSnap[]): void => {
+    clearMeasurementHighlights();
+    const layer = overlay?.querySelector<HTMLElement>(".layout-inspector__snap-edges");
+    for (const snap of snaps) {
+      snap.element?.classList.add("layout-inspector__guide--snapped");
+      if (!layer || !snap.edge || !isRectVisible(snap.edge.rect)) continue;
+      const { rect, axis } = snap.edge;
+      const edge = document.createElement("div");
+      edge.className = `layout-inspector__snap-edge layout-inspector__snap-edge--${axis}`;
+      edge.style.background = `var(${elementColors[rect.color]})`;
+      edge.style.left = `${view.x + (axis === "x" ? snap.position : rect.x) * view.scale}px`;
+      edge.style.top = `${view.y + (axis === "y" ? snap.position : rect.y) * view.scale}px`;
+      if (axis === "x") edge.style.height = `${rect.height * view.scale}px`;
+      else edge.style.width = `${rect.width * view.scale}px`;
+      layer.append(edge);
+    }
   };
 
   const rememberGuides = (before: Guide[]): void => {
@@ -278,11 +336,11 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     if (!ctx) return;
     ctx.clearRect(0, 0, width, height);
     const styles = getComputedStyle(document.documentElement);
-    const colors = ["--color-layout-element", "--color-layout-text", "--color-layout-icon", "--color-layout-container"].map(
+    const colors = elementColors.map(
       (name) => styles.getPropertyValue(name).trim(),
     );
     for (const rect of elementRects) {
-      if (rect.color === 3 ? !containersVisible : !elementsVisible) continue;
+      if (!isRectVisible(rect)) continue;
       const x = (view.x + rect.x * view.scale) * ratio;
       const y = (view.y + rect.y * view.scale) * ratio;
       const w = rect.width * view.scale * ratio;
@@ -312,7 +370,7 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     const y = (event.clientY - view.y) / view.scale;
     let hit: (typeof elementRects)[number] | undefined;
     for (const rect of elementRects) {
-      if (rect.color === 3 ? !containersVisible : !elementsVisible) continue;
+      if (!isRectVisible(rect)) continue;
       if (x < rect.x || y < rect.y || x > rect.x + rect.width || y > rect.y + rect.height) continue;
       if (!hit || rect.width * rect.height < hit.width * hit.height) hit = rect;
     }
@@ -322,7 +380,9 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     highlight.style.top = `${view.y + hit.y * view.scale}px`;
     highlight.style.width = `${hit.width * view.scale}px`;
     highlight.style.height = `${hit.height * view.scale}px`;
-    info.textContent = hit.name;
+    info.dataset.elementName = hit.name;
+    const formatSize = (value: number): string => String(Math.round(value * 100) / 100);
+    info.textContent = `${hit.name}\n${formatSize(hit.width)} × ${formatSize(hit.height)}`;
     info.hidden = false;
     const bounds = info.getBoundingClientRect();
     info.style.left = `${Math.max(0, Math.min(event.clientX + 16, window.innerWidth - bounds.width))}px`;
@@ -476,17 +536,20 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     const line = overlay?.querySelector<HTMLElement>(".layout-inspector__measurement");
     const label = line?.querySelector<HTMLElement>("span");
     if (!line || !label) return;
-    const x = snapMeasurement(measurement.clientX, "x");
-    const y = snapMeasurement(measurement.clientY, "y");
-    clearMeasurementHighlights();
-    x.element?.classList.add("layout-inspector__guide--snapped");
-    y.element?.classList.add("layout-inspector__guide--snapped");
+    const x = snapMeasurement(measurement.clientX, "x", measurement.clientY);
+    const y = snapMeasurement(measurement.clientY, "y", measurement.clientX);
+    highlightMeasurementSnaps([...measurement.startSnaps, x, y]);
     const dx = x.position - measurement.x;
     const dy = y.position - measurement.y;
     const vertical = Math.abs(dy) > Math.abs(dx);
     const distance = vertical ? dy : dx;
+    const start = vertical ? measurement.y : measurement.x;
+    const end = vertical ? y.position : x.position;
+    const offGrid = (value: number): boolean =>
+      Math.abs(value - Math.round(value / GRID_SIZE) * GRID_SIZE) > 0.001;
     line.hidden = Math.abs(distance) < 0.001;
     line.classList.toggle("layout-inspector__measurement--vertical", vertical);
+    line.classList.toggle("layout-inspector__measurement--off-grid", offGrid(start) || offGrid(end));
     line.style.left = `${view.x + (measurement.x + (vertical ? 0 : Math.min(0, distance))) * view.scale}px`;
     line.style.top = `${view.y + (measurement.y + (vertical ? Math.min(0, distance) : 0)) * view.scale}px`;
     line.style.setProperty("--measurement-length", `${Math.abs(distance) * view.scale}px`);
@@ -533,12 +596,15 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     event.preventDefault();
     overlay.setPointerCapture(event.pointerId);
     if (event.button === 2) {
+      const x = snapMeasurement(event.clientX, "x", event.clientY);
+      const y = snapMeasurement(event.clientY, "y", event.clientX);
       measurement = {
         pointerId: event.pointerId,
-        x: snapMeasurement(event.clientX, "x").position,
-        y: snapMeasurement(event.clientY, "y").position,
+        x: x.position,
+        y: y.position,
         clientX: event.clientX,
         clientY: event.clientY,
+        startSnaps: [x, y],
       };
       hideGuideInfo();
       renderMeasurement();
@@ -665,8 +731,8 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
       if (event.button === 2) {
         showElementInfo(event);
         const info = overlay?.querySelector<HTMLElement>(".layout-inspector__element-info");
-        if (info && !info.hidden && info.textContent) {
-          void navigator.clipboard.writeText(info.textContent).then(() => {
+        if (info && !info.hidden && info.dataset.elementName) {
+          void navigator.clipboard.writeText(info.dataset.elementName).then(() => {
             const highlight = overlay?.querySelector<HTMLElement>(".layout-inspector__element-highlight");
             if (!highlight || highlight.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
             highlight.animate(
@@ -782,6 +848,9 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     });
     const guideLayer = document.createElement("div");
     guideLayer.className = "layout-inspector__guides";
+    const snapEdges = document.createElement("div");
+    snapEdges.className = "layout-inspector__snap-edges";
+    overlay.append(snapEdges);
     for (const axis of ["x", "y"] as const) {
       for (const fraction of [0, 0.5, 1]) {
         const fixed = document.createElement("div");
