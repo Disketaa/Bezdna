@@ -664,6 +664,8 @@ test("formatter: leaves tagged, linked and fenced JSDoc untouched", () => {
     "/**\n * Joins two tracks.\n * @param a first track\n */\nconst x = 1;",
     "/**\n * See https://example.com for details.\n * More prose follows.\n */\nconst x = 1;",
     "/**\n * Usage:\n * ```ts\n * run();\n * ```\n */\nconst x = 1;",
+    "/**\n * Example:\n *     run this code\n * Next paragraph.\n */\nconst x = 1;",
+    "/**\n * First line.  \n * Second line.\n */\nconst x = 1;",
   ]) {
     const comments = parseTS(body);
     applyProtection(comments);

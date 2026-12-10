@@ -14,6 +14,10 @@ export function initRevealOutline(): () => void {
   let pointerActive = false;
   const activeState = new WeakMap<HTMLElement, boolean>();
 
+  const isDisabled = (): boolean =>
+    document.documentElement.hasAttribute("data-no-reveal") ||
+    document.documentElement.hasAttribute("data-layout-inspector-active");
+
   const flush = (): void => {
     if (!isVisualVisible()) {
       rafId = 0;
@@ -21,7 +25,7 @@ export function initRevealOutline(): () => void {
     }
     rafId = 0;
     const targets = document.querySelectorAll<HTMLElement>(REVEAL_SELECTOR);
-    if (!pointerActive || document.documentElement.hasAttribute("data-no-reveal")) {
+    if (!pointerActive || isDisabled()) {
       for (const el of targets) {
         if (activeState.get(el)) {
           activeState.set(el, false);
@@ -70,7 +74,7 @@ export function initRevealOutline(): () => void {
     pointerX = event.clientX;
     pointerY = event.clientY;
     pointerActive = true;
-    if (!document.documentElement.hasAttribute("data-no-reveal")) schedule();
+    if (!isDisabled()) schedule();
   };
 
   const onPointerLeave = (): void => {
@@ -80,7 +84,7 @@ export function initRevealOutline(): () => void {
   };
 
   const onScroll = (): void => {
-    if (pointerActive && !document.documentElement.hasAttribute("data-no-reveal")) {
+    if (pointerActive && !isDisabled()) {
       schedule();
     }
   };
@@ -92,7 +96,7 @@ export function initRevealOutline(): () => void {
   const observer = new MutationObserver(schedule);
   observer.observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ["data-no-reveal"],
+    attributeFilter: ["data-no-reveal", "data-layout-inspector-active"],
   });
 
   return () => {

@@ -67,6 +67,8 @@ template.innerHTML = `
 export class WindowTitlebar extends Component {
   private maximizeBtn: HTMLButtonElement | null = null;
   private resizeRaf = 0;
+  private inspectorCleanup: (() => void) | null = null;
+  private inspectorGeneration = 0;
 
   private readonly onResize = (): void => {
     if (this.resizeRaf) return;
@@ -82,12 +84,6 @@ export class WindowTitlebar extends Component {
       this.maximizeBtn = this.querySelector<HTMLButtonElement>(".titlebar__btn--maximize");
 
       if (import.meta.env.DEV) {
-        const inspectorButton = this.querySelector<HTMLElement>(".titlebar__inspector");
-        if (inspectorButton) {
-          void import("./dev-layout-inspector").then(({ initLayoutInspector }) => {
-            initLayoutInspector({ trigger: inspectorButton });
-          });
-        }
         const logButton = this.querySelector<HTMLButtonElement>(".titlebar__btn--queue-log");
         logButton?.addEventListener("click", async () => {
           try {
@@ -152,11 +148,25 @@ export class WindowTitlebar extends Component {
       });
     }
 
+    if (import.meta.env.DEV && !this.inspectorCleanup) {
+      const inspectorButton = this.querySelector<HTMLElement>(".titlebar__inspector");
+      if (inspectorButton) {
+        const generation = ++this.inspectorGeneration;
+        void import("./dev-layout-inspector").then(({ initLayoutInspector }) => {
+          if (generation !== this.inspectorGeneration || !this.isConnected) return;
+          this.inspectorCleanup = initLayoutInspector({ trigger: inspectorButton });
+        });
+      }
+    }
+
     window.addEventListener("resize", this.onResize);
     void this.syncMaximized();
   }
 
   disconnectedCallback(): void {
+    this.inspectorGeneration += 1;
+    this.inspectorCleanup?.();
+    this.inspectorCleanup = null;
     window.removeEventListener("resize", this.onResize);
     if (this.resizeRaf) {
       cancelAnimationFrame(this.resizeRaf);

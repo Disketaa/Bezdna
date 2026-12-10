@@ -1787,6 +1787,7 @@ if (app) {
     (transport as TransportControls).press(which);
 
   const onKeyDown = (event: KeyboardEvent): void => {
+    if (document.documentElement.hasAttribute("data-layout-inspector-active")) return;
     if (
       !document.querySelector("modal-dialog[open]") &&
       (event.ctrlKey || event.metaKey) &&

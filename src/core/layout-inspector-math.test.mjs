@@ -10,8 +10,8 @@ import {
 } from "./layout-inspector-math.ts";
 
 test("zoom clamps to the supported range", () => {
-  assert.equal(clampInspectorZoom(0.1), LAYOUT_INSPECTOR_MIN_ZOOM);
-  assert.equal(clampInspectorZoom(8), LAYOUT_INSPECTOR_MAX_ZOOM);
+  assert.equal(clampInspectorZoom(0.0001), LAYOUT_INSPECTOR_MIN_ZOOM);
+  assert.equal(clampInspectorZoom(10000), LAYOUT_INSPECTOR_MAX_ZOOM);
   assert.equal(clampInspectorZoom(1.5), 1.5);
 });
 
@@ -28,7 +28,7 @@ test("cursor-centered zoom keeps the content point under the cursor", () => {
 
 test("zoom at the limits leaves the viewport untouched", () => {
   const view = { scale: LAYOUT_INSPECTOR_MAX_ZOOM, x: 12, y: 34 };
-  assert.equal(zoomTowardsPoint(view, 10, 100, 100), view);
+  assert.equal(zoomTowardsPoint(view, LAYOUT_INSPECTOR_MAX_ZOOM * 2, 100, 100), view);
 });
 
 test("panning changes translation without changing scale", () => {

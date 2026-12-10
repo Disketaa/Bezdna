@@ -190,6 +190,7 @@ function canonicalizeBlock(comment, source) {
 links or other rendering-sensitive documentation syntax. */
 function canonicalizeDocBlock(comment, source) {
   if (!isDocComment(comment) || !comment.text.startsWith("*")) return null;
+  if (comment.protectionReasons?.some((reason) => reason !== "doc")) return null;
   if (isInlineBlockComment(comment, source)) return null;
 
   const body = comment.text.slice(1);
@@ -208,6 +209,8 @@ function canonicalizeDocBlock(comment, source) {
     const line = lines[i];
     if (line.trim() !== "" && !/^[ \t]*\*(?:[ \t]|$)/.test(line)) return null;
   }
+
+  if (stripped.some((line) => /^\s+\S/.test(line) || /\S {2,}$/.test(line))) return null;
 
   const nonEmptyStart = stripped.findIndex((line) => line.trim() !== "");
   if (nonEmptyStart < 0) return null;

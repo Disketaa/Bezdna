@@ -28,6 +28,7 @@
   transition: opacity var(--motion-base) var(--ease-standard);
 }
 
-:root[data-no-reveal] .reveal-outline::before {
+:root[data-no-reveal] .reveal-outline::before,
+:root[data-layout-inspector-active] .reveal-outline::before {
   visibility: hidden;
 }

@@ -1,5 +1,5 @@
-export const LAYOUT_INSPECTOR_MIN_ZOOM = 0.25;
-export const LAYOUT_INSPECTOR_MAX_ZOOM = 4;
+export const LAYOUT_INSPECTOR_MIN_ZOOM = 0.001;
+export const LAYOUT_INSPECTOR_MAX_ZOOM = 1000;
 const WHEEL_ZOOM_SENSITIVITY = 0.0015;
 
 export interface LayoutViewport {

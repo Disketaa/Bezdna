@@ -19,17 +19,25 @@ test("reveal avoids redundant opacity writes but remeasures current geometry", (
   };
   let frame;
   let targets = [];
+  const attributes = new Set();
+  let onMutation;
   globalThis.window = eventTarget;
   globalThis.document = {
     ...eventTarget,
-    documentElement: { hasAttribute: () => false },
+    documentElement: { hasAttribute: (name) => attributes.has(name) },
     querySelectorAll: () => targets,
   };
   let disconnected = false;
   globalThis.MutationObserver = class {
+    constructor(callback) {
+      onMutation = callback;
+    }
     observe(target, options) {
       assert.equal(target, document.documentElement);
-      assert.deepEqual(options, { attributes: true, attributeFilter: ["data-no-reveal"] });
+      assert.deepEqual(options, {
+        attributes: true,
+        attributeFilter: ["data-no-reveal", "data-layout-inspector-active"],
+      });
     }
     disconnect() {
       disconnected = true;
@@ -111,6 +119,17 @@ test("reveal avoids redundant opacity writes but remeasures current geometry", (
     flush();
     assert.equal(first.style.getPropertyPriority("--reveal-opacity"), "");
     assert.deepEqual(opacityWrites(first), ["1", "0", "1", "1", "1"]);
+
+    attributes.add("data-layout-inspector-active");
+    onMutation();
+    flush();
+    assert.equal(first.style.getPropertyValue("--reveal-opacity"), "0");
+    listeners.get("pointermove")({ clientX: 12, clientY: 10 });
+    assert.equal(frame, undefined);
+    attributes.delete("data-layout-inspector-active");
+    onMutation();
+    flush();
+    assert.equal(first.style.getPropertyValue("--reveal-opacity"), "1");
 
     listeners.get("pointerleave")();
     flush();

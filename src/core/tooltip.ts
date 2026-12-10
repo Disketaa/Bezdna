@@ -90,7 +90,11 @@ function update(): void {
 }
 
 function show(target: HTMLElement, immediate = false): void {
-  if (document.documentElement.hasAttribute("data-no-tooltips")) return;
+  if (
+    document.documentElement.hasAttribute("data-no-tooltips") ||
+    document.documentElement.hasAttribute("data-layout-inspector-active")
+  )
+    return;
   if (active !== target) hide();
   active = target;
   observer.observe(target, {
@@ -148,8 +152,15 @@ document.addEventListener(
 window.addEventListener("scroll", hide, true);
 window.addEventListener("resize", hide);
 new MutationObserver(() => {
-  if (document.documentElement.hasAttribute("data-no-tooltips")) hide();
-}).observe(document.documentElement, { attributes: true, attributeFilter: ["data-no-tooltips"] });
+  if (
+    document.documentElement.hasAttribute("data-no-tooltips") ||
+    document.documentElement.hasAttribute("data-layout-inspector-active")
+  )
+    hide();
+}).observe(document.documentElement, {
+  attributes: true,
+  attributeFilter: ["data-no-tooltips", "data-layout-inspector-active"],
+});
 
 export function attachRangeTooltip(
   target: HTMLElement,
