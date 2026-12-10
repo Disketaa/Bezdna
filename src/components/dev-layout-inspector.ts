@@ -580,6 +580,19 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     actions.className = "layout-inspector__actions";
     actions.append(resetBtn, closeBtn);
     controls.append(settings, actions);
+    let shortcutIndex = 0;
+    controls.querySelectorAll<HTMLButtonElement>("button").forEach((button) => {
+      const isClose = button === closeBtn;
+      if (!isClose && shortcutIndex >= 9) return;
+      const shortcut = isClose ? "Esc" : String(++shortcutIndex);
+      const key = document.createElement("span");
+      key.className = "layout-inspector__shortcut";
+      key.textContent = shortcut;
+      key.setAttribute("aria-hidden", "true");
+      button.setAttribute("aria-keyshortcuts", isClose ? "Escape" : shortcut);
+      if (!isClose) button.dataset.shortcut = shortcut;
+      button.prepend(key);
+    });
     const guideLayer = document.createElement("div");
     guideLayer.className = "layout-inspector__guides";
     for (const axis of ["x", "y"] as const) {
@@ -717,6 +730,15 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
       return;
     }
     if (!active) return;
+    const shortcut = /^(?:Digit|Numpad)([1-9])$/.exec(event.code)?.[1];
+    if (shortcut && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!event.repeat) {
+        overlay?.querySelector<HTMLButtonElement>(`[data-shortcut="${shortcut}"]`)?.click();
+      }
+      return;
+    }
     if (
       (event.ctrlKey || event.metaKey) &&
       !event.shiftKey &&
