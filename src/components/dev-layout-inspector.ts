@@ -363,7 +363,7 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     line.style.left = `${view.x + (measurement.x + (vertical ? 0 : Math.min(0, distance))) * view.scale}px`;
     line.style.top = `${view.y + (measurement.y + (vertical ? Math.min(0, distance) : 0)) * view.scale}px`;
     line.style.setProperty("--measurement-length", `${Math.abs(distance) * view.scale}px`);
-    label.textContent = `${Math.round(Math.abs(distance) * 100) / 100}px`;
+    label.textContent = String(Math.round(Math.abs(distance) * 100) / 100);
   };
 
   const applyView = (): void => {
@@ -557,12 +557,7 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     gridBtn.className = "layout-inspector__setting";
     gridBtn.setAttribute("role", "switch");
     gridBtn.setAttribute("aria-checked", String(gridVisible));
-    const gridLabel = document.createElement("span");
-    gridLabel.textContent = t("layoutInspectorGrid");
-    const gridSwitch = document.createElement("span");
-    gridSwitch.className = "layout-inspector__switch";
-    gridSwitch.setAttribute("aria-hidden", "true");
-    gridBtn.append(gridLabel, gridSwitch);
+    gridBtn.textContent = t("layoutInspectorGrid");
     gridBtn.addEventListener("click", () => {
       gridVisible = !gridVisible;
       gridBtn.setAttribute("aria-checked", String(gridVisible));
@@ -573,12 +568,7 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     guidesBtn.className = "layout-inspector__setting";
     guidesBtn.setAttribute("role", "switch");
     guidesBtn.setAttribute("aria-checked", String(guidesVisible));
-    const guidesLabel = document.createElement("span");
-    guidesLabel.textContent = t("layoutInspectorGuides");
-    const guidesSwitch = document.createElement("span");
-    guidesSwitch.className = "layout-inspector__switch";
-    guidesSwitch.setAttribute("aria-hidden", "true");
-    guidesBtn.append(guidesLabel, guidesSwitch);
+    guidesBtn.textContent = t("layoutInspectorGuides");
     guidesBtn.addEventListener("click", () => {
       guidesVisible = !guidesVisible;
       guidesBtn.setAttribute("aria-checked", String(guidesVisible));

@@ -1,4 +1,7 @@
 .layout-inspector {
+  --inspector-border: color-mix(in srgb, var(--color-secondary) 40%, var(--color-acrylic));
+  --inspector-control-text: color-mix(in srgb, var(--color-secondary) 75%, var(--color-acrylic));
+
   position: fixed;
   inset: 0;
   z-index: 9999;
@@ -27,30 +30,32 @@
 
 .layout-inspector__controls {
   position: fixed;
-  top: var(--space-3);
+  top: calc(var(--space-6) + var(--space-3));
   right: var(--space-3);
   z-index: 1;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   padding: var(--space-1);
-  border: var(--border-width) solid color-mix(in srgb, var(--color-interaction) 20%, transparent);
+  border: var(--border-width) solid var(--inspector-border);
   border-radius: var(--radius-md);
-  background: var(--color-surface-translucent);
+  background: var(--color-acrylic);
 }
 
-.layout-inspector__btn {
+.layout-inspector__btn,
+.layout-inspector__setting {
   padding: var(--space-1) var(--space-2);
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--color-primary);
+  color: var(--inspector-control-text);
   font: inherit;
   font-size: var(--font-size-caption);
   cursor: pointer;
 }
 
-.layout-inspector__btn:hover {
+.layout-inspector__btn:hover,
+.layout-inspector__setting:hover {
   background: color-mix(in srgb, var(--color-interaction) 14%, transparent);
 }
 
@@ -66,33 +71,11 @@
 }
 
 .layout-inspector__setting {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  padding: var(--space-1) var(--space-2);
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-primary);
-  font: inherit;
-  font-size: var(--font-size-caption);
-  cursor: pointer;
+  text-align: right;
 }
 
-.layout-inspector__setting:hover {
-  background: color-mix(in srgb, var(--color-interaction) 14%, transparent);
-}
-
-.layout-inspector__switch {
-  width: var(--space-4);
-  height: var(--space-2);
-  border-radius: var(--radius-md);
-  background: var(--color-secondary);
-}
-
-.layout-inspector__setting[aria-checked="true"] .layout-inspector__switch {
-  background: var(--color-danger);
+.layout-inspector__setting[aria-checked="true"] {
+  color: var(--color-interaction);
 }
 
 .layout-inspector__guides {
@@ -206,16 +189,14 @@
   left: calc(var(--tick-position) - var(--space-6));
   bottom: 0;
   padding-left: var(--space-1);
-  border-left: var(--border-width) solid
-    color-mix(in srgb, var(--color-secondary) 40%, var(--color-acrylic));
+  border-left: var(--border-width) solid var(--inspector-border);
 }
 
 .layout-inspector__ruler--y .layout-inspector__tick {
   top: calc(var(--tick-position) - var(--space-6));
   right: 0;
   padding-top: var(--space-1);
-  border-top: var(--border-width) solid
-    color-mix(in srgb, var(--color-secondary) 40%, var(--color-acrylic));
+  border-top: var(--border-width) solid var(--inspector-border);
   writing-mode: vertical-rl;
 }
 
@@ -232,10 +213,8 @@
   width: var(--space-6);
   height: var(--space-6);
   background: var(--color-acrylic);
-  border-right: var(--border-width) solid
-    color-mix(in srgb, var(--color-secondary) 40%, var(--color-acrylic));
-  border-bottom: var(--border-width) solid
-    color-mix(in srgb, var(--color-secondary) 40%, var(--color-acrylic));
+  border-right: var(--border-width) solid var(--inspector-border);
+  border-bottom: var(--border-width) solid var(--inspector-border);
 }
 
 .layout-inspector__tick:not(.layout-inspector__tick--major) {
@@ -249,17 +228,21 @@
   height: var(--border-width);
 }
 
-.layout-inspector__guide-info {
-  position: fixed;
-  z-index: 3;
+.layout-inspector__guide-info,
+.layout-inspector__measurement span {
   padding: var(--space-1) var(--space-2);
-  border: var(--border-width) solid var(--color-hairline);
+  border: var(--border-width) solid var(--inspector-border);
   border-radius: var(--radius-sm);
   background: var(--color-acrylic);
   color: color-mix(in srgb, var(--color-primary) 75%, var(--color-secondary));
   font-size: var(--font-size-caption);
   white-space: pre;
   pointer-events: none;
+}
+
+.layout-inspector__guide-info {
+  position: fixed;
+  z-index: 3;
 }
 
 .layout-inspector__guide-symbol {
@@ -341,10 +324,6 @@
   left: 50%;
   bottom: var(--space-1);
   transform: translateX(-50%);
-  color: var(--color-primary);
-  background: var(--color-acrylic);
-  font-size: var(--font-size-caption);
-  white-space: nowrap;
 }
 
 .layout-inspector__measurement--vertical {
