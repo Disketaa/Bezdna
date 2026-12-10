@@ -98,6 +98,8 @@
   --color-secondary: color-mix(in srgb, var(--color-interaction) 18%, #a6a6bc);
   --color-outline: rgb(176 176 197 / 40%);
   --color-danger: #f28b82;
+  --color-layout-guide: #4aa3ff;
+  --color-layout-center-guide: #bd8cff;
   --color-rainbow-rose: #f29cae;
   --color-rainbow-amber: #f1c891;
   --color-rainbow-green: #b8dcaa;

@@ -1,29 +1,10 @@
 .layout-inspector {
-  --layout-inspector-grid-size: var(--layout-inspector-grid, var(--space-1));
-  --layout-inspector-step: calc(
-    var(--layout-inspector-grid-size) * var(--layout-inspector-scale, 1)
-  );
-  --layout-inspector-step-major: calc(var(--layout-inspector-step) * 2);
-  --layout-inspector-minor: color-mix(in srgb, var(--color-interaction) 14%, transparent);
-  --layout-inspector-major: color-mix(in srgb, var(--color-interaction) 34%, transparent);
-
   position: fixed;
   inset: 0;
   z-index: 9999;
   display: block;
   overflow: hidden;
-  background-image:
-    linear-gradient(to right, var(--layout-inspector-major) var(--border-width), transparent 0),
-    linear-gradient(to bottom, var(--layout-inspector-major) var(--border-width), transparent 0),
-    linear-gradient(to right, var(--layout-inspector-minor) var(--border-width), transparent 0),
-    linear-gradient(to bottom, var(--layout-inspector-minor) var(--border-width), transparent 0);
-  background-position: var(--layout-inspector-x, 0) var(--layout-inspector-y, 0);
-  background-size:
-    var(--layout-inspector-step-major) var(--layout-inspector-step-major),
-    var(--layout-inspector-step-major) var(--layout-inspector-step-major),
-    var(--layout-inspector-step) var(--layout-inspector-step),
-    var(--layout-inspector-step) var(--layout-inspector-step);
-  cursor: grab;
+  cursor: default;
   caret-color: transparent;
   outline: none;
   touch-action: none;
@@ -31,12 +12,17 @@
   -webkit-user-select: none;
 }
 
-.layout-inspector--grid-hidden {
-  background-image: none;
+.layout-inspector__grid {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: var(--layout-inspector-opacity, 1);
 }
 
 .layout-inspector--dragging {
-  cursor: grabbing;
+  cursor: pointer;
 }
 
 .layout-inspector__controls {
@@ -45,6 +31,7 @@
   right: var(--space-3);
   z-index: 1;
   display: flex;
+  flex-direction: column;
   gap: var(--space-1);
   padding: var(--space-1);
   border: var(--border-width) solid color-mix(in srgb, var(--color-interaction) 20%, transparent);
@@ -65,4 +52,246 @@
 
 .layout-inspector__btn:hover {
   background: color-mix(in srgb, var(--color-interaction) 14%, transparent);
+}
+
+.layout-inspector__settings {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.layout-inspector__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+
+.layout-inspector__setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-1) var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-primary);
+  font: inherit;
+  font-size: var(--font-size-caption);
+  cursor: pointer;
+}
+
+.layout-inspector__setting:hover {
+  background: color-mix(in srgb, var(--color-interaction) 14%, transparent);
+}
+
+.layout-inspector__switch {
+  width: var(--space-4);
+  height: var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--color-secondary);
+}
+
+.layout-inspector__setting[aria-checked="true"] .layout-inspector__switch {
+  background: var(--color-danger);
+}
+
+.layout-inspector__guides {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.layout-inspector__guide {
+  position: absolute;
+  pointer-events: auto;
+}
+
+.layout-inspector__guide::after {
+  content: "";
+  position: absolute;
+  background: var(--color-layout-guide);
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+
+.layout-inspector__guide--x {
+  top: 0;
+  bottom: 0;
+  left: var(--guide-position);
+  width: var(--space-2);
+  transform: translateX(-50%);
+  cursor: ew-resize;
+}
+
+.layout-inspector__guide--x::after {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: var(--border-width);
+}
+
+.layout-inspector__guide--x:hover::after,
+.layout-inspector__guide--x.layout-inspector__guide--active::after {
+  transform: scaleX(3);
+}
+
+.layout-inspector__guide--y:hover::after,
+.layout-inspector__guide--y.layout-inspector__guide--active::after {
+  transform: scaleY(3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .layout-inspector__guide::after {
+    transition: none;
+  }
+}
+
+.layout-inspector__guide--y {
+  right: 0;
+  bottom: auto;
+  left: 0;
+  top: var(--guide-position);
+  height: var(--space-2);
+  transform: translateY(-50%);
+  cursor: ns-resize;
+}
+
+.layout-inspector__guide--y::after {
+  right: 0;
+  left: 0;
+  top: 50%;
+  height: var(--border-width);
+}
+
+.layout-inspector__ruler {
+  position: absolute;
+  z-index: 1;
+  overflow: hidden;
+  background: var(--color-acrylic);
+  color: color-mix(in srgb, var(--color-secondary) 55%, var(--color-acrylic));
+  font-size: var(--font-size-caption);
+  touch-action: none;
+}
+
+.layout-inspector__ruler--x {
+  top: 0;
+  right: 0;
+  left: var(--space-6);
+  height: var(--space-6);
+  cursor: ns-resize;
+}
+
+.layout-inspector__ruler--y {
+  top: var(--space-6);
+  bottom: 0;
+  left: 0;
+  width: var(--space-6);
+  cursor: ew-resize;
+}
+
+.layout-inspector__tick {
+  position: absolute;
+  white-space: nowrap;
+}
+
+.layout-inspector__ruler--x .layout-inspector__tick {
+  left: calc(var(--tick-position) - var(--space-6));
+  bottom: 0;
+  padding-left: var(--space-1);
+  border-left: var(--border-width) solid
+    color-mix(in srgb, var(--color-secondary) 40%, var(--color-acrylic));
+}
+
+.layout-inspector__ruler--y .layout-inspector__tick {
+  top: calc(var(--tick-position) - var(--space-6));
+  right: 0;
+  padding-top: var(--space-1);
+  border-top: var(--border-width) solid
+    color-mix(in srgb, var(--color-secondary) 40%, var(--color-acrylic));
+  writing-mode: vertical-rl;
+}
+
+.layout-inspector--deleting-guide,
+.layout-inspector--deleting-guide * {
+  cursor: no-drop !important;
+}
+
+.layout-inspector__ruler-corner {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  width: var(--space-6);
+  height: var(--space-6);
+  background: var(--color-acrylic);
+  border-right: var(--border-width) solid
+    color-mix(in srgb, var(--color-secondary) 40%, var(--color-acrylic));
+  border-bottom: var(--border-width) solid
+    color-mix(in srgb, var(--color-secondary) 40%, var(--color-acrylic));
+}
+
+.layout-inspector__tick:not(.layout-inspector__tick--major) {
+  width: var(--border-width);
+  height: var(--space-1);
+  padding: 0;
+}
+
+.layout-inspector__ruler--y .layout-inspector__tick:not(.layout-inspector__tick--major) {
+  width: var(--space-1);
+  height: var(--border-width);
+}
+
+.layout-inspector__guide-info {
+  position: fixed;
+  z-index: 3;
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-width) solid var(--color-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--color-acrylic);
+  color: color-mix(in srgb, var(--color-primary) 75%, var(--color-secondary));
+  font-size: var(--font-size-caption);
+  white-space: pre;
+  pointer-events: none;
+}
+
+.layout-inspector__guide-symbol {
+  color: color-mix(in srgb, var(--color-secondary) 70%, var(--color-acrylic));
+}
+
+.layout-inspector__guide-symbol svg {
+  display: inline-block;
+  width: var(--space-3);
+  height: var(--space-3);
+  vertical-align: middle;
+}
+
+.layout-inspector__guide-symbol--start svg {
+  transform: rotate(180deg);
+}
+
+.layout-inspector__guide-info--vertical .layout-inspector__guide-symbol--start svg {
+  transform: rotate(-90deg);
+}
+
+.layout-inspector__guide-info--vertical .layout-inspector__guide-symbol--end svg {
+  transform: rotate(90deg);
+}
+
+.layout-inspector__center-guide {
+  position: absolute;
+  background: color-mix(in srgb, var(--color-layout-center-guide) 60%, transparent);
+  pointer-events: none;
+}
+
+.layout-inspector__center-guide--x {
+  top: 0;
+  bottom: 0;
+  left: var(--guide-position);
+  width: var(--border-width);
+}
+
+.layout-inspector__center-guide--y {
+  top: var(--guide-position);
+  right: 0;
+  left: 0;
+  height: var(--border-width);
 }
