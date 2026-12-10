@@ -23,6 +23,7 @@ template.innerHTML = `
       ${
         import.meta.env.DEV
           ? `
+        <button class="titlebar__btn titlebar__gallery" type="button" aria-label="${devT("gallery")}">G</button>
         <button class="titlebar__inspector" type="button" aria-label="${devT("layoutInspector")}" aria-keyshortcuts="F1" aria-pressed="false"><span aria-hidden="true"></span></button>
         <button class="titlebar__btn titlebar__btn--queue-log" type="button" aria-label="${devT("copyQueueLog")}">
           <svg class="titlebar__icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -76,6 +77,12 @@ export class WindowTitlebar extends Component {
       this.maximizeBtn = this.querySelector<HTMLButtonElement>(".titlebar__btn--maximize");
 
       if (import.meta.env.DEV) {
+        this.querySelector<HTMLButtonElement>(".titlebar__gallery")?.addEventListener(
+          "click",
+          () => {
+            void import("./gallery").then(({ openGallery }) => openGallery());
+          },
+        );
         const logButton = this.querySelector<HTMLButtonElement>(".titlebar__btn--queue-log");
         logButton?.addEventListener("click", async () => {
           try {

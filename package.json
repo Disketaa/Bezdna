@@ -5,10 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/check-tokens.mjs && vite",
-    "build": "tsc --noEmit && node scripts/check-translations.mjs && node scripts/check-tooltips.mjs && node scripts/check-tokens.mjs && node scripts/check-comments.mjs && node scripts/format.mjs --check && vite build",
+    "build": "tsc --noEmit && node scripts/check-ui.mjs && node scripts/check-translations.mjs && node scripts/check-tooltips.mjs && node scripts/check-tokens.mjs && node scripts/check-comments.mjs && node scripts/format.mjs --check && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "lint:css": "node scripts/check-tokens.mjs && stylelint \"src/**/*.css\"",
+    "lint:css": "node scripts/check-ui.mjs && node scripts/check-tokens.mjs && stylelint \"src/**/*.css\"",
     "lint:rust": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
     "lint": "npm run typecheck && node scripts/check-comments.mjs && npm run lint:js && npm run lint:css && npm run lint:rust",
     "check:comments": "node scripts/check-comments.mjs",

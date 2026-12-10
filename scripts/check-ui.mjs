@@ -1,0 +1,274 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
+import ts from "typescript";
+import postcss from "postcss";
+
+export function inspectUi(root) {
+  const errors = [];
+  const registry = JSON.parse(readFileSync(join(root, "src/ui/registry.json"), "utf8"));
+  const entries = registry.components;
+  const ids = new Set();
+  const sources = new Set();
+  for (const entry of entries) {
+    for (const key of [
+      "id",
+      "source",
+      "owner",
+      "properties",
+      "events",
+      "variants",
+      "sizes",
+      "states",
+      "dependencies",
+      "examples",
+      "status",
+    ]) {
+      if (!(key in entry)) errors.push(`Registry entry missing ${key}`);
+    }
+    if (ids.has(entry.id)) errors.push(`Duplicate component: ${entry.id}`);
+    if (sources.has(entry.source)) errors.push(`Duplicate component source: ${entry.source}`);
+    ids.add(entry.id);
+    sources.add(entry.source);
+    if (!["draft", "approved", "deprecated"].includes(entry.status))
+      errors.push(`Invalid status: ${entry.id}`);
+    if (!Array.isArray(entry.examples) || !entry.examples.length)
+      errors.push(`Missing gallery examples: ${entry.id}`);
+    for (const variant of entry.variants ?? [])
+      if (!(entry.examples ?? []).some((example) => example.variant === variant))
+        errors.push(`Missing gallery variant ${variant}: ${entry.id}`);
+    for (const state of entry.states ?? [])
+      if (!(entry.examples ?? []).some((example) => example.state === state))
+        errors.push(`Missing gallery state ${state}: ${entry.id}`);
+    for (const example of entry.examples ?? []) {
+      if (example.variant && !(entry.variants ?? []).includes(example.variant))
+        errors.push(`Undeclared variant ${example.variant}: ${entry.id}`);
+      if (example.state && !(entry.states ?? []).includes(example.state))
+        errors.push(`Undeclared state ${example.state}: ${entry.id}`);
+    }
+  }
+  const files = [];
+  const cssFiles = [];
+  const graph = new Map();
+  function walk(dir) {
+    for (const item of readdirSync(dir, { withFileTypes: true })) {
+      const file = join(dir, item.name);
+      if (item.isDirectory()) walk(file);
+      else if (/\.tsx?$/.test(file)) files.push(file);
+      else if (file.endsWith(".css")) cssFiles.push(file);
+    }
+  }
+  walk(join(root, "src"));
+  const tokensPath = join(root, "src/design/tokens.css");
+  const tokenNames = new Set();
+  try {
+    postcss.parse(readFileSync(tokensPath, "utf8")).walkDecls((decl) => {
+      if (decl.prop.startsWith("--")) tokenNames.add(decl.prop);
+    });
+  } catch (error) {
+    if (error.code !== "ENOENT") errors.push(`Invalid tokens: ${error.message}`);
+  }
+  for (const file of cssFiles) {
+    const path = relative(root, file).replaceAll("\\", "/");
+    if (path.startsWith("src/dev/") || path === "src/design/tokens.css") continue;
+    try {
+      const css = postcss.parse(readFileSync(file, "utf8"), { from: file });
+      css.walkDecls((decl) => {
+        if (decl.important) errors.push(`${path}: unauthorized !important`);
+        if (decl.prop.startsWith("--"))
+          errors.push(`${path}: token definition outside design tokens`);
+        for (const match of decl.value.matchAll(/var\(\s*(--[\w-]+)/g))
+          if (!tokenNames.has(match[1])) errors.push(`${path}: unauthorized token ${match[1]}`);
+        if (
+          /(?:#[\da-f]{3,8}\b|\b(?:rgb|hsl|lab|lch|oklch|color)\s*\(|\b\d+(?:\.\d+)?(?:px|rem|em|ms|s)\b)/i.test(
+            decl.value,
+          )
+        )
+          errors.push(`${path}: arbitrary visual value`);
+      });
+      css.walkRules((rule) => {
+        if (
+          /^src\/(?:styles|views|layouts)\//.test(path) &&
+          entries.some((entry) => rule.selector.includes(entry.id))
+        )
+          errors.push(`${path}: global component override`);
+      });
+      if (path.startsWith("src/ui/") && !entries.some((entry) => entry.style === path))
+        errors.push(`${path}: unowned component style`);
+    } catch (error) {
+      errors.push(`${path}: invalid CSS: ${error.message}`);
+    }
+  }
+  for (const file of files) {
+    const path = relative(root, file).replaceAll("\\", "/");
+    const source = ts.createSourceFile(
+      file,
+      readFileSync(file, "utf8"),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    const imports = [];
+    graph.set(path, imports);
+    function checkMarkup(markup) {
+      if (path.startsWith("src/dev/")) return;
+      for (const match of markup.matchAll(/<([a-z][\w-]*)([^>]*)>/gi)) {
+        const [, tag, attributes] = match;
+        if (
+          ["button", "input", "select", "textarea"].includes(tag) &&
+          !path.startsWith("src/ui/primitives/")
+        )
+          errors.push(`${path}: unauthorized raw control ${tag}`);
+        const entry = entries.find((item) => item.id === tag);
+        if (tag.includes("-") && !entry) errors.push(`${path}: unregistered component ${tag}`);
+        if (entry && entry.status !== "approved")
+          errors.push(`${path}: ${entry.status} component ${tag} used outside development`);
+        const variant = attributes.match(/\bvariant\s*=\s*["']([^"']+)["']/);
+        if (entry && variant && !(entry.variants ?? []).includes(variant[1]))
+          errors.push(`${path}: undeclared variant ${variant[1]}`);
+        if (/\bstyle\s*=/.test(attributes)) errors.push(`${path}: static inline style`);
+      }
+    }
+    function visit(node) {
+      if (
+        (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
+        node.text.includes("<")
+      )
+        checkMarkup(node.text);
+      if (ts.isTemplateExpression(node)) {
+        checkMarkup(node.head.text + node.templateSpans.map((span) => span.literal.text).join(""));
+      }
+      if (
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === "createElement" &&
+        node.arguments[0] &&
+        ts.isStringLiteral(node.arguments[0])
+      ) {
+        const tag = node.arguments[0].text;
+        if (
+          ["button", "input", "select", "textarea"].includes(tag) &&
+          !path.startsWith("src/dev/") &&
+          !path.startsWith("src/ui/primitives/")
+        )
+          errors.push(`${path}: unauthorized raw control ${tag}`);
+        const entry = entries.find((item) => item.id === tag);
+        let parent = node.parent;
+        let devOnly = false;
+        while (parent) {
+          if (
+            ts.isIfStatement(parent) &&
+            parent.expression.getText(source) === "import.meta.env.DEV" &&
+            parent.thenStatement.pos <= node.pos &&
+            node.end <= parent.thenStatement.end
+          )
+            devOnly = true;
+          parent = parent.parent;
+        }
+        if (tag.includes("-") && !entry && !path.startsWith("src/dev/") && !devOnly)
+          errors.push(`${path}: unregistered component ${tag}`);
+        if (entry && entry.status !== "approved" && !path.startsWith("src/dev/") && !devOnly)
+          errors.push(`${path}: ${entry.status} component ${tag} used outside development`);
+      }
+      if (
+        ts.isBinaryExpression(node) &&
+        node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+        ts.isPropertyAccessExpression(node.left) &&
+        node.left.expression.getText(source).endsWith(".style") &&
+        (ts.isStringLiteral(node.right) || ts.isNumericLiteral(node.right)) &&
+        !path.startsWith("src/dev/")
+      )
+        errors.push(`${path}: static inline style`);
+      if (
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.expression.getText(source) === "customElements" &&
+        node.expression.name.text === "define" &&
+        !path.startsWith("src/dev/") &&
+        !sources.has(path)
+      )
+        errors.push(`${path}: unregistered component`);
+      if (
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === "setAttribute" &&
+        node.arguments.length >= 2 &&
+        ts.isStringLiteral(node.arguments[0]) &&
+        node.arguments[0].text === "style" &&
+        ts.isStringLiteral(node.arguments[1]) &&
+        !path.startsWith("src/dev/")
+      )
+        errors.push(`${path}: static inline style`);
+      if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+        const attrs = node.attributes.properties
+          .map((attribute) => attribute.getText(source))
+          .join(" ");
+        checkMarkup(`<${node.tagName.getText(source)} ${attrs}>`);
+      }
+      if (
+        ts.isCallExpression(node) &&
+        node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+        node.arguments[0] &&
+        ts.isStringLiteral(node.arguments[0])
+      ) {
+        const spec = node.arguments[0].text;
+        const target = relative(root, resolve(file, "..", spec)).replaceAll("\\", "/");
+        imports.push(target.replace(/\.tsx?$/, ""));
+        const entry = entries.find(
+          (item) => item.source.replace(/\.tsx?$/, "") === target.replace(/\.tsx?$/, ""),
+        );
+        if (entry && entry.status !== "approved" && !path.startsWith("src/dev/"))
+          errors.push(`${path}: ${entry.status} component ${entry.id} cannot be imported`);
+      }
+      if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+        const spec = node.moduleSpecifier.text;
+        if (spec.startsWith(".")) {
+          const target = relative(root, resolve(file, "..", spec)).replaceAll("\\", "/");
+          const normalized = target.replace(/\.tsx?$/, "");
+          imports.push(normalized);
+          if (
+            path.startsWith("src/core/") &&
+            !node.importClause?.isTypeOnly &&
+            (target.endsWith(".css") ||
+              target.startsWith("src/dev/") ||
+              entries.some((entry) => entry.source.replace(/\.tsx?$/, "") === normalized))
+          )
+            errors.push(`${path}: core cannot import visual implementation ${target}`);
+          const targetEntry = entries.find(
+            (entry) => entry.source.replace(/\.tsx?$/, "") === target.replace(/\.tsx?$/, ""),
+          );
+          if (targetEntry && targetEntry.status !== "approved" && !path.startsWith("src/dev/"))
+            errors.push(
+              `${path}: ${targetEntry.status} component ${targetEntry.id} cannot be imported`,
+            );
+        }
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(source);
+  }
+  const visiting = new Set();
+  const visited = new Set();
+  function visitDependency(path) {
+    if (visiting.has(path)) {
+      errors.push(`${path}: circular UI dependency`);
+      return;
+    }
+    if (visited.has(path)) return;
+    visiting.add(path);
+    for (const dependency of graph.get(path) ?? [])
+      if (graph.has(`${dependency}.ts`) && /^src\/(ui|modules|layouts|design)\//.test(dependency))
+        visitDependency(`${dependency}.ts`);
+    visiting.delete(path);
+    visited.add(path);
+  }
+  for (const path of graph.keys())
+    if (/^src\/(ui|modules|layouts|design)\//.test(path)) visitDependency(path);
+  return errors;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === resolve("scripts/check-ui.mjs")) {
+  const errors = inspectUi(process.cwd());
+  if (errors.length) {
+    console.error(errors.join("\n"));
+    process.exitCode = 1;
+  } else console.log("UI registry and boundary checks passed");
+}

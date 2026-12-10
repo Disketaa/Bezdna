@@ -1,0 +1,19 @@
+:root {
+  --primitive-grid: 4px;
+  --primitive-space-0: 0px;
+  --primitive-space-1: 4px;
+  --primitive-space-2: 8px;
+  --primitive-space-3: 12px;
+  --primitive-space-4: 16px;
+  --primitive-space-6: 24px;
+  --primitive-space-8: 32px;
+  --space-compact: var(--primitive-space-1);
+  --space-comfortable: var(--primitive-space-2);
+  --space-layout: var(--primitive-space-4);
+  --size-touch-target: 44px;
+  --border-width-standard: 1px;
+  --radius-none: 0px;
+  --layer-content: 0;
+  --layer-overlay: 10;
+  --layer-dialog: 20;
+}

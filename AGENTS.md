@@ -57,3 +57,11 @@ Keep the original anchor across automatic transitions. Explicit seed changes inv
 - Use one `//` line or a compact block at base indentation. No banners, trailing comments, or split prose. Keep native syntax in other languages.
 - Preserve directives, licenses, doc rendering, formulas and safety contracts. Do not equate a formatter skip with compliance.
 - Check with `npm run check:comments`; preview formatting with `npm run format:comments:check`.
+
+## UI development rules
+- Inspect `src/ui/registry.json` before implementing UI and reuse approved components.
+- Do not invent tokens, visual variants or component implementations without authorization.
+- Develop components in the gallery first and register every supported variant and state.
+- A maintainer must approve designs explicitly; agents must never approve their own designs.
+- Never bypass UI lint rules to complete a task.
+- Follow the ownership boundaries documented in `docs/ui-foundation.md`.

@@ -11,8 +11,12 @@ const mode = process.argv.includes("--quick")
 const quickStages = [
   { name: "format:check", cmd: "node scripts/format.mjs --check" },
   { name: "typecheck", cmd: "npx tsc --noEmit" },
+  { name: "test:ui-rules", cmd: "node --test scripts/tests/ui.test.mjs" },
   { name: "lint:js", cmd: "npx oxlint src scripts bench update vite.config.ts" },
-  { name: "lint:css", cmd: 'node scripts/check-tokens.mjs && npx stylelint "src/**/*.css"' },
+  {
+    name: "lint:css",
+    cmd: 'node scripts/check-ui.mjs && node scripts/check-tokens.mjs && npx stylelint "src/**/*.css"',
+  },
 ];
 
 const checkStages = [
