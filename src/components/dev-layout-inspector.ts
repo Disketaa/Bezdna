@@ -100,6 +100,13 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
   let overlay: HTMLDivElement | null = null;
   let view: LayoutViewport = initial.view;
   let drag: { pointerId: number; x: number; y: number } | null = null;
+  let measurement: {
+    pointerId: number;
+    x: number;
+    y: number;
+    clientX: number;
+    clientY: number;
+  } | null = null;
   let clickTimer = 0;
   let viewRaf = 0;
   let saved: SavedLayout | null = null;
@@ -122,6 +129,52 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
   };
 
   const snapshotGuides = (): Guide[] => guides.map((guide) => ({ ...guide }));
+
+  const snapToGrid = (coordinate: number, offset: number): number =>
+    Math.round((coordinate - offset) / view.scale / GRID_SIZE) * GRID_SIZE;
+
+  const snapMeasurement = (
+    coordinate: number,
+    axis: "x" | "y",
+  ): { position: number; element: HTMLElement | null } => {
+    const offset = axis === "x" ? view.x : view.y;
+    const position = (coordinate - offset) / view.scale;
+    let nearest = snapToGrid(coordinate, offset);
+    let element: HTMLElement | null = null;
+    let threshold = 8 / view.scale;
+    if (guidesVisible) {
+      const extent = axis === "x" ? app.offsetWidth : app.offsetHeight;
+      for (const candidate of [
+        ...[0, 0.5, 1].map((fraction) => ({
+          position: extent * fraction,
+          element:
+            overlay?.querySelector<HTMLElement>(
+              `.layout-inspector__center-guide--${axis}[data-fraction="${fraction}"]`,
+            ) ?? null,
+        })),
+        ...guides
+          .filter((guide) => guide.axis === axis)
+          .map((guide) => ({
+            position: guide.position,
+            element: guideElements.get(guide) ?? null,
+          })),
+      ]) {
+        const distance = Math.abs(position - candidate.position);
+        if (distance <= threshold) {
+          nearest = candidate.position;
+          element = candidate.element;
+          threshold = distance;
+        }
+      }
+    }
+    return { position: nearest, element };
+  };
+
+  const clearMeasurementHighlights = (): void => {
+    overlay?.querySelectorAll(".layout-inspector__guide--snapped").forEach((element) => {
+      element.classList.remove("layout-inspector__guide--snapped");
+    });
+  };
 
   const rememberGuides = (before: Guide[]): void => {
     if (JSON.stringify(before) === JSON.stringify(guides)) return;
@@ -222,11 +275,15 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
       }
     }
     for (const axis of ["x", "y"] as const) {
-      const center = layer.querySelector<HTMLElement>(`.layout-inspector__center-guide--${axis}`);
-      if (center) {
-        const extent = axis === "x" ? app.offsetWidth : app.offsetHeight;
-        const offset = axis === "x" ? view.x : view.y;
-        center.style.setProperty("--guide-position", `${offset + (extent * view.scale) / 2}px`);
+      const extent = axis === "x" ? app.offsetWidth : app.offsetHeight;
+      const offset = axis === "x" ? view.x : view.y;
+      for (const fixed of layer.querySelectorAll<HTMLElement>(
+        `.layout-inspector__center-guide--${axis}`,
+      )) {
+        fixed.style.setProperty(
+          "--guide-position",
+          `${offset + extent * Number(fixed.dataset.fraction) * view.scale}px`,
+        );
       }
     }
     if (!guidesVisible) return;
@@ -264,10 +321,6 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
         }
       });
       line.addEventListener("dblclick", () => removeGuide(guide));
-      line.addEventListener("contextmenu", (event) => {
-        event.preventDefault();
-        removeGuide(guide);
-      });
       layer.append(line);
     }
   };
@@ -291,6 +344,28 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     renderGuides();
   };
 
+  const renderMeasurement = (): void => {
+    if (!measurement) return;
+    const line = overlay?.querySelector<HTMLElement>(".layout-inspector__measurement");
+    const label = line?.querySelector<HTMLElement>("span");
+    if (!line || !label) return;
+    const x = snapMeasurement(measurement.clientX, "x");
+    const y = snapMeasurement(measurement.clientY, "y");
+    clearMeasurementHighlights();
+    x.element?.classList.add("layout-inspector__guide--snapped");
+    y.element?.classList.add("layout-inspector__guide--snapped");
+    const dx = x.position - measurement.x;
+    const dy = y.position - measurement.y;
+    const vertical = Math.abs(dy) > Math.abs(dx);
+    const distance = vertical ? dy : dx;
+    line.hidden = Math.abs(distance) < 0.001;
+    line.classList.toggle("layout-inspector__measurement--vertical", vertical);
+    line.style.left = `${view.x + (measurement.x + (vertical ? 0 : Math.min(0, distance))) * view.scale}px`;
+    line.style.top = `${view.y + (measurement.y + (vertical ? Math.min(0, distance) : 0)) * view.scale}px`;
+    line.style.setProperty("--measurement-length", `${Math.abs(distance) * view.scale}px`);
+    label.textContent = `${Math.round(Math.abs(distance) * 100) / 100}px`;
+  };
+
   const applyView = (): void => {
     viewRaf = 0;
     // 2D transform without will-change keeps Chromium rasterizing at the zoomed scale.
@@ -303,6 +378,7 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
       renderGrid();
       renderRulers();
       renderGuides();
+      renderMeasurement();
     }
   };
 
@@ -323,9 +399,21 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
   };
 
   const onPointerDown = (event: PointerEvent): void => {
-    if (event.button !== 0 || !overlay) return;
+    if (!overlay || (event.button !== 0 && event.button !== 2)) return;
     event.preventDefault();
     overlay.setPointerCapture(event.pointerId);
+    if (event.button === 2) {
+      measurement = {
+        pointerId: event.pointerId,
+        x: snapMeasurement(event.clientX, "x").position,
+        y: snapMeasurement(event.clientY, "y").position,
+        clientX: event.clientX,
+        clientY: event.clientY,
+      };
+      hideGuideInfo();
+      renderMeasurement();
+      return;
+    }
     drag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
     overlay.classList.add("layout-inspector--dragging");
   };
@@ -345,6 +433,12 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
   };
 
   const onPointerMove = (event: PointerEvent): void => {
+    if (measurement?.pointerId === event.pointerId) {
+      measurement.clientX = event.clientX;
+      measurement.clientY = event.clientY;
+      renderMeasurement();
+      return;
+    }
     if (guideDrag?.pointerId === event.pointerId) {
       const axis = guideDrag.guide.axis;
       overlay?.classList.toggle(
@@ -367,6 +461,15 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
   };
 
   const endDrag = (event: PointerEvent): void => {
+    if (measurement?.pointerId === event.pointerId) {
+      measurement = null;
+      clearMeasurementHighlights();
+      const line = overlay?.querySelector<HTMLElement>(".layout-inspector__measurement");
+      if (line) line.hidden = true;
+      if (overlay?.hasPointerCapture(event.pointerId))
+        overlay.releasePointerCapture(event.pointerId);
+      return;
+    }
     if (guideDrag?.pointerId === event.pointerId) {
       const { guide, before } = guideDrag;
       guideDrag = null;
@@ -420,6 +523,7 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     overlay.addEventListener("paste", blockInput);
     overlay.addEventListener("drop", blockInput);
     overlay.addEventListener("dragover", blockInput);
+    overlay.addEventListener("contextmenu", blockInput);
 
     const controls = document.createElement("div");
     controls.className = "layout-inspector__controls";
@@ -489,9 +593,12 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     const guideLayer = document.createElement("div");
     guideLayer.className = "layout-inspector__guides";
     for (const axis of ["x", "y"] as const) {
-      const center = document.createElement("div");
-      center.className = `layout-inspector__center-guide layout-inspector__center-guide--${axis}`;
-      guideLayer.append(center);
+      for (const fraction of [0, 0.5, 1]) {
+        const fixed = document.createElement("div");
+        fixed.className = `layout-inspector__center-guide layout-inspector__center-guide--${axis}`;
+        fixed.dataset.fraction = String(fraction);
+        guideLayer.append(fixed);
+      }
     }
     overlay.append(guideLayer);
     for (const axis of ["x", "y"] as const) {
@@ -527,7 +634,11 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     const arrow = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>`;
     guideInfo.innerHTML = `<span class="layout-inspector__guide-symbol layout-inspector__guide-symbol--start">${arrow}</span> <span class="layout-inspector__guide-value"></span>  <span class="layout-inspector__guide-symbol layout-inspector__guide-symbol--end">${arrow}</span> <span class="layout-inspector__guide-value"></span>`;
     guideInfo.hidden = true;
-    overlay.append(corner, controls, guideInfo);
+    const measurementLine = document.createElement("div");
+    measurementLine.className = "layout-inspector__measurement";
+    measurementLine.hidden = true;
+    measurementLine.append(document.createElement("span"));
+    overlay.append(corner, controls, guideInfo, measurementLine);
     document.body.append(overlay);
 
     app.style.transformOrigin = "0 0";
@@ -548,6 +659,7 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     if (viewRaf) cancelAnimationFrame(viewRaf);
     viewRaf = 0;
     drag = null;
+    measurement = null;
     overlay?.remove();
     overlay = null;
     guideElements.clear();
