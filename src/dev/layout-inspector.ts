@@ -974,11 +974,12 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     app.style.transformOrigin = "0 0";
     for (const dialog of document.querySelectorAll<HTMLElement>('[role="dialog"]')) {
       if (app.contains(dialog)) continue;
+      const rect = dialog.getBoundingClientRect();
       externalDialogs.set(dialog, {
         transform: dialog.style.transform,
         transformOrigin: dialog.style.transformOrigin,
       });
-      dialog.style.transformOrigin = "0 0";
+      dialog.style.transformOrigin = `${-rect.left}px ${-rect.top}px`;
     }
     elementsDirty = true;
     const invalidateElements = (): void => {

@@ -7,7 +7,7 @@
 body {
   background: var(--dev-color-canvas);
   color: var(--dev-color-primary);
-  font-family: system-ui, sans-serif;
+  font-family: Geologica, sans-serif;
   font-size: var(--dev-font-size-body);
 }
 
@@ -16,69 +16,4 @@ window-titlebar {
   inset: 0 0 auto;
   z-index: 6;
   display: block;
-  height: var(--dev-titlebar-height);
-}
-
-.titlebar {
-  display: flex;
-  justify-content: flex-end;
-  height: 100%;
-}
-
-.titlebar__controls {
-  display: flex;
-  align-items: center;
-}
-
-.titlebar__btn,
-.titlebar__inspector {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  padding: 0;
-  color: var(--dev-color-secondary);
-  background: transparent;
-  font: inherit;
-  cursor: pointer;
-}
-
-.titlebar__btn {
-  width: var(--dev-titlebar-button-width);
-  height: 100%;
-}
-
-.titlebar__btn:hover,
-.titlebar__inspector:hover {
-  color: var(--dev-color-primary);
-  background: color-mix(in srgb, var(--dev-color-interaction) 14%, transparent);
-}
-
-.titlebar__btn--close:hover {
-  color: var(--dev-color-danger);
-}
-
-.titlebar__inspector {
-  width: var(--dev-ghost-size);
-  height: var(--dev-ghost-size);
-  border-radius: 50%;
-}
-
-.titlebar__inspector span {
-  display: block;
-  width: var(--dev-icon-box-size);
-  height: var(--dev-icon-box-size);
-  background: currentcolor;
-  -webkit-mask: url("./assets/grid.svg") center / contain no-repeat;
-  mask: url("./assets/grid.svg") center / contain no-repeat;
-}
-
-.titlebar__inspector[aria-pressed="true"] {
-  color: var(--dev-color-interaction);
-  background: color-mix(in srgb, var(--dev-color-interaction) 12%, transparent);
-}
-
-.titlebar__icon {
-  width: var(--dev-space-4);
-  height: var(--dev-space-4);
 }

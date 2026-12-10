@@ -176,3 +176,31 @@ test("dynamic imports and JSX enforce production restrictions", () =>
     assert.match(errors, /draft component/);
     assert.match(errors, /unauthorized raw control/);
   }));
+
+test("draft components may reuse declared draft dependencies only", () =>
+  fixture((root) => {
+    const entry = (id, source, dependencies = []) => ({
+      id,
+      source,
+      owner: "ui",
+      properties: [],
+      events: [],
+      variants: [],
+      sizes: [],
+      states: [],
+      dependencies,
+      examples: [{ name: "default" }],
+      status: "draft",
+    });
+    const icon = entry("x-icon", "src/ui/icon.ts");
+    const bar = entry("x-bar", "src/ui/bar.ts", ["x-icon"]);
+    writeFileSync(join(root, "src/ui/registry.json"), JSON.stringify({ components: [icon, bar] }));
+    writeFileSync(
+      join(root, "src/ui/bar.ts"),
+      'import "./icon"; document.createElement("x-icon");',
+    );
+    assert.deepEqual(inspectUi(root), []);
+    bar.dependencies = [];
+    writeFileSync(join(root, "src/ui/registry.json"), JSON.stringify({ components: [icon, bar] }));
+    assert.match(inspectUi(root).join("\n"), /draft component/);
+  }));

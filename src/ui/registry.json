@@ -1,1 +1,42 @@
-{ "schemaVersion": 1, "components": [] }
+{
+  "schemaVersion": 1,
+  "components": [
+    {
+      "id": "bezdna-icon",
+      "source": "src/ui/primitives/icon.ts",
+      "style": "src/ui/primitives/icon.css",
+      "owner": "ui",
+      "properties": ["name"],
+      "events": [],
+      "variants": [],
+      "sizes": [],
+      "states": [],
+      "dependencies": [],
+      "examples": [
+        { "name": "components", "properties": { "name": "components" } },
+        { "name": "cross", "properties": { "name": "cross" } },
+        { "name": "dash", "properties": { "name": "dash" } },
+        { "name": "file", "properties": { "name": "file" } },
+        { "name": "log", "properties": { "name": "log" } },
+        { "name": "maximise", "properties": { "name": "maximise" } },
+        { "name": "minimise", "properties": { "name": "minimise" } },
+        { "name": "search", "properties": { "name": "search" } }
+      ],
+      "status": "draft"
+    },
+    {
+      "id": "bezdna-titlebar",
+      "source": "src/ui/primitives/titlebar.ts",
+      "style": "src/ui/primitives/titlebar.css",
+      "owner": "ui",
+      "properties": [],
+      "events": ["titlebar-action"],
+      "variants": [],
+      "sizes": [],
+      "states": [],
+      "dependencies": ["bezdna-icon"],
+      "examples": [{ "name": "Default" }],
+      "status": "draft"
+    }
+  ]
+}

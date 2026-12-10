@@ -49,7 +49,8 @@ export function openGallery(): void {
   const preset = dialog.querySelector<HTMLSelectElement>("[data-preset]")!;
   const density = dialog.querySelector<HTMLSelectElement>("[data-density]")!;
   const preview = dialog.querySelector<HTMLIFrameElement>("[data-preview]")!;
-  preview.srcdoc = "<!doctype html><html><head></head><body></body></html>";
+  preview.srcdoc =
+    '<!doctype html><html><head><link href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;500;600;700&display=swap" rel="stylesheet"></head><body></body></html>';
   const content = dialog.querySelector<HTMLElement>("[data-content]")!;
   const resize = (): void => {
     preview.style.width = `${Math.max(1, Number(width.value) || 1)}px`;

@@ -1,0 +1,11 @@
+bezdna-icon {
+  display: inline-flex;
+  width: var(--primitive-space-6);
+  height: var(--primitive-space-6);
+  color: inherit;
+}
+
+bezdna-icon svg {
+  width: 100%;
+  height: 100%;
+}

@@ -1,0 +1,80 @@
+bezdna-titlebar {
+  display: block;
+}
+
+.bezdna-titlebar {
+  display: flex;
+  justify-content: space-between;
+  height: var(--size-titlebar-height);
+  color: inherit;
+  font-family: Geologica, sans-serif;
+}
+
+.bezdna-titlebar__identity {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--primitive-space-2);
+  height: 100%;
+  padding: 0 var(--primitive-space-4);
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.bezdna-titlebar__identity img {
+  width: var(--primitive-space-4);
+  height: var(--primitive-space-4);
+}
+
+.bezdna-titlebar__controls {
+  display: flex;
+}
+
+.bezdna-titlebar__separator {
+  width: var(--primitive-space-1);
+  height: 100%;
+  background: currentcolor;
+}
+
+.bezdna-titlebar__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-titlebar-button-width);
+  height: 100%;
+  padding: var(--primitive-space-2);
+  border: 0;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.bezdna-titlebar__identity:hover,
+.bezdna-titlebar__identity:focus-visible,
+.bezdna-titlebar__button:hover,
+.bezdna-titlebar__button:focus-visible {
+  background: var(--color-titlebar-highlight);
+}
+
+.bezdna-titlebar__identity:active,
+.bezdna-titlebar__button:active {
+  background: var(--color-titlebar-pressed);
+}
+
+.bezdna-titlebar__button[data-action="close"]:hover,
+.bezdna-titlebar__button[data-action="close"]:focus-visible {
+  background: var(--color-titlebar-close-highlight);
+}
+
+.bezdna-titlebar__button[data-action="close"]:active {
+  background: var(--color-titlebar-close-pressed);
+}
+
+.bezdna-titlebar__button bezdna-icon,
+.bezdna-titlebar__button > svg {
+  width: var(--primitive-space-4);
+  height: var(--primitive-space-4);
+}

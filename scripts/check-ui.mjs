@@ -107,6 +107,9 @@ export function inspectUi(root) {
       true,
     );
     const imports = [];
+    const owner = entries.find((entry) => entry.source === path);
+    const allowedDraftDependency = (entry) =>
+      owner?.status === "draft" && owner.dependencies?.includes(entry.id);
     graph.set(path, imports);
     function checkMarkup(markup) {
       if (path.startsWith("src/dev/")) return;
@@ -165,7 +168,13 @@ export function inspectUi(root) {
         }
         if (tag.includes("-") && !entry && !path.startsWith("src/dev/") && !devOnly)
           errors.push(`${path}: unregistered component ${tag}`);
-        if (entry && entry.status !== "approved" && !path.startsWith("src/dev/") && !devOnly)
+        if (
+          entry &&
+          entry.status !== "approved" &&
+          !path.startsWith("src/dev/") &&
+          !devOnly &&
+          !allowedDraftDependency(entry)
+        )
           errors.push(`${path}: ${entry.status} component ${tag} used outside development`);
       }
       if (
@@ -215,7 +224,12 @@ export function inspectUi(root) {
         const entry = entries.find(
           (item) => item.source.replace(/\.tsx?$/, "") === target.replace(/\.tsx?$/, ""),
         );
-        if (entry && entry.status !== "approved" && !path.startsWith("src/dev/"))
+        if (
+          entry &&
+          entry.status !== "approved" &&
+          !path.startsWith("src/dev/") &&
+          !allowedDraftDependency(entry)
+        )
           errors.push(`${path}: ${entry.status} component ${entry.id} cannot be imported`);
       }
       if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
@@ -235,7 +249,12 @@ export function inspectUi(root) {
           const targetEntry = entries.find(
             (entry) => entry.source.replace(/\.tsx?$/, "") === target.replace(/\.tsx?$/, ""),
           );
-          if (targetEntry && targetEntry.status !== "approved" && !path.startsWith("src/dev/"))
+          if (
+            targetEntry &&
+            targetEntry.status !== "approved" &&
+            !path.startsWith("src/dev/") &&
+            !allowedDraftDependency(targetEntry)
+          )
             errors.push(
               `${path}: ${targetEntry.status} component ${targetEntry.id} cannot be imported`,
             );
