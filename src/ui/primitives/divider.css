@@ -1,7 +1,10 @@
 bezdna-divider {
   display: block;
   flex: none;
+  align-self: center;
   width: var(--primitive-space-1);
-  height: 100%;
-  background: currentcolor;
+  height: var(--size-divider-height);
+  padding-inline: calc((var(--primitive-space-1) - var(--size-divider-line)) / 2);
+  background: var(--color-divider);
+  background-clip: content-box;
 }

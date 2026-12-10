@@ -172,7 +172,7 @@ other stylesheet must consume semantic or component tokens from this file. */
     var(--palette-neutral-500) var(--alpha-48),
     transparent
   );
-  --color-divider: color-mix(in srgb, var(--color-border-default) var(--alpha-48), transparent);
+  --color-divider: color-mix(in srgb, var(--color-border-default) var(--alpha-24), transparent);
 
   /* Semantic accent and status roles. */
   --color-accent: var(--palette-violet-500);
@@ -194,7 +194,7 @@ other stylesheet must consume semantic or component tokens from this file. */
   --color-button-focus: var(--color-focus);
   --color-button-disabled: var(--color-text-disabled);
   --color-button-close-hover: var(--palette-danger-600);
-  --color-button-close-pressed: var(--palette-danger-700);
+  --color-button-close-pressed: var(--palette-danger-500);
   --color-titlebar-highlight: var(--color-button-hover);
   --color-titlebar-pressed: var(--color-button-pressed);
   --color-titlebar-close-highlight: var(--color-button-close-hover);

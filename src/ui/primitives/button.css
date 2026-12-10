@@ -58,6 +58,11 @@ bezdna-button[variant="close"][data-preview="pressed"] > button {
   background: var(--color-titlebar-close-pressed);
 }
 
+bezdna-button[variant="close"] > button:active bezdna-icon,
+bezdna-button[variant="close"][data-preview="pressed"] bezdna-icon {
+  color: var(--color-text-inverse);
+}
+
 bezdna-button[data-preview="focus"] > button {
   outline: auto;
 }

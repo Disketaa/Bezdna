@@ -16,3 +16,7 @@ bezdna-titlebar {
 .bezdna-titlebar__group {
   display: flex;
 }
+
+.bezdna-titlebar__group bezdna-button[variant="icon"] bezdna-icon {
+  color: var(--color-text-secondary);
+}
