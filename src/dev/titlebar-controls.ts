@@ -12,6 +12,7 @@ export function createDevelopmentControls(doc: Document) {
   const [gallery, editor, compact, full] = definitions.map(([label, icon]) => {
     const button = doc.createElement("bezdna-button") as BezdnaButton;
     button.setAttribute("variant", "icon");
+    button.size = "compact";
     button.label = devT(label);
     const glyph = doc.createElement("bezdna-icon") as BezdnaIcon;
     glyph.name = icon;

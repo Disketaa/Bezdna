@@ -13,3 +13,8 @@ body {
   height: var(--size-titlebar-height);
   min-width: 0;
 }
+
+.gallery-example--centered {
+  display: flex;
+  align-items: center;
+}

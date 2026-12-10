@@ -25,6 +25,10 @@ export class BezdnaButton extends HTMLElement {
     this.control.setAttribute("aria-keyshortcuts", value);
   }
 
+  set size(value: string) {
+    this.setAttribute("size", value);
+  }
+
   set content(nodes: Node[]) {
     this.control.replaceChildren(...nodes);
   }

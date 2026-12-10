@@ -1,0 +1,17 @@
+{
+  "approved": [
+    "--palette-neutral-50",
+    "--palette-neutral-300",
+    "--palette-neutral-400",
+    "--palette-neutral-500",
+    "--palette-neutral-700",
+    "--palette-neutral-900",
+    "--palette-violet-500",
+    "--palette-success-500",
+    "--palette-warning-500",
+    "--palette-danger-500",
+    "--palette-danger-600",
+    "--palette-danger-700",
+    "--palette-info-500"
+  ]
+}

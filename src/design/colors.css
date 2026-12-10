@@ -195,8 +195,4 @@ other stylesheet must consume semantic or component tokens from this file. */
   --color-button-disabled: var(--color-text-disabled);
   --color-button-close-hover: var(--palette-danger-600);
   --color-button-close-pressed: var(--palette-danger-500);
-  --color-titlebar-highlight: var(--color-button-hover);
-  --color-titlebar-pressed: var(--color-button-pressed);
-  --color-titlebar-close-highlight: var(--color-button-close-hover);
-  --color-titlebar-close-pressed: var(--color-button-close-pressed);
 }

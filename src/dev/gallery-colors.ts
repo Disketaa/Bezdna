@@ -1,4 +1,5 @@
 import colorsText from "../design/colors.css?raw";
+import paletteApprovalsText from "../design/palette-approvals.json?raw";
 import { devT } from "./translations";
 import "./gallery-colors.css";
 
@@ -20,21 +21,9 @@ const alphas: Alpha[] = [...colorsText.matchAll(/--alpha-(\d+):\s*(\d+)%;/g)].ma
 );
 
 const families = [...new Set(palette.map((color) => color.family))];
-const originalColors = new Set([
-  "#0e0f18",
-  "#202232",
-  "#282a3b",
-  "#3c3e52",
-  "#a6a6bc",
-  "#f4f1fc",
-  "#cebafa",
-  "#f28b82",
-  "#b8dcaa",
-  "#f1c891",
-  "#91d6df",
-  "#b83a45",
-  "#8f2632",
-]);
+const approvedPalette = new Set(
+  (JSON.parse(paletteApprovalsText) as { approved: string[] }).approved,
+);
 
 const contrastPairs: Array<[string, string]> = [
   ["--color-text-primary", "--color-canvas"],
@@ -156,7 +145,7 @@ export function renderColorGallery(host: HTMLElement): void {
       const hex = element(doc, "span", "color-swatch__hex");
       hex.textContent = color.hex;
       swatch.append(chip, token, hex);
-      if (!originalColors.has(color.hex)) {
+      if (!approvedPalette.has(color.token)) {
         const draft = element(doc, "span", "color-swatch__draft");
         draft.textContent = devT("galleryDraft");
         swatch.append(draft);

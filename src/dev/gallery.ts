@@ -126,6 +126,7 @@ export function openGallery(): void {
       section.prepend(label);
       const frame = doc.createElement("div");
       frame.className = "gallery-example";
+      if (entry.id === "bezdna-divider") frame.classList.add("gallery-example--centered");
       if (entry.id === "bezdna-titlebar") {
         const bar = component as BezdnaTitlebar;
         if (example.state !== "production") {
@@ -137,6 +138,7 @@ export function openGallery(): void {
       }
       if (entry.id === "bezdna-button") {
         const button = component as BezdnaButton;
+        button.size = "compact";
         const logo = doc.createElement("img");
         logo.src = "/favicon.png";
         logo.alt = "";

@@ -29,10 +29,10 @@
       "source": "src/ui/primitives/button.ts",
       "style": "src/ui/primitives/button.css",
       "owner": "ui",
-      "properties": ["label", "pressed", "shortcut", "content"],
+      "properties": ["label", "pressed", "shortcut", "content", "size"],
       "events": ["click"],
       "variants": ["icon", "icon-text", "close"],
-      "sizes": [],
+      "sizes": ["compact"],
       "states": ["normal", "hover", "pressed", "focus"],
       "dependencies": [],
       "examples": [

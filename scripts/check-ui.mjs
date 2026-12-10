@@ -70,6 +70,10 @@ function unauthorizedControl(path, tag) {
   return rawControls.has(tag) && !rawControlOwners.get(path)?.includes(tag);
 }
 
+function referencesComponent(selector, id) {
+  return new RegExp(`(^|[^\\w-])${id}(?![-A-Za-z0-9])`).test(selector);
+}
+
 function unauthorizedTypography(path, decl, tokens, devTokens) {
   if (!/^(?:font(?:-.+)?|line-height|letter-spacing|word-spacing)$/.test(decl.prop)) return false;
   if (path === "src/design/typography.css" && decl.parent?.name === "font-face") return false;
@@ -150,15 +154,37 @@ export function inspectUi(root) {
     if (error.code !== "ENOENT") errors.push(`Invalid design tokens: ${error.message}`);
   }
   const tokenNames = new Set();
+  const tokenValues = new Map();
+  const paletteTokens = new Set();
   for (const file of designTokenFiles) {
     try {
       postcss.parse(readFileSync(file, "utf8")).walkDecls((decl) => {
-        if (decl.prop.startsWith("--")) tokenNames.add(decl.prop);
+        if (!decl.prop.startsWith("--")) return;
+        tokenNames.add(decl.prop);
+        tokenValues.set(decl.prop, decl.value);
+        if (decl.prop.startsWith("--palette-")) paletteTokens.add(decl.prop);
       });
     } catch (error) {
       errors.push(`Invalid tokens: ${error.message}`);
     }
   }
+  const approvedPalette = new Set();
+  try {
+    const approvals = JSON.parse(readFileSync(join(designDir, "palette-approvals.json"), "utf8"));
+    if (!Array.isArray(approvals.approved)) {
+      errors.push("Palette approvals must declare an approved token list");
+    } else {
+      for (const token of approvals.approved) {
+        if (typeof token !== "string" || !token.startsWith("--palette-"))
+          errors.push(`Invalid approved palette token: ${String(token)}`);
+        else approvedPalette.add(token);
+      }
+    }
+  } catch (error) {
+    if (error.code !== "ENOENT") errors.push(`Invalid palette approvals: ${error.message}`);
+  }
+  for (const token of approvedPalette)
+    if (!paletteTokens.has(token)) errors.push(`Unknown approved palette token: ${token}`);
   const devTokens = new Set();
   const devTokensPath = join(root, "src/dev/tokens.css");
   if (cssFiles.includes(devTokensPath)) {
@@ -166,6 +192,7 @@ export function inspectUi(root) {
       .parse(readFileSync(devTokensPath, "utf8"))
       .walkDecls((decl) => devTokens.add(decl.prop));
   }
+  const productionTokens = new Map();
   for (const file of cssFiles) {
     const path = relative(root, file).replaceAll("\\", "/");
     if (path === "src/dev/tokens.css") continue;
@@ -197,6 +224,7 @@ export function inspectUi(root) {
             if (!opacityAlpha)
               errors.push(`${path}: raw ${match[1]} must be consumed through a semantic token`);
           }
+          if (!productionTokens.has(match[1])) productionTokens.set(match[1], path);
         }
         if (unauthorizedOpacity(decl))
           errors.push(`${path}: arbitrary opacity value for ${decl.prop}`);
@@ -210,11 +238,13 @@ export function inspectUi(root) {
           errors.push(`${path}: arbitrary visual value`);
       });
       css.walkRules((rule) => {
-        if (
-          /^src\/(?:styles|views|layouts)\//.test(path) &&
-          entries.some((entry) => rule.selector.includes(entry.id))
-        )
-          errors.push(`${path}: global component override`);
+        if (path.startsWith("src/dev/")) return;
+        const owner = entries.find((entry) => entry.style === path);
+        for (const entry of entries) {
+          if (owner?.id === entry.id) continue;
+          if (referencesComponent(rule.selector, entry.id))
+            errors.push(`${path}: cross-component style override for ${entry.id}`);
+        }
       });
       if (/^src\/(?:ui|modules)\//.test(path) && !entries.some((entry) => entry.style === path))
         errors.push(`${path}: unowned component style`);
@@ -222,6 +252,29 @@ export function inspectUi(root) {
       errors.push(`${path}: invalid CSS: ${error.message}`);
     }
   }
+  function paletteDependencies(token, seen) {
+    const palette = new Set();
+    if (seen.has(token)) return palette;
+    seen.add(token);
+    if (token.startsWith("--palette-")) {
+      palette.add(token);
+      return palette;
+    }
+    const value = tokenValues.get(token);
+    if (!value) return palette;
+    for (const match of value.matchAll(/var\(\s*(--[\w-]+)/g))
+      for (const dependency of paletteDependencies(match[1], seen)) palette.add(dependency);
+    return palette;
+  }
+  const draftReports = new Set();
+  for (const [token, path] of productionTokens)
+    for (const paletteToken of paletteDependencies(token, new Set())) {
+      if (approvedPalette.has(paletteToken)) continue;
+      const key = `${token}|${paletteToken}`;
+      if (draftReports.has(key)) continue;
+      draftReports.add(key);
+      errors.push(`${path}: production token ${token} depends on draft palette ${paletteToken}`);
+    }
   for (const file of files) {
     const path = relative(root, file).replaceAll("\\", "/");
     const source = ts.createSourceFile(

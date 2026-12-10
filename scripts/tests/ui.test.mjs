@@ -227,6 +227,10 @@ test("components must consume semantic color tokens instead of the raw palette",
       join(root, "src/design/colors.css"),
       ":root { --palette-violet-500: #cebafa; --alpha-12: 12%; --color-accent: var(--palette-violet-500); }",
     );
+    writeFileSync(
+      join(root, "src/design/palette-approvals.json"),
+      JSON.stringify({ approved: ["--palette-violet-500"] }),
+    );
     const path = join(root, "src/layouts/main.css");
     writeFileSync(path, ".layout { color: var(--color-accent); }");
     assert.deepEqual(inspectUi(root), []);
@@ -290,4 +294,63 @@ test("typography requires typography tokens or inherited values", () =>
     const errors = inspectUi(root).join("\n");
     for (const property of ["font-family", "font-weight", "line-height", "letter-spacing"])
       assert.ok(errors.includes("unauthorized typography value for " + property));
+  }));
+
+test("owned module styles cannot target another component", () =>
+  fixture((root) => {
+    mkdirSync(join(root, "src/design"), { recursive: true });
+    mkdirSync(join(root, "src/modules"), { recursive: true });
+    writeFileSync(join(root, "src/design/colors.css"), ":root { --alpha-12: 12%; }");
+    const entry = (id, source, style) => ({
+      id,
+      source,
+      style,
+      owner: "ui",
+      properties: [],
+      events: [],
+      variants: [],
+      sizes: [],
+      states: [],
+      dependencies: [],
+      examples: [{ name: "default" }],
+      status: "approved",
+    });
+    writeFileSync(
+      join(root, "src/ui/registry.json"),
+      JSON.stringify({
+        components: [
+          entry("x-bar", "src/ui/bar.ts", "src/modules/bar.css"),
+          entry("x-icon", "src/ui/icon.ts", "src/ui/icon.css"),
+        ],
+      }),
+    );
+    const path = join(root, "src/modules/bar.css");
+    writeFileSync(
+      path,
+      ".bar x-icon { opacity: var(--alpha-12); } .bar .x-icon__glyph { opacity: var(--alpha-12); }",
+    );
+    assert.match(inspectUi(root).join("\n"), /cross-component style override for x-icon/);
+    writeFileSync(path, ".bar { opacity: var(--alpha-12); }");
+    assert.deepEqual(inspectUi(root), []);
+  }));
+
+test("production styles cannot reach draft palette values", () =>
+  fixture((root) => {
+    mkdirSync(join(root, "src/design"), { recursive: true });
+    writeFileSync(
+      join(root, "src/design/colors.css"),
+      ":root { --palette-neutral-50: #0e0f18; --palette-neutral-900: #f4f1fc; --color-approved: var(--palette-neutral-50); --color-draft: var(--palette-neutral-900); }",
+    );
+    writeFileSync(
+      join(root, "src/design/palette-approvals.json"),
+      JSON.stringify({ approved: ["--palette-neutral-50"] }),
+    );
+    const path = join(root, "src/layouts/main.css");
+    writeFileSync(path, ".layout { color: var(--color-approved); }");
+    assert.deepEqual(inspectUi(root), []);
+    writeFileSync(path, ".layout { color: var(--color-draft); }");
+    assert.match(
+      inspectUi(root).join("\n"),
+      /production token --color-draft depends on draft palette --palette-neutral-900/,
+    );
   }));

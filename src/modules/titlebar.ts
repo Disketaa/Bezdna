@@ -74,6 +74,7 @@ export class BezdnaTitlebar extends HTMLElement {
   private makeButton(action: TitlebarAction, variant: string): BezdnaButton {
     const button = new BezdnaButton();
     button.setAttribute("variant", variant);
+    button.size = "compact";
     button.addEventListener("click", () => this.emitAction(action));
     this.buttons.set(action, button);
     return button;

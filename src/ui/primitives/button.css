@@ -2,12 +2,15 @@ bezdna-button {
   display: block;
   flex: none;
   height: 100%;
-  width: var(--size-titlebar-button-width);
 }
 
-bezdna-button[variant="icon-text"] {
+bezdna-button[size="compact"] {
+  width: var(--size-button-compact-width);
+}
+
+bezdna-button[variant="icon-text"][size="compact"] {
   width: auto;
-  min-width: var(--size-titlebar-button-width);
+  min-width: var(--size-button-compact-width);
   flex: 0 1 auto;
 }
 
@@ -32,6 +35,10 @@ bezdna-button[variant="icon-text"] > button {
   font: inherit;
 }
 
+bezdna-button[variant="icon"] > button {
+  color: var(--color-text-secondary);
+}
+
 bezdna-button[variant="icon-text"] img {
   flex: none;
   width: var(--primitive-space-4);
@@ -40,26 +47,22 @@ bezdna-button[variant="icon-text"] img {
 
 bezdna-button > button:is(:hover, :focus-visible),
 bezdna-button:is([data-preview="hover"], [data-preview="focus"]) > button {
-  background: var(--color-titlebar-highlight);
+  background: var(--color-button-hover);
 }
 
 bezdna-button > button:active,
 bezdna-button[data-preview="pressed"] > button {
-  background: var(--color-titlebar-pressed);
+  background: var(--color-button-pressed);
 }
 
 bezdna-button[variant="close"] > button:is(:hover, :focus-visible),
 bezdna-button[variant="close"]:is([data-preview="hover"], [data-preview="focus"]) > button {
-  background: var(--color-titlebar-close-highlight);
+  background: var(--color-button-close-hover);
 }
 
 bezdna-button[variant="close"] > button:active,
 bezdna-button[variant="close"][data-preview="pressed"] > button {
-  background: var(--color-titlebar-close-pressed);
-}
-
-bezdna-button[variant="close"] > button:active bezdna-icon,
-bezdna-button[variant="close"][data-preview="pressed"] bezdna-icon {
+  background: var(--color-button-close-pressed);
   color: var(--color-text-inverse);
 }
 
