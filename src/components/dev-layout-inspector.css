@@ -15,12 +15,16 @@
   -webkit-user-select: none;
 }
 
-.layout-inspector__grid {
+.layout-inspector__grid,
+.layout-inspector__elements {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
+}
+
+.layout-inspector__grid {
   opacity: var(--layout-inspector-opacity, 1);
 }
 
@@ -232,6 +236,7 @@
 }
 
 .layout-inspector__guide-info,
+.layout-inspector__element-info,
 .layout-inspector__measurement span {
   padding: var(--space-1) var(--space-2);
   border: var(--border-width) solid var(--inspector-border);
@@ -243,9 +248,37 @@
   pointer-events: none;
 }
 
-.layout-inspector__guide-info {
+.layout-inspector__guide-info,
+.layout-inspector__element-info {
   position: fixed;
   z-index: 3;
+}
+
+.layout-inspector__element-highlight {
+  position: fixed;
+  color: color-mix(in srgb, var(--color-layout-text) 50%, var(--color-secondary));
+  background: color-mix(in srgb, var(--color-layout-text) 9%, transparent);
+  pointer-events: none;
+}
+
+.layout-inspector__element-highlight rect {
+  animation: layout-inspector-dashes var(--motion-inspector-dashes) linear infinite;
+}
+
+@keyframes layout-inspector-dashes {
+  to { stroke-dashoffset: -7; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .layout-inspector__element-highlight rect {
+    animation: none;
+  }
+}
+
+.layout-inspector__element-info {
+  max-width: 70vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .layout-inspector__guide-symbol {

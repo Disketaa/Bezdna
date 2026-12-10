@@ -100,6 +100,10 @@
   --color-danger: #f28b82;
   --color-layout-guide: #4aa3ff;
   --color-layout-center-guide: #bd8cff;
+  --color-layout-element: #ffb454;
+  --color-layout-text: #6ee7b7;
+  --color-layout-icon: #60a5fa;
+  --color-layout-container: #f472b6;
   --color-rainbow-rose: #f29cae;
   --color-rainbow-amber: #f1c891;
   --color-rainbow-green: #b8dcaa;
@@ -116,6 +120,7 @@
   --color-vinyl-sheen: color-mix(in srgb, var(--color-interaction) 28%, rgb(22 22 34));
   --motion-fast: 120ms;
   --motion-base: 200ms;
+  --motion-inspector-dashes: 1.4s;
   --press-duration: 240ms;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);

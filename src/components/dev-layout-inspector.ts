@@ -28,12 +28,16 @@ function loadInspectorState(): {
   view: LayoutViewport;
   gridVisible: boolean;
   guidesVisible: boolean;
+  elementsVisible: boolean;
+  containersVisible: boolean;
   guides: Guide[];
 } {
   const defaults = {
     view: { scale: 1, x: 0, y: 0 },
     gridVisible: true,
     guidesVisible: true,
+    elementsVisible: true,
+    containersVisible: false,
     guides: [] as Guide[],
   };
   try {
@@ -53,6 +57,8 @@ function loadInspectorState(): {
     }
     if (typeof data.gridVisible === "boolean") defaults.gridVisible = data.gridVisible;
     if (typeof data.guidesVisible === "boolean") defaults.guidesVisible = data.guidesVisible;
+    if (typeof data.elementsVisible === "boolean") defaults.elementsVisible = data.elementsVisible;
+    if (typeof data.containersVisible === "boolean") defaults.containersVisible = data.containersVisible;
     if (Array.isArray(data.guides)) {
       defaults.guides = data.guides
         .filter(
@@ -92,6 +98,8 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
   let active = false;
   let gridVisible = initial.gridVisible;
   let guidesVisible = initial.guidesVisible;
+  let elementsVisible = initial.elementsVisible;
+  let containersVisible = initial.containersVisible;
   let guides = initial.guides;
   const guideElements = new Map<Guide, HTMLDivElement>();
   let guideDrag: { pointerId: number; guide: Guide; before: Guide[] } | null = null;
@@ -110,13 +118,18 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
   let clickTimer = 0;
   let viewRaf = 0;
   let saved: SavedLayout | null = null;
+  let lastPointer: PointerEvent | null = null;
+  let elementRects: { x: number; y: number; width: number; height: number; color: number; name: string }[] = [];
+  let elementsDirty = true;
+  let elementObserver: MutationObserver | null = null;
+  let elementResizeObserver: ResizeObserver | null = null;
 
   const save = (): void => {
     window.clearTimeout(saveTimer);
     try {
       localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ view, gridVisible, guidesVisible, guides }),
+        JSON.stringify({ view, gridVisible, guidesVisible, elementsVisible, containersVisible, guides }),
       );
     } catch {
       /* The inspector remains usable without local storage. */
@@ -200,6 +213,120 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
   const hideGuideInfo = (): void => {
     const info = overlay?.querySelector<HTMLElement>(".layout-inspector__guide-info");
     if (info) info.hidden = true;
+  };
+
+  const renderElements = (): void => {
+    const canvas = overlay?.querySelector<HTMLCanvasElement>(".layout-inspector__elements");
+    if (!canvas) return;
+    canvas.hidden = !elementsVisible && !containersVisible;
+    if (canvas.hidden) return;
+    if (elementsDirty) {
+      elementsDirty = false;
+      elementRects = [];
+      const addRect = (rect: DOMRect, color: number, element: Element): void => {
+        if (!rect.width || !rect.height) return;
+        elementRects.push({
+          x: (rect.left - view.x) / view.scale,
+          y: (rect.top - view.y) / view.scale,
+          width: rect.width / view.scale,
+          height: rect.height / view.scale,
+          color,
+          name: `${element.localName}${element.id ? `#${element.id}` : ""}${Array.from(element.classList, (name) => `.${name}`).join("")}`,
+        });
+      };
+      const walker = document.createTreeWalker(app, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+        acceptNode: (node) => {
+          if (!(node instanceof Element)) return NodeFilter.FILTER_ACCEPT;
+          if (
+            node.matches(
+              "canvas, script, style, [hidden], .ambient-glow, [class*='-glow'], [class*='__glow'], [class*='__glow-']",
+            ) ||
+            (node instanceof SVGElement && node.tagName.toLowerCase() !== "svg")
+          ) return NodeFilter.FILTER_REJECT;
+          const style = getComputedStyle(node);
+          if (style.display === "none" || style.visibility === "hidden") return NodeFilter.FILTER_REJECT;
+          return NodeFilter.FILTER_ACCEPT;
+        },
+      });
+      const range = document.createRange();
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        if (node instanceof Element) {
+          if (node.matches("button, input, select, textarea, img, svg, .mask-icon, [class$='__icon']")) {
+            const color = node.matches("img, svg, .mask-icon, [class$='__icon']") ? 2 : 0;
+            for (const rect of node.getClientRects()) addRect(rect, color, node);
+          } else if (node.matches("div, nav, main, aside, section, article, header, footer")) {
+            for (const rect of node.getClientRects()) addRect(rect, 3, node);
+          }
+        } else if (node.textContent?.trim()) {
+          range.selectNodeContents(node);
+          if (node.parentElement) {
+            for (const rect of range.getClientRects()) addRect(rect, 1, node.parentElement);
+          }
+        }
+      }
+      elementRects.sort((a, b) => Number(b.color === 3) - Number(a.color === 3));
+    }
+    const ratio = window.devicePixelRatio || 1;
+    const width = Math.round(window.innerWidth * ratio);
+    const height = Math.round(window.innerHeight * ratio);
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, width, height);
+    const styles = getComputedStyle(document.documentElement);
+    const colors = ["--color-layout-element", "--color-layout-text", "--color-layout-icon", "--color-layout-container"].map(
+      (name) => styles.getPropertyValue(name).trim(),
+    );
+    for (const rect of elementRects) {
+      if (rect.color === 3 ? !containersVisible : !elementsVisible) continue;
+      const x = (view.x + rect.x * view.scale) * ratio;
+      const y = (view.y + rect.y * view.scale) * ratio;
+      const w = rect.width * view.scale * ratio;
+      const h = rect.height * view.scale * ratio;
+      if (x + w <= 0 || y + h <= 0 || x >= width || y >= height) continue;
+      ctx.fillStyle = colors[rect.color];
+      ctx.globalAlpha = rect.color === 3 ? 0.025 : 0.22;
+      ctx.fillRect(x, y, w, h);
+      if (rect.color === 3) {
+        ctx.globalAlpha = 0.65;
+        ctx.strokeStyle = colors[rect.color];
+        ctx.lineWidth = Math.max(1, ratio);
+        ctx.strokeRect(x, y, w, h);
+      }
+    }
+    ctx.globalAlpha = 1;
+  };
+
+  const showElementInfo = (event: PointerEvent, alt = event.altKey): void => {
+    const info = overlay?.querySelector<HTMLElement>(".layout-inspector__element-info");
+    const highlight = overlay?.querySelector<HTMLElement>(".layout-inspector__element-highlight");
+    if (!info || !highlight) return;
+    info.hidden = true;
+    highlight.hidden = true;
+    if (!alt || drag || guideDrag || measurement || event.target !== overlay) return;
+    const x = (event.clientX - view.x) / view.scale;
+    const y = (event.clientY - view.y) / view.scale;
+    let hit: (typeof elementRects)[number] | undefined;
+    for (const rect of elementRects) {
+      if (rect.color === 3 ? !containersVisible : !elementsVisible) continue;
+      if (x < rect.x || y < rect.y || x > rect.x + rect.width || y > rect.y + rect.height) continue;
+      if (!hit || rect.width * rect.height < hit.width * hit.height) hit = rect;
+    }
+    if (!hit) return;
+    highlight.hidden = false;
+    highlight.style.left = `${view.x + hit.x * view.scale}px`;
+    highlight.style.top = `${view.y + hit.y * view.scale}px`;
+    highlight.style.width = `${hit.width * view.scale}px`;
+    highlight.style.height = `${hit.height * view.scale}px`;
+    info.textContent = hit.name;
+    info.hidden = false;
+    const bounds = info.getBoundingClientRect();
+    info.style.left = `${Math.max(0, Math.min(event.clientX + 16, window.innerWidth - bounds.width))}px`;
+    info.style.top = `${Math.max(0, Math.min(event.clientY + 16, window.innerHeight - bounds.height))}px`;
   };
 
   const renderGrid = (): void => {
@@ -371,6 +498,7 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     // 2D transform without will-change keeps Chromium rasterizing at the zoomed scale.
     app.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
     if (overlay) {
+      renderElements();
       overlay.style.setProperty(
         "--layout-inspector-opacity",
         String(Math.min(1, Math.max(0, (view.scale - 0.25) / 0.5))),
@@ -400,6 +528,8 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
 
   const onPointerDown = (event: PointerEvent): void => {
     if (!overlay || (event.button !== 0 && event.button !== 2)) return;
+    const elementInfo = overlay.querySelector<HTMLElement>(".layout-inspector__element-info");
+    if (elementInfo) elementInfo.hidden = true;
     event.preventDefault();
     overlay.setPointerCapture(event.pointerId);
     if (event.button === 2) {
@@ -433,6 +563,8 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
   };
 
   const onPointerMove = (event: PointerEvent): void => {
+    lastPointer = event;
+    showElementInfo(event);
     if (measurement?.pointerId === event.pointerId) {
       measurement.clientX = event.clientX;
       measurement.clientY = event.clientY;
@@ -505,6 +637,9 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
 
     overlay = document.createElement("div");
     overlay.className = "layout-inspector";
+    const elements = document.createElement("canvas");
+    elements.className = "layout-inspector__elements";
+    overlay.append(elements);
     const grid = document.createElement("canvas");
     grid.className = "layout-inspector__grid";
     overlay.append(grid);
@@ -516,6 +651,42 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     overlay.addEventListener("wheel", onWheel, { passive: false });
     overlay.addEventListener("pointerdown", onPointerDown);
     overlay.addEventListener("pointermove", onPointerMove);
+    overlay.addEventListener("pointerleave", () => {
+      lastPointer = null;
+      const info = overlay?.querySelector<HTMLElement>(".layout-inspector__element-info");
+      if (info) info.hidden = true;
+      const highlight = overlay?.querySelector<HTMLElement>(".layout-inspector__element-highlight");
+      if (highlight) highlight.hidden = true;
+    });
+    overlay.addEventListener("pointerdown", (event) => {
+      if (!event.altKey) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.button === 2) {
+        showElementInfo(event);
+        const info = overlay?.querySelector<HTMLElement>(".layout-inspector__element-info");
+        if (info && !info.hidden && info.textContent) {
+          void navigator.clipboard.writeText(info.textContent).then(() => {
+            const highlight = overlay?.querySelector<HTMLElement>(".layout-inspector__element-highlight");
+            if (!highlight || highlight.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+            highlight.animate(
+              [
+                { backgroundColor: "color-mix(in srgb, var(--color-layout-text) 45%, transparent)" },
+                { backgroundColor: "color-mix(in srgb, var(--color-layout-text) 9%, transparent)" },
+              ],
+              { duration: 450, easing: "ease-out" },
+            );
+          }).catch((error: unknown) => {
+            console.warn("Could not copy the inspected element", error);
+          });
+        }
+      }
+    }, true);
+    overlay.addEventListener("click", (event) => {
+      if (!event.altKey) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
     overlay.addEventListener("pointerup", endDrag);
     overlay.addEventListener("pointercancel", endDrag);
     overlay.addEventListener("lostpointercapture", endDrag);
@@ -537,12 +708,6 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
       },
       { passive: false },
     );
-
-    const resetBtn = document.createElement("button");
-    resetBtn.type = "button";
-    resetBtn.className = "layout-inspector__btn";
-    resetBtn.textContent = "1:1";
-    resetBtn.addEventListener("click", reset);
 
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
@@ -578,7 +743,29 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
 
     const actions = document.createElement("div");
     actions.className = "layout-inspector__actions";
-    actions.append(resetBtn, closeBtn);
+    const elementsBtn = document.createElement("button");
+    elementsBtn.type = "button";
+    elementsBtn.className = "layout-inspector__setting";
+    elementsBtn.setAttribute("role", "switch");
+    elementsBtn.setAttribute("aria-checked", String(elementsVisible));
+    elementsBtn.textContent = t("layoutInspectorElements");
+    elementsBtn.addEventListener("click", () => {
+      elementsVisible = !elementsVisible;
+      elementsBtn.setAttribute("aria-checked", String(elementsVisible));
+      scheduleView();
+    });
+    const containersBtn = document.createElement("button");
+    containersBtn.type = "button";
+    containersBtn.className = "layout-inspector__setting";
+    containersBtn.setAttribute("role", "switch");
+    containersBtn.setAttribute("aria-checked", String(containersVisible));
+    containersBtn.textContent = t("layoutInspectorContainers");
+    containersBtn.addEventListener("click", () => {
+      containersVisible = !containersVisible;
+      containersBtn.setAttribute("aria-checked", String(containersVisible));
+      scheduleView();
+    });
+    actions.append(elementsBtn, containersBtn, closeBtn);
     controls.append(settings, actions);
     let shortcutIndex = 0;
     controls.querySelectorAll<HTMLButtonElement>("button").forEach((button) => {
@@ -637,14 +824,36 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     const arrow = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>`;
     guideInfo.innerHTML = `<span class="layout-inspector__guide-symbol layout-inspector__guide-symbol--start">${arrow}</span> <span class="layout-inspector__guide-value"></span>  <span class="layout-inspector__guide-symbol layout-inspector__guide-symbol--end">${arrow}</span> <span class="layout-inspector__guide-value"></span>`;
     guideInfo.hidden = true;
+    const elementInfo = document.createElement("div");
+    elementInfo.className = "layout-inspector__element-info";
+    elementInfo.hidden = true;
+    const elementHighlight = document.createElement("div");
+    elementHighlight.className = "layout-inspector__element-highlight";
+    elementHighlight.innerHTML = `<svg width="100%" height="100%" aria-hidden="true"><rect x="0.5" y="0.5" width="calc(100% - 1px)" height="calc(100% - 1px)" fill="none" stroke="currentColor" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" /></svg>`;
+    elementHighlight.hidden = true;
     const measurementLine = document.createElement("div");
     measurementLine.className = "layout-inspector__measurement";
     measurementLine.hidden = true;
     measurementLine.append(document.createElement("span"));
-    overlay.append(corner, controls, guideInfo, measurementLine);
+    overlay.append(corner, controls, guideInfo, elementHighlight, elementInfo, measurementLine);
     document.body.append(overlay);
 
     app.style.transformOrigin = "0 0";
+    elementsDirty = true;
+    const invalidateElements = (): void => {
+      elementsDirty = true;
+      if (!viewRaf) viewRaf = requestAnimationFrame(applyView);
+    };
+    elementObserver = new MutationObserver(invalidateElements);
+    elementObserver.observe(app, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["class", "hidden"],
+    });
+    elementResizeObserver = new ResizeObserver(invalidateElements);
+    elementResizeObserver.observe(app);
     applyView();
     if (titlebar) titlebar.style.pointerEvents = "none";
     trigger.style.pointerEvents = "auto";
@@ -657,6 +866,12 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     window.clearTimeout(clickTimer);
     if (!active || !saved) return;
     active = false;
+    lastPointer = null;
+    elementObserver?.disconnect();
+    elementObserver = null;
+    elementResizeObserver?.disconnect();
+    elementResizeObserver = null;
+    elementRects = [];
     save();
     guideDrag = null;
     if (viewRaf) cancelAnimationFrame(viewRaf);
@@ -730,6 +945,7 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
       return;
     }
     if (!active) return;
+    if (event.key === "Alt" && lastPointer) showElementInfo(lastPointer, true);
     const shortcut = /^(?:Digit|Numpad)([1-9])$/.exec(event.code)?.[1];
     if (shortcut && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
       event.preventDefault();
@@ -791,6 +1007,17 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
   trigger.addEventListener("dblclick", onTriggerDoubleClick);
   trigger.addEventListener("pointerdown", onTriggerPointerDown);
   window.addEventListener("keydown", onKeyDown, true);
+  const hideElementInfo = (): void => {
+    const info = overlay?.querySelector<HTMLElement>(".layout-inspector__element-info");
+    if (info) info.hidden = true;
+    const highlight = overlay?.querySelector<HTMLElement>(".layout-inspector__element-highlight");
+    if (highlight) highlight.hidden = true;
+  };
+  const onKeyUp = (event: KeyboardEvent): void => {
+    if (event.key === "Alt") hideElementInfo();
+  };
+  window.addEventListener("keyup", onKeyUp, true);
+  window.addEventListener("blur", hideElementInfo);
   const onResize = (): void => {
     if (active) scheduleView();
   };
@@ -803,6 +1030,8 @@ export function initLayoutInspector({ trigger }: LayoutInspectorOptions): () => 
     trigger.removeEventListener("dblclick", onTriggerDoubleClick);
     trigger.removeEventListener("pointerdown", onTriggerPointerDown);
     window.removeEventListener("keydown", onKeyDown, true);
+    window.removeEventListener("keyup", onKeyUp, true);
+    window.removeEventListener("blur", hideElementInfo);
     window.removeEventListener("resize", onResize);
   };
 }

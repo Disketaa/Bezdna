@@ -47,6 +47,10 @@ export class NowPlaying extends Component {
   private marquees: ReturnType<typeof attachMarquee>[] = [];
 
   private onKeyDown = (event: KeyboardEvent): void => {
+    if (document.documentElement.hasAttribute("data-layout-inspector-active")) {
+      this.setAltMode(false);
+      return;
+    }
     if (event.key === "Alt") event.preventDefault();
     this.setAltMode(event.altKey || event.key === "Alt");
   };
