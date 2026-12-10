@@ -1,0 +1,192 @@
+.color-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dev-space-2);
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: var(--dev-space-4);
+}
+
+.color-hint,
+.color-status {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--dev-font-size-caption);
+}
+
+.color-status {
+  color: var(--color-text-accent);
+}
+
+.color-section {
+  margin-bottom: var(--dev-space-6);
+}
+
+.color-section__title {
+  margin: 0 0 var(--dev-space-3);
+  color: var(--color-text-primary);
+  font-size: var(--dev-font-size-body);
+  text-transform: capitalize;
+}
+
+.color-swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--dev-swatch-min), 1fr));
+  gap: var(--dev-space-2);
+}
+
+.color-swatch {
+  display: grid;
+  grid-template-columns: var(--dev-color-chip) 1fr;
+  grid-template-rows: auto auto;
+  gap: var(--dev-space-1) var(--dev-space-2);
+  align-items: center;
+  padding: var(--dev-space-2);
+  border: 0;
+  border-radius: var(--dev-radius-sm);
+  color: var(--color-text-primary);
+  background: var(--color-surface);
+  cursor: pointer;
+  text-align: start;
+}
+
+.color-swatch:hover {
+  outline: var(--dev-border-width) solid var(--color-border-default);
+}
+
+.color-swatch:focus-visible {
+  outline: var(--dev-border-width) solid var(--color-focus);
+}
+
+.color-swatch__chip {
+  grid-row: 1 / span 2;
+  width: var(--dev-color-chip);
+  height: var(--dev-color-chip);
+  border-radius: var(--dev-radius-sm);
+  outline: var(--dev-border-width) solid var(--color-border-subtle);
+}
+
+.color-swatch__token,
+.color-swatch__hex {
+  overflow: hidden;
+  font-size: var(--dev-font-size-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.color-swatch__hex {
+  color: var(--color-text-muted);
+}
+
+.color-swatch__draft {
+  grid-column: 2;
+  color: var(--color-text-warning);
+  font-size: var(--dev-font-size-caption);
+  text-transform: uppercase;
+}
+
+.color-matrix__summary {
+  margin-bottom: var(--dev-space-2);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.color-matrix__preview {
+  padding: var(--dev-space-3);
+  border-radius: var(--dev-radius-md);
+  transition: background-color var(--dev-motion-fast) var(--dev-ease-standard);
+}
+
+.color-matrix__grid {
+  display: grid;
+  gap: var(--dev-border-width);
+  align-items: center;
+}
+
+.color-matrix__label,
+.color-matrix__alpha {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--dev-font-size-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.color-matrix__label {
+  min-width: var(--dev-matrix-label);
+}
+
+.color-matrix__cell {
+  height: var(--dev-color-cell);
+  border-radius: var(--dev-border-width);
+}
+
+.color-contrast {
+  display: grid;
+  grid-template-columns: var(--dev-contrast-sample) 1fr auto auto;
+  gap: var(--dev-space-2);
+  align-items: center;
+}
+
+.color-contrast__sample {
+  display: grid;
+  place-items: center;
+  padding: var(--dev-space-2);
+  border-radius: var(--dev-radius-sm);
+  font-size: var(--dev-font-size-body);
+}
+
+.color-contrast__names,
+.color-contrast__ratio,
+.color-contrast__grade {
+  color: var(--color-text-muted);
+  font-size: var(--dev-font-size-caption);
+}
+
+.color-contrast__grade {
+  padding: var(--dev-space-1) var(--dev-space-2);
+  border-radius: var(--dev-radius-sm);
+  color: var(--color-text-danger);
+  background: var(--color-surface-danger);
+}
+
+.color-contrast__grade[data-passed="true"] {
+  color: var(--color-success);
+  background: var(--color-surface-success);
+}
+
+.color-states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dev-space-2);
+}
+
+.color-state {
+  padding: var(--dev-space-2) var(--dev-space-4);
+  border-radius: var(--dev-radius-sm);
+  color: var(--color-text-primary);
+  background: var(--color-surface);
+  font-size: var(--dev-font-size-body);
+}
+
+.color-state--hover {
+  background: var(--color-surface-hover);
+}
+
+.color-state--pressed {
+  background: var(--color-surface-pressed);
+}
+
+.color-state--selected {
+  background: var(--color-surface-selected);
+}
+
+.color-state--disabled {
+  color: var(--color-text-disabled);
+  background: var(--color-surface-disabled);
+}
+
+.color-state--focus {
+  outline: var(--dev-border-width) solid var(--color-focus);
+  outline-offset: var(--dev-border-width);
+}

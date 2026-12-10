@@ -13,6 +13,11 @@
   --dev-titlebar-button-width: 44px;
   --dev-ghost-size: 40px;
   --dev-icon-box-size: 24px;
+  --dev-swatch-min: 168px;
+  --dev-color-chip: 40px;
+  --dev-color-cell: 20px;
+  --dev-matrix-label: 176px;
+  --dev-contrast-sample: 96px;
   --dev-color-acrylic: color-mix(in srgb, #cebafa 10%, #282a3b);
   --dev-color-interaction: #cebafa;
   --dev-color-primary: #f4f1fc;

@@ -10,6 +10,23 @@ and component aliases require design approval before values are added. Candidate
 are Geologica, Unbounded and Roboto Slab; none is selected. Use responsive composition,
 safe-area insets, compact and comfortable density, and keyboard and touch access.
 
+## Color architecture
+`src/design/colors.css` is the only authorized place for raw color literals. Colors are
+layered as palette (`--palette-*`), shared alpha steps (`--alpha-*`), semantic roles
+(`--color-surface-*`, `--color-text-*`, `--color-border-*`, `--color-focus`) and thin
+component aliases. Transparent colors are composed with `color-mix()`; components must
+consume semantic or component aliases, never palette or alpha tokens in color values.
+Opacity itself may use an alpha token and must not use arbitrary numbers outside
+animation keyframes. Original Bezdna colors are canonical; intermediate palette steps
+are draft until a maintainer approves them. The semantic layer is the seam for future
+light themes and adaptive accent colors, which are not implemented yet.
+
+`scripts/check-ui.mjs` and `scripts/check-tokens.mjs` enforce these boundaries. Palette
+changes and new component color aliases are review decisions, not autonomous edits. The
+gallery Colors page lists every palette token with copyable HEX values, opacity matrices
+per color, switchable preview backgrounds, semantic contrast pairs and interaction
+states.
+
 ## Registry
 `src/ui/registry.json` is the canonical machine-readable registry. Each component
 entry must declare `id`, `source`, `owner`, `properties`, `events`, `variants`,

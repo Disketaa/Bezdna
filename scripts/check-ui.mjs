@@ -7,8 +7,64 @@ const rawControls = new Set(["button", "input", "select", "textarea", "summary"]
 const rawControlOwners = new Map([
   ["src/ui/primitives/button.ts", ["button"]],
   ["src/dev/gallery.ts", ["button", "input", "select"]],
+  ["src/dev/gallery-colors.ts", ["button", "select"]],
   ["src/dev/layout-inspector.ts", ["button"]],
 ]);
+
+const namedColorKeywords = new Set([
+  "auto",
+  "currentcolor",
+  "dashed",
+  "dotted",
+  "double",
+  "groove",
+  "hidden",
+  "inherit",
+  "initial",
+  "inset",
+  "none",
+  "outset",
+  "revert",
+  "revert-layer",
+  "ridge",
+  "solid",
+  "transparent",
+  "unset",
+]);
+const colorProperties =
+  /^(?:color|background|background-color|border|border-(?:top|right|bottom|left)(?:-color)?|border-color|outline|outline-color|fill|stroke|caret-color|text-decoration-color|column-rule-color|box-shadow|text-shadow)$/;
+
+function insideKeyframes(node) {
+  let parent = node.parent;
+  while (parent) {
+    if (parent.type === "atrule" && /keyframes$/i.test(parent.name)) return true;
+    parent = parent.parent;
+  }
+  return false;
+}
+
+function unauthorizedColorValue(decl) {
+  if (!colorProperties.test(decl.prop)) return null;
+  const value = decl.value.trim();
+  if (/^(?:transparent|currentcolor|none|inherit|initial|unset|revert|revert-layer)$/i.test(value))
+    return null;
+  const rest = value
+    .replace(/var\(\s*--[\w-]+\s*\)/g, " ")
+    .replace(/\b\d+(?:\.\d+)?(?:px|rem|em|%|ch|vw|vh)?\b/g, " ")
+    .toLowerCase();
+  for (const word of rest.match(/[a-z-]+/g) ?? []) if (!namedColorKeywords.has(word)) return word;
+  return null;
+}
+
+function unauthorizedOpacity(decl) {
+  if (decl.prop !== "opacity" || insideKeyframes(decl)) return false;
+  const value = decl.value.trim();
+  return !(
+    /^(?:0|1|100%|0%)$/.test(value) ||
+    /^var\(\s*--alpha-\d+\s*\)$/.test(value) ||
+    /^(?:inherit|initial|unset|revert|revert-layer)$/i.test(value)
+  );
+}
 
 function unauthorizedControl(path, tag) {
   return rawControls.has(tag) && !rawControlOwners.get(path)?.includes(tag);
@@ -84,14 +140,24 @@ export function inspectUi(root) {
     }
   }
   walk(join(root, "src"));
-  const tokensPath = join(root, "src/design/tokens.css");
-  const tokenNames = new Set();
+  const designDir = join(root, "src/design");
+  const palettePath = join(designDir, "colors.css");
+  const designTokenFiles = new Set();
   try {
-    postcss.parse(readFileSync(tokensPath, "utf8")).walkDecls((decl) => {
-      if (decl.prop.startsWith("--")) tokenNames.add(decl.prop);
-    });
+    for (const name of readdirSync(designDir))
+      if (name.endsWith(".css")) designTokenFiles.add(join(designDir, name));
   } catch (error) {
-    if (error.code !== "ENOENT") errors.push(`Invalid tokens: ${error.message}`);
+    if (error.code !== "ENOENT") errors.push(`Invalid design tokens: ${error.message}`);
+  }
+  const tokenNames = new Set();
+  for (const file of designTokenFiles) {
+    try {
+      postcss.parse(readFileSync(file, "utf8")).walkDecls((decl) => {
+        if (decl.prop.startsWith("--")) tokenNames.add(decl.prop);
+      });
+    } catch (error) {
+      errors.push(`Invalid tokens: ${error.message}`);
+    }
   }
   const devTokens = new Set();
   const devTokensPath = join(root, "src/dev/tokens.css");
@@ -102,20 +168,42 @@ export function inspectUi(root) {
   }
   for (const file of cssFiles) {
     const path = relative(root, file).replaceAll("\\", "/");
-    if (path === "src/design/tokens.css" || path === "src/dev/tokens.css") continue;
+    if (path === "src/dev/tokens.css") continue;
+    const designTokenFile = designTokenFiles.has(file);
+    const paletteFile = file === palettePath;
     try {
       const css = postcss.parse(readFileSync(file, "utf8"), { from: file });
       css.walkDecls((decl) => {
         if (unauthorizedTypography(path, decl, tokenNames, devTokens))
           errors.push(`${path}: unauthorized typography value for ${decl.prop}`);
         if (path.startsWith("src/dev/")) return;
+        if (designTokenFile) {
+          if (!paletteFile && /^--(?:palette|alpha)-/.test(decl.prop))
+            errors.push(`${path}: palette tokens belong to colors.css`);
+          if (
+            !paletteFile &&
+            /(?:#[\da-f]{3,8}\b|\b(?:rgb|hsl|lab|lch|oklch|color)\s*\()/i.test(decl.value)
+          )
+            errors.push(`${path}: color literal outside palette`);
+          return;
+        }
         if (decl.important) errors.push(`${path}: unauthorized !important`);
         if (decl.prop.startsWith("--"))
           errors.push(`${path}: token definition outside design tokens`);
-        for (const match of decl.value.matchAll(/var\(\s*(--[\w-]+)/g))
+        for (const match of decl.value.matchAll(/var\(\s*(--[\w-]+)/g)) {
           if (!tokenNames.has(match[1])) errors.push(`${path}: unauthorized token ${match[1]}`);
+          else if (/^--(?:palette|alpha)-/.test(match[1])) {
+            const opacityAlpha = decl.prop === "opacity" && /^--alpha-\d+$/.test(match[1]);
+            if (!opacityAlpha)
+              errors.push(`${path}: raw ${match[1]} must be consumed through a semantic token`);
+          }
+        }
+        if (unauthorizedOpacity(decl))
+          errors.push(`${path}: arbitrary opacity value for ${decl.prop}`);
+        const color = unauthorizedColorValue(decl);
+        if (color) errors.push(`${path}: named color "${color}" requires a semantic token`);
         if (
-          /(?:#[\da-f]{3,8}\b|\b(?:rgb|hsl|lab|lch|oklch|color)\s*\(|\b\d+(?:\.\d+)?(?:px|rem|em|ms|s)\b)/i.test(
+          /(?:#[\da-f]{3,8}\b|\b(?:rgb|hsl|lab|lch|oklch|color)\s*\(|\bcolor-mix\s*\(|\b\d+(?:\.\d+)?(?:px|rem|em|ms|s)\b)/i.test(
             decl.value,
           )
         )

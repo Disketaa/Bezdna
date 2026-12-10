@@ -219,6 +219,60 @@ test("raw controls are limited to their canonical implementation and named devel
     assert.match(errors, /dev\/other.ts: unauthorized raw control input/);
   }));
 
+test("components must consume semantic color tokens instead of the raw palette", () =>
+  fixture((root) => {
+    mkdirSync(join(root, "src/design"), { recursive: true });
+    mkdirSync(join(root, "src/layouts"), { recursive: true });
+    writeFileSync(
+      join(root, "src/design/colors.css"),
+      ":root { --palette-violet-500: #cebafa; --alpha-12: 12%; --color-accent: var(--palette-violet-500); }",
+    );
+    const path = join(root, "src/layouts/main.css");
+    writeFileSync(path, ".layout { color: var(--color-accent); }");
+    assert.deepEqual(inspectUi(root), []);
+    writeFileSync(
+      path,
+      ".layout { color: var(--palette-violet-500); background: color-mix(in srgb, var(--color-accent) var(--alpha-12), transparent); }",
+    );
+    const errors = inspectUi(root).join("\n");
+    assert.match(errors, /raw --palette-violet-500/);
+    assert.match(errors, /arbitrary visual value/);
+  }));
+
+test("opacity must use alpha tokens outside animation keyframes", () =>
+  fixture((root) => {
+    mkdirSync(join(root, "src/design"), { recursive: true });
+    mkdirSync(join(root, "src/layouts"), { recursive: true });
+    writeFileSync(join(root, "src/design/colors.css"), ":root { --alpha-12: 12%; }");
+    const path = join(root, "src/layouts/main.css");
+    writeFileSync(path, ".layout { opacity: 0.5; }");
+    assert.match(inspectUi(root).join("\n"), /arbitrary opacity value/);
+    writeFileSync(path, ".layout { opacity: var(--alpha-12); }");
+    assert.deepEqual(inspectUi(root), []);
+    writeFileSync(path, "@keyframes fade { to { opacity: 0.5; } }");
+    assert.deepEqual(inspectUi(root), []);
+  }));
+
+test("palette values and color literals stay inside colors.css", () =>
+  fixture((root) => {
+    mkdirSync(join(root, "src/design"), { recursive: true });
+    writeFileSync(join(root, "src/design/colors.css"), ":root { --palette-violet-500: #cebafa; }");
+    writeFileSync(
+      join(root, "src/design/theme.css"),
+      ":root { --palette-violet-400: #d5c6fc; --color-surface: #ffffff; }",
+    );
+    const errors = inspectUi(root).join("\n");
+    assert.match(errors, /palette tokens belong to colors.css/);
+    assert.match(errors, /color literal outside palette/);
+  }));
+
+test("named colors require semantic tokens", () =>
+  fixture((root) => {
+    mkdirSync(join(root, "src/layouts"), { recursive: true });
+    writeFileSync(join(root, "src/layouts/main.css"), ".layout { color: red; }");
+    assert.match(inspectUi(root).join("\n"), /named color "red"/);
+  }));
+
 test("typography requires typography tokens or inherited values", () =>
   fixture((root) => {
     mkdirSync(join(root, "src/design"), { recursive: true });

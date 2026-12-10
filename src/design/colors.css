@@ -1,0 +1,202 @@
+/* The palette is the only place where raw color literals are allowed. Every
+other stylesheet must consume semantic or component tokens from this file. */
+
+:root {
+  color-scheme: dark;
+
+  /* Raw palette: original Bezdna colors are canonical, intermediate steps are
+  draft proposals and require maintainer approval before production use. */
+  --palette-neutral-0: #08080e;
+  --palette-neutral-50: #0e0f18;
+  --palette-neutral-100: #14151f;
+  --palette-neutral-200: #1b1d2b;
+  --palette-neutral-300: #202232;
+  --palette-neutral-400: #282a3b;
+  --palette-neutral-500: #3c3e52;
+  --palette-neutral-600: #55576b;
+  --palette-neutral-700: #a6a6bc;
+  --palette-neutral-800: #c9c7d6;
+  --palette-neutral-900: #f4f1fc;
+  --palette-violet-50: #f8f5ff;
+  --palette-violet-100: #f1ecfe;
+  --palette-violet-200: #e6ddfd;
+  --palette-violet-300: #d9cafb;
+  --palette-violet-400: #d5c6fc;
+  --palette-violet-500: #cebafa;
+  --palette-violet-600: #b9a3ef;
+  --palette-violet-700: #a28ade;
+  --palette-violet-800: #876fd0;
+  --palette-violet-900: #6a54b8;
+  --palette-success-50: #fafdf8;
+  --palette-success-100: #f2f9ef;
+  --palette-success-200: #e3f2dc;
+  --palette-success-300: #d0e8c5;
+  --palette-success-400: #c4e3b7;
+  --palette-success-500: #b8dcaa;
+  --palette-success-600: #9cc78d;
+  --palette-success-700: #7fac70;
+  --palette-success-800: #628d55;
+  --palette-success-900: #46693d;
+  --palette-warning-50: #fefbf6;
+  --palette-warning-100: #fdf6ec;
+  --palette-warning-200: #fbf0e0;
+  --palette-warning-300: #f7e4c8;
+  --palette-warning-400: #f4d6ae;
+  --palette-warning-500: #f1c891;
+  --palette-warning-600: #d8ab72;
+  --palette-warning-700: #b98d55;
+  --palette-warning-800: #976e3e;
+  --palette-warning-900: #74522b;
+  --palette-danger-50: #fef8f8;
+  --palette-danger-100: #fdf1f0;
+  --palette-danger-200: #fbe3e1;
+  --palette-danger-300: #f8cbc6;
+  --palette-danger-400: #f5aba4;
+  --palette-danger-500: #f28b82;
+  --palette-danger-600: #b83a45;
+  --palette-danger-700: #8f2632;
+  --palette-danger-800: #6f1d27;
+  --palette-danger-900: #4f141c;
+  --palette-info-50: #f7fdfe;
+  --palette-info-100: #eefafb;
+  --palette-info-200: #ddf5f7;
+  --palette-info-300: #c7edf0;
+  --palette-info-400: #ace2e8;
+  --palette-info-500: #91d6df;
+  --palette-info-600: #74bcc6;
+  --palette-info-700: #589ea9;
+  --palette-info-800: #407d86;
+  --palette-info-900: #2b5b63;
+
+  /* Shared opacity steps are combined with palette colors through color-mix. */
+  --alpha-0: 0%;
+  --alpha-4: 4%;
+  --alpha-8: 8%;
+  --alpha-10: 10%;
+  --alpha-12: 12%;
+  --alpha-16: 16%;
+  --alpha-20: 20%;
+  --alpha-24: 24%;
+  --alpha-32: 32%;
+  --alpha-40: 40%;
+  --alpha-48: 48%;
+  --alpha-60: 60%;
+  --alpha-64: 64%;
+  --alpha-80: 80%;
+  --alpha-90: 90%;
+  --alpha-100: 100%;
+
+  /* Semantic surfaces. Components consume these roles, never raw palette
+  values, so future themes can replace the layer without touching components. */
+  --color-canvas: color-mix(
+    in srgb,
+    var(--palette-violet-500) var(--alpha-8),
+    var(--palette-neutral-50)
+  );
+  --color-surface: var(--palette-neutral-300);
+  --color-surface-raised: var(--palette-neutral-400);
+  --color-surface-overlay: color-mix(
+    in srgb,
+    var(--palette-neutral-400) var(--alpha-90),
+    transparent
+  );
+  --color-surface-hover: color-mix(in srgb, var(--palette-violet-500) var(--alpha-12), transparent);
+  --color-surface-pressed: color-mix(
+    in srgb,
+    var(--palette-violet-500) var(--alpha-24),
+    transparent
+  );
+  --color-surface-selected: color-mix(
+    in srgb,
+    var(--palette-violet-500) var(--alpha-16),
+    transparent
+  );
+  --color-surface-disabled: color-mix(
+    in srgb,
+    var(--palette-neutral-500) var(--alpha-40),
+    transparent
+  );
+  --color-surface-success: color-mix(
+    in srgb,
+    var(--palette-success-500) var(--alpha-16),
+    transparent
+  );
+  --color-surface-warning: color-mix(
+    in srgb,
+    var(--palette-warning-500) var(--alpha-16),
+    transparent
+  );
+  --color-surface-danger: color-mix(
+    in srgb,
+    var(--palette-danger-500) var(--alpha-16),
+    transparent
+  );
+  --color-surface-info: color-mix(in srgb, var(--palette-info-500) var(--alpha-16), transparent);
+  --color-overlay: color-mix(in srgb, var(--palette-neutral-0) var(--alpha-64), transparent);
+
+  /* Semantic text. Alpha composition keeps muted roles consistent on any
+  surface instead of introducing per-color opacity values. */
+  --color-text-primary: var(--palette-neutral-900);
+  --color-text-secondary: color-mix(
+    in srgb,
+    var(--palette-violet-500) var(--alpha-16),
+    var(--palette-neutral-700)
+  );
+  --color-text-muted: var(--palette-neutral-700);
+  --color-text-disabled: color-mix(
+    in srgb,
+    var(--palette-neutral-700) var(--alpha-48),
+    transparent
+  );
+  --color-text-inverse: var(--palette-neutral-50);
+  --color-text-accent: var(--palette-violet-500);
+  --color-text-success: var(--palette-success-500);
+  --color-text-warning: var(--palette-warning-500);
+  --color-text-danger: var(--palette-danger-500);
+  --color-text-info: var(--palette-info-500);
+
+  /* Semantic borders and dividers. */
+  --color-border-subtle: color-mix(
+    in srgb,
+    var(--palette-violet-500) var(--alpha-12),
+    var(--palette-neutral-500)
+  );
+  --color-border-default: color-mix(
+    in srgb,
+    var(--palette-violet-500) var(--alpha-16),
+    var(--palette-neutral-500)
+  );
+  --color-border-strong: var(--palette-neutral-600);
+  --color-border-disabled: color-mix(
+    in srgb,
+    var(--palette-neutral-500) var(--alpha-48),
+    transparent
+  );
+  --color-divider: color-mix(in srgb, var(--color-border-default) var(--alpha-48), transparent);
+
+  /* Semantic accent and status roles. */
+  --color-accent: var(--palette-violet-500);
+  --color-accent-hover: var(--palette-violet-600);
+  --color-accent-pressed: var(--palette-violet-700);
+  --color-accent-selected: var(--palette-violet-500);
+  --color-on-accent: var(--palette-neutral-50);
+  --color-success: var(--palette-success-500);
+  --color-warning: var(--palette-warning-500);
+  --color-danger: var(--palette-danger-500);
+  --color-info: var(--palette-info-500);
+  --color-on-danger: var(--palette-neutral-50);
+  --color-focus: color-mix(in srgb, var(--palette-violet-500) var(--alpha-40), transparent);
+
+  /* Component aliases stay thin: they choose a semantic role, not a raw color. */
+  --color-button-hover: color-mix(in srgb, currentcolor var(--alpha-12), transparent);
+  --color-button-pressed: color-mix(in srgb, currentcolor var(--alpha-24), transparent);
+  --color-button-selected: var(--color-surface-selected);
+  --color-button-focus: var(--color-focus);
+  --color-button-disabled: var(--color-text-disabled);
+  --color-button-close-hover: var(--palette-danger-600);
+  --color-button-close-pressed: var(--palette-danger-700);
+  --color-titlebar-highlight: var(--color-button-hover);
+  --color-titlebar-pressed: var(--color-button-pressed);
+  --color-titlebar-close-highlight: var(--color-button-close-hover);
+  --color-titlebar-close-pressed: var(--color-button-close-pressed);
+}

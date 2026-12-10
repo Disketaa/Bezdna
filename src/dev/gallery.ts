@@ -1,10 +1,12 @@
 import type { BezdnaButton } from "../ui/primitives/button";
 import type { BezdnaTitlebar } from "../modules/titlebar";
 import { createDevelopmentControls } from "./titlebar-controls";
+import { renderColorGallery } from "./gallery-colors";
 import { devT } from "./translations";
 import registryText from "../ui/registry.json?raw";
 import tokenText from "../design/tokens.css?raw";
 import "./gallery.css";
+import "./gallery-colors.css";
 
 type Example = {
   name: string;
@@ -153,12 +155,14 @@ export function openGallery(): void {
   };
   const show = (page: string): void => {
     content.replaceChildren();
+    preview.contentDocument?.body.replaceChildren();
     if (page === "tokens") {
       const pre = document.createElement("pre");
       pre.textContent = tokenText;
       content.append(pre);
+    } else if (page === "colors") {
+      renderColorGallery(content);
     } else {
-      preview.contentDocument?.body.replaceChildren();
       if (page !== "components") return;
       const list = document.createElement("ul");
       for (const entry of registry.components) {

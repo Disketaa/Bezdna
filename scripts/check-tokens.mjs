@@ -21,13 +21,15 @@ walk(srcDir);
 const hex = /#[0-9a-fA-F]{3,8}\b/;
 const px = /\b\d+(?:\.\d+)?px\b/;
 const rem = /\b\d+(?:\.\d+)?rem\b/;
+const paletteFiles = new Set(["colors.css", "tokens.css"]);
 const errors = [];
 
 for (const file of files) {
   const css = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const rel = relative(root, file);
+  const paletteFile = paletteFiles.has(file.split(/[\\/]/).pop());
   css.split(/\r?\n/).forEach((line, index) => {
-    if (hex.test(line)) {
+    if (!paletteFile && hex.test(line)) {
       errors.push(`${rel}:${index + 1}: hardcoded color — use var(--color-*)`);
     }
     if (px.test(line)) {
