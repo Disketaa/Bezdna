@@ -24,7 +24,7 @@ bezdna-button > button {
   padding: var(--primitive-space-2);
   border: 0;
   color: inherit;
-  background: transparent;
+  background-color: transparent;
   cursor: pointer;
 }
 
@@ -48,28 +48,46 @@ bezdna-button[variant="icon-text"] img {
   flex: none;
   width: var(--primitive-space-4);
   height: var(--primitive-space-4);
+  transform: scale(var(--button-icon-scale, 1));
 }
 
 bezdna-button > button:is(:hover, :focus-visible),
 bezdna-button:is([data-preview="hover"], [data-preview="focus"]) > button {
-  background: var(--color-button-hover);
+  background-color: var(--color-button-hover);
 }
 
 bezdna-button > button:active,
 bezdna-button[data-preview="pressed"] > button {
-  background: var(--color-button-pressed);
+  background-color: var(--color-button-pressed);
+  --button-icon-color: var(--color-text-primary);
+  --button-icon-scale: 1.12;
 }
 
 bezdna-button[variant="close"] > button:is(:hover, :focus-visible),
 bezdna-button[variant="close"]:is([data-preview="hover"], [data-preview="focus"]) > button {
-  background: var(--color-button-close-hover);
+  background-color: var(--color-button-close-hover);
   color: var(--color-text-primary);
 }
 
 bezdna-button[variant="close"] > button:active,
 bezdna-button[variant="close"][data-preview="pressed"] > button {
-  background: var(--color-button-close-pressed);
+  background-color: var(--color-button-close-pressed);
   color: var(--color-text-inverse);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  bezdna-button[variant="icon-text"] img {
+    transition: transform 140ms ease-out;
+  }
+
+  bezdna-button > button {
+    transition: background-color 140ms ease-out;
+  }
+
+  bezdna-button > button:active,
+  bezdna-button[data-preview="pressed"] > button {
+    transition: none;
+  }
 }
 
 bezdna-button[data-preview="focus"] > button {

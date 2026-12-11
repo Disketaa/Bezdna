@@ -5,7 +5,7 @@ import { devT } from "./translations";
 export function createDevelopmentControls(doc: Document) {
   const definitions = [
     ["gallery", "components"],
-    ["layoutInspector", "search"],
+    ["layoutInspector", "grid"],
     ["copyQueueLog", "file"],
     ["copyQueueAudit", "log"],
   ] as const;
