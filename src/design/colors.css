@@ -53,8 +53,8 @@ other stylesheet must consume semantic or component tokens from this file. */
   --color-focus: color-mix(in srgb, var(--palette-neutral-900) var(--alpha-24), transparent);
 
   /* Button interaction colors preserve the existing titlebar appearance. */
-  --color-button-hover: color-mix(in srgb, currentcolor var(--alpha-12), transparent);
-  --color-button-pressed: color-mix(in srgb, currentcolor var(--alpha-24), transparent);
-  --color-button-close-hover: var(--palette-danger-600);
-  --color-button-close-pressed: var(--palette-danger-500);
+  --color-button-hover: color-mix(in srgb, var(--color-text-primary) var(--alpha-12), transparent);
+  --color-button-pressed: color-mix(in srgb, var(--color-text-primary) var(--alpha-24), transparent);
+  --color-button-close-hover: var(--palette-danger-700);
+  --color-button-close-pressed: var(--palette-danger-600);
 }

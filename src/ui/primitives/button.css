@@ -75,9 +75,27 @@ bezdna-button[variant="close"] > button:active,
 bezdna-button[variant="close"][data-preview="pressed"] > button {
   background-color: var(--color-button-close-pressed);
 
-  --icon-interaction-color: var(--color-text-inverse);
+  --icon-interaction-color: var(--color-text-primary);
 
-  color: var(--color-text-inverse);
+  color: var(--color-text-primary);
+}
+
+@supports (backdrop-filter: brightness(1)) {
+  bezdna-button:not([variant="close"]) > button {
+    backdrop-filter: brightness(var(--interaction-brightness-rest));
+  }
+
+  bezdna-button:not([variant="close"]) > button:is(:hover, :focus-visible),
+  bezdna-button:not([variant="close"]):is([data-preview="hover"], [data-preview="focus"]) > button {
+    background-color: transparent;
+    backdrop-filter: brightness(var(--interaction-brightness-hover));
+  }
+
+  bezdna-button:not([variant="close"]) > button:active,
+  bezdna-button:not([variant="close"])[data-preview="pressed"] > button {
+    background-color: transparent;
+    backdrop-filter: brightness(var(--interaction-brightness-pressed));
+  }
 }
 
 bezdna-button > button:focus-visible,
@@ -94,6 +112,7 @@ bezdna-button[data-preview="focus"] > button {
   bezdna-button > button {
     transition:
       background-color var(--motion-interaction) var(--motion-ease-out),
+      backdrop-filter var(--motion-interaction) var(--motion-ease-out),
       box-shadow var(--motion-fast) var(--motion-ease-in);
   }
 
@@ -101,6 +120,7 @@ bezdna-button[data-preview="focus"] > button {
   bezdna-button[data-preview="focus"] > button {
     transition:
       background-color var(--motion-interaction) var(--motion-ease-out),
+      backdrop-filter var(--motion-interaction) var(--motion-ease-out),
       box-shadow var(--motion-focus) var(--motion-ease-in-out);
   }
 
