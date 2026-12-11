@@ -13,3 +13,7 @@ bezdna-text[variant="caption"] {
   font-weight: var(--font-weight-caption);
   color: var(--color-text-caption);
 }
+
+bezdna-text[variant="track-title"] {
+  font-size: var(--font-size-track-title);
+}

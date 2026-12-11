@@ -15,10 +15,9 @@
 
 .dock-placeholder {
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: center;
-  gap: var(--primitive-space-4);
   flex: 0 0 var(--size-dock-height);
   background: var(--color-surface-raised);
 }
@@ -32,4 +31,64 @@
   inset: 0 0 auto;
   z-index: var(--layer-overlay);
   transform: translateY(-50%);
+}
+
+.dock-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--primitive-space-4);
+}
+
+.dock-cover {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--primitive-space-4) + var(--primitive-space-1));
+  min-width: 0;
+  padding-inline: calc(var(--primitive-space-4) + var(--primitive-space-1));
+}
+
+.dock-artwork {
+  display: block;
+  flex: none;
+  width: min(100%, var(--size-button-playback));
+  aspect-ratio: 1;
+  border-radius: var(--primitive-space-3);
+  outline: var(--border-width-emphasis) solid var(--color-border-default);
+  outline-offset: calc(-1 * var(--border-width-emphasis));
+  object-fit: cover;
+}
+
+.dock-artwork[hidden],
+.dock-artist-avatar[hidden] {
+  display: none;
+}
+
+.dock-track-details {
+  min-width: 0;
+}
+
+.dock-track-title {
+  color: var(--color-text-primary);
+}
+
+.dock-track-artist {
+  display: flex;
+  align-items: center;
+  gap: var(--primitive-space-1);
+  color: var(--color-text-secondary);
+}
+
+.dock-artist-label {
+  min-width: 0;
+}
+
+.dock-artist-avatar {
+  display: block;
+  flex: none;
+  width: var(--primitive-space-4);
+  height: var(--primitive-space-4);
+  border-radius: 50%;
+  outline: var(--border-width-standard) solid var(--color-border-default);
+  outline-offset: calc(-1 * var(--border-width-standard));
+  object-fit: cover;
 }

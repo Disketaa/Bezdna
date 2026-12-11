@@ -184,13 +184,18 @@
       "owner": "ui",
       "properties": ["value", "variant"],
       "events": [],
-      "variants": ["caption"],
+      "variants": ["caption", "track-title"],
       "sizes": [],
       "states": [],
       "dependencies": [],
       "examples": [
         { "name": "Interface text", "properties": { "value": "Bezdna" } },
-        { "name": "Caption", "variant": "caption", "properties": { "value": "1.3.0" } }
+        { "name": "Caption", "variant": "caption", "properties": { "value": "1.3.0" } },
+        {
+          "name": "Track title",
+          "variant": "track-title",
+          "properties": { "value": "Track title" }
+        }
       ],
       "status": "draft"
     },

@@ -303,6 +303,7 @@ if (app) {
   };
 
   const clearNowPlaying = (): void => {
+    refreshDock();
     syncWindowTitle(null);
     if (genreTimer !== null) window.clearTimeout(genreTimer);
     genreTimer = null;
@@ -362,6 +363,7 @@ if (app) {
   };
 
   const setNowPlaying = (track: Track): void => {
+    refreshDock();
     syncWindowTitle(track);
     nowPlaying.setLiked(false);
     nowPlaying.setDisliked(false);
@@ -1367,7 +1369,12 @@ if (app) {
 
   let dockPlayback:
     | {
-        update: (playing: boolean, available: boolean, repeating: boolean) => void;
+        update: (
+          playing: boolean,
+          available: boolean,
+          repeating: boolean,
+          track: Track | null,
+        ) => void;
         animatePress: () => void;
         animateSkip: (direction: -1 | 1) => void;
         animateMode: (mode: "shuffle" | "repeat") => void;
@@ -1377,7 +1384,8 @@ if (app) {
   const canStartDockPlayback = (): boolean =>
     !playbackQueueUncertain &&
     (Boolean(currentTrack) || queue.some((track) => track.playable !== false) || diveEnabled);
-  refreshDock = (): void => dockPlayback?.update(isPlaying, canStartDockPlayback(), repeat);
+  refreshDock = (): void =>
+    dockPlayback?.update(isPlaying, canStartDockPlayback(), repeat, currentTrack);
   const toggleDockPlayback = (): void => {
     if (canStartDockPlayback()) togglePlayback();
   };
@@ -1391,6 +1399,8 @@ if (app) {
         () => toggleRepeat(),
         (positionMs) =>
           progress.dispatchEvent(new CustomEvent("track-seek", { detail: { positionMs } })),
+        (url) => player.fetchImage(url),
+        (artistId) => player.searchArtistAvatar(artistId),
       );
       dockPlayback.updateSeek(
         lastPositionMs,

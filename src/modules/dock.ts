@@ -9,12 +9,15 @@ import { t } from "../core/i18n";
 import type { BezdnaButton } from "../ui/primitives/button";
 import type { BezdnaSeekBar } from "../ui/primitives/seek-bar";
 import type { BezdnaIcon } from "../ui/primitives/icon";
+import type { BezdnaText } from "../ui/primitives/text";
+import type { Track } from "../core/ipc";
 
 export function mountDockPlayback(
   constructors: {
     button: typeof BezdnaButton;
     icon: typeof BezdnaIcon;
     seekBar: typeof BezdnaSeekBar;
+    text: typeof BezdnaText;
   },
   dock: HTMLElement,
   toggle: () => void,
@@ -22,8 +25,10 @@ export function mountDockPlayback(
   shuffle: () => void,
   repeat: () => void,
   seek: (positionMs: number) => void,
+  fetchImage: (url: string) => Promise<ArrayBuffer>,
+  resolveArtistAvatar: (artistId: string) => Promise<string | null>,
 ): {
-  update: (playing: boolean, available: boolean, repeating: boolean) => void;
+  update: (playing: boolean, available: boolean, repeating: boolean, track: Track | null) => void;
   animatePress: () => void;
   animateSkip: (direction: -1 | 1) => void;
   animateMode: (mode: "shuffle" | "repeat") => void;
@@ -76,16 +81,92 @@ export function mountDockPlayback(
   seekBar.duration = 0;
   seekBar.addEventListener("seek", (event) => seek((event as CustomEvent<number>).detail));
   seekFrame.append(seekBar);
-  dock.append(
-    seekFrame,
-    shuffleControl.frame,
-    previous.frame,
-    button,
-    next.frame,
-    repeatControl.frame,
-  );
+  const coverFrame = dock.ownerDocument.createElement("div");
+  coverFrame.className = "dock-cover";
+  const cover = dock.ownerDocument.createElement("img");
+  cover.className = "dock-artwork";
+  cover.alt = "";
+  cover.hidden = true;
+  const details = dock.ownerDocument.createElement("div");
+  details.className = "dock-track-details";
+  const titleFrame = dock.ownerDocument.createElement("div");
+  titleFrame.className = "dock-track-title";
+  const artistFrame = dock.ownerDocument.createElement("div");
+  artistFrame.className = "dock-track-artist";
+  const title = new constructors.text();
+  title.variant = "track-title";
+  const artist = new constructors.text();
+  const artistLabel = dock.ownerDocument.createElement("div");
+  artistLabel.className = "dock-artist-label";
+  artistLabel.append(artist);
+  const avatar = dock.ownerDocument.createElement("img");
+  avatar.className = "dock-artist-avatar";
+  avatar.alt = "";
+  avatar.hidden = true;
+  titleFrame.append(title);
+  artistFrame.append(artistLabel, avatar);
+  details.append(titleFrame, artistFrame);
+  coverFrame.append(cover, details);
+  const createImageLoader = (image: HTMLImageElement) => {
+    let requested = "";
+    let revision = 0;
+    let objectUrl: string | null = null;
+    image.addEventListener("error", () => {
+      image.hidden = true;
+    });
+    return (url: string | null): void => {
+      const next = url ?? "";
+      if (next === requested) return;
+      requested = next;
+      const requestRevision = ++revision;
+      image.hidden = true;
+      image.removeAttribute("src");
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      objectUrl = null;
+      if (!next) return;
+      void fetchImage(next)
+        .then((bytes) => {
+          if (revision !== requestRevision || !coverFrame.isConnected) return;
+          objectUrl = URL.createObjectURL(new Blob([bytes]));
+          image.src = objectUrl;
+          image.hidden = false;
+        })
+        .catch((error: unknown) => {
+          if (revision === requestRevision) console.warn("Track image could not be loaded", error);
+        });
+    };
+  };
+  const updateCover = createImageLoader(cover);
+  const updateAvatar = createImageLoader(avatar);
+  let avatarKey = "";
+  let avatarRevision = 0;
+  const updateTrackAvatar = (track: Track | null): void => {
+    const direct = track?.avatar_url ?? "";
+    const artistId = track?.id.startsWith("ym:") ? (track.artist_id ?? "") : "";
+    const key = direct ? `url:${direct}` : artistId ? `yandex:${artistId}` : "";
+    if (key === avatarKey) return;
+    avatarKey = key;
+    const revision = ++avatarRevision;
+    updateAvatar(direct || null);
+    if (direct || !artistId) return;
+    void resolveArtistAvatar(artistId)
+      .then((url) => {
+        if (avatarRevision === revision) updateAvatar(url);
+      })
+      .catch((error: unknown) => {
+        if (avatarRevision === revision) console.warn("Artist avatar could not be resolved", error);
+      });
+  };
+  const controls = dock.ownerDocument.createElement("div");
+  controls.className = "dock-controls";
+  controls.append(shuffleControl.frame, previous.frame, button, next.frame, repeatControl.frame);
+  dock.append(seekFrame, coverFrame, controls);
   return {
-    update: (playing, available, repeating) => {
+    update: (playing, available, repeating, track) => {
+      updateCover(track?.thumbnail_url ?? null);
+      updateTrackAvatar(track);
+      if (title.textContent !== (track?.title ?? "")) title.value = track?.title ?? "";
+      if (artist.textContent !== (track?.artist ?? "")) artist.value = track?.artist ?? "";
       button.disabled = !available;
       previous.button.disabled = !available;
       next.button.disabled = !available;

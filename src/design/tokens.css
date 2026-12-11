@@ -16,6 +16,7 @@
   --font-family-ui: "Geologica", sans-serif;
   --font-family-tooltip: "Golos Text", sans-serif;
   --font-size-ui: 14px;
+  --font-size-track-title: 16px;
   --font-size-caption: 12px;
   --line-height-ui: normal;
   --size-titlebar-height: 32px;
@@ -25,6 +26,7 @@
   --size-divider-line: 2px;
   --size-divider-height: 16px;
   --border-width-standard: 1px;
+  --border-width-emphasis: 2px;
   --focus-width: 2px;
   --motion-fast: 100ms;
   --motion-interaction: 140ms;
