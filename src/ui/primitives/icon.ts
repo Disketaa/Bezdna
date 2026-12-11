@@ -3,7 +3,7 @@ import { iconMarkup } from "../icons";
 import "./icon.css";
 import { setValidatedAttribute, validateAttribute } from "./validation";
 
-const sizes = ["16", "24"] as const;
+const sizes = ["16", "24", "32"] as const;
 
 export class BezdnaIcon extends HTMLElement {
   static get observedAttributes(): string[] {
@@ -22,7 +22,7 @@ export class BezdnaIcon extends HTMLElement {
   set name(value: string) {
     this.setAttribute("name", value);
   }
-  set size(value: 16 | 24) {
+  set size(value: 16 | 24 | 32) {
     setValidatedAttribute(this, "size", String(value), sizes);
   }
 

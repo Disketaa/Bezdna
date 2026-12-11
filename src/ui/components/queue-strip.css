@@ -19,7 +19,7 @@ bezdna-queue-strip .queue-strip-card {
   align-items: center;
   flex: 1 1 0;
   min-width: 0;
-  height: var(--size-button-playback);
+  height: var(--size-queue-card-height);
   overflow: hidden;
   border: var(--border-width-emphasis) solid var(--color-border-default);
   border-radius: var(--primitive-space-3);
@@ -60,6 +60,5 @@ bezdna-queue-strip .queue-strip-artist {
 }
 
 bezdna-queue-strip .queue-strip-title {
-  font-size: var(--font-size-ui);
   color: var(--color-text-primary);
 }

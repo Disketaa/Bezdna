@@ -2,6 +2,7 @@ import { getLanguage } from "../core/i18n";
 
 const labels = {
   en: {
+    galleryLongTrack: "A very long track title that does not fit in the card",
     galleryMissingSource: "Missing source",
     galleryColors: "Colors",
     galleryPalette: "Palette",
@@ -57,6 +58,7 @@ const labels = {
     close: "Close",
   },
   ru: {
+    galleryLongTrack: "Очень длинное название трека, которое не помещается в карточку",
     galleryMissingSource: "Источник не найден",
     galleryColors: "Цвета",
     galleryPalette: "Палитра",

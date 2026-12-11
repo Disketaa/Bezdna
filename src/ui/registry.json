@@ -10,9 +10,16 @@
       "events": ["queue-select"],
       "variants": [],
       "sizes": [],
-      "states": ["normal"],
-      "dependencies": ["bezdna-button"],
-      "examples": [{ "name": "Queue", "state": "normal" }],
+      "states": ["normal", "empty", "active", "unavailable", "long-title", "narrow"],
+      "dependencies": ["bezdna-button", "bezdna-text"],
+      "examples": [
+        { "name": "Queue", "state": "normal" },
+        { "name": "Empty", "state": "empty" },
+        { "name": "Active track", "state": "active" },
+        { "name": "Unavailable track", "state": "unavailable" },
+        { "name": "Long title", "state": "long-title" },
+        { "name": "Narrow width", "state": "narrow" }
+      ],
       "status": "draft"
     },
     {
@@ -93,7 +100,7 @@
       "properties": ["name", "size"],
       "events": [],
       "variants": [],
-      "sizes": ["16", "24"],
+      "sizes": ["16", "24", "32"],
       "states": [],
       "dependencies": [],
       "examples": [
@@ -108,7 +115,7 @@
         { "name": "search", "properties": { "name": "search" } },
         { "name": "play", "properties": { "name": "play" } },
         { "name": "pause", "properties": { "name": "pause" } },
-        { "name": "next", "properties": { "name": "next", "size": 24 } },
+        { "name": "next", "properties": { "name": "next", "size": 32 } },
         { "name": "previous", "properties": { "name": "previous", "size": 24 } },
         { "name": "loop", "properties": { "name": "loop", "size": 24 } },
         { "name": "shuffle", "properties": { "name": "shuffle", "size": 24 } }

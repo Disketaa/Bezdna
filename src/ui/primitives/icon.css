@@ -12,6 +12,11 @@ bezdna-icon[size="16"] {
   height: var(--primitive-space-4);
 }
 
+bezdna-icon[size="32"] {
+  width: var(--primitive-space-8);
+  height: var(--primitive-space-8);
+}
+
 bezdna-icon svg {
   width: 100%;
   height: 100%;

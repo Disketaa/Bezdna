@@ -75,13 +75,14 @@
 .dock-artwork-frame {
   position: relative;
   flex: none;
-  width: min(100%, var(--size-button-playback));
+  width: min(100%, var(--size-dock-artwork));
   aspect-ratio: 1;
   overflow: hidden;
   border-radius: var(--primitive-space-3);
 }
 
-.dock-artwork-frame::after {
+.dock-artwork-frame::after,
+.dock-artist-avatar-frame::after {
   position: absolute;
   inset: 0;
   border: var(--border-width-emphasis) solid var(--color-border-default);
@@ -138,15 +139,6 @@
   width: var(--primitive-space-4);
   height: var(--primitive-space-4);
   border-radius: 50%;
-}
-
-.dock-artist-avatar-frame::after {
-  position: absolute;
-  inset: 0;
-  border: var(--border-width-emphasis) solid var(--color-border-default);
-  border-radius: inherit;
-  content: "";
-  pointer-events: none;
 }
 
 .dock-artist-avatar {

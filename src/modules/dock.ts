@@ -15,6 +15,7 @@ import type { BezdnaText } from "../ui/primitives/text";
 import type { Track } from "../core/ipc";
 import type { BezdnaQueueStrip, QueueStripItem } from "../ui/components/queue-strip";
 import type { PlaybackEntry } from "../core/playback-queue";
+import { ImageResources, type ImageLease } from "./image-resources";
 
 export function mountDockPlayback(
   constructors: {
@@ -41,12 +42,15 @@ export function mountDockPlayback(
   animateMode: (mode: "shuffle" | "repeat") => void;
   updateSeek: (positionMs: number, durationMs: number, loading: boolean) => void;
   updateQueue: (entries: PlaybackEntry[], currentIndex: number) => void;
+  dispose: () => void;
 } {
+  const images = new ImageResources(fetchImage);
+  let disposed = false;
   const button = new constructors.button();
   button.variant = "playback";
   button.shortcut = playbackShortcuts.join(" ");
   const icon = new constructors.icon();
-  icon.size = 24;
+  icon.size = 32;
   button.content = [icon];
   button.addEventListener("pointerdown", (event) => {
     if (event.pointerType === "mouse") event.preventDefault();
@@ -67,7 +71,7 @@ export function mountDockPlayback(
     control.label = label;
     const glyph = new constructors.icon();
     glyph.name = name;
-    glyph.size = 24;
+    glyph.size = 32;
     control.content = [glyph];
     control.addEventListener("pointerdown", (event) => {
       if (event.pointerType === "mouse") event.preventDefault();
@@ -110,9 +114,9 @@ export function mountDockPlayback(
   duration.value = "0:00";
   durationFrame.append(duration);
   queueFrame.append(elapsedFrame, queueContent, durationFrame);
-  let queueRevision = 0;
   let queueKey = "";
-  let queueImages: string[] = [];
+  const queueImages = new Map<string, { source: string; lease: ImageLease; url?: string }>();
+  let queueItems: QueueStripItem[] = [];
   const updateQueue = (entries: PlaybackEntry[], currentIndex: number): void => {
     const end = Math.min(entries.length, Math.max(currentIndex + 1, 6));
     const visible = entries.slice(Math.max(0, end - 6), end);
@@ -128,29 +132,37 @@ export function mountDockPlayback(
     ]);
     if (key === queueKey) return;
     queueKey = key;
-    const revision = ++queueRevision;
-    for (const url of queueImages) URL.revokeObjectURL(url);
-    queueImages = [];
-    const items: QueueStripItem[] = visible.map((entry) => ({
+    const sources = new Map(visible.map((entry) => [entry.id, entry.track.thumbnail_url ?? ""]));
+    for (const [id, image] of queueImages) {
+      if (sources.get(id) !== image.source) {
+        image.lease.release();
+        queueImages.delete(id);
+      }
+    }
+    queueItems = visible.map((entry) => ({
       id: entry.id,
       title: entry.track.title,
       artist: entry.track.artist,
       active: entry.id === entries[currentIndex]?.id,
       disabled: entry.track.playable === false,
+      image: queueImages.get(entry.id)?.url,
     }));
-    queueStrip.items = items;
-    visible.forEach((entry, index) => {
-      if (!entry.track.thumbnail_url) return;
-      void fetchImage(entry.track.thumbnail_url)
-        .then((bytes) => {
-          if (revision !== queueRevision || !queueStrip.isConnected) return;
-          const url = URL.createObjectURL(new Blob([bytes]));
-          queueImages.push(url);
-          items[index]!.image = url;
-          queueStrip.items = items;
-        })
-        .catch(() => {});
-    });
+    queueStrip.items = queueItems;
+    for (const entry of visible) {
+      const source = entry.track.thumbnail_url;
+      if (!source || queueImages.has(entry.id)) continue;
+      const image = { source, lease: images.acquire(source), url: undefined as string | undefined };
+      queueImages.set(entry.id, image);
+      void image.lease.url.then((url) => {
+        if (!url || disposed || queueImages.get(entry.id) !== image) return;
+        image.url = url;
+        const item = queueItems.find((candidate) => candidate.id === entry.id);
+        if (item) {
+          item.image = url;
+          queueStrip.items = queueItems;
+        }
+      });
+    }
   };
   const coverFrame = dock.ownerDocument.createElement("div");
   coverFrame.className = "dock-cover";
@@ -190,7 +202,7 @@ export function mountDockPlayback(
   const createImageLoader = (image: HTMLImageElement, setLoading?: (loading: boolean) => void) => {
     let requested = "";
     let revision = 0;
-    let objectUrl: string | null = null;
+    let lease: ImageLease | null = null;
     image.addEventListener("error", () => {
       image.hidden = true;
       setLoading?.(false);
@@ -206,22 +218,16 @@ export function mountDockPlayback(
       const requestRevision = ++revision;
       image.hidden = true;
       image.removeAttribute("src");
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-      objectUrl = null;
+      lease?.release();
+      lease = null;
       setLoading?.(Boolean(next));
       if (!next) return;
-      void fetchImage(next)
-        .then((bytes) => {
-          if (revision !== requestRevision || !coverFrame.isConnected) return;
-          objectUrl = URL.createObjectURL(new Blob([bytes]));
-          image.src = objectUrl;
-        })
-        .catch((error: unknown) => {
-          if (revision === requestRevision) {
-            setLoading?.(false);
-            console.warn("Track image could not be loaded", error);
-          }
-        });
+      lease = images.acquire(next);
+      void lease.url.then((objectUrl) => {
+        if (revision !== requestRevision || disposed) return;
+        if (objectUrl) image.src = objectUrl;
+        else setLoading?.(false);
+      });
     };
   };
   const updateCoverImage = createImageLoader(cover, (loading) => {
@@ -245,7 +251,7 @@ export function mountDockPlayback(
     if (direct || !artistId) return;
     void resolveArtistAvatar(artistId)
       .then((url) => {
-        if (avatarRevision === revision) updateAvatar(url);
+        if (!disposed && avatarRevision === revision) updateAvatar(url);
       })
       .catch((error: unknown) => {
         if (avatarRevision === revision) console.warn("Artist avatar could not be resolved", error);
@@ -256,7 +262,20 @@ export function mountDockPlayback(
   controls.append(shuffleControl.frame, previous.frame, button, next.frame, repeatControl.frame);
   dock.append(queueFrame, seekFrame, coverFrame, controls);
   let displayedTrackId: string | null = null;
+  const observer = new MutationObserver(() => {
+    if (!dock.isConnected) dispose();
+  });
+  const dispose = (): void => {
+    if (disposed) return;
+    disposed = true;
+    avatarRevision += 1;
+    observer.disconnect();
+    images.dispose();
+    queueImages.clear();
+  };
+  observer.observe(dock.ownerDocument, { childList: true, subtree: true });
   return {
+    dispose,
     updateQueue,
     update: (playing, available, repeating, track) => {
       updateCover(track?.thumbnail_url ?? null);

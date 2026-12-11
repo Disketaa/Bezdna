@@ -1128,8 +1128,7 @@ if (app) {
         return;
       }
       if (!isPlaying && currentTrack) {
-        if (pendingRestorePlay) playTrackItem(currentTrack, 0, lastPositionMs, targetId);
-        else void player.resume();
+        resumePlayback();
       }
       return;
     }
@@ -1384,6 +1383,7 @@ if (app) {
         animateMode: (mode: "shuffle" | "repeat") => void;
         updateSeek: (positionMs: number, durationMs: number, loading: boolean) => void;
         updateQueue: (entries: PlaybackEntry[], currentIndex: number) => void;
+        dispose: () => void;
       }
     | undefined;
   const canStartDockPlayback = (): boolean =>
@@ -2241,11 +2241,13 @@ if (app) {
   });
 
   const onBeforeUnload = (): void => {
+    dockPlayback?.dispose();
     saveSession();
   };
   window.addEventListener("beforeunload", onBeforeUnload);
 
   import.meta.hot?.dispose(() => {
+    dockPlayback?.dispose();
     if (genreTimer !== null) window.clearTimeout(genreTimer);
     if (skipTimer) window.clearTimeout(skipTimer);
     window.removeEventListener("beforeunload", onBeforeUnload);

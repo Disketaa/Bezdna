@@ -23,3 +23,8 @@ body {
   width: var(--size-button-playback);
   height: var(--size-button-playback);
 }
+
+.gallery-example--queue-narrow {
+  width: calc(var(--size-queue-card-height) * 5);
+  max-width: 100%;
+}

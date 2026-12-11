@@ -127,17 +127,25 @@ export function openGallery(): void {
       label.textContent = example.name;
       const component = doc.createElement(entry.id);
       if (entry.id === "bezdna-queue-strip") {
-        (component as BezdnaQueueStrip).items = [
+        const items = [
           {
             id: "1",
-            title: "Танцы",
+            title: example.state === "long-title" ? devT("galleryLongTrack") : "Танцы",
             artist: "ssshhhiiittt!",
             active: false,
             image: "/favicon.png",
           },
           { id: "2", title: "Море", artist: "DAKOOKA", active: false, image: "/favicon.png" },
-          { id: "3", title: "Чувства", artist: "TAKETAKE", active: true, image: "/favicon.png" },
+          {
+            id: "3",
+            title: "Чувства",
+            artist: "TAKETAKE",
+            active: example.state === "active",
+            image: "/favicon.png",
+            disabled: example.state === "unavailable",
+          },
         ];
+        (component as BezdnaQueueStrip).items = example.state === "empty" ? [] : items;
       }
       if (example.variant) component.setAttribute("variant", example.variant);
       if (example.state) component.setAttribute("data-state", example.state);
@@ -165,6 +173,8 @@ export function openGallery(): void {
       frame.className = "gallery-example";
       if (entry.id === "bezdna-divider") frame.classList.add("gallery-example--centered");
       if (entry.id === "bezdna-skeleton") frame.classList.add("gallery-example--skeleton");
+      if (entry.id === "bezdna-queue-strip" && example.state === "narrow")
+        frame.classList.add("gallery-example--queue-narrow");
       if (entry.id === "bezdna-titlebar") {
         const bar = component as BezdnaTitlebar;
         if (example.state !== "production") {

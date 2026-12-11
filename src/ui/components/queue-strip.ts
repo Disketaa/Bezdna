@@ -1,5 +1,6 @@
 import "./queue-strip.css";
 import { BezdnaButton } from "../primitives/button";
+import { BezdnaText } from "../primitives/text";
 
 export interface QueueStripItem {
   id: string;
@@ -41,8 +42,10 @@ export class BezdnaQueueStrip extends HTMLElement {
         image.alt = "";
         const details = this.ownerDocument.createElement("div");
         details.className = "queue-strip-details";
-        const title = this.ownerDocument.createElement("span");
+        const title = this.ownerDocument.createElement("div");
         title.className = "queue-strip-title";
+        const titleText = new BezdnaText();
+        title.append(titleText);
         const artist = this.ownerDocument.createElement("span");
         artist.className = "queue-strip-artist";
         details.append(title, artist);
@@ -60,7 +63,8 @@ export class BezdnaQueueStrip extends HTMLElement {
       existing.frame.toggleAttribute("data-active", item.active);
       existing.button.label = this.playLabel;
       existing.button.disabled = Boolean(item.disabled);
-      existing.title.textContent = item.title;
+      const titleText = existing.title.firstElementChild as BezdnaText;
+      if (titleText.textContent !== item.title) titleText.value = item.title;
       existing.artist.textContent = item.artist;
       if (item.image) {
         if (existing.image.getAttribute("src") !== item.image) existing.image.src = item.image;
