@@ -170,8 +170,17 @@ export function openGallery(): void {
         button.label = "Bezdna";
         const icon = doc.createElement("bezdna-icon");
         Object.assign(icon, {
-          name: example.variant === "close" ? "cross" : "components",
-          size: 16,
+          name:
+            example.variant === "close"
+              ? "cross"
+              : example.variant === "navigation"
+                ? "next"
+                : example.variant === "playback"
+                  ? example.properties?.pressed
+                    ? "pause"
+                    : "play"
+                  : "components",
+          size: example.variant === "playback" || example.variant === "navigation" ? 24 : 16,
         });
         button.content =
           example.variant === "icon-text" ? [logo, doc.createTextNode("Bezdna")] : [icon];

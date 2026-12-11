@@ -4,31 +4,61 @@ import "./tooltip.css";
 export class BezdnaTooltip extends HTMLElement {
   private label = "";
   private keys = "";
+  private secondary = "";
 
   connectedCallback(): void {
     this.setAttribute("role", "tooltip");
   }
 
   set value(value: string) {
+    if (this.label === value) return;
     this.label = value;
+    this.secondary = "";
     this.render();
   }
 
+  setPreview(value: string, shortcuts: string, secondary = ""): void {
+    this.secondary = secondary;
+    if (this.keys !== shortcuts) {
+      this.keys = shortcuts;
+      this.label = value;
+      this.render();
+      return;
+    }
+    this.label = value;
+    const label = this.firstElementChild?.firstElementChild;
+    if (label) this.renderLabel(label);
+    else this.render();
+  }
+
   set shortcuts(value: string) {
+    if (this.keys === value) return;
     this.keys = value;
     this.render();
+  }
+
+  private renderLabel(label: Element): void {
+    label.textContent = this.label;
+    if (this.secondary) {
+      const secondary = this.ownerDocument.createElement("span");
+      secondary.setAttribute("data-secondary", "");
+      secondary.textContent = this.secondary;
+      label.append(secondary);
+    }
   }
 
   private render(): void {
     const content = this.ownerDocument.createElement("span");
     const label = this.ownerDocument.createElement("span");
-    label.textContent = this.label;
+    this.renderLabel(label);
     content.append(label);
     for (const shortcut of this.keys.trim().split(/\s+/).filter(Boolean)) {
       const key = this.ownerDocument.createElement("kbd");
       key.textContent = shortcut
         .split("+")
-        .map((part) => (part === "Control" ? "Ctrl" : part))
+        .map(
+          (part) => ({ Control: "Ctrl", ArrowLeft: "\u2190", ArrowRight: "\u2192" })[part] ?? part,
+        )
         .join(" + ");
       content.append(key);
     }
@@ -46,10 +76,12 @@ export class TooltipController {
   private timer = 0;
   private readonly doc: Document;
   private readonly view: Window;
+  private preview: { value: string; shortcuts: string; x: number; secondary: string } | null = null;
 
   constructor(
     private readonly anchor: HTMLElement,
     private readonly createTooltip: () => BezdnaTooltip,
+    private readonly preferAbove = false,
   ) {
     this.doc = anchor.ownerDocument;
     this.view = this.doc.defaultView!;
@@ -57,13 +89,20 @@ export class TooltipController {
     anchor.addEventListener("pointerleave", this.leave);
     anchor.addEventListener("focus", this.focus);
     anchor.addEventListener("blur", this.hide);
-    anchor.addEventListener("click", this.hide);
+  }
+
+  setPreview(value: string, shortcuts: string, x: number, secondary = ""): void {
+    this.preview = { value, shortcuts, x, secondary };
+    if (!this.tooltip) return;
+    this.tooltip.setPreview(value, shortcuts, secondary);
+    this.position(this.tooltip);
   }
 
   update(): void {
     if (!this.tooltip) return;
     this.tooltip.value = this.anchor.getAttribute("aria-label") ?? "";
     this.tooltip.shortcuts = this.anchor.getAttribute("aria-keyshortcuts") ?? "";
+    this.position(this.tooltip);
   }
 
   disconnect(): void {
@@ -72,7 +111,6 @@ export class TooltipController {
     this.anchor.removeEventListener("pointerleave", this.leave);
     this.anchor.removeEventListener("focus", this.focus);
     this.anchor.removeEventListener("blur", this.hide);
-    this.anchor.removeEventListener("click", this.hide);
   }
 
   private clearTimer(): void {
@@ -93,7 +131,7 @@ export class TooltipController {
   private readonly show = (): void => {
     this.clearTimer();
     const root = this.doc.documentElement;
-    const text = this.anchor.getAttribute("aria-label");
+    const text = this.preview?.value ?? this.anchor.getAttribute("aria-label");
     if (
       !text ||
       !this.anchor.isConnected ||
@@ -107,7 +145,8 @@ export class TooltipController {
     this.claim();
     const tooltip = this.createTooltip();
     tooltip.value = text;
-    tooltip.shortcuts = this.anchor.getAttribute("aria-keyshortcuts") ?? "";
+    if (this.preview) tooltip.setPreview(text, this.preview.shortcuts, this.preview.secondary);
+    else tooltip.shortcuts = this.anchor.getAttribute("aria-keyshortcuts") ?? "";
     tooltip.setAttribute("aria-hidden", "true");
     tooltip.setAttribute("data-floating", "");
     tooltip.addEventListener("pointerenter", this.clearPending);
@@ -115,6 +154,10 @@ export class TooltipController {
     const dialog = this.anchor.closest("dialog:modal");
     (dialog ?? this.doc.body).append(tooltip);
     this.tooltip = tooltip;
+    this.position(tooltip);
+  };
+
+  private position(tooltip: BezdnaTooltip): void {
     const anchor = this.anchor.getBoundingClientRect();
     const bounds = tooltip.getBoundingClientRect();
     const margin = parseFloat(
@@ -123,18 +166,21 @@ export class TooltipController {
     const left = Math.max(
       margin,
       Math.min(
-        anchor.left + (anchor.width - bounds.width) / 2,
+        (this.preview?.x ?? anchor.left + anchor.width / 2) - bounds.width / 2,
         this.view.innerWidth - bounds.width - margin,
       ),
     );
     const below = anchor.bottom + margin;
+    const above = anchor.top - bounds.height - margin;
     const top =
-      below + bounds.height <= this.view.innerHeight - margin
-        ? below
-        : Math.max(margin, anchor.top - bounds.height - margin);
+      this.preferAbove && above >= margin
+        ? above
+        : below + bounds.height <= this.view.innerHeight - margin
+          ? below
+          : Math.max(margin, above);
     tooltip.style.left = `${left}px`;
     tooltip.style.top = `${top}px`;
-  };
+  }
 
   private readonly hide = (): void => {
     this.clearTimer();

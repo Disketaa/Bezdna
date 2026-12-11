@@ -2,6 +2,31 @@
   "schemaVersion": 1,
   "components": [
     {
+      "id": "bezdna-seek-bar",
+      "source": "src/ui/primitives/seek-bar.ts",
+      "style": "src/ui/primitives/seek-bar.css",
+      "owner": "ui",
+      "properties": ["label", "duration", "position"],
+      "events": ["seek"],
+      "variants": [],
+      "sizes": [],
+      "states": ["normal", "disabled"],
+      "dependencies": ["bezdna-tooltip"],
+      "examples": [
+        {
+          "name": "Seek bar",
+          "state": "normal",
+          "properties": { "label": "Track position", "duration": 240, "position": 90 }
+        },
+        {
+          "name": "Unavailable",
+          "state": "disabled",
+          "properties": { "label": "Track position", "duration": 0, "position": 0 }
+        }
+      ],
+      "status": "draft"
+    },
+    {
       "id": "bezdna-tooltip",
       "source": "src/ui/primitives/tooltip.ts",
       "style": "src/ui/primitives/tooltip.css",
@@ -42,7 +67,13 @@
         { "name": "log", "properties": { "name": "log" } },
         { "name": "maximise", "properties": { "name": "maximise" } },
         { "name": "minimise", "properties": { "name": "minimise" } },
-        { "name": "search", "properties": { "name": "search" } }
+        { "name": "search", "properties": { "name": "search" } },
+        { "name": "play", "properties": { "name": "play" } },
+        { "name": "pause", "properties": { "name": "pause" } },
+        { "name": "next", "properties": { "name": "next", "size": 24 } },
+        { "name": "previous", "properties": { "name": "previous", "size": 24 } },
+        { "name": "loop", "properties": { "name": "loop", "size": 24 } },
+        { "name": "shuffle", "properties": { "name": "shuffle", "size": 24 } }
       ],
       "status": "draft"
     },
@@ -51,9 +82,9 @@
       "source": "src/ui/primitives/button.ts",
       "style": "src/ui/primitives/button.css",
       "owner": "ui",
-      "properties": ["label", "pressed", "shortcut", "content", "size", "variant"],
+      "properties": ["label", "pressed", "shortcut", "content", "size", "variant", "disabled"],
       "events": ["click"],
-      "variants": ["icon", "icon-text", "close"],
+      "variants": ["icon", "icon-text", "close", "playback", "navigation"],
       "sizes": ["compact"],
       "states": ["normal", "hover", "pressed", "focus"],
       "dependencies": ["bezdna-tooltip"],
@@ -74,7 +105,51 @@
         { "name": "Icon-Text focus", "variant": "icon-text", "state": "focus" },
         { "name": "Close hover", "variant": "close", "state": "hover" },
         { "name": "Close pressed", "variant": "close", "state": "pressed" },
-        { "name": "Close focus", "variant": "close", "state": "focus" }
+        { "name": "Close focus", "variant": "close", "state": "focus" },
+        { "name": "Playback normal", "variant": "playback", "state": "normal" },
+        { "name": "Playback hover", "variant": "playback", "state": "hover" },
+        { "name": "Playback pressed", "variant": "playback", "state": "pressed" },
+        { "name": "Playback focus", "variant": "playback", "state": "focus" },
+        {
+          "name": "Playback playing normal",
+          "variant": "playback",
+          "state": "normal",
+          "properties": { "pressed": true }
+        },
+        {
+          "name": "Playback playing hover",
+          "variant": "playback",
+          "state": "hover",
+          "properties": { "pressed": true }
+        },
+        {
+          "name": "Playback playing pressed",
+          "variant": "playback",
+          "state": "pressed",
+          "properties": { "pressed": true }
+        },
+        {
+          "name": "Playback playing focus",
+          "variant": "playback",
+          "state": "focus",
+          "properties": { "pressed": true }
+        },
+        {
+          "name": "Playback disabled",
+          "variant": "playback",
+          "state": "normal",
+          "properties": { "disabled": true }
+        },
+        { "name": "Navigation normal", "variant": "navigation", "state": "normal" },
+        { "name": "Navigation hover", "variant": "navigation", "state": "hover" },
+        { "name": "Navigation pressed", "variant": "navigation", "state": "pressed" },
+        { "name": "Navigation focus", "variant": "navigation", "state": "focus" },
+        {
+          "name": "Navigation active",
+          "variant": "navigation",
+          "state": "normal",
+          "properties": { "pressed": true }
+        }
       ],
       "status": "draft"
     },

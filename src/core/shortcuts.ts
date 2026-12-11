@@ -1,3 +1,10 @@
+export const playbackShortcuts = ["Space", "K"] as const;
+export const previousTrackShortcuts = ["ArrowLeft"] as const;
+export const nextTrackShortcuts = ["ArrowRight"] as const;
+export const seekBackwardShortcuts = ["A", "J"] as const;
+export const seekForwardShortcuts = ["D", "L"] as const;
+export const shuffleShortcuts = ["O"] as const;
+export const repeatShortcuts = ["P"] as const;
 export const layoutInspectorShortcuts = ["F1"] as const;
 
 export function matchesShortcut(event: KeyboardEvent, shortcuts: readonly string[]): boolean {

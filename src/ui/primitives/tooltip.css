@@ -25,6 +25,10 @@ bezdna-tooltip > span {
   gap: var(--primitive-space-2);
 }
 
+bezdna-tooltip [data-secondary] {
+  color: var(--color-text-caption);
+}
+
 bezdna-tooltip kbd {
   padding: 0 var(--primitive-space-1);
   border: var(--border-width-standard) solid var(--color-border-default);

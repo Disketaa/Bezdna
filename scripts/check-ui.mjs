@@ -6,6 +6,7 @@ import postcss from "postcss";
 const rawControls = new Set(["button", "input", "select", "textarea", "summary"]);
 const rawControlOwners = new Map([
   ["src/ui/primitives/button.ts", ["button"]],
+  ["src/ui/primitives/seek-bar.ts", ["input"]],
   ["src/dev/gallery.ts", ["button", "input", "select"]],
   ["src/dev/gallery-colors.ts", ["button", "select"]],
   ["src/dev/layout-inspector.ts", ["button"]],
@@ -238,6 +239,7 @@ export function inspectUi(root) {
           [
             'bezdna-button > button:active,\nbezdna-button[data-preview="pressed"] > button',
             'bezdna-button[variant="close"] > button:active,\nbezdna-button[variant="close"][data-preview="pressed"] > button',
+            'bezdna-button[variant="playback"] > button[aria-pressed="true"]',
           ].includes(decl.parent.selector.replaceAll("\r\n", "\n")) &&
           ((decl.prop === "--icon-interaction-color" &&
             ["var(--color-text-primary)", "var(--color-text-inverse)"].includes(decl.value)) ||

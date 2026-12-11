@@ -1,0 +1,64 @@
+bezdna-seek-bar {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: var(--size-touch-target);
+}
+
+bezdna-seek-bar::before {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 100%;
+  height: var(--primitive-space-1);
+  background: var(--color-border-default);
+  content: "";
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+bezdna-seek-bar > div {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  height: var(--primitive-space-1);
+  background: var(--color-text-secondary);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+bezdna-seek-bar:has(> input:hover:not(:disabled)) > div {
+  height: var(--primitive-space-2);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  bezdna-seek-bar > div {
+    transition: height var(--motion-interaction) var(--motion-ease-out);
+  }
+}
+
+bezdna-seek-bar > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+bezdna-seek-bar > input::-webkit-slider-runnable-track {
+  height: 100%;
+  background: transparent;
+}
+
+bezdna-seek-bar > input::-webkit-slider-thumb {
+  width: 0;
+  height: 0;
+  appearance: none;
+}
+
+bezdna-seek-bar > input:disabled {
+  cursor: default;
+}

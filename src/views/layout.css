@@ -1,9 +1,35 @@
+@import url("../design/tokens.css");
+
 .layout {
+  display: flex;
+  flex-direction: column;
   height: 100%;
 }
 
 .main {
-  height: 100%;
+  flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
   overflow: auto;
+}
+
+.dock-placeholder {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--primitive-space-4);
+  flex: 0 0 var(--size-dock-height);
+  background: var(--color-tooltip-surface);
+}
+
+.dock-control {
+  height: var(--size-button-compact-width);
+}
+
+.dock-seek {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: var(--layer-overlay);
+  transform: translateY(-50%);
 }

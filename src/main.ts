@@ -1,4 +1,12 @@
 import "./styles/base.css";
+import {
+  matchesShortcut,
+  playbackShortcuts,
+  previousTrackShortcuts,
+  nextTrackShortcuts,
+  shuffleShortcuts,
+  repeatShortcuts,
+} from "./core/shortcuts";
 import { t } from "./core/i18n";
 import { isHistoryNavigation, SKIP_SETTLE_MS, stepQueuedSkip } from "./core/queue-navigation";
 import {
@@ -121,6 +129,7 @@ if (app) {
   const setHistoryFromIndices = (indices: number[]): void => {
     historyIds = indices.map((idx) => entryIdAt(idx)).filter((id): id is string => id !== null);
   };
+  let refreshDock = (): void => {};
   const applyConfirmedState = (state: PlaybackState): void => {
     if (state.revision < playbackState.revision) return;
     for (const entry of state.entries) {
@@ -138,6 +147,7 @@ if (app) {
     playbackState = state;
     queue = state.entries.map((entry) => entry.track);
     queueIndex = state.current_index ?? -1;
+    refreshDock();
     const validIds = new Set(state.entries.map((entry) => entry.id));
     historyIds = historyIds.filter((id) => validIds.has(id));
     for (const id of forwardHistory) if (!validIds.has(id)) forwardHistory.delete(id);
@@ -271,7 +281,9 @@ if (app) {
   volume.setAttribute("volume", String(currentVolume));
   volume.toggleAttribute("muted", currentMuted);
 
-  layout.append(main);
+  const dock = document.createElement("div");
+  dock.className = "dock-placeholder";
+  layout.append(main, dock);
   app.replaceChildren(layout);
   if (import.meta.env.DEV) {
     void import("./dev/titlebar").then(() => {
@@ -503,6 +515,7 @@ if (app) {
     pendingRestorePlay = false;
     pendingRestoreSeekMs = initialPositionMs > 0 ? initialPositionMs : null;
     currentTrack = track;
+    refreshDock();
     crossfadeTriggeredForId = null;
     currentTrackFailed = false;
     actualListenedMs = 0;
@@ -1348,6 +1361,38 @@ if (app) {
     }
   };
 
+  let dockPlayback:
+    | {
+        update: (playing: boolean, available: boolean, repeating: boolean) => void;
+        animatePress: () => void;
+        animateSkip: (direction: -1 | 1) => void;
+        animateMode: (mode: "shuffle" | "repeat") => void;
+        updateSeek: (positionMs: number, durationMs: number) => void;
+      }
+    | undefined;
+  const canStartDockPlayback = (): boolean =>
+    !playbackQueueUncertain &&
+    (Boolean(currentTrack) || queue.some((track) => track.playable !== false) || diveEnabled);
+  refreshDock = (): void => dockPlayback?.update(isPlaying, canStartDockPlayback(), repeat);
+  const toggleDockPlayback = (): void => {
+    if (canStartDockPlayback()) togglePlayback();
+  };
+  if (import.meta.env.DEV) {
+    void import("./dev/dock").then(({ mountDockPlayback }) => {
+      dockPlayback = mountDockPlayback(
+        dock,
+        toggleDockPlayback,
+        (direction) => queueSkip(direction),
+        () => shuffleQueue(),
+        () => toggleRepeat(),
+        (positionMs) =>
+          progress.dispatchEvent(new CustomEvent("track-seek", { detail: { positionMs } })),
+      );
+      dockPlayback.updateSeek(lastPositionMs, currentTrack?.duration_ms ?? 0);
+      refreshDock();
+    });
+  }
+
   searchView.addEventListener("artist-playback-toggle", togglePlayback);
   for (const target of [meta, searchView]) {
     target.addEventListener("author-select", (event) => {
@@ -1564,17 +1609,21 @@ if (app) {
 
     if (modalState.isOpen) return;
 
-    if (is("Space") || key === " " || keyCode === 32) {
+    if (matchesShortcut(event, playbackShortcuts) || (!event.code && keyCode === 32)) {
       const target = event.target;
       if (
         isEditingTarget(target) ||
-        (target instanceof Element && target.closest("button, a, [role='button'], [role='slider']"))
+        isEditingTarget(document.activeElement) ||
+        (code === "Space" &&
+          target instanceof Element &&
+          target.closest("button, a, [role='button'], [role='slider']"))
       )
         return;
       event.preventDefault();
       event.stopPropagation();
       if (!event.repeat) {
-        togglePlayback();
+        if (canStartDockPlayback()) dockPlayback?.animatePress();
+        toggleDockPlayback();
       }
       return;
     }
@@ -1637,12 +1686,26 @@ if (app) {
       !event.shiftKey
     ) {
       if (!dive.hidden && dive.toggleQueue()) event.preventDefault();
-    } else if (is("ArrowLeft") || key === "ArrowLeft" || keyCode === 37) {
+    } else if (matchesShortcut(event, previousTrackShortcuts) || (!event.code && keyCode === 37)) {
       event.preventDefault();
+      dockPlayback?.animateSkip(-1);
       queueSkip(-1);
-    } else if (is("ArrowRight") || key === "ArrowRight" || keyCode === 39) {
+    } else if (matchesShortcut(event, nextTrackShortcuts) || (!event.code && keyCode === 39)) {
       event.preventDefault();
+      dockPlayback?.animateSkip(1);
       queueSkip(1);
+    } else if (matchesShortcut(event, shuffleShortcuts)) {
+      event.preventDefault();
+      if (!event.repeat && canStartDockPlayback()) {
+        dockPlayback?.animateMode("shuffle");
+        shuffleQueue();
+      }
+    } else if (matchesShortcut(event, repeatShortcuts)) {
+      event.preventDefault();
+      if (!event.repeat && canStartDockPlayback()) {
+        dockPlayback?.animateMode("repeat");
+        toggleRepeat();
+      }
     } else if (is("KeyM") || key === "m" || key === "M" || keyCode === 77) {
       event.preventDefault();
       volume.toggleMute();
@@ -1684,11 +1747,6 @@ if (app) {
     } else if (is("KeyL") || key === "l" || key === "L" || keyCode === 76) {
       event.preventDefault();
       seekBy(10000);
-    } else if (is("KeyK") || key === "k" || key === "K" || keyCode === 75) {
-      event.preventDefault();
-      if (!event.repeat) {
-        togglePlayback();
-      }
     } else if (is("KeyF") || key === "f" || key === "F" || keyCode === 70) {
       if (!currentTrack) return;
       event.preventDefault();
@@ -1825,6 +1883,7 @@ if (app) {
         searchView.setPlaybackState(currentTrack, false);
       } else {
         currentTrack = null;
+        refreshDock();
         pendingRestorePlay = false;
         lastPositionMs = 0;
         lastSavedPositionMs = 0;
@@ -1854,14 +1913,20 @@ if (app) {
   };
   transport.addEventListener("transport-shuffle", shuffleQueue);
 
-  transport.addEventListener("transport-repeat", (event) => {
-    repeat = (event as CustomEvent<{ active: boolean }>).detail.active;
+  const setRepeat = (active: boolean): void => {
+    repeat = active;
+    refreshDock();
     dive.showQueueNotification(t(repeat ? "repeatOn" : "repeatOff"), "repeat");
     saveSession();
+  };
+  const toggleRepeat = (): void => setRepeat(!repeat);
+  transport.addEventListener("transport-repeat", (event) => {
+    setRepeat((event as CustomEvent<{ active: boolean }>).detail.active);
   });
 
   const applyDiveState = (state: { state: string }): void => {
     diveEnabled = state.state !== "disabled";
+    refreshDock();
     if (!diveEnabled) invalidateDivePending(true);
     settingsView.setDiveState(diveEnabled);
     renderDiveQueue(queueIndex);
@@ -1979,10 +2044,12 @@ if (app) {
   });
 
   const updatePlayerControlState = (state: PlayerState): void => {
+    dockPlayback?.updateSeek(lastPositionMs, state.duration_ms);
     progress.setAttribute("position", String(Math.round(lastPositionMs / 1000)));
     progress.toggleAttribute("loading", state.status === "loading");
     progress.setAttribute("duration", String(Math.round(state.duration_ms / 1000)));
     transport.toggleAttribute("playing", isPlaying);
+    refreshDock();
     dive.setPlaying(isPlaying);
   };
 

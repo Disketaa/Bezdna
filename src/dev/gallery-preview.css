@@ -10,7 +10,7 @@ body {
 }
 
 .gallery-example {
-  height: var(--size-titlebar-height);
+  min-height: var(--size-titlebar-height);
   min-width: 0;
 }
 

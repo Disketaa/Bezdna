@@ -4,7 +4,7 @@ import { TooltipController, type BezdnaTooltip } from "./tooltip";
 import { setValidatedAttribute, validateAttribute } from "./validation";
 
 const sizes = ["compact"] as const;
-const variants = ["icon", "icon-text", "close"] as const;
+const variants = ["icon", "icon-text", "close", "playback", "navigation"] as const;
 
 export class BezdnaButton extends HTMLElement {
   static get observedAttributes(): string[] {
@@ -17,6 +17,7 @@ export class BezdnaButton extends HTMLElement {
 
   private readonly control = document.createElement("button");
   private tooltip: TooltipController | null = null;
+  private pressTimer = 0;
 
   constructor() {
     super();
@@ -32,13 +33,31 @@ export class BezdnaButton extends HTMLElement {
   }
 
   disconnectedCallback(): void {
+    this.ownerDocument.defaultView?.clearTimeout(this.pressTimer);
+    this.removeAttribute("data-preview");
     this.tooltip?.disconnect();
     this.tooltip = null;
   }
 
+  animatePress(): void {
+    const view = this.ownerDocument.defaultView;
+    if (!view || this.control.disabled) return;
+    view.clearTimeout(this.pressTimer);
+    this.setAttribute("data-preview", "pressed");
+    const duration = parseFloat(
+      view.getComputedStyle(this).getPropertyValue("--motion-interaction"),
+    );
+    this.pressTimer = view.setTimeout(() => this.removeAttribute("data-preview"), duration);
+  }
+
   set label(value: string) {
+    if (this.control.getAttribute("aria-label") === value) return;
     this.control.setAttribute("aria-label", value);
     this.tooltip?.update();
+  }
+
+  set disabled(value: boolean) {
+    this.control.disabled = value;
   }
 
   set pressed(value: boolean) {
@@ -46,6 +65,7 @@ export class BezdnaButton extends HTMLElement {
   }
 
   set shortcut(value: string) {
+    if (this.control.getAttribute("aria-keyshortcuts") === value) return;
     this.control.setAttribute("aria-keyshortcuts", value);
     this.tooltip?.update();
   }

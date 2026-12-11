@@ -14,7 +14,7 @@ export class BezdnaIcon extends HTMLElement {
   }
   attributeChangedCallback(name: string, previous: string | null, value: string | null): void {
     if (name === "size") validateAttribute(this, name, previous, value, sizes);
-    if (name === "name" && this.isConnected) this.render();
+    if (name === "name" && previous !== value && this.isConnected) this.render();
   }
   get name(): string {
     return this.getAttribute("name") ?? "";
