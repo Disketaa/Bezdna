@@ -4,7 +4,7 @@ import { TooltipController, type BezdnaTooltip } from "./tooltip";
 import { setValidatedAttribute, validateAttribute } from "./validation";
 
 const sizes = ["compact"] as const;
-const variants = ["icon", "icon-text", "close", "playback", "navigation"] as const;
+const variants = ["icon", "icon-text", "close", "playback", "navigation", "queue"] as const;
 
 export class BezdnaButton extends HTMLElement {
   static get observedAttributes(): string[] {
@@ -18,6 +18,7 @@ export class BezdnaButton extends HTMLElement {
   private readonly control = document.createElement("button");
   private tooltip: TooltipController | null = null;
   private pressTimer = 0;
+  private preferTooltipAbove = false;
 
   constructor() {
     super();
@@ -29,6 +30,7 @@ export class BezdnaButton extends HTMLElement {
     this.tooltip = new TooltipController(
       this.control,
       () => this.ownerDocument.createElement("bezdna-tooltip") as BezdnaTooltip,
+      this.preferTooltipAbove,
     );
   }
 
@@ -54,6 +56,18 @@ export class BezdnaButton extends HTMLElement {
     if (this.control.getAttribute("aria-label") === value) return;
     this.control.setAttribute("aria-label", value);
     this.tooltip?.update();
+  }
+
+  set tooltipAbove(value: boolean) {
+    this.preferTooltipAbove = value;
+    if (this.tooltip) {
+      this.tooltip.disconnect();
+      this.tooltip = new TooltipController(
+        this.control,
+        () => this.ownerDocument.createElement("bezdna-tooltip") as BezdnaTooltip,
+        value,
+      );
+    }
   }
 
   set disabled(value: boolean) {

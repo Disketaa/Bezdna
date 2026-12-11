@@ -1,5 +1,6 @@
 import type { BezdnaButton } from "../ui/primitives/button";
 import type { BezdnaTitlebar } from "../modules/titlebar";
+import type { BezdnaQueueStrip } from "../ui/components/queue-strip";
 import { icons } from "../ui/icons";
 import { createDevelopmentControls } from "./titlebar-controls";
 import { renderColorGallery } from "./gallery-colors";
@@ -125,6 +126,19 @@ export function openGallery(): void {
       const label = doc.createElement("h3");
       label.textContent = example.name;
       const component = doc.createElement(entry.id);
+      if (entry.id === "bezdna-queue-strip") {
+        (component as BezdnaQueueStrip).items = [
+          {
+            id: "1",
+            title: "Танцы",
+            artist: "ssshhhiiittt!",
+            active: false,
+            image: "/favicon.png",
+          },
+          { id: "2", title: "Море", artist: "DAKOOKA", active: false, image: "/favicon.png" },
+          { id: "3", title: "Чувства", artist: "TAKETAKE", active: true, image: "/favicon.png" },
+        ];
+      }
       if (example.variant) component.setAttribute("variant", example.variant);
       if (example.state) component.setAttribute("data-state", example.state);
       for (const [key, value] of Object.entries(example.properties ?? {})) {

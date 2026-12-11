@@ -1299,6 +1299,16 @@ if (app) {
     playTrackItem(currentTrack, 0, lastPositionMs, entryId ?? undefined, entryId !== null);
   };
 
+  const resumePlayback = (): void => {
+    if (currentTrackFailed && queueIndex >= 0) {
+      void playAtIndex(queueIndex, false, 0, lastPositionMs, true);
+    } else if (pendingRestorePlay || currentTrackFailed) {
+      resumeRestoredTrack();
+    } else {
+      void player.resume();
+    }
+  };
+
   transport.addEventListener("transport-toggle", (event) => {
     cancelQueuedSkip();
     const detail = (event as CustomEvent<{ playing: boolean }>).detail;
@@ -1322,11 +1332,7 @@ if (app) {
         detail.playing ? "play" : "pause",
       );
     if (detail.playing) {
-      if (pendingRestorePlay && currentTrack) {
-        resumeRestoredTrack();
-      } else {
-        void player.resume();
-      }
+      resumePlayback();
     } else {
       void player.pause();
     }
@@ -1360,10 +1366,8 @@ if (app) {
     dive.showQueueNotification(t(isPlaying ? "pause" : "playback"), isPlaying ? "pause" : "play");
     if (isPlaying) {
       void player.pause();
-    } else if (pendingRestorePlay) {
-      resumeRestoredTrack();
     } else {
-      void player.resume();
+      resumePlayback();
     }
   };
 
@@ -1379,13 +1383,16 @@ if (app) {
         animateSkip: (direction: -1 | 1) => void;
         animateMode: (mode: "shuffle" | "repeat") => void;
         updateSeek: (positionMs: number, durationMs: number, loading: boolean) => void;
+        updateQueue: (entries: PlaybackEntry[], currentIndex: number) => void;
       }
     | undefined;
   const canStartDockPlayback = (): boolean =>
     !playbackQueueUncertain &&
     (Boolean(currentTrack) || queue.some((track) => track.playable !== false) || diveEnabled);
-  refreshDock = (): void =>
+  refreshDock = (): void => {
     dockPlayback?.update(isPlaying, canStartDockPlayback(), repeat, currentTrack);
+    dockPlayback?.updateQueue(playbackState.entries, queueIndex);
+  };
   const toggleDockPlayback = (): void => {
     if (canStartDockPlayback()) togglePlayback();
   };
@@ -1399,6 +1406,12 @@ if (app) {
         () => toggleRepeat(),
         (positionMs) =>
           progress.dispatchEvent(new CustomEvent("track-seek", { detail: { positionMs } })),
+        (id) => {
+          const index = indexForEntryId(id);
+          const track = queue[index];
+          if (track)
+            dive.dispatchEvent(new CustomEvent("queue-select", { detail: { index, track } }));
+        },
         (url) => player.fetchImage(url),
         (artistId) => player.searchArtistAvatar(artistId),
       );

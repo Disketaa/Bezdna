@@ -19,6 +19,17 @@ bezdna-button[variant="playback"] {
   height: var(--size-button-playback);
 }
 
+bezdna-button[variant="queue"] {
+  position: relative;
+  width: 100%;
+}
+
+bezdna-button[variant="queue"] > button {
+  justify-content: flex-start;
+  padding: var(--primitive-space-3);
+  text-align: left;
+}
+
 bezdna-button > button {
   display: flex;
   box-sizing: border-box;

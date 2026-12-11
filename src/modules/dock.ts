@@ -6,12 +6,15 @@ import {
   repeatShortcuts,
 } from "../core/shortcuts";
 import { t } from "../core/i18n";
+import { formatPlaybackTime } from "../core/time";
 import type { BezdnaButton } from "../ui/primitives/button";
 import type { BezdnaSeekBar } from "../ui/primitives/seek-bar";
 import type { BezdnaIcon } from "../ui/primitives/icon";
 import type { BezdnaSkeleton } from "../ui/primitives/skeleton";
 import type { BezdnaText } from "../ui/primitives/text";
 import type { Track } from "../core/ipc";
+import type { BezdnaQueueStrip, QueueStripItem } from "../ui/components/queue-strip";
+import type { PlaybackEntry } from "../core/playback-queue";
 
 export function mountDockPlayback(
   constructors: {
@@ -20,6 +23,7 @@ export function mountDockPlayback(
     seekBar: typeof BezdnaSeekBar;
     text: typeof BezdnaText;
     skeleton: typeof BezdnaSkeleton;
+    queueStrip: typeof BezdnaQueueStrip;
   },
   dock: HTMLElement,
   toggle: () => void,
@@ -27,6 +31,7 @@ export function mountDockPlayback(
   shuffle: () => void,
   repeat: () => void,
   seek: (positionMs: number) => void,
+  selectQueueEntry: (id: string) => void,
   fetchImage: (url: string) => Promise<ArrayBuffer>,
   resolveArtistAvatar: (artistId: string) => Promise<string | null>,
 ): {
@@ -35,6 +40,7 @@ export function mountDockPlayback(
   animateSkip: (direction: -1 | 1) => void;
   animateMode: (mode: "shuffle" | "repeat") => void;
   updateSeek: (positionMs: number, durationMs: number, loading: boolean) => void;
+  updateQueue: (entries: PlaybackEntry[], currentIndex: number) => void;
 } {
   const button = new constructors.button();
   button.variant = "playback";
@@ -83,6 +89,69 @@ export function mountDockPlayback(
   seekBar.duration = 0;
   seekBar.addEventListener("seek", (event) => seek((event as CustomEvent<number>).detail));
   seekFrame.append(seekBar);
+  const queueFrame = dock.ownerDocument.createElement("div");
+  queueFrame.className = "dock-queue";
+  const elapsedFrame = dock.ownerDocument.createElement("div");
+  elapsedFrame.className = "dock-queue-time";
+  const elapsed = new constructors.text();
+  elapsed.value = "0:00";
+  elapsedFrame.append(elapsed);
+  const queueContent = dock.ownerDocument.createElement("div");
+  queueContent.className = "dock-queue-content";
+  const queueStrip = new constructors.queueStrip();
+  queueStrip.playLabel = t("playCard");
+  queueStrip.addEventListener("queue-select", (event) =>
+    selectQueueEntry((event as CustomEvent<string>).detail),
+  );
+  queueContent.append(queueStrip);
+  const durationFrame = dock.ownerDocument.createElement("div");
+  durationFrame.className = "dock-queue-time";
+  const duration = new constructors.text();
+  duration.value = "0:00";
+  durationFrame.append(duration);
+  queueFrame.append(elapsedFrame, queueContent, durationFrame);
+  let queueRevision = 0;
+  let queueKey = "";
+  let queueImages: string[] = [];
+  const updateQueue = (entries: PlaybackEntry[], currentIndex: number): void => {
+    const end = Math.min(entries.length, Math.max(currentIndex + 1, 6));
+    const visible = entries.slice(Math.max(0, end - 6), end);
+    const key = JSON.stringify([
+      currentIndex,
+      visible.map((entry) => [
+        entry.id,
+        entry.track.title,
+        entry.track.artist,
+        entry.track.thumbnail_url,
+        entry.track.playable,
+      ]),
+    ]);
+    if (key === queueKey) return;
+    queueKey = key;
+    const revision = ++queueRevision;
+    for (const url of queueImages) URL.revokeObjectURL(url);
+    queueImages = [];
+    const items: QueueStripItem[] = visible.map((entry) => ({
+      id: entry.id,
+      title: entry.track.title,
+      artist: entry.track.artist,
+      active: entry.id === entries[currentIndex]?.id,
+      disabled: entry.track.playable === false,
+    }));
+    queueStrip.items = items;
+    visible.forEach((entry, index) => {
+      if (!entry.track.thumbnail_url) return;
+      void fetchImage(entry.track.thumbnail_url)
+        .then((bytes) => {
+          if (revision !== queueRevision || !queueStrip.isConnected) return;
+          const url = URL.createObjectURL(new Blob([bytes]));
+          queueImages.push(url);
+          items[index]!.image = url;
+          queueStrip.items = items;
+        })
+        .catch(() => {});
+    });
+  };
   const coverFrame = dock.ownerDocument.createElement("div");
   coverFrame.className = "dock-cover";
   const artworkFrame = dock.ownerDocument.createElement("div");
@@ -110,8 +179,11 @@ export function mountDockPlayback(
   avatar.className = "dock-artist-avatar";
   avatar.alt = "";
   avatar.hidden = true;
+  const avatarFrame = dock.ownerDocument.createElement("span");
+  avatarFrame.className = "dock-artist-avatar-frame";
+  avatarFrame.append(avatar);
   titleFrame.append(title);
-  artistFrame.append(artistLabel, avatar);
+  artistFrame.append(artistLabel, avatarFrame);
   details.append(titleFrame, artistFrame);
   artworkFrame.append(skeleton, cover);
   coverFrame.append(artworkFrame, details);
@@ -182,9 +254,10 @@ export function mountDockPlayback(
   const controls = dock.ownerDocument.createElement("div");
   controls.className = "dock-controls";
   controls.append(shuffleControl.frame, previous.frame, button, next.frame, repeatControl.frame);
-  dock.append(seekFrame, coverFrame, controls);
+  dock.append(queueFrame, seekFrame, coverFrame, controls);
   let displayedTrackId: string | null = null;
   return {
+    updateQueue,
     update: (playing, available, repeating, track) => {
       updateCover(track?.thumbnail_url ?? null);
       updateTrackAvatar(track);
@@ -211,6 +284,10 @@ export function mountDockPlayback(
       icon.name = playing ? "pause" : "play";
     },
     updateSeek: (positionMs, durationMs, loading) => {
+      const elapsedText = formatPlaybackTime(Math.max(0, positionMs));
+      const durationText = formatPlaybackTime(Math.max(0, durationMs));
+      if (elapsed.textContent !== elapsedText) elapsed.value = elapsedText;
+      if (duration.textContent !== durationText) duration.value = durationText;
       seekBar.loading = loading;
       seekBar.duration = durationMs;
       seekBar.position = positionMs;

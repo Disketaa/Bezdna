@@ -27,6 +27,30 @@
   height: var(--size-button-compact-width);
 }
 
+.dock-queue {
+  position: absolute;
+  right: calc(var(--primitive-space-4) + var(--primitive-space-1));
+  bottom: calc(100% + var(--primitive-space-4));
+  left: calc(var(--primitive-space-4) + var(--primitive-space-1));
+  display: grid;
+  grid-template-columns: var(--size-button-playback) minmax(0, 1fr) var(--size-button-playback);
+  align-items: end;
+  gap: var(--primitive-space-4);
+  min-width: 0;
+}
+
+.dock-queue-content {
+  min-width: 0;
+}
+
+.dock-queue-time {
+  color: var(--color-text-secondary);
+}
+
+.dock-queue-time:last-child {
+  text-align: right;
+}
+
 .dock-seek {
   position: absolute;
   inset: 0 0 auto;
@@ -55,8 +79,15 @@
   aspect-ratio: 1;
   overflow: hidden;
   border-radius: var(--primitive-space-3);
-  outline: var(--border-width-emphasis) solid var(--color-border-default);
-  outline-offset: calc(-1 * var(--border-width-emphasis));
+}
+
+.dock-artwork-frame::after {
+  position: absolute;
+  inset: 0;
+  border: var(--border-width-emphasis) solid var(--color-border-default);
+  border-radius: inherit;
+  content: "";
+  pointer-events: none;
 }
 
 .dock-artwork {
@@ -78,7 +109,7 @@
 }
 
 .dock-artwork[hidden],
-.dock-artist-avatar[hidden] {
+.dock-artist-avatar-frame:has(.dock-artist-avatar[hidden]) {
   display: none;
 }
 
@@ -101,13 +132,27 @@
   min-width: 0;
 }
 
-.dock-artist-avatar {
-  display: block;
+.dock-artist-avatar-frame {
+  position: relative;
   flex: none;
   width: var(--primitive-space-4);
   height: var(--primitive-space-4);
   border-radius: 50%;
-  outline: var(--border-width-standard) solid var(--color-border-default);
-  outline-offset: calc(-1 * var(--border-width-standard));
+}
+
+.dock-artist-avatar-frame::after {
+  position: absolute;
+  inset: 0;
+  border: var(--border-width-emphasis) solid var(--color-border-default);
+  border-radius: inherit;
+  content: "";
+  pointer-events: none;
+}
+
+.dock-artist-avatar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
   object-fit: cover;
 }

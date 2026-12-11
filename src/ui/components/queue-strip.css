@@ -1,0 +1,65 @@
+@import url("../../design/tokens.css");
+
+bezdna-queue-strip {
+  display: flex;
+  gap: var(--primitive-space-2);
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+bezdna-queue-strip[hidden] {
+  display: none;
+}
+
+bezdna-queue-strip .queue-strip-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+  height: var(--size-button-playback);
+  overflow: hidden;
+  border: var(--border-width-emphasis) solid var(--color-border-default);
+  border-radius: var(--primitive-space-3);
+  background: var(--color-surface-raised);
+}
+
+bezdna-queue-strip .queue-strip-card[data-active] {
+  border-color: var(--color-text-secondary);
+}
+
+bezdna-queue-strip .queue-strip-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: var(--alpha-24);
+  object-fit: cover;
+}
+
+bezdna-queue-strip .queue-strip-image[hidden] {
+  display: none;
+}
+
+bezdna-queue-strip .queue-strip-details {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  font-family: var(--font-family-ui);
+  font-size: var(--font-size-caption);
+  color: var(--color-text-secondary);
+}
+
+bezdna-queue-strip .queue-strip-title,
+bezdna-queue-strip .queue-strip-artist {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+bezdna-queue-strip .queue-strip-title {
+  font-size: var(--font-size-ui);
+  color: var(--color-text-primary);
+}

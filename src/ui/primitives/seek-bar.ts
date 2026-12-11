@@ -1,5 +1,6 @@
 import "../../design/tokens.css";
 import { seekBackwardShortcuts, seekForwardShortcuts } from "../../core/shortcuts";
+import { formatPlaybackTime } from "../../core/time";
 import { TooltipController, type BezdnaTooltip } from "./tooltip";
 import "./seek-bar.css";
 
@@ -65,20 +66,13 @@ export class BezdnaSeekBar extends HTMLElement {
     const fraction = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
     const target = Math.round(fraction * duration);
     const difference = target - this.positionMs;
-    const time = (ms: number): string => {
-      const seconds = Math.floor(Math.abs(ms) / 1000);
-      const hours = Math.floor(seconds / 3600);
-      const minutes = Math.floor((seconds % 3600) / 60);
-      const rest = String(seconds % 60).padStart(2, "0");
-      return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}` : `${minutes}:${rest}`;
-    };
     const sign = difference < 0 ? "−" : "+";
     const shortcuts = difference < 0 ? seekBackwardShortcuts : seekForwardShortcuts;
     this.tooltip?.setPreview(
-      time(target),
+      formatPlaybackTime(target),
       shortcuts.join(" "),
       event.clientX,
-      ` (${sign}${time(difference)})`,
+      ` (${sign}${formatPlaybackTime(difference)})`,
     );
   }
 
