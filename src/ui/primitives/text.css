@@ -7,3 +7,8 @@ bezdna-text {
   font-size: var(--font-size-ui);
   line-height: var(--line-height-ui);
 }
+
+bezdna-text[variant="caption"] {
+  font-size: var(--font-size-caption);
+  color: var(--color-text-muted);
+}

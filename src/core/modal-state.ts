@@ -46,7 +46,11 @@ export class ModalState extends EventTarget {
   };
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
-    if (!this.panel || document.documentElement.hasAttribute("data-layout-inspector-active"))
+    if (!this.panel) return;
+    if (
+      import.meta.env.DEV &&
+      document.documentElement.hasAttribute("data-layout-inspector-active")
+    )
       return;
     if (event.key.startsWith("Media")) return;
     event.stopPropagation();

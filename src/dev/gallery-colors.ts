@@ -5,7 +5,6 @@ import "./gallery-colors.css";
 
 type PaletteColor = { token: string; hex: string; family: string; step: number };
 type Alpha = { token: string; value: number };
-type Rgba = [number, number, number, number];
 
 const palette: PaletteColor[] = [
   ...colorsText.matchAll(/--palette-([a-z]+)-(\d+):\s*(#[0-9a-f]{3,8});/gi),
@@ -22,21 +21,8 @@ const alphas: Alpha[] = [...colorsText.matchAll(/--alpha-(\d+):\s*(\d+)%;/g)].ma
 
 const families = [...new Set(palette.map((color) => color.family))];
 const approvedPalette = new Set(
-  (JSON.parse(paletteApprovalsText) as { approved: string[] }).approved,
+  Object.keys((JSON.parse(paletteApprovalsText) as { approved: Record<string, string> }).approved),
 );
-
-const contrastPairs: Array<[string, string]> = [
-  ["--color-text-primary", "--color-canvas"],
-  ["--color-text-secondary", "--color-canvas"],
-  ["--color-text-muted", "--color-canvas"],
-  ["--color-text-primary", "--color-surface"],
-  ["--color-text-muted", "--color-surface"],
-  ["--color-on-accent", "--color-accent"],
-  ["--color-on-danger", "--color-danger"],
-  ["--color-text-inverse", "--color-success"],
-  ["--color-text-inverse", "--color-warning"],
-  ["--color-text-inverse", "--color-info"],
-];
 
 function element<K extends keyof HTMLElementTagNameMap>(
   doc: Document,
@@ -46,62 +32,6 @@ function element<K extends keyof HTMLElementTagNameMap>(
   const node = doc.createElement(tag);
   if (className) node.className = className;
   return node;
-}
-
-function parseColor(value: string): Rgba | null {
-  const rgb = /rgba?\(([^)]+)\)/i.exec(value);
-  if (rgb) {
-    const parts = rgb[1]!
-      .split(/[\s,/]+/)
-      .filter(Boolean)
-      .map(Number);
-    return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0, parts[3] ?? 1];
-  }
-  const srgb = /color\(srgb\s+([^)]+)\)/i.exec(value);
-  if (srgb) {
-    const parts = srgb[1]!
-      .split(/[\s/]+/)
-      .filter(Boolean)
-      .map(Number);
-    return [(parts[0] ?? 0) * 255, (parts[1] ?? 0) * 255, (parts[2] ?? 0) * 255, parts[3] ?? 1];
-  }
-  return null;
-}
-
-function composite(foreground: Rgba, background: Rgba): Rgba {
-  const alpha = foreground[3] + background[3] * (1 - foreground[3]);
-  if (alpha === 0) return [0, 0, 0, 0];
-  const channel = (index: number): number =>
-    (foreground[index]! * foreground[3] +
-      background[index]! * background[3] * (1 - foreground[3])) /
-    alpha;
-  return [channel(0), channel(1), channel(2), alpha];
-}
-
-function luminance([red, green, blue]: Rgba): number {
-  const linear = (channel: number): number => {
-    const value = channel / 255;
-    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
-}
-
-function contrastRatio(first: Rgba, second: Rgba): number {
-  const light = Math.max(luminance(first), luminance(second));
-  const dark = Math.min(luminance(first), luminance(second));
-  return (light + 0.05) / (dark + 0.05);
-}
-
-function resolveColor(host: HTMLElement, token: string, property: "color" | "background-color") {
-  const doc = host.ownerDocument;
-  const probe = element(doc, "span");
-  probe.style.position = "absolute";
-  probe.style.visibility = "hidden";
-  probe.style.setProperty(property, `var(${token})`);
-  host.append(probe);
-  const value = doc.defaultView?.getComputedStyle(probe).getPropertyValue(property) ?? "";
-  probe.remove();
-  return parseColor(value);
 }
 
 export function renderColorGallery(host: HTMLElement): void {
@@ -193,9 +123,9 @@ export function renderColorGallery(host: HTMLElement): void {
   const backgroundSelect = element(doc, "select", "color-toolbar__select");
   backgroundSelect.setAttribute("aria-label", devT("galleryPreviewBackground"));
   const backgrounds: Array<[string, string]> = [
-    ["--color-canvas", devT("galleryBackgroundCanvas")],
-    ["--color-surface", devT("galleryBackgroundSurface")],
-    ["--color-surface-raised", devT("galleryBackgroundRaised")],
+    ["--palette-neutral-50", devT("galleryBackgroundCanvas")],
+    ["--palette-neutral-300", devT("galleryBackgroundSurface")],
+    ["--palette-neutral-400", devT("galleryBackgroundRaised")],
     ["--palette-neutral-900", devT("galleryBackgroundLight")],
   ];
   for (const [token, label] of backgrounds) {
@@ -213,54 +143,4 @@ export function renderColorGallery(host: HTMLElement): void {
   backgroundSection.append(backgroundTitle, backgroundSelect);
   host.append(backgroundSection);
   applyBackground();
-
-  const contrastSection = element(doc, "section", "color-section");
-  const contrastTitle = element(doc, "h3", "color-section__title");
-  contrastTitle.textContent = `${devT("gallerySemantic")} · ${devT("galleryContrast")}`;
-  const contrastList = element(doc, "div", "color-contrast");
-  for (const [foreground, background] of contrastPairs) {
-    const foregroundColor = resolveColor(host, foreground, "color");
-    const backgroundColor = resolveColor(host, background, "background-color");
-    const sample = element(doc, "div", "color-contrast__sample");
-    sample.style.color = `var(${foreground})`;
-    sample.style.background = `var(${background})`;
-    sample.textContent = "Bezdna";
-    const names = element(doc, "code", "color-contrast__names");
-    names.textContent = `${foreground} / ${background}`;
-    const ratio = element(doc, "span", "color-contrast__ratio");
-    let value = 0;
-    if (foregroundColor && backgroundColor) {
-      const resolvedForeground =
-        foregroundColor[3] < 1 ? composite(foregroundColor, backgroundColor) : foregroundColor;
-      value = contrastRatio(resolvedForeground, backgroundColor);
-    }
-    ratio.textContent = `${value.toFixed(2)}:1`;
-    const grade = element(doc, "span", "color-contrast__grade");
-    const passed = value >= 4.5;
-    grade.dataset.passed = String(passed);
-    grade.textContent = devT(passed ? "galleryContrastPass" : "galleryContrastFail");
-    contrastList.append(sample, names, ratio, grade);
-  }
-  contrastSection.append(contrastTitle, contrastList);
-  host.append(contrastSection);
-
-  const stateSection = element(doc, "section", "color-section");
-  const stateTitle = element(doc, "h3", "color-section__title");
-  stateTitle.textContent = devT("galleryInteraction");
-  const states = element(doc, "div", "color-states");
-  const stateLabels: Array<[string, string]> = [
-    ["normal", devT("galleryStateNormal")],
-    ["hover", devT("galleryStateHover")],
-    ["pressed", devT("galleryStatePressed")],
-    ["selected", devT("galleryStateSelected")],
-    ["disabled", devT("galleryStateDisabled")],
-    ["focus", devT("galleryStateFocus")],
-  ];
-  for (const [state, label] of stateLabels) {
-    const item = element(doc, "div", `color-state color-state--${state}`);
-    item.textContent = label;
-    states.append(item);
-  }
-  stateSection.append(stateTitle, states);
-  host.append(stateSection);
 }

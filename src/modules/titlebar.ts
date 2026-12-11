@@ -45,9 +45,15 @@ export class BezdnaTitlebar extends HTMLElement {
     const logo = document.createElement("img");
     logo.src = "/favicon.png";
     logo.alt = "";
-    const text = new BezdnaText();
-    text.value = `Bezdna ${APP_VERSION}`;
-    identity.content = [logo, text];
+    const brand = new BezdnaText();
+    brand.value = "Bezdna";
+    const version = new BezdnaText();
+    version.setAttribute("variant", "caption");
+    version.value = APP_VERSION;
+    const label = document.createElement("span");
+    label.className = "bezdna-titlebar__label";
+    label.append(brand, version);
+    identity.content = [logo, label];
 
     const dragRegion = document.createElement("div");
     dragRegion.className = "bezdna-titlebar__drag";

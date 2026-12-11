@@ -1505,7 +1505,11 @@ if (app) {
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (document.documentElement.hasAttribute("data-layout-inspector-active")) return;
+    if (
+      import.meta.env.DEV &&
+      document.documentElement.hasAttribute("data-layout-inspector-active")
+    )
+      return;
     if (
       !modalState.isOpen &&
       (event.ctrlKey || event.metaKey) &&

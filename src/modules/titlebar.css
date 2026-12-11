@@ -16,3 +16,9 @@ bezdna-titlebar {
 .bezdna-titlebar__group {
   display: flex;
 }
+
+.bezdna-titlebar__label {
+  display: flex;
+  align-items: baseline;
+  gap: var(--primitive-space-1);
+}

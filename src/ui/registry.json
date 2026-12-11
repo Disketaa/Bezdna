@@ -29,14 +29,19 @@
       "source": "src/ui/primitives/button.ts",
       "style": "src/ui/primitives/button.css",
       "owner": "ui",
-      "properties": ["label", "pressed", "shortcut", "content", "size"],
+      "properties": ["label", "pressed", "shortcut", "content", "size", "variant"],
       "events": ["click"],
       "variants": ["icon", "icon-text", "close"],
       "sizes": ["compact"],
       "states": ["normal", "hover", "pressed", "focus"],
       "dependencies": [],
       "examples": [
-        { "name": "Icon", "variant": "icon", "state": "normal" },
+        {
+          "name": "Icon",
+          "variant": "icon",
+          "state": "normal",
+          "properties": { "size": "compact" }
+        },
         { "name": "Icon-Text", "variant": "icon-text", "state": "normal" },
         { "name": "Close", "variant": "close", "state": "normal" },
         { "name": "Icon hover", "variant": "icon", "state": "hover" },
@@ -70,13 +75,16 @@
       "source": "src/ui/primitives/text.ts",
       "style": "src/ui/primitives/text.css",
       "owner": "ui",
-      "properties": ["value"],
+      "properties": ["value", "variant"],
       "events": [],
-      "variants": [],
+      "variants": ["caption"],
       "sizes": [],
       "states": [],
       "dependencies": [],
-      "examples": [{ "name": "Interface text", "properties": { "value": "Bezdna" } }],
+      "examples": [
+        { "name": "Interface text", "properties": { "value": "Bezdna" } },
+        { "name": "Caption", "variant": "caption", "properties": { "value": "1.3.0" } }
+      ],
       "status": "draft"
     },
     {

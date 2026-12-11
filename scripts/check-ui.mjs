@@ -122,6 +122,9 @@ export function inspectUi(root) {
     for (const variant of entry.variants ?? [])
       if (!(entry.examples ?? []).some((example) => example.variant === variant))
         errors.push(`Missing gallery variant ${variant}: ${entry.id}`);
+    for (const size of entry.sizes ?? [])
+      if (!(entry.examples ?? []).some((example) => String(example.properties?.size) === size))
+        errors.push(`Missing gallery size ${size}: ${entry.id}`);
     for (const state of entry.states ?? [])
       if (!(entry.examples ?? []).some((example) => example.state === state))
         errors.push(`Missing gallery state ${state}: ${entry.id}`);
@@ -130,6 +133,11 @@ export function inspectUi(root) {
         errors.push(`Undeclared variant ${example.variant}: ${entry.id}`);
       if (example.state && !(entry.states ?? []).includes(example.state))
         errors.push(`Undeclared state ${example.state}: ${entry.id}`);
+      if (
+        example.properties?.size !== undefined &&
+        !(entry.sizes ?? []).includes(String(example.properties.size))
+      )
+        errors.push(`Undeclared size ${example.properties.size}: ${entry.id}`);
     }
   }
   const files = [];
@@ -171,12 +179,21 @@ export function inspectUi(root) {
   const approvedPalette = new Set();
   try {
     const approvals = JSON.parse(readFileSync(join(designDir, "palette-approvals.json"), "utf8"));
-    if (!Array.isArray(approvals.approved)) {
-      errors.push("Palette approvals must declare an approved token list");
+    if (
+      !approvals.approved ||
+      typeof approvals.approved !== "object" ||
+      Array.isArray(approvals.approved)
+    ) {
+      errors.push("Palette approvals must map tokens to approved values");
     } else {
-      for (const token of approvals.approved) {
+      for (const [token, value] of Object.entries(approvals.approved)) {
         if (typeof token !== "string" || !token.startsWith("--palette-"))
           errors.push(`Invalid approved palette token: ${String(token)}`);
+        else if (
+          typeof value !== "string" ||
+          tokenValues.get(token)?.toLowerCase() !== value.toLowerCase()
+        )
+          errors.push(`Approved palette value changed: ${token}`);
         else approvedPalette.add(token);
       }
     }
@@ -288,6 +305,20 @@ export function inspectUi(root) {
     const allowedDraftDependency = (entry) =>
       owner?.status === "draft" && owner.dependencies?.includes(entry.id);
     graph.set(path, imports);
+    function inDevelopmentBranch(node) {
+      let parent = node.parent;
+      while (parent) {
+        if (
+          ts.isIfStatement(parent) &&
+          parent.expression.getText(source) === "import.meta.env.DEV" &&
+          parent.thenStatement.pos <= node.pos &&
+          node.end <= parent.thenStatement.end
+        )
+          return true;
+        parent = parent.parent;
+      }
+      return false;
+    }
     function checkMarkup(markup) {
       for (const match of markup.matchAll(/<([a-z][\w-]*)([^>]*)>/gi)) {
         const [, tag, attributes] = match;
@@ -324,18 +355,7 @@ export function inspectUi(root) {
         if (unauthorizedControl(path, tag.toLowerCase()))
           errors.push(`${path}: unauthorized raw control ${tag}`);
         const entry = entries.find((item) => item.id === tag);
-        let parent = node.parent;
-        let devOnly = false;
-        while (parent) {
-          if (
-            ts.isIfStatement(parent) &&
-            parent.expression.getText(source) === "import.meta.env.DEV" &&
-            parent.thenStatement.pos <= node.pos &&
-            node.end <= parent.thenStatement.end
-          )
-            devOnly = true;
-          parent = parent.parent;
-        }
+        const devOnly = inDevelopmentBranch(node);
         if (tag.includes("-") && !entry && !path.startsWith("src/dev/") && !devOnly)
           errors.push(`${path}: unregistered component ${tag}`);
         if (
@@ -391,6 +411,21 @@ export function inspectUi(root) {
         const spec = node.arguments[0].text;
         const target = relative(root, resolve(file, "..", spec)).replaceAll("\\", "/");
         imports.push(target.replace(/\.tsx?$/, ""));
+        if (
+          target.startsWith("src/dev/") &&
+          !path.startsWith("src/dev/") &&
+          !inDevelopmentBranch(node)
+        )
+          errors.push(`${path}: development import must be guarded by import.meta.env.DEV`);
+        if (
+          path.startsWith("src/core/") &&
+          (target.startsWith("src/dev/") ||
+            target.endsWith(".css") ||
+            entries.some(
+              (item) => item.source.replace(/\.tsx?$/, "") === target.replace(/\.tsx?$/, ""),
+            ))
+        )
+          errors.push(`${path}: core cannot import visual implementation ${target}`);
         const entry = entries.find(
           (item) => item.source.replace(/\.tsx?$/, "") === target.replace(/\.tsx?$/, ""),
         );
@@ -408,6 +443,12 @@ export function inspectUi(root) {
           const target = relative(root, resolve(file, "..", spec)).replaceAll("\\", "/");
           const normalized = target.replace(/\.tsx?$/, "");
           imports.push(normalized);
+          if (
+            target.startsWith("src/dev/") &&
+            !path.startsWith("src/dev/") &&
+            !node.importClause?.isTypeOnly
+          )
+            errors.push(`${path}: static development import leaks into production`);
           if (
             path.startsWith("src/core/") &&
             !node.importClause?.isTypeOnly &&

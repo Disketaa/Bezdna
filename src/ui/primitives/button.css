@@ -30,12 +30,17 @@ bezdna-button > button {
 
 bezdna-button[variant="icon-text"] > button {
   justify-content: flex-start;
-  gap: var(--primitive-space-2);
+  gap: var(--primitive-space-4);
   padding: 0 var(--primitive-space-4);
   font: inherit;
 }
 
-bezdna-button[variant="icon"] > button {
+/* Keep the hover tint on the button foreground while the content stays secondary. */
+bezdna-button:is([variant="icon"], [variant="icon-text"]) > button > * {
+  color: var(--color-text-secondary);
+}
+
+bezdna-button[variant="close"] > button {
   color: var(--color-text-secondary);
 }
 
@@ -58,6 +63,7 @@ bezdna-button[data-preview="pressed"] > button {
 bezdna-button[variant="close"] > button:is(:hover, :focus-visible),
 bezdna-button[variant="close"]:is([data-preview="hover"], [data-preview="focus"]) > button {
   background: var(--color-button-close-hover);
+  color: var(--color-text-primary);
 }
 
 bezdna-button[variant="close"] > button:active,

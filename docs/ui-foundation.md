@@ -21,15 +21,15 @@ animation keyframes. Original Bezdna colors are canonical; intermediate palette 
 are draft until a maintainer approves them. The semantic layer is the seam for future
 light themes and adaptive accent colors, which are not implemented yet.
 
-`src/design/palette-approvals.json` records the palette tokens a maintainer has approved.
+`src/design/palette-approvals.json` records palette tokens and values a maintainer has approved.
 Any palette token absent from that list remains draft, and production styles cannot reach
-draft values through semantic or component aliases.
+draft values through semantic or component aliases. Changing an approved value requires a
+corresponding approval update.
 
 `scripts/check-ui.mjs` and `scripts/check-tokens.mjs` enforce these boundaries. Palette
 changes and new component color aliases are review decisions, not autonomous edits. The
 gallery Colors page lists every palette token with copyable HEX values, opacity matrices
-per color, switchable preview backgrounds, semantic contrast pairs and interaction
-states.
+per color and switchable preview backgrounds.
 
 ## Component ownership
 A component stylesheet may style only its own element. Selectors that target another

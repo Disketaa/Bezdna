@@ -1,17 +1,17 @@
 {
-  "approved": [
-    "--palette-neutral-50",
-    "--palette-neutral-300",
-    "--palette-neutral-400",
-    "--palette-neutral-500",
-    "--palette-neutral-700",
-    "--palette-neutral-900",
-    "--palette-violet-500",
-    "--palette-success-500",
-    "--palette-warning-500",
-    "--palette-danger-500",
-    "--palette-danger-600",
-    "--palette-danger-700",
-    "--palette-info-500"
-  ]
+  "approved": {
+    "--palette-neutral-50": "#0e0f18",
+    "--palette-neutral-300": "#202232",
+    "--palette-neutral-400": "#282a3b",
+    "--palette-neutral-500": "#3c3e52",
+    "--palette-neutral-700": "#a6a6bc",
+    "--palette-neutral-900": "#f4f1fc",
+    "--palette-violet-500": "#cebafa",
+    "--palette-success-500": "#b8dcaa",
+    "--palette-warning-500": "#f1c891",
+    "--palette-danger-500": "#f28b82",
+    "--palette-danger-600": "#b83a45",
+    "--palette-danger-700": "#8f2632",
+    "--palette-info-500": "#91d6df"
+  }
 }

@@ -4,13 +4,18 @@ import "./icon.css";
 
 export class BezdnaIcon extends HTMLElement {
   static get observedAttributes(): string[] {
-    return ["name"];
+    return ["name", "size"];
   }
   connectedCallback(): void {
     this.render();
   }
-  attributeChangedCallback(): void {
-    if (this.isConnected) this.render();
+  attributeChangedCallback(name: string, previous: string | null, value: string | null): void {
+    if (name === "size" && value !== null && value !== "16" && value !== "24") {
+      if (previous === null) this.removeAttribute(name);
+      else this.setAttribute(name, previous);
+      return;
+    }
+    if (name === "name" && this.isConnected) this.render();
   }
   get name(): string {
     return this.getAttribute("name") ?? "";
@@ -19,7 +24,8 @@ export class BezdnaIcon extends HTMLElement {
     this.setAttribute("name", value);
   }
   set size(value: 16 | 24) {
-    this.setAttribute("size", value === 16 ? "16" : "24");
+    if (value !== 16 && value !== 24) throw new RangeError(`Unsupported icon size: ${value}`);
+    this.setAttribute("size", String(value));
   }
 
   private render(): void {

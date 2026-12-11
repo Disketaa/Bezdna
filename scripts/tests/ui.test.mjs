@@ -117,6 +117,27 @@ test("registry rejects undeclared variants and missing state coverage", () =>
     assert.match(errors, /Missing gallery state/);
   }));
 
+test("registry validates gallery size coverage and examples", () =>
+  fixture((root) => {
+    const entry = {
+      id: "x-test",
+      source: "src/ui/element.ts",
+      owner: "ui",
+      properties: ["size"],
+      events: [],
+      variants: [],
+      sizes: ["compact"],
+      states: [],
+      dependencies: [],
+      examples: [{ name: "bad", properties: { size: "large" } }],
+      status: "draft",
+    };
+    writeFileSync(join(root, "src/ui/registry.json"), JSON.stringify({ components: [entry] }));
+    const errors = inspectUi(root).join("\n");
+    assert.match(errors, /Missing gallery size compact/);
+    assert.match(errors, /Undeclared size large/);
+  }));
+
 test("markup violations fail while registered approved markup passes", () =>
   fixture((root) => {
     const entry = {
@@ -177,6 +198,21 @@ test("dynamic imports and JSX enforce production restrictions", () =>
     assert.match(errors, /unauthorized raw control/);
   }));
 
+test("development imports cannot leak into production or bypass core boundaries", () =>
+  fixture((root) => {
+    const layout = join(root, "src/layouts/main.ts");
+    writeFileSync(layout, 'if (import.meta.env.DEV) { import("../dev/tool"); }');
+    assert.deepEqual(inspectUi(root), []);
+    writeFileSync(layout, 'import "../dev/tool"; import("../dev/tool");');
+    let errors = inspectUi(root).join("\n");
+    assert.match(errors, /static development import leaks/);
+    assert.match(errors, /development import must be guarded/);
+    writeFileSync(layout, "");
+    writeFileSync(join(root, "src/core/state.ts"), 'import("../dev/tool");');
+    errors = inspectUi(root).join("\n");
+    assert.match(errors, /core cannot import visual implementation/);
+  }));
+
 test("draft components may reuse declared draft dependencies only", () =>
   fixture((root) => {
     const entry = (id, source, dependencies = []) => ({
@@ -229,7 +265,7 @@ test("components must consume semantic color tokens instead of the raw palette",
     );
     writeFileSync(
       join(root, "src/design/palette-approvals.json"),
-      JSON.stringify({ approved: ["--palette-violet-500"] }),
+      JSON.stringify({ approved: { "--palette-violet-500": "#cebafa" } }),
     );
     const path = join(root, "src/layouts/main.css");
     writeFileSync(path, ".layout { color: var(--color-accent); }");
@@ -339,11 +375,11 @@ test("production styles cannot reach draft palette values", () =>
     mkdirSync(join(root, "src/design"), { recursive: true });
     writeFileSync(
       join(root, "src/design/colors.css"),
-      ":root { --palette-neutral-50: #0e0f18; --palette-neutral-900: #f4f1fc; --color-approved: var(--palette-neutral-50); --color-draft: var(--palette-neutral-900); }",
+      ":root { --palette-neutral-50: #0e0f18; --palette-neutral-900: #f4f1fc; --color-approved: var(--palette-neutral-50); --color-draft: var(--color-intermediate); --color-intermediate: var(--palette-neutral-900); }",
     );
     writeFileSync(
       join(root, "src/design/palette-approvals.json"),
-      JSON.stringify({ approved: ["--palette-neutral-50"] }),
+      JSON.stringify({ approved: { "--palette-neutral-50": "#0e0f18" } }),
     );
     const path = join(root, "src/layouts/main.css");
     writeFileSync(path, ".layout { color: var(--color-approved); }");
@@ -352,5 +388,13 @@ test("production styles cannot reach draft palette values", () =>
     assert.match(
       inspectUi(root).join("\n"),
       /production token --color-draft depends on draft palette --palette-neutral-900/,
+    );
+    writeFileSync(
+      join(root, "src/design/palette-approvals.json"),
+      JSON.stringify({ approved: { "--palette-neutral-50": "#ffffff" } }),
+    );
+    assert.match(
+      inspectUi(root).join("\n"),
+      /Approved palette value changed: --palette-neutral-50/,
     );
   }));
