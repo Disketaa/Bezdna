@@ -26,6 +26,33 @@ globalThis.document = { createElement: () => new Element() };
 globalThis.customElements = { define() {}, get() {} };
 const registry = JSON.parse(readFileSync("src/ui/registry.json", "utf8")).components;
 
+test("only one tooltip is active per document", async () => {
+  const result = await build({
+    entryPoints: ["src/ui/primitives/tooltip.ts"],
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "node",
+    loader: { ".css": "empty" },
+  });
+  const { claimTooltip, releaseTooltip } = await import(
+    `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}`
+  );
+  const doc = {};
+  const otherDoc = {};
+  let hidden = 0;
+  const first = () => hidden++;
+  const second = () => hidden++;
+  claimTooltip(doc, first);
+  claimTooltip(otherDoc, second);
+  assert.equal(hidden, 0);
+  claimTooltip(doc, second);
+  assert.equal(hidden, 1);
+  releaseTooltip(doc, first);
+  claimTooltip(doc, first);
+  assert.equal(hidden, 2);
+});
+
 test("icon registry covers the icon library", async () => {
   const result = await build({
     entryPoints: ["src/ui/icons.ts"],

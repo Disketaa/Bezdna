@@ -1,0 +1,65 @@
+bezdna-tooltip {
+  display: inline-block;
+  max-width: min(80vw, var(--tooltip-max-width));
+  box-sizing: border-box;
+  padding: var(--primitive-space-2) var(--primitive-space-3);
+  border-radius: var(--primitive-space-2);
+  background: var(--color-tooltip-surface);
+  color: var(--color-text-secondary);
+  font-family: var(--font-family-tooltip);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-ui);
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+}
+
+bezdna-tooltip[data-floating] {
+  position: fixed;
+  z-index: var(--layer-tooltip);
+}
+
+bezdna-tooltip > span {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--primitive-space-2);
+}
+
+bezdna-tooltip kbd {
+  padding: 0 var(--primitive-space-1);
+  border: var(--border-width-standard) solid var(--color-border-default);
+  border-radius: var(--primitive-space-1);
+  color: var(--color-tooltip-shortcut);
+  font: inherit;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  bezdna-tooltip > span {
+    animation:
+      tooltip-text-appear var(--motion-interaction) var(--motion-ease-out),
+      tooltip-text-color var(--motion-focus) var(--motion-ease-in-out);
+  }
+}
+
+@keyframes tooltip-text-appear {
+  from {
+    opacity: 0;
+    transform: translateY(var(--primitive-space-1));
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tooltip-text-color {
+  from {
+    color: var(--color-text-primary);
+  }
+
+  to {
+    color: var(--color-text-secondary);
+  }
+}

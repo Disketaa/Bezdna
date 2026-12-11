@@ -1,5 +1,6 @@
 import type { BezdnaButton } from "../ui/primitives/button";
 import type { BezdnaIcon } from "../ui/primitives/icon";
+import { layoutInspectorShortcuts } from "../core/shortcuts";
 import { devT } from "./translations";
 
 export function createDevelopmentControls(doc: Document) {
@@ -21,6 +22,6 @@ export function createDevelopmentControls(doc: Document) {
     return button;
   }) as [BezdnaButton, BezdnaButton, BezdnaButton, BezdnaButton];
   editor.pressed = false;
-  editor.shortcut = "F1";
+  editor.shortcut = layoutInspectorShortcuts.join(" ");
   return { gallery, editor, compact, full, buttons: [gallery, editor, compact, full] };
 }

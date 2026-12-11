@@ -2,6 +2,27 @@
   "schemaVersion": 1,
   "components": [
     {
+      "id": "bezdna-tooltip",
+      "source": "src/ui/primitives/tooltip.ts",
+      "style": "src/ui/primitives/tooltip.css",
+      "owner": "ui",
+      "properties": ["value", "shortcuts"],
+      "events": [],
+      "variants": [],
+      "sizes": [],
+      "states": [],
+      "dependencies": [],
+      "examples": [
+        { "name": "Tooltip", "properties": { "value": "Minimize" } },
+        { "name": "Shortcut", "properties": { "value": "Layout inspector", "shortcuts": "F1" } },
+        {
+          "name": "Alternative shortcuts",
+          "properties": { "value": "Search", "shortcuts": "Control+K Meta+K" }
+        }
+      ],
+      "status": "draft"
+    },
+    {
       "id": "bezdna-icon",
       "source": "src/ui/primitives/icon.ts",
       "style": "src/ui/primitives/icon.css",
@@ -35,7 +56,7 @@
       "variants": ["icon", "icon-text", "close"],
       "sizes": ["compact"],
       "states": ["normal", "hover", "pressed", "focus"],
-      "dependencies": [],
+      "dependencies": ["bezdna-tooltip"],
       "examples": [
         {
           "name": "Icon",

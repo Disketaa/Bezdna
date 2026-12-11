@@ -14,6 +14,7 @@
   --space-layout: var(--primitive-space-4);
   --size-touch-target: 44px;
   --font-family-ui: "Geologica", sans-serif;
+  --font-family-tooltip: "Golos Text", sans-serif;
   --font-size-ui: 14px;
   --font-size-caption: 12px;
   --line-height-ui: normal;
@@ -40,4 +41,6 @@
   --layer-content: 0;
   --layer-overlay: 10;
   --layer-dialog: 20;
+  --layer-tooltip: 30;
+  --tooltip-max-width: 320px;
 }

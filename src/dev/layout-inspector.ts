@@ -1,4 +1,5 @@
 import { devT } from "./translations";
+import { layoutInspectorShortcuts, matchesShortcut } from "../core/shortcuts";
 import {
   clampInspectorZoom,
   inspectorWheelZoom,
@@ -1084,8 +1085,7 @@ export function initLayoutInspector({
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
-    const toggleShortcut =
-      event.code === "F1" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey;
+    const toggleShortcut = matchesShortcut(event, layoutInspectorShortcuts);
     if (toggleShortcut) {
       if (event.repeat) {
         if (active) {
