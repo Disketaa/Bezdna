@@ -52,7 +52,6 @@ other stylesheet must consume semantic or component tokens from this file. */
   --color-divider: color-mix(in srgb, var(--color-border-default) var(--alpha-24), transparent);
   --color-focus: color-mix(in srgb, var(--palette-neutral-900) var(--alpha-24), transparent);
   --color-tooltip-surface: var(--palette-neutral-400);
-  --color-tooltip-border: var(--color-border-default);
   --color-tooltip-shortcut: color-mix(
     in srgb,
     var(--color-text-secondary) calc(100% - var(--alpha-24)),

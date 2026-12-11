@@ -42,5 +42,7 @@
   --layer-overlay: 10;
   --layer-dialog: 20;
   --layer-tooltip: 30;
+  --tooltip-show-delay: 400ms;
+  --tooltip-hide-delay: 120ms;
   --tooltip-max-width: 320px;
 }

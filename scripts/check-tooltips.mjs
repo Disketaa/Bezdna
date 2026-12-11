@@ -15,7 +15,7 @@ function check(file) {
   function report(node) {
     const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
     errors.push(
-      `${relative(root, file)}:${line + 1}: native title tooltip; use data-tooltip instead`,
+      `${relative(root, file)}:${line + 1}: native title tooltip; use TooltipController with an accessible label instead`,
     );
   }
   function visit(node) {
@@ -63,7 +63,7 @@ function walk(dir) {
       const html = readFileSync(path, "utf8");
       for (const match of html.matchAll(/<[a-z][^>]*\s(?<![\w-])title\s*=/gi)) {
         errors.push(
-          `${relative(root, path)}:${html.slice(0, match.index).split("\n").length}: native title tooltip; use data-tooltip instead`,
+          `${relative(root, path)}:${html.slice(0, match.index).split("\n").length}: native title tooltip; use TooltipController with an accessible label instead`,
         );
       }
     }
