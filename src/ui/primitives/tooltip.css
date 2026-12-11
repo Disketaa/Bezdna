@@ -13,6 +13,13 @@ bezdna-tooltip {
   pointer-events: auto;
 }
 
+@supports (backdrop-filter: blur(var(--primitive-space-3))) {
+  bezdna-tooltip {
+    background: var(--color-tooltip-translucent);
+    backdrop-filter: blur(var(--primitive-space-3));
+  }
+}
+
 bezdna-tooltip[data-floating] {
   position: fixed;
   z-index: var(--layer-tooltip);

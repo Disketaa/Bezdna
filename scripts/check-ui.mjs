@@ -482,6 +482,7 @@ export function inspectUi(root) {
           );
           if (
             targetEntry &&
+            !node.importClause?.isTypeOnly &&
             targetEntry.status !== "approved" &&
             !path.startsWith("src/dev/") &&
             !allowedDraftDependency(targetEntry)

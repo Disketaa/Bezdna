@@ -136,3 +136,18 @@ test("modal tooltip is mounted in its dialog, touch does not show, pending work 
   assert.equal(env.timers.size, 0);
   assert.equal(env.doc.listeners.get("scroll").size, 0);
 });
+
+test("dismissing a disabled anchor cancels pending and visible tooltips", () => {
+  const env = setup();
+  const anchor = env.anchor();
+  const controller = new TooltipController(anchor, () => env.doc.createElement());
+  anchor.dispatch("pointerenter", { pointerType: "mouse" });
+  controller.dismiss();
+  assert.equal(env.timers.size, 0);
+  anchor.dispatch("focus");
+  const tooltip = controller.tooltip;
+  controller.dismiss();
+  assert.equal(tooltip.removed, true);
+  assert.equal(env.doc.listeners.get("keydown").size, 0);
+  controller.disconnect();
+});

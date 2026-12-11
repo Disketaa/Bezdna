@@ -59,6 +59,16 @@ for (const id of ["bezdna-button", "bezdna-icon", "bezdna-text"]) {
     `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}`
   );
   const Component = Object.values(exports)[0];
+  if (id === "bezdna-button") {
+    test("disabling a button dismisses its active tooltip", () => {
+      const button = new Component();
+      let dismissed = 0;
+      button.tooltip = { dismiss: () => dismissed++ };
+      button.disabled = true;
+      assert.equal(button.control.disabled, true);
+      assert.equal(dismissed, 1);
+    });
+  }
   test(`${id} accepts registry values and rejects unsupported properties and attributes`, () => {
     const component = new Component();
     for (const [attribute, values] of [

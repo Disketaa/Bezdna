@@ -58,6 +58,7 @@ export class BezdnaButton extends HTMLElement {
 
   set disabled(value: boolean) {
     this.control.disabled = value;
+    if (value) this.tooltip?.dismiss();
   }
 
   set pressed(value: boolean) {

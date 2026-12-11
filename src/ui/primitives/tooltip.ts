@@ -105,6 +105,10 @@ export class TooltipController {
     this.position(this.tooltip);
   }
 
+  dismiss(): void {
+    this.hide();
+  }
+
   disconnect(): void {
     this.hide();
     this.anchor.removeEventListener("pointerenter", this.enter);

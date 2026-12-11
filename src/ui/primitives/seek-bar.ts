@@ -7,6 +7,7 @@ export class BezdnaSeekBar extends HTMLElement {
   private readonly range = document.createElement("input");
   private readonly progress = document.createElement("div");
   private dragging = false;
+  private isLoading = false;
   private positionMs = 0;
   private tooltip: TooltipController | null = null;
 
@@ -31,9 +32,11 @@ export class BezdnaSeekBar extends HTMLElement {
       this.dragging = false;
     });
     this.range.addEventListener("input", () => {
+      if (this.range.disabled) return;
       this.updateProgress();
     });
     this.range.addEventListener("change", () => {
+      if (this.range.disabled) return;
       this.dispatchEvent(
         new CustomEvent("seek", { detail: this.range.valueAsNumber, bubbles: true }),
       );
@@ -91,8 +94,19 @@ export class BezdnaSeekBar extends HTMLElement {
   set duration(value: number) {
     const duration = Math.max(0, value);
     this.range.max = String(duration);
-    this.range.disabled = duration === 0;
+    this.syncDisabled();
     this.updateProgress();
+  }
+  set loading(value: boolean) {
+    this.isLoading = value;
+    this.syncDisabled();
+  }
+  private syncDisabled(): void {
+    this.range.disabled = this.isLoading || Number(this.range.max) <= 0;
+    if (this.range.disabled) {
+      this.dragging = false;
+      this.tooltip?.dismiss();
+    }
   }
   set position(value: number) {
     this.positionMs = Math.max(0, value);

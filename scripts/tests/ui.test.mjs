@@ -49,6 +49,8 @@ test("draft components cannot be imported by layouts", () =>
     writeFileSync(join(root, "src/ui/registry.json"), JSON.stringify({ components: [entry] }));
     writeFileSync(join(root, "src/layouts/main.ts"), 'import "../ui/element";');
     assert.match(inspectUi(root).join("\n"), /draft component/);
+    writeFileSync(join(root, "src/layouts/main.ts"), 'import type { Foo } from "../ui/element";');
+    assert.doesNotMatch(inspectUi(root).join("\n"), /draft component/);
   }));
 
 test("CSS rules reject unauthorized values, tokens, !important and unowned styles", () =>

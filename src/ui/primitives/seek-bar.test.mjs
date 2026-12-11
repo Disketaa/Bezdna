@@ -46,3 +46,21 @@ test("seek fill tracks playback and pointer input while avoiding updates during 
   assert.equal(seek.progress.style.width, "0%");
   assert.equal(seek.range.disabled, true);
 });
+
+test("loading disables seeking and restores it when playback is ready", () => {
+  const seek = new BezdnaSeekBar();
+  seek.duration = 200000;
+  seek.position = 50000;
+  let dismissed = 0;
+  seek.tooltip = { dismiss: () => dismissed++ };
+  seek.loading = true;
+  assert.equal(seek.range.disabled, true);
+  assert.equal(dismissed, 1);
+  assert.doesNotThrow(() => seek.range.listeners.change());
+  assert.equal(seek.progress.style.width, "25%");
+  seek.loading = false;
+  assert.equal(seek.range.disabled, false);
+  seek.duration = 0;
+  seek.loading = false;
+  assert.equal(seek.range.disabled, true);
+});

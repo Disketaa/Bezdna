@@ -312,6 +312,7 @@ if (app) {
     progress.setAttribute("position", "0");
     progress.setAttribute("duration", "0");
     progress.toggleAttribute("loading", false);
+    dockPlayback?.updateSeek(0, 0, false);
     transport.toggleAttribute("playing", false);
     transport.toggleAttribute("error", false);
     transport.removeAttribute("error-message");
@@ -548,6 +549,8 @@ if (app) {
         transport.toggleAttribute("playing", false);
         searchView.setPlaybackState(track, false);
         progress.toggleAttribute("loading", false);
+        dockPlayback?.updateSeek(lastPositionMs, track.duration_ms, false);
+        refreshDock();
         transport.toggleAttribute("error", true);
         transport.setAttribute("error-message", reason);
         if (reason.includes("queue playback")) return;
@@ -570,6 +573,7 @@ if (app) {
     progress.setAttribute("duration", String(Math.round(track.duration_ms / 1000)));
     if (crossfadeMs <= 0 && !hasPrefetchedTarget) {
       progress.toggleAttribute("loading", true);
+      dockPlayback?.updateSeek(lastPositionMs, track.duration_ms, true);
     }
     transport.toggleAttribute("error", false);
     transport.removeAttribute("error-message");
@@ -1367,7 +1371,7 @@ if (app) {
         animatePress: () => void;
         animateSkip: (direction: -1 | 1) => void;
         animateMode: (mode: "shuffle" | "repeat") => void;
-        updateSeek: (positionMs: number, durationMs: number) => void;
+        updateSeek: (positionMs: number, durationMs: number, loading: boolean) => void;
       }
     | undefined;
   const canStartDockPlayback = (): boolean =>
@@ -1388,7 +1392,11 @@ if (app) {
         (positionMs) =>
           progress.dispatchEvent(new CustomEvent("track-seek", { detail: { positionMs } })),
       );
-      dockPlayback.updateSeek(lastPositionMs, currentTrack?.duration_ms ?? 0);
+      dockPlayback.updateSeek(
+        lastPositionMs,
+        currentTrack?.duration_ms ?? 0,
+        progress.hasAttribute("loading"),
+      );
       refreshDock();
     });
   }
@@ -2044,7 +2052,7 @@ if (app) {
   });
 
   const updatePlayerControlState = (state: PlayerState): void => {
-    dockPlayback?.updateSeek(lastPositionMs, state.duration_ms);
+    dockPlayback?.updateSeek(lastPositionMs, state.duration_ms, state.status === "loading");
     progress.setAttribute("position", String(Math.round(lastPositionMs / 1000)));
     progress.toggleAttribute("loading", state.status === "loading");
     progress.setAttribute("duration", String(Math.round(state.duration_ms / 1000)));

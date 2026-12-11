@@ -20,7 +20,7 @@
   justify-content: center;
   gap: var(--primitive-space-4);
   flex: 0 0 var(--size-dock-height);
-  background: var(--color-tooltip-surface);
+  background: var(--color-surface-raised);
 }
 
 .dock-control {

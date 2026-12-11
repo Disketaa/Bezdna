@@ -6,22 +6,32 @@
       "source": "src/ui/primitives/seek-bar.ts",
       "style": "src/ui/primitives/seek-bar.css",
       "owner": "ui",
-      "properties": ["label", "duration", "position"],
+      "properties": ["label", "duration", "position", "loading"],
       "events": ["seek"],
       "variants": [],
       "sizes": [],
-      "states": ["normal", "disabled"],
+      "states": ["normal", "disabled", "loading"],
       "dependencies": ["bezdna-tooltip"],
       "examples": [
         {
           "name": "Seek bar",
           "state": "normal",
-          "properties": { "label": "Track position", "duration": 240, "position": 90 }
+          "properties": { "label": "Track position", "duration": 240000, "position": 90000 }
         },
         {
           "name": "Unavailable",
           "state": "disabled",
           "properties": { "label": "Track position", "duration": 0, "position": 0 }
+        },
+        {
+          "name": "Loading",
+          "state": "loading",
+          "properties": {
+            "label": "Track position",
+            "duration": 240000,
+            "position": 90000,
+            "loading": true
+          }
         }
       ],
       "status": "draft"
