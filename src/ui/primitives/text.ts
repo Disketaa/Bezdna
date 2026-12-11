@@ -1,5 +1,8 @@
 import "../../design/typography.css";
 import "./text.css";
+import { setValidatedAttribute, validateAttribute } from "./validation";
+
+const variants = ["caption"] as const;
 
 export class BezdnaText extends HTMLElement {
   static get observedAttributes(): string[] {
@@ -7,15 +10,11 @@ export class BezdnaText extends HTMLElement {
   }
 
   attributeChangedCallback(name: string, previous: string | null, value: string | null): void {
-    if (value !== null && value !== "caption") {
-      if (previous === null) this.removeAttribute(name);
-      else this.setAttribute(name, previous);
-    }
+    validateAttribute(this, name, previous, value, variants);
   }
 
   set variant(value: string) {
-    if (value !== "caption") throw new RangeError(`Unsupported text variant: ${value}`);
-    this.setAttribute("variant", value);
+    setValidatedAttribute(this, "variant", value, variants);
   }
 
   set value(value: string) {

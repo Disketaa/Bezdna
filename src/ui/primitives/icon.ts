@@ -1,6 +1,9 @@
 import "../../design/tokens.css";
 import { iconMarkup } from "../icons";
 import "./icon.css";
+import { setValidatedAttribute, validateAttribute } from "./validation";
+
+const sizes = ["16", "24"] as const;
 
 export class BezdnaIcon extends HTMLElement {
   static get observedAttributes(): string[] {
@@ -10,11 +13,7 @@ export class BezdnaIcon extends HTMLElement {
     this.render();
   }
   attributeChangedCallback(name: string, previous: string | null, value: string | null): void {
-    if (name === "size" && value !== null && value !== "16" && value !== "24") {
-      if (previous === null) this.removeAttribute(name);
-      else this.setAttribute(name, previous);
-      return;
-    }
+    if (name === "size") validateAttribute(this, name, previous, value, sizes);
     if (name === "name" && this.isConnected) this.render();
   }
   get name(): string {
@@ -24,8 +23,7 @@ export class BezdnaIcon extends HTMLElement {
     this.setAttribute("name", value);
   }
   set size(value: 16 | 24) {
-    if (value !== 16 && value !== 24) throw new RangeError(`Unsupported icon size: ${value}`);
-    this.setAttribute("size", String(value));
+    setValidatedAttribute(this, "size", String(value), sizes);
   }
 
   private render(): void {

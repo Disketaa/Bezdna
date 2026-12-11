@@ -20,6 +20,7 @@
         "minHeight": 500,
         "center": true,
         "decorations": false,
+        "shadow": false,
         "transparent": true
       }
     ],

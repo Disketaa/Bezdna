@@ -17,6 +17,7 @@
         { "name": "cross", "properties": { "name": "cross", "size": 24 } },
         { "name": "dash", "properties": { "name": "dash" } },
         { "name": "file", "properties": { "name": "file" } },
+        { "name": "grid", "properties": { "name": "grid" } },
         { "name": "log", "properties": { "name": "log" } },
         { "name": "maximise", "properties": { "name": "maximise" } },
         { "name": "minimise", "properties": { "name": "minimise" } },

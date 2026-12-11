@@ -1,5 +1,9 @@
 import "../../design/tokens.css";
 import "./button.css";
+import { setValidatedAttribute, validateAttribute } from "./validation";
+
+const sizes = ["compact"] as const;
+const variants = ["icon", "icon-text", "close"] as const;
 
 export class BezdnaButton extends HTMLElement {
   static get observedAttributes(): string[] {
@@ -7,11 +11,7 @@ export class BezdnaButton extends HTMLElement {
   }
 
   attributeChangedCallback(name: string, previous: string | null, value: string | null): void {
-    const supported = name === "size" ? ["compact"] : ["icon", "icon-text", "close"];
-    if (value !== null && !supported.includes(value)) {
-      if (previous === null) this.removeAttribute(name);
-      else this.setAttribute(name, previous);
-    }
+    validateAttribute(this, name, previous, value, name === "size" ? sizes : variants);
   }
 
   private readonly control = document.createElement("button");
@@ -38,14 +38,11 @@ export class BezdnaButton extends HTMLElement {
   }
 
   set size(value: string) {
-    if (value !== "compact") throw new RangeError(`Unsupported button size: ${value}`);
-    this.setAttribute("size", value);
+    setValidatedAttribute(this, "size", value, sizes);
   }
 
   set variant(value: string) {
-    if (!["icon", "icon-text", "close"].includes(value))
-      throw new RangeError(`Unsupported button variant: ${value}`);
-    this.setAttribute("variant", value);
+    setValidatedAttribute(this, "variant", value, variants);
   }
 
   set content(nodes: Node[]) {

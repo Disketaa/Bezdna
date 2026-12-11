@@ -32,6 +32,10 @@ gallery Colors page lists every palette token with copyable HEX values, opacity 
 per color and switchable preview backgrounds.
 
 ## Component ownership
+A parent can set `--icon-interaction-color` and `--icon-interaction-scale` on its
+own element to communicate transient icon presentation. Icons consume these inherited
+values; the button's permitted interaction overrides are validated by the UI checker.
+
 A component stylesheet may style only its own element. Selectors that target another
 registered component are rejected, including selectors inside `src/modules`, so modules
 place components and pass public properties instead of overriding internals. Buttons own

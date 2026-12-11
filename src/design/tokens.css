@@ -22,6 +22,17 @@
   --size-divider-line: 2px;
   --size-divider-height: 16px;
   --border-width-standard: 1px;
+  --focus-width: 2px;
+  --motion-fast: 100ms;
+  --motion-interaction: 140ms;
+  --motion-focus: 350ms;
+  --motion-ease-out: ease-out;
+  --motion-ease-in: ease-in;
+  --motion-ease-in-out: ease-in-out;
+  --motion-press-scale: 1.12;
+  --icon-interaction-scale: 1;
+  --icon-interaction-color: currentcolor;
+  --font-weight-caption: 700;
   --radius-none: 0px;
   --layer-content: 0;
   --layer-overlay: 10;

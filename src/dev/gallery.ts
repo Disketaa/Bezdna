@@ -1,5 +1,6 @@
 import type { BezdnaButton } from "../ui/primitives/button";
 import type { BezdnaTitlebar } from "../modules/titlebar";
+import { icons } from "../ui/icons";
 import { createDevelopmentControls } from "./titlebar-controls";
 import { renderColorGallery } from "./gallery-colors";
 import { devT } from "./translations";
@@ -76,6 +77,18 @@ export function openGallery(): void {
     });
   density.addEventListener("change", resize);
   const renderEntry = async (entry: Entry): Promise<void> => {
+    if (entry.id === "bezdna-icon") {
+      entry = {
+        ...entry,
+        examples: Object.keys(icons).map(
+          (name) =>
+            entry.examples.find((example) => example.properties?.name === name) ?? {
+              name,
+              properties: { name },
+            },
+        ),
+      };
+    }
     const path = `../${entry.source.replace(/^src\//, "")}`;
     if (!modules[path]) {
       content.textContent = `${devT("galleryMissingSource")}: ${entry.source}`;
@@ -93,6 +106,16 @@ export function openGallery(): void {
       script.onerror = () => reject(new Error(`Unable to load ${entry.source}`));
       doc.head.append(script);
     });
+    if (entry.id === "bezdna-button") {
+      const iconScript = doc.createElement("script");
+      iconScript.type = "module";
+      iconScript.src = "/src/ui/primitives/icon.ts";
+      await new Promise<void>((resolve, reject) => {
+        iconScript.onload = () => resolve();
+        iconScript.onerror = () => reject(new Error("Unable to load icon component"));
+        doc.head.append(iconScript);
+      });
+    }
     const api = document.createElement("pre");
     api.textContent = JSON.stringify(entry, null, 2);
     content.querySelector("pre")?.remove();
@@ -145,8 +168,13 @@ export function openGallery(): void {
         logo.width = 16;
         logo.height = 16;
         button.label = "Bezdna";
+        const icon = doc.createElement("bezdna-icon");
+        Object.assign(icon, {
+          name: example.variant === "close" ? "cross" : "components",
+          size: 16,
+        });
         button.content =
-          example.variant === "icon-text" ? [logo, doc.createTextNode("Bezdna")] : [logo];
+          example.variant === "icon-text" ? [logo, doc.createTextNode("Bezdna")] : [icon];
         if (example.state) button.setAttribute("data-preview", example.state);
       }
       frame.append(component);

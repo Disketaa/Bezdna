@@ -14,12 +14,14 @@ bezdna-icon[size="16"] {
 bezdna-icon svg {
   width: 100%;
   height: 100%;
-  color: var(--button-icon-color, inherit);
-  transform: scale(var(--button-icon-scale, 1));
+  color: var(--icon-interaction-color);
+  transform: scale(var(--icon-interaction-scale));
 }
 
 @media (prefers-reduced-motion: no-preference) {
   bezdna-icon svg {
-    transition: color 140ms ease-out, transform 140ms ease-out;
+    transition:
+      color var(--motion-interaction) var(--motion-ease-out),
+      transform var(--motion-interaction) var(--motion-ease-out);
   }
 }

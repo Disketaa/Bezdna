@@ -26,6 +26,25 @@ globalThis.document = { createElement: () => new Element() };
 globalThis.customElements = { define() {}, get() {} };
 const registry = JSON.parse(readFileSync("src/ui/registry.json", "utf8")).components;
 
+test("icon registry covers the icon library", async () => {
+  const result = await build({
+    entryPoints: ["src/ui/icons.ts"],
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "node",
+    loader: { ".svg": "text" },
+  });
+  const { icons } = await import(
+    `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}`
+  );
+  const examples = registry.find((entry) => entry.id === "bezdna-icon").examples;
+  assert.deepEqual(
+    examples.map((example) => example.properties.name).sort(),
+    Object.keys(icons).sort(),
+  );
+});
+
 for (const id of ["bezdna-button", "bezdna-icon", "bezdna-text"]) {
   const entry = registry.find((item) => item.id === id);
   const result = await build({

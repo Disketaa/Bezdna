@@ -10,5 +10,6 @@ bezdna-text {
 
 bezdna-text[variant="caption"] {
   font-size: var(--font-size-caption);
-  color: var(--color-text-muted);
+  font-weight: var(--font-weight-caption);
+  color: var(--color-text-caption);
 }

@@ -313,6 +313,22 @@ test("named colors require semantic tokens", () =>
     assert.match(inspectUi(root).join("\n"), /named color "red"/);
   }));
 
+test("system focus color is restricted to the forced-colors outline", () =>
+  fixture((root) => {
+    mkdirSync(join(root, "src/design"), { recursive: true });
+    writeFileSync(join(root, "src/design/tokens.css"), ":root { --focus-width: 2px; }");
+    const path = join(root, "src/layouts/main.css");
+    writeFileSync(
+      path,
+      "@media (forced-colors: active) { .a { outline: var(--focus-width) solid Highlight; } }",
+    );
+    assert.deepEqual(inspectUi(root), []);
+    writeFileSync(path, ".a { outline: var(--focus-width) solid Highlight; }");
+    assert.match(inspectUi(root).join("\n"), /named color "highlight"/);
+    writeFileSync(path, "@media (forced-colors: active) { .a { color: Highlight; } }");
+    assert.match(inspectUi(root).join("\n"), /named color "highlight"/);
+  }));
+
 test("typography requires typography tokens or inherited values", () =>
   fixture((root) => {
     mkdirSync(join(root, "src/design"), { recursive: true });

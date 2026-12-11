@@ -35,6 +35,11 @@ other stylesheet must consume semantic or component tokens from this file. */
     var(--palette-neutral-700)
   );
   --color-text-muted: var(--palette-neutral-700);
+  --color-text-caption: color-mix(
+    in srgb,
+    var(--color-text-muted) calc(100% - var(--alpha-24)),
+    transparent
+  );
   --color-text-inverse: var(--palette-neutral-50);
 
   /* Semantic borders and dividers. */

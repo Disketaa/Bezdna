@@ -232,7 +232,18 @@ export function inspectUi(root) {
           return;
         }
         if (decl.important) errors.push(`${path}: unauthorized !important`);
-        if (decl.prop.startsWith("--"))
+        const interactionOverride =
+          path === "src/ui/primitives/button.css" &&
+          decl.parent?.type === "rule" &&
+          [
+            'bezdna-button > button:active,\nbezdna-button[data-preview="pressed"] > button',
+            'bezdna-button[variant="close"] > button:active,\nbezdna-button[variant="close"][data-preview="pressed"] > button',
+          ].includes(decl.parent.selector.replaceAll("\r\n", "\n")) &&
+          ((decl.prop === "--icon-interaction-color" &&
+            ["var(--color-text-primary)", "var(--color-text-inverse)"].includes(decl.value)) ||
+            (decl.prop === "--icon-interaction-scale" &&
+              decl.value === "var(--motion-press-scale)"));
+        if (decl.prop.startsWith("--") && !interactionOverride)
           errors.push(`${path}: token definition outside design tokens`);
         for (const match of decl.value.matchAll(/var\(\s*(--[\w-]+)/g)) {
           if (!tokenNames.has(match[1])) errors.push(`${path}: unauthorized token ${match[1]}`);
@@ -246,7 +257,14 @@ export function inspectUi(root) {
         if (unauthorizedOpacity(decl))
           errors.push(`${path}: arbitrary opacity value for ${decl.prop}`);
         const color = unauthorizedColorValue(decl);
-        if (color) errors.push(`${path}: named color "${color}" requires a semantic token`);
+        const forcedColors =
+          decl.parent?.parent?.type === "atrule" &&
+          decl.parent.parent.name === "media" &&
+          decl.parent.parent.params === "(forced-colors: active)" &&
+          decl.prop === "outline" &&
+          decl.value === "var(--focus-width) solid Highlight";
+        if (color && !forcedColors)
+          errors.push(`${path}: named color "${color}" requires a semantic token`);
         if (
           /(?:#[\da-f]{3,8}\b|\b(?:rgb|hsl|lab|lch|oklch|color)\s*\(|\bcolor-mix\s*\(|\b\d+(?:\.\d+)?(?:px|rem|em|ms|s)\b)/i.test(
             decl.value,
