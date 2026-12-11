@@ -45,6 +45,7 @@ other stylesheet must consume semantic or component tokens from this file. */
     var(--palette-neutral-500)
   );
   --color-divider: color-mix(in srgb, var(--color-border-default) var(--alpha-24), transparent);
+  --color-focus: color-mix(in srgb, var(--palette-neutral-900) var(--alpha-24), transparent);
 
   /* Button interaction colors preserve the existing titlebar appearance. */
   --color-button-hover: color-mix(in srgb, currentcolor var(--alpha-12), transparent);

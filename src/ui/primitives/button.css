@@ -25,6 +25,7 @@ bezdna-button > button {
   border: 0;
   color: inherit;
   background-color: transparent;
+  box-shadow: inset 0 0 0 0 var(--color-focus);
   cursor: pointer;
 }
 
@@ -75,21 +76,36 @@ bezdna-button[variant="close"][data-preview="pressed"] > button {
   color: var(--color-text-inverse);
 }
 
+bezdna-button > button:focus-visible,
+bezdna-button[data-preview="focus"] > button {
+  outline: none;
+  box-shadow: inset 0 0 0 var(--size-divider-line) var(--color-focus);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   bezdna-button[variant="icon-text"] img {
     transition: transform 140ms ease-out;
   }
 
   bezdna-button > button {
-    transition: background-color 140ms ease-out;
+    transition: background-color 140ms ease-out, box-shadow 100ms ease-in;
+  }
+
+  bezdna-button > button:focus-visible,
+  bezdna-button[data-preview="focus"] > button {
+    transition: background-color 140ms ease-out, box-shadow 350ms ease-in-out;
   }
 
   bezdna-button > button:active,
   bezdna-button[data-preview="pressed"] > button {
-    transition: none;
+    transition: box-shadow 100ms ease-in;
   }
 }
 
-bezdna-button[data-preview="focus"] > button {
-  outline: auto;
+@media (forced-colors: active) {
+  bezdna-button > button:focus-visible,
+  bezdna-button[data-preview="focus"] > button {
+    outline: var(--size-divider-line) solid Highlight;
+    outline-offset: calc(-1 * var(--size-divider-line));
+  }
 }
