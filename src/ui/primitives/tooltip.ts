@@ -49,6 +49,7 @@ export class BezdnaTooltip extends HTMLElement {
 
   private render(): void {
     const content = this.ownerDocument.createElement("span");
+    content.className = "text-appear";
     const label = this.ownerDocument.createElement("span");
     this.renderLabel(label);
     content.append(label);

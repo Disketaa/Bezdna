@@ -1,0 +1,27 @@
+bezdna-skeleton {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--color-skeleton-gradient);
+  background-size: 200% 100%;
+}
+
+bezdna-skeleton[hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  bezdna-skeleton {
+    animation: skeleton-sweep var(--motion-skeleton) var(--motion-ease-in-out) infinite alternate;
+  }
+}
+
+@keyframes skeleton-sweep {
+  from {
+    background-position: 0% 50%;
+  }
+
+  to {
+    background-position: 100% 50%;
+  }
+}

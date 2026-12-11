@@ -2,6 +2,20 @@
   "schemaVersion": 1,
   "components": [
     {
+      "id": "bezdna-skeleton",
+      "source": "src/ui/primitives/skeleton.ts",
+      "style": "src/ui/primitives/skeleton.css",
+      "owner": "ui",
+      "properties": [],
+      "events": [],
+      "variants": [],
+      "sizes": [],
+      "states": ["loading"],
+      "dependencies": [],
+      "examples": [{ "name": "Loading", "state": "loading" }],
+      "status": "draft"
+    },
+    {
       "id": "bezdna-seek-bar",
       "source": "src/ui/primitives/seek-bar.ts",
       "style": "src/ui/primitives/seek-bar.css",

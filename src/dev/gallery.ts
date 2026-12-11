@@ -150,6 +150,7 @@ export function openGallery(): void {
       const frame = doc.createElement("div");
       frame.className = "gallery-example";
       if (entry.id === "bezdna-divider") frame.classList.add("gallery-example--centered");
+      if (entry.id === "bezdna-skeleton") frame.classList.add("gallery-example--skeleton");
       if (entry.id === "bezdna-titlebar") {
         const bar = component as BezdnaTitlebar;
         if (example.state !== "production") {

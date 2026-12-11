@@ -1,3 +1,5 @@
+@import url("../../styles/text-appear.css");
+
 bezdna-tooltip {
   display: inline-block;
   max-width: min(80vw, var(--tooltip-max-width));
@@ -43,34 +45,4 @@ bezdna-tooltip kbd {
   color: var(--color-tooltip-shortcut);
   font: inherit;
   white-space: nowrap;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  bezdna-tooltip > span {
-    animation:
-      tooltip-text-appear var(--motion-interaction) var(--motion-ease-out),
-      tooltip-text-color var(--motion-focus) var(--motion-ease-in-out);
-  }
-}
-
-@keyframes tooltip-text-appear {
-  from {
-    opacity: 0;
-    transform: translateY(var(--primitive-space-1));
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes tooltip-text-color {
-  from {
-    color: var(--color-text-primary);
-  }
-
-  to {
-    color: var(--color-text-secondary);
-  }
 }

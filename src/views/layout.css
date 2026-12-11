@@ -1,4 +1,5 @@
 @import url("../design/tokens.css");
+@import url("../styles/text-appear.css");
 
 .layout {
   display: flex;
@@ -42,20 +43,38 @@
 .dock-cover {
   display: flex;
   align-items: center;
-  gap: calc(var(--primitive-space-4) + var(--primitive-space-1));
+  gap: var(--primitive-space-4);
   min-width: 0;
   padding-inline: calc(var(--primitive-space-4) + var(--primitive-space-1));
 }
 
-.dock-artwork {
-  display: block;
+.dock-artwork-frame {
+  position: relative;
   flex: none;
   width: min(100%, var(--size-button-playback));
   aspect-ratio: 1;
+  overflow: hidden;
   border-radius: var(--primitive-space-3);
   outline: var(--border-width-emphasis) solid var(--color-border-default);
   outline-offset: calc(-1 * var(--border-width-emphasis));
+}
+
+.dock-artwork {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   object-fit: cover;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dock-artwork {
+    animation: appearance-brightness var(--motion-focus) var(--motion-ease-in-out);
+  }
+}
+
+.dock-artwork-frame[hidden] {
+  display: none;
 }
 
 .dock-artwork[hidden],

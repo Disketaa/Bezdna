@@ -31,6 +31,7 @@
   --motion-fast: 100ms;
   --motion-interaction: 140ms;
   --motion-focus: 350ms;
+  --motion-skeleton: 1200ms;
   --motion-ease-out: ease-out;
   --motion-ease-in: ease-in;
   --motion-ease-in-out: ease-in-out;

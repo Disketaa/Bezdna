@@ -9,6 +9,7 @@ import { t } from "../core/i18n";
 import type { BezdnaButton } from "../ui/primitives/button";
 import type { BezdnaSeekBar } from "../ui/primitives/seek-bar";
 import type { BezdnaIcon } from "../ui/primitives/icon";
+import type { BezdnaSkeleton } from "../ui/primitives/skeleton";
 import type { BezdnaText } from "../ui/primitives/text";
 import type { Track } from "../core/ipc";
 
@@ -18,6 +19,7 @@ export function mountDockPlayback(
     icon: typeof BezdnaIcon;
     seekBar: typeof BezdnaSeekBar;
     text: typeof BezdnaText;
+    skeleton: typeof BezdnaSkeleton;
   },
   dock: HTMLElement,
   toggle: () => void,
@@ -83,12 +85,17 @@ export function mountDockPlayback(
   seekFrame.append(seekBar);
   const coverFrame = dock.ownerDocument.createElement("div");
   coverFrame.className = "dock-cover";
+  const artworkFrame = dock.ownerDocument.createElement("div");
+  artworkFrame.className = "dock-artwork-frame";
+  artworkFrame.hidden = true;
+  const skeleton = new constructors.skeleton();
+  skeleton.hidden = true;
   const cover = dock.ownerDocument.createElement("img");
   cover.className = "dock-artwork";
   cover.alt = "";
   cover.hidden = true;
   const details = dock.ownerDocument.createElement("div");
-  details.className = "dock-track-details";
+  details.className = "dock-track-details text-appear";
   const titleFrame = dock.ownerDocument.createElement("div");
   titleFrame.className = "dock-track-title";
   const artistFrame = dock.ownerDocument.createElement("div");
@@ -106,13 +113,19 @@ export function mountDockPlayback(
   titleFrame.append(title);
   artistFrame.append(artistLabel, avatar);
   details.append(titleFrame, artistFrame);
-  coverFrame.append(cover, details);
-  const createImageLoader = (image: HTMLImageElement) => {
+  artworkFrame.append(skeleton, cover);
+  coverFrame.append(artworkFrame, details);
+  const createImageLoader = (image: HTMLImageElement, setLoading?: (loading: boolean) => void) => {
     let requested = "";
     let revision = 0;
     let objectUrl: string | null = null;
     image.addEventListener("error", () => {
       image.hidden = true;
+      setLoading?.(false);
+    });
+    image.addEventListener("load", () => {
+      image.hidden = false;
+      setLoading?.(false);
     });
     return (url: string | null): void => {
       const next = url ?? "";
@@ -123,20 +136,29 @@ export function mountDockPlayback(
       image.removeAttribute("src");
       if (objectUrl) URL.revokeObjectURL(objectUrl);
       objectUrl = null;
+      setLoading?.(Boolean(next));
       if (!next) return;
       void fetchImage(next)
         .then((bytes) => {
           if (revision !== requestRevision || !coverFrame.isConnected) return;
           objectUrl = URL.createObjectURL(new Blob([bytes]));
           image.src = objectUrl;
-          image.hidden = false;
         })
         .catch((error: unknown) => {
-          if (revision === requestRevision) console.warn("Track image could not be loaded", error);
+          if (revision === requestRevision) {
+            setLoading?.(false);
+            console.warn("Track image could not be loaded", error);
+          }
         });
     };
   };
-  const updateCover = createImageLoader(cover);
+  const updateCoverImage = createImageLoader(cover, (loading) => {
+    skeleton.hidden = !loading;
+  });
+  const updateCover = (url: string | null): void => {
+    artworkFrame.hidden = !url;
+    updateCoverImage(url);
+  };
   const updateAvatar = createImageLoader(avatar);
   let avatarKey = "";
   let avatarRevision = 0;
@@ -161,12 +183,22 @@ export function mountDockPlayback(
   controls.className = "dock-controls";
   controls.append(shuffleControl.frame, previous.frame, button, next.frame, repeatControl.frame);
   dock.append(seekFrame, coverFrame, controls);
+  let displayedTrackId: string | null = null;
   return {
     update: (playing, available, repeating, track) => {
       updateCover(track?.thumbnail_url ?? null);
       updateTrackAvatar(track);
       if (title.textContent !== (track?.title ?? "")) title.value = track?.title ?? "";
       if (artist.textContent !== (track?.artist ?? "")) artist.value = track?.artist ?? "";
+      const trackId = track?.id ?? null;
+      if (trackId !== displayedTrackId) {
+        displayedTrackId = trackId;
+        details.classList.remove("text-appear");
+        if (trackId) {
+          void details.offsetWidth;
+          details.classList.add("text-appear");
+        }
+      }
       button.disabled = !available;
       previous.button.disabled = !available;
       next.button.disabled = !available;

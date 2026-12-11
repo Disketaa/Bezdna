@@ -1,0 +1,29 @@
+@media (prefers-reduced-motion: no-preference) {
+  .text-appear {
+    animation:
+      text-appear var(--motion-interaction) var(--motion-ease-out),
+      appearance-brightness var(--motion-focus) var(--motion-ease-in-out);
+  }
+}
+
+@keyframes text-appear {
+  from {
+    opacity: 0;
+    transform: translateY(var(--primitive-space-1));
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes appearance-brightness {
+  from {
+    filter: brightness(var(--interaction-brightness-hover));
+  }
+
+  to {
+    filter: brightness(var(--interaction-brightness-rest));
+  }
+}
