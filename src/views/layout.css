@@ -60,7 +60,7 @@
   }
 
   .artwork-background > [data-entering] {
-    animation: artwork-background-fade calc(var(--motion-focus) * 2) var(--motion-ease-in-out);
+    animation: artwork-background-fade calc(var(--motion-focus) * 4) var(--motion-ease-in-out);
   }
 }
 
@@ -298,6 +298,7 @@
 
 .main-track-title {
   color: var(--color-text-primary);
+  text-shadow: 0 0 var(--primitive-space-2) var(--color-text-glow);
 }
 
 .main-track-artist {
@@ -364,6 +365,17 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .main-artwork-image:has(.main-artwork-entering) .main-artwork-dark-mask,
+  .main-artwork-image:has(.main-artwork-entering) .main-artwork-light-mask,
+  .main-artwork-image:has(.main-artwork-entering) .artwork-peak-bass,
+  .main-artwork-image:has(.main-artwork-entering) .artwork-peak-high {
+    opacity: 0;
+  }
+
+  .main-artwork-entering {
+    animation: artwork-crossfade var(--motion-focus) var(--motion-ease-in-out) both;
+  }
+
   .main-artwork-stage:has(.main-artwork:not([hidden])) .main-artwork-glow {
     filter: brightness(calc(1 + 2 * max(var(--artwork-bass, 0), var(--artwork-high, 0))));
     transition:
@@ -395,6 +407,16 @@
   }
 }
 
+@keyframes artwork-crossfade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
 .dock-like {
   position: absolute;
   right: 0;
@@ -413,7 +435,8 @@
   pointer-events: none;
 }
 
-.main-artwork {
+.main-artwork,
+.main-artwork-previous {
   position: absolute;
   inset: 0;
   width: 100%;

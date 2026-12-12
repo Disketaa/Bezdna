@@ -40,6 +40,10 @@ export function mountMainArtwork(
   artworkClip.className = "main-artwork-clip";
   const artworkImage = main.ownerDocument.createElement("div");
   artworkImage.className = "main-artwork-image";
+  const previousCover = main.ownerDocument.createElement("canvas");
+  previousCover.className = "main-artwork-previous";
+  previousCover.hidden = true;
+  previousCover.setAttribute("aria-hidden", "true");
   const mainCover = main.ownerDocument.createElement("img");
   mainCover.className = "main-artwork";
   mainCover.alt = "";
@@ -75,7 +79,7 @@ export function mountMainArtwork(
   mainTitleFrame.append(mainTitle);
   mainArtistFrame.append(mainArtist);
   mainDetails.append(mainTitleFrame, mainArtistFrame);
-  artworkImage.append(mainCover, darkBlurMask, lightScaleMask, bassLight, highLight);
+  artworkImage.append(previousCover, mainCover, darkBlurMask, lightScaleMask, bassLight, highLight);
   artworkClip.append(artworkImage);
   mainArtworkFrame.append(artworkClip);
   artworkStage.append(glow, mainArtworkFrame, mainDetails);
@@ -111,9 +115,11 @@ export function mountMainArtwork(
         pixels,
         [bassLight, highLight],
         (blob) => {
-          if (!blob || disposed || revision !== maskRevision) return;
-          maskUrl = URL.createObjectURL(blob);
-          darkBlurMask.style.maskImage = `url("${maskUrl}")`;
+          if (disposed || revision !== maskRevision) return;
+          if (blob) {
+            maskUrl = URL.createObjectURL(blob);
+            darkBlurMask.style.maskImage = `url("${maskUrl}")`;
+          }
         },
         (blob) => {
           if (!blob || disposed || revision !== maskRevision) return;
@@ -247,6 +253,21 @@ export function mountMainArtwork(
       if (!loading) artworkBackground.setArtwork();
     }
   });
+  mainCover.addEventListener("load", () => {
+    if (!coverLoader.isCurrent()) return;
+    mainCover.classList.remove("main-artwork-entering");
+    if (previousCover.hidden || reducedMotion.matches) {
+      previousCover.hidden = true;
+      return;
+    }
+    void mainCover.offsetWidth;
+    mainCover.classList.add("main-artwork-entering");
+  });
+  mainCover.addEventListener("animationend", (event) => {
+    if (event.target !== mainCover || event.animationName !== "artwork-crossfade") return;
+    mainCover.classList.remove("main-artwork-entering");
+    previousCover.hidden = true;
+  });
   let trackId: string | undefined;
   let source: string | undefined;
   return {
@@ -261,14 +282,40 @@ export function mountMainArtwork(
         artworkBackground.setPlaying(playing && !document.hidden);
       }
       if (source !== track?.thumbnail_url) {
+        if (!mainCover.hidden && mainCover.naturalWidth && !reducedMotion.matches) {
+          const side = Math.min(mainCover.naturalWidth, mainCover.naturalHeight);
+          const size = Math.min(side, Math.ceil(mainCover.getBoundingClientRect().width * view.devicePixelRatio));
+          if (size > 0) {
+            previousCover.width = size;
+            previousCover.height = size;
+            previousCover.getContext("2d")?.drawImage(
+              mainCover,
+              (mainCover.naturalWidth - side) / 2,
+              (mainCover.naturalHeight - side) / 2,
+              side,
+              side,
+              0,
+              0,
+              size,
+              size,
+            );
+            previousCover.hidden = false;
+          }
+        }
         source = track?.thumbnail_url;
+        if (!source) previousCover.hidden = true;
         artworkStage.hidden = !source;
         coverLoader.update(source ? largeCoverUrl(source) : null, source);
       }
       if (!track) main.ownerDocument.documentElement.style.removeProperty("--color-interaction");
-      if (mainTitle.textContent !== (track?.title ?? "")) mainTitle.value = track?.title ?? "";
-      if (mainArtist.textContent !== (track?.artist ?? "")) mainArtist.value = track?.artist ?? "";
-      if (trackId !== track?.id) {
+      const detailsChanged =
+        mainTitle.textContent !== (track?.title ?? "") ||
+        mainArtist.textContent !== (track?.artist ?? "");
+      if (detailsChanged) {
+        mainTitle.value = track?.title ?? "";
+        mainArtist.value = track?.artist ?? "";
+      }
+      if (trackId !== track?.id || detailsChanged) {
         trackId = track?.id;
         mainDetails.classList.remove("text-appear");
         if (trackId) {

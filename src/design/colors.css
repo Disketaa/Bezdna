@@ -47,6 +47,11 @@ other stylesheet must consume semantic or component tokens from this file. */
     transparent
   );
   --color-text-primary: var(--palette-neutral-900);
+  --color-text-glow: color-mix(
+    in srgb,
+    var(--color-interaction) calc(3 * var(--alpha-24)),
+    transparent
+  );
   --color-text-secondary: color-mix(
     in srgb,
     var(--color-interaction) var(--alpha-16),

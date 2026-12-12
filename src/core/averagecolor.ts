@@ -151,7 +151,9 @@ function colorDistance(a: Rgb, b: Rgb): number {
 Ensures legibility both as foreground on --color-acrylic and as background
 behind --color-canvas icons/text. */
 function deriveAccentColor(source: Rgb): Rgb {
-  const hsl = rgbToHsl(source);
+  const chroma = Math.max(source.r, source.g, source.b) - Math.min(source.r, source.g, source.b);
+  const neutral = chroma < 16;
+  const hsl = rgbToHsl(neutral ? { r: source.r, g: source.r, b: source.r } : source);
   const isNeutral = hsl.s < 0.08;
   const saturation = isNeutral ? hsl.s * 0.6 : Math.max(0.58, Math.min(0.9, hsl.s * 1.15));
 
@@ -356,9 +358,15 @@ function sampleBucketStats(
 export function extractAccentFromImageData(data: Uint8ClampedArray): string {
   const stats = sampleBucketStats(data);
   if (!stats) return rgbToHex(DEFAULT_INTERACTION);
-  const dominantHsl = rgbToHsl(stats.dominant);
-  const accentSource = dominantHsl.s >= 0.12 ? stats.dominant : stats.average;
+  const accentSource = selectAccentSource(stats.dominant, stats.average);
   return rgbToHex(deriveAccentColor(accentSource));
+}
+
+function selectAccentSource(dominant: Rgb, average: Rgb): Rgb {
+  const min = Math.min(dominant.r, dominant.g, dominant.b);
+  const max = Math.max(dominant.r, dominant.g, dominant.b);
+  if (min >= 224 && max - min < 16) return dominant;
+  return rgbToHsl(dominant).s >= 0.12 ? dominant : average;
 }
 
 export function extractPaletteFromImageData(
@@ -430,8 +438,7 @@ export function extractPaletteFromImageData(
     });
   }
 
-  const dominantHsl = rgbToHsl(dominant);
-  const accentSource = dominantHsl.s >= 0.12 ? dominant : average;
+  const accentSource = selectAccentSource(dominant, average);
   const accent = deriveAccentColor(accentSource);
   const edges = extractEdgeColors(data, imgWidth, imgHeight, dominant);
 
