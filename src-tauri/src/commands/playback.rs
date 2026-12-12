@@ -193,6 +193,7 @@ pub async fn prefetch_track(
 ) -> Result<&'static str, AppError> {
     let dive = state.recommendations.dive();
     let target = crate::queue::PlaybackTarget::PrefetchFrom(&current_entry_id);
+    let automatic = entry_id != current_entry_id;
     let valid_until = track_id
         .starts_with("ym:")
         .then(|| std::time::Instant::now() + std::time::Duration::from_secs(60));
@@ -205,7 +206,7 @@ pub async fn prefetch_track(
             target,
             &entry_id,
             &track_id,
-            true,
+            automatic,
             || state.prefetch.begin(),
         )
         .map_err(|error| {
@@ -296,7 +297,7 @@ pub async fn prefetch_track(
             target,
             &entry_id,
             &track_id,
-            true,
+            automatic,
             || {
                 state.prefetch.set_if_current(
                     generation,

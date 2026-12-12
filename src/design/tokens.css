@@ -19,6 +19,7 @@
   --font-size-track-title: 16px;
   --font-size-caption: 12px;
   --font-size-version: 10.8px;
+  --font-variant-time: tabular-nums;
   --font-size-display-track: 24px;
   --font-size-display-artist: 17.5px;
   --artwork-bass: 0;
@@ -29,6 +30,7 @@
   --size-dock-height: 96px;
   --size-button-playback: 56px;
   --size-dock-artwork: 56px;
+  --artwork-queue-width: calc(var(--primitive-space-8) * 12);
   --size-queue-card-height: 56px;
   --size-button-compact-width: 48px;
   --size-divider-line: 2px;

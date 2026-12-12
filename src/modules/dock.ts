@@ -118,10 +118,29 @@ export function mountDockPlayback(
   const queueFrame = dock.ownerDocument.createElement("div");
   queueFrame.className = "dock-queue";
   const elapsedFrame = dock.ownerDocument.createElement("div");
-  elapsedFrame.className = "dock-queue-time";
-  const elapsed = new constructors.text();
-  elapsed.value = "0:00";
-  elapsedFrame.append(elapsed);
+  elapsedFrame.className = "dock-queue-time dock-elapsed";
+  const elapsedDigits: { frame: HTMLElement; text: BezdnaText }[] = [];
+  const updateElapsed = (value: string): void => {
+    elapsedFrame.setAttribute("aria-label", value);
+    while (elapsedDigits.length < value.length) {
+      const frame = dock.ownerDocument.createElement("span");
+      frame.setAttribute("aria-hidden", "true");
+      const text = new constructors.text();
+      frame.append(text);
+      elapsedFrame.prepend(frame);
+      elapsedDigits.unshift({ frame, text });
+    }
+    while (elapsedDigits.length > value.length) elapsedDigits.shift()?.frame.remove();
+    for (const [index, digit] of elapsedDigits.entries()) {
+      const character = value[index] ?? "";
+      if (digit.text.textContent === character) continue;
+      digit.frame.classList.remove("dock-digit-appear");
+      digit.text.value = character;
+      void digit.frame.offsetWidth;
+      digit.frame.classList.add("dock-digit-appear");
+    }
+  };
+  updateElapsed("0:00");
   const queueContent = dock.ownerDocument.createElement("div");
   queueContent.className = "dock-queue-content";
   const queueStrip = new constructors.queueStrip();
@@ -418,7 +437,7 @@ export function mountDockPlayback(
     updateSeek: (positionMs, durationMs, loading) => {
       const elapsedText = formatPlaybackTime(Math.max(0, positionMs));
       const durationText = formatPlaybackTime(Math.max(0, durationMs));
-      if (elapsed.textContent !== elapsedText) elapsed.value = elapsedText;
+      updateElapsed(elapsedText);
       if (duration.textContent !== durationText) duration.value = durationText;
       seekBar.loading = loading;
       seekBar.duration = durationMs;

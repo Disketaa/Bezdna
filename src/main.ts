@@ -197,6 +197,7 @@ if (app) {
   let playbackFeedback = Promise.resolve();
   let prefetchedForIndex = -1;
   let prefetchedTarget = "";
+  let prefetchRequestedAt = 0;
   let prefetchRetriedTarget = "";
   let prefetchRetryCount = 0;
   let pendingRestorePlay = Boolean(currentTrack);
@@ -463,7 +464,7 @@ if (app) {
   };
 
   const prefetchNext = (): void => {
-    if (queue.length <= 1 || queueIndex < 0) return;
+    if (queue.length === 0 || queueIndex < 0) return;
     const candidateIndex = repeat ? queueIndex : nextIndex(false);
     const candidate = queue[candidateIndex];
     if (!candidate) return;
@@ -471,12 +472,18 @@ if (app) {
     const currentEntryId = entryIdAt(queueIndex);
     if (!candidateEntryId || !currentEntryId) return;
     const target = `${candidateEntryId}:${candidate.id}`;
-    if (prefetchedForIndex === queueIndex && prefetchedTarget === target) return;
+    if (
+      prefetchedForIndex === queueIndex &&
+      prefetchedTarget === target &&
+      performance.now() - prefetchRequestedAt < 45_000
+    )
+      return;
     if (candidate.playable === false) {
       return;
     }
     prefetchedForIndex = queueIndex;
     prefetchedTarget = target;
+    prefetchRequestedAt = performance.now();
     const requestedIndex = queueIndex;
     void player
       .prefetchTrack(candidate.id, candidateEntryId, currentEntryId)
@@ -2005,6 +2012,9 @@ if (app) {
 
   const setRepeat = (active: boolean): void => {
     repeat = active;
+    prefetchedForIndex = -1;
+    prefetchedTarget = "";
+    if (isPlaying) prefetchNext();
     refreshDock();
     dive.showQueueNotification(t(repeat ? "repeatOn" : "repeatOff"), "repeat");
     saveSession();
@@ -2256,12 +2266,13 @@ if (app) {
       state.duration_ms >= CROSSFADE_MIN_TRACK_MS
     ) {
       const remainingMs = state.duration_ms - state.position_ms;
+      if (remainingMs <= 8000) prefetchNext();
       if (remainingMs <= CROSSFADE_MS + 125) {
         const targetIdx = repeat ? queueIndex : nextIndex(false);
         if (targetIdx >= 0) {
           crossfadeTriggeredForId = currentTrack.id;
           submitCurrentListen(false, currentTrackFailed);
-          void playAtIndex(targetIdx, !repeat, CROSSFADE_MS, 0, true);
+          void playAtIndex(targetIdx, !repeat, CROSSFADE_MS, 0, !repeat);
         }
       }
     }
@@ -2275,7 +2286,7 @@ if (app) {
     ) {
       submitCurrentListen(false, currentTrackFailed);
       if (repeat) {
-        void playAtIndex(queueIndex, false, undefined, 0, true);
+        void playAtIndex(queueIndex, false, 0, 0, false);
       } else {
         if (nextIndex(false) < 0 && diveEnabled) prepareDiveTrack(true, false, true);
         else playNext(false, false, true);

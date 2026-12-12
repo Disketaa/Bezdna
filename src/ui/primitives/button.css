@@ -47,7 +47,7 @@ bezdna-button > button {
 
 bezdna-button[variant="navigation"] > button {
   border-radius: 50%;
-  color: var(--color-interaction);
+  color: var(--color-interaction-muted);
 }
 
 bezdna-button[variant="navigation"][rounded] > button {

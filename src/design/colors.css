@@ -36,6 +36,11 @@ other stylesheet must consume semantic or component tokens from this file. */
   /* Semantic text. Alpha composition keeps muted roles consistent on any
   surface instead of introducing per-color opacity values. */
   --color-interaction: var(--palette-violet-500);
+  --color-interaction-muted: color-mix(
+    in srgb,
+    var(--color-interaction) calc(2 * var(--alpha-24)),
+    var(--color-surface-raised)
+  );
   --color-interaction-translucent: color-mix(
     in srgb,
     var(--color-interaction) var(--alpha-12),
@@ -77,7 +82,7 @@ other stylesheet must consume semantic or component tokens from this file. */
   );
   --color-liked-gradient: radial-gradient(
     ellipse 100% 100% at left bottom,
-    var(--color-surface-highlight),
+    color-mix(in srgb, var(--color-interaction) var(--alpha-24), transparent),
     transparent
   );
   --color-disliked-gradient: radial-gradient(

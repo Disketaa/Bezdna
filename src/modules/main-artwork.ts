@@ -126,6 +126,14 @@ export function mountMainArtwork(
   );
   const document = main.ownerDocument;
   const reducedMotion = document.defaultView!.matchMedia("(prefers-reduced-motion: reduce)");
+  const compactHeight = document.defaultView!.matchMedia("(max-height: 600px)");
+  const updateTextSize = (): void => {
+    mainTitle.variant = compactHeight.matches ? "track-title" : "display-track";
+    if (compactHeight.matches) mainArtist.removeAttribute("variant");
+    else mainArtist.variant = "display-artist";
+  };
+  updateTextSize();
+  compactHeight.addEventListener("change", updateTextSize);
   let artworkPlaying = false;
   const view = document.defaultView!;
   let frame: number | undefined;
@@ -243,8 +251,8 @@ export function mountMainArtwork(
   let source: string | undefined;
   return {
     setQueueWidth(width: number | null): void {
-      if (width === null) artworkStage.style.removeProperty("width");
-      else artworkStage.style.width = `min(${width}px, 70%, 60vh)`;
+      if (width === null) artworkStage.style.removeProperty("--artwork-queue-width");
+      else artworkStage.style.setProperty("--artwork-queue-width", `${width}px`);
     },
     update(playing: boolean, track: Track | null): void {
       if (playing !== artworkPlaying) {
@@ -278,6 +286,7 @@ export function mountMainArtwork(
       resetArtworkPeak();
       document.removeEventListener("visibilitychange", onVisibilityChange);
       reducedMotion.removeEventListener("change", resetArtworkPeak);
+      compactHeight.removeEventListener("change", updateTextSize);
       coverLoader.dispose();
       artworkBackground.dispose();
       artworkStage.remove();
