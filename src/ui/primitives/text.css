@@ -8,10 +8,17 @@ bezdna-text {
   line-height: var(--line-height-ui);
 }
 
-bezdna-text[variant="caption"] {
-  font-size: var(--font-size-version);
+bezdna-text:is([variant="caption"], [variant="version"]) {
   font-weight: var(--font-weight-regular);
   color: var(--color-text-caption);
+}
+
+bezdna-text[variant="caption"] {
+  font-size: var(--font-size-caption);
+}
+
+bezdna-text[variant="version"] {
+  font-size: var(--font-size-version);
 }
 
 bezdna-text[variant="interface-title"] {

@@ -10,6 +10,7 @@ import {
   volumeDownShortcuts,
   muteShortcuts,
   likeShortcuts,
+  dislikeShortcuts,
 } from "./core/shortcuts";
 import { t } from "./core/i18n";
 import { isHistoryNavigation, SKIP_SETTLE_MS, stepQueuedSkip } from "./core/queue-navigation";
@@ -28,7 +29,7 @@ import {
   shuffleUpcomingEntries,
 } from "./core/playback-queue";
 import "./views/layout.css";
-import { coalesceVolumeRequests } from "./core/playback-controls";
+import { coalesceVolumeRequests, FeedbackRevisions } from "./core/playback-controls";
 import { initializeApplicationControls } from "./core/application-controls";
 import { checkForUpdates } from "./core/updater";
 import { APP_VERSION } from "./core/version";
@@ -314,8 +315,7 @@ if (app) {
     if (genreTimer !== null) window.clearTimeout(genreTimer);
     genreTimer = null;
     ++trackContextRequestId;
-    nowPlaying.setLiked(false);
-    nowPlaying.setDisliked(false);
+    nowPlaying.setState("none");
     progress.setAttribute("position", "0");
     progress.setAttribute("duration", "0");
     progress.toggleAttribute("loading", false);
@@ -328,6 +328,7 @@ if (app) {
   };
 
   const explicitStateOverride = new Map<string, "liked" | "disliked" | "none">();
+  const feedbackRevisions = new FeedbackRevisions();
 
   const flushListeningTime = (): void => {
     if (playTickWallMs !== null) {
@@ -371,8 +372,7 @@ if (app) {
   const setNowPlaying = (track: Track): void => {
     refreshDock();
     syncWindowTitle(track);
-    nowPlaying.setLiked(false);
-    nowPlaying.setDisliked(false);
+    nowPlaying.setState("none");
     const requestId = ++trackContextRequestId;
     const isCurrentGenreRequest = (): boolean =>
       requestId === trackContextRequestId && currentTrack === track;
@@ -387,8 +387,7 @@ if (app) {
           const state =
             explicitStateOverride.get(track.id) ??
             (st === "liked" || st === "disliked" ? st : "none");
-          nowPlaying.setLiked(state === "liked");
-          nowPlaying.setDisliked(state === "disliked");
+          nowPlaying.setState(state);
         }
       })
       .catch(() => {});
@@ -1002,8 +1001,10 @@ if (app) {
   const sendTrackFeedback = (eventType: FeedbackType, syncLiked = true): void => {
     if (!currentTrack) return;
     const targetTrack = currentTrack;
-    void player
-      .submitFeedback({
+    const revision = syncLiked ? feedbackRevisions.advance(targetTrack.id) : null;
+    const contextId = trackContextRequestId;
+    const submit = () =>
+      player.submitFeedback({
         track: targetTrack ?? undefined,
         playbackId: targetTrack?.id === currentTrack?.id ? currentPlaybackId : null,
         trackId: targetTrack.id,
@@ -1015,14 +1016,19 @@ if (app) {
         eventType,
         discoveryTier: undefined,
         popularityTier: null,
-      })
+      });
+    void (syncLiked ? feedbackRevisions.submit(targetTrack.id, submit) : submit())
       .then((res) => {
-        if (syncLiked && currentTrack?.id === targetTrack.id) {
-          nowPlaying.setLiked(res.explicit_state === "liked");
-          nowPlaying.setDisliked(res.explicit_state === "disliked");
+        const current =
+          currentTrack?.id === targetTrack.id &&
+          trackContextRequestId === contextId &&
+          (revision === null || feedbackRevisions.isCurrent(targetTrack.id, revision));
+        if (syncLiked && current) {
+          const state = res.explicit_state;
+          nowPlaying.setState(state === "liked" || state === "disliked" ? state : "none");
         }
         if (!settingsView.hidden) void settingsView.refresh();
-        if (eventType === "dislike" && currentTrack?.id === targetTrack.id) {
+        if (eventType === "dislike" && current) {
           const nextIdx = queueIndex + 1;
           if (nextIdx >= 0 && nextIdx < queue.length && queue[nextIdx]?.id !== targetTrack.id) {
             submitCurrentListen(true, currentTrackFailed);
@@ -1297,6 +1303,22 @@ if (app) {
     setTrackDislike((event as CustomEvent<{ disliked: boolean }>).detail.disliked);
   });
 
+  const toggleTrackFeedback = (dislike: boolean): void => {
+    if (!currentTrack) return;
+    if (dislike) {
+      const disliked = !nowPlaying.hasAttribute("disliked");
+      nowPlaying.setDisliked(disliked);
+      setTrackDislike(disliked);
+    } else if (nowPlaying.hasAttribute("disliked")) {
+      nowPlaying.setDisliked(false);
+      setTrackDislike(false);
+    } else {
+      const liked = !nowPlaying.hasAttribute("liked");
+      nowPlaying.setLiked(liked);
+      setTrackLike(liked);
+    }
+  };
+
   settingsView.addEventListener("settings-updated", () => {});
 
   const resumeRestoredTrack = (): void => {
@@ -1433,23 +1455,7 @@ if (app) {
         () => volume.toggleMute(),
         (url) => player.fetchImage(url),
         (artistId) => player.searchArtistAvatar(artistId),
-        (dislike) => {
-          if (!currentTrack) return;
-          if (dislike) {
-            const disliked = !nowPlaying.hasAttribute("disliked");
-            nowPlaying.setDisliked(disliked);
-            setTrackDislike(disliked);
-            return;
-          }
-          if (nowPlaying.hasAttribute("disliked")) {
-            nowPlaying.setDisliked(false);
-            setTrackDislike(false);
-            return;
-          }
-          const liked = !nowPlaying.hasAttribute("liked");
-          nowPlaying.setLiked(liked);
-          setTrackLike(liked);
-        },
+        toggleTrackFeedback,
       );
       dockPlayback.updateSeek(
         lastPositionMs,
@@ -1724,18 +1730,11 @@ if (app) {
     if (
       !isEditingTarget(event.target) &&
       !isEditingTarget(document.activeElement) &&
-      event.altKey &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      (is("KeyF") || key === "f" || key === "F" || keyCode === 70)
+      matchesShortcut(event, dislikeShortcuts)
     ) {
       if (!currentTrack) return;
       event.preventDefault();
-      if (!event.repeat) {
-        const disliked = !nowPlaying.hasAttribute("disliked");
-        nowPlaying.setDisliked(disliked);
-        setTrackDislike(disliked);
-      }
+      if (!event.repeat) toggleTrackFeedback(true);
       return;
     }
 
@@ -1830,14 +1829,7 @@ if (app) {
     } else if (matchesShortcut(event, likeShortcuts) || (!event.code && keyCode === 70)) {
       if (!currentTrack) return;
       event.preventDefault();
-      if (nowPlaying.hasAttribute("disliked")) {
-        nowPlaying.setDisliked(false);
-        setTrackDislike(false);
-      } else {
-        const liked = !nowPlaying.hasAttribute("liked");
-        nowPlaying.setLiked(liked);
-        setTrackLike(liked);
-      }
+      if (!event.repeat) toggleTrackFeedback(false);
     } else if (
       is("KeyR") &&
       !event.repeat &&

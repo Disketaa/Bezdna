@@ -52,7 +52,11 @@ other stylesheet must consume semantic or component tokens from this file. */
   );
   --color-divider: color-mix(in srgb, var(--color-border-default) var(--alpha-24), transparent);
   --color-focus: color-mix(in srgb, var(--palette-neutral-900) var(--alpha-24), transparent);
-  --color-surface-highlight: var(--color-focus);
+  --color-surface-highlight: color-mix(
+    in srgb,
+    var(--color-text-primary) var(--alpha-24),
+    transparent
+  );
   --color-surface-danger-highlight: color-mix(
     in srgb,
     var(--color-text-danger) var(--alpha-24),

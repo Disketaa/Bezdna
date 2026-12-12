@@ -24,18 +24,52 @@ export class PlaybackControlState extends EventTarget {
 }
 
 export class TrackFeedbackState extends PlaybackControlState {
-  setLiked(liked: boolean): void {
-    const previous = this.hasAttribute("liked");
+  setState(state: "liked" | "disliked" | "none"): void {
+    const liked = state === "liked";
+    const disliked = state === "disliked";
+    if (this.hasAttribute("liked") === liked && this.hasAttribute("disliked") === disliked) return;
     this.toggleAttribute("liked", liked);
-    if (liked) this.setDisliked(false);
-    if (previous !== liked) this.dispatchEvent(new Event("change"));
+    this.toggleAttribute("disliked", disliked);
+    this.dispatchEvent(new Event("change"));
+  }
+
+  setLiked(liked: boolean): void {
+    if (liked) this.setState("liked");
+    else if (this.hasAttribute("liked")) this.setState("none");
   }
 
   setDisliked(disliked: boolean): void {
-    const previous = this.hasAttribute("disliked");
-    this.toggleAttribute("disliked", disliked);
-    if (disliked) this.setLiked(false);
-    if (previous !== disliked) this.dispatchEvent(new Event("change"));
+    if (disliked) this.setState("disliked");
+    else if (this.hasAttribute("disliked")) this.setState("none");
+  }
+}
+
+export class FeedbackRevisions {
+  private readonly revisions = new Map<string, number>();
+  private readonly pending = new Map<string, Promise<void>>();
+
+  advance(trackId: string): number {
+    const revision = (this.revisions.get(trackId) ?? 0) + 1;
+    this.revisions.set(trackId, revision);
+    return revision;
+  }
+
+  isCurrent(trackId: string, revision: number): boolean {
+    return this.revisions.get(trackId) === revision;
+  }
+
+  submit<T>(trackId: string, operation: () => Promise<T>): Promise<T> {
+    const previous = this.pending.get(trackId) ?? Promise.resolve();
+    const result = previous.then(operation);
+    const settled = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.pending.set(trackId, settled);
+    void settled.then(() => {
+      if (this.pending.get(trackId) === settled) this.pending.delete(trackId);
+    });
+    return result;
   }
 }
 

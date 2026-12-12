@@ -49,7 +49,7 @@ export class BezdnaTitlebar extends HTMLElement {
     brand.variant = "interface-title";
     brand.value = "Bezdna";
     const version = new BezdnaText();
-    version.setAttribute("variant", "caption");
+    version.variant = "version";
     version.value = APP_VERSION;
     const label = document.createElement("span");
     label.className = "bezdna-titlebar__label";

@@ -78,7 +78,7 @@ function setup() {
       ownerDocument: doc,
       isConnected: true,
       getAttribute: (name) => (name === "aria-label" ? "Label" : ""),
-      matches: () => true,
+      matches: (selector) => selector === ":focus-visible",
       closest: () => dialog,
       getBoundingClientRect: () => ({ left, width: 20, top: 70, bottom: 90 }),
     });
