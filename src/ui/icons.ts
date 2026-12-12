@@ -3,6 +3,8 @@ import cross from "../assets/icons/cross.svg?raw";
 import dash from "../assets/icons/dash.svg?raw";
 import chevron_left from "../assets/icons/chevron_left.svg?raw";
 import chevron_right from "../assets/icons/chevron_right.svg?raw";
+import thick_chevron_left from "../assets/icons/thick_chevron_left.svg?raw";
+import thick_chevron_right from "../assets/icons/thick_chevron_right.svg?raw";
 import file from "../assets/icons/file.svg?raw";
 import grid from "../assets/icons/grid.svg?raw";
 import heart from "../assets/icons/heart.svg?raw";
@@ -29,6 +31,8 @@ export const icons: Record<string, string> = {
   dash,
   chevron_left,
   chevron_right,
+  thick_chevron_left,
+  thick_chevron_right,
   file,
   grid,
   heart,

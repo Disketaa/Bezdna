@@ -2,6 +2,7 @@
 @import url("../../styles/card-wiggle.css");
 
 bezdna-queue-strip {
+  position: relative;
   container-type: inline-size;
   display: flex;
   gap: var(--primitive-space-3);
@@ -28,6 +29,7 @@ bezdna-queue-strip[hidden] {
 
 bezdna-queue-strip .queue-strip-card {
   position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   flex: 0 0 calc((100% - 5 * var(--primitive-space-3)) / 6);
@@ -65,11 +67,13 @@ bezdna-queue-strip .queue-strip-card[data-active] {
     transition:
       box-shadow var(--motion-focus) var(--motion-ease-out),
       transform var(--motion-interaction) var(--motion-ease-out),
-      translate var(--motion-focus) var(--motion-ease-out);
+      translate var(--motion-focus) var(--motion-ease-out),
+      border-color var(--motion-interaction) var(--motion-ease-out),
+      background-color var(--motion-interaction) var(--motion-ease-out);
   }
 
   bezdna-queue-strip .queue-strip-card[data-lifted] {
-    transition-property: box-shadow, transform;
+    transition-property: box-shadow, transform, border-color, background-color;
   }
 }
 
@@ -133,7 +137,7 @@ bezdna-queue-strip[data-state="removing"] .queue-strip-card:nth-child(n + 3) {
 }
 
 bezdna-queue-strip[data-card-dragging] {
-  cursor: grabbing;
+  cursor: move;
 }
 
 bezdna-queue-strip[data-card-dragging][data-removing] {
@@ -141,10 +145,20 @@ bezdna-queue-strip[data-card-dragging][data-removing] {
 }
 
 bezdna-queue-strip .queue-strip-card[data-lifted] {
-  z-index: 1;
+  position: absolute;
+  z-index: 0;
   pointer-events: none;
 }
 
 bezdna-queue-strip .queue-strip-card[data-shifted-right] {
   transform: translateX(calc((100cqi + var(--primitive-space-3)) / 6));
+}
+
+bezdna-queue-strip .queue-strip-drag-slot {
+  height: var(--size-queue-card-height);
+  flex: 0 0 calc((100% - 5 * var(--primitive-space-3)) / 6);
+}
+
+bezdna-queue-strip .queue-strip-card[data-collapsing] {
+  transition-property: box-shadow, translate, border-color, background-color;
 }

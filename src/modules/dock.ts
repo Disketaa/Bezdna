@@ -182,54 +182,37 @@ export function mountDockPlayback(
     { passive: false },
   );
   let queueLength = 0;
-  let queueCurrentIndex = -1;
-  const markerFrame = dock.ownerDocument.createElement("div");
-  markerFrame.className = "dock-queue-marker";
-  const marker = new constructors.button();
-  marker.variant = "navigation";
-  marker.label = t("queueCurrentTrack");
-  marker.tooltipAbove = true;
-  const markerDot = dock.ownerDocument.createElement("span");
-  markerDot.className = "dock-queue-marker-dot";
-  marker.content = [markerDot];
-  marker.addEventListener("click", () => queueStrip.scrollToTrack(queueCurrentIndex));
-  markerFrame.append(marker);
-  queueContent.append(markerFrame);
   const queueArrows = ([-1, 1] as const).map((direction) => {
     const frame = dock.ownerDocument.createElement("div");
-    frame.className =
-      direction < 0
-        ? "dock-queue-arrow dock-queue-arrow-left"
-        : "dock-queue-arrow dock-queue-arrow-right";
+    frame.className = "dock-queue-arrow";
+    frame.dataset.direction = direction < 0 ? "left" : "right";
     const control = new constructors.button();
     control.variant = "navigation";
-    control.setAttribute("data-queue-scroll", "");
+    control.setAttribute("data-queue-scroll", direction < 0 ? "left" : "right");
     control.rounded = true;
     control.label = t(direction < 0 ? "queueScrollLeft" : "queueScrollRight");
     control.tooltipAbove = true;
     const glyph = new constructors.icon();
-    glyph.name = direction < 0 ? "chevron_left" : "chevron_right";
-    glyph.size = 24;
+    glyph.name = direction < 0 ? "thick_chevron_left" : "thick_chevron_right";
+    glyph.size = 16;
     const count = new constructors.text();
+    const countSlot = dock.ownerDocument.createElement("span");
+    countSlot.className = "dock-queue-arrow-count";
+    countSlot.append(count);
+    count.value = "0";
+    control.disabled = true;
     const content = dock.ownerDocument.createElement("span");
     content.className = "dock-queue-arrow-content";
-    if (direction < 0) content.append(glyph, count);
-    else content.append(count, glyph);
+    if (direction < 0) content.append(glyph, countSlot);
+    else content.append(countSlot, glyph);
     control.content = [content];
     control.addEventListener("click", () => queueStrip.scrollCards(direction));
     frame.append(control);
-    queueContent.append(frame);
-    return { frame, count };
+    return { frame, count, control };
   });
   const updateQueueArrows = (): void => {
     const { width, gap, step } = queueStrip.geometry;
     const overflow = queueLength * step - gap > width + 1;
-    markerFrame.hidden = queueCurrentIndex < 0 || !queueLength || !step;
-    if (!markerFrame.hidden) {
-      const position =
-        (queueCurrentIndex * step + (step - gap) / 2 - queueStrip.scrollLeft) / width;
-      markerFrame.style.left = `${Math.max(0.12, Math.min(0.88, position)) * 100}%`;
-    }
     const left = step > 0 ? Math.max(0, Math.ceil((queueStrip.scrollLeft - 1) / step)) : 0;
     const right =
       step > 0
@@ -237,8 +220,9 @@ export function mountDockPlayback(
         : 0;
     for (const [index, count] of [left, right].entries()) {
       const arrow = queueArrows[index]!;
-      arrow.frame.hidden = !overflow || count === 0;
-      arrow.count.value = count > 99 ? "99+" : String(count);
+      arrow.control.disabled = !overflow || count === 0;
+      const value = count > 99 ? "99+" : String(count);
+      if (arrow.count.textContent !== value) arrow.count.value = value;
     }
   };
   queueStrip.addEventListener("scroll", updateQueueArrows);
@@ -254,7 +238,13 @@ export function mountDockPlayback(
   const duration = new constructors.text();
   duration.value = "0:00";
   durationFrame.append(duration);
-  queueFrame.append(elapsedFrame, queueContent, durationFrame);
+  queueFrame.append(
+    elapsedFrame,
+    queueArrows[0]!.frame,
+    queueContent,
+    queueArrows[1]!.frame,
+    durationFrame,
+  );
   const queueImages = new Map<
     string,
     { source: string; lease: ImageLease; url?: string; settled: boolean }
@@ -323,7 +313,6 @@ export function mountDockPlayback(
   });
   const updateQueue = (entries: PlaybackEntry[], currentIndex: number): void => {
     queueLength = entries.length;
-    queueCurrentIndex = currentIndex >= 0 && currentIndex < entries.length ? currentIndex : -1;
     const queueItems = entries.map((entry): QueueStripItem => {
       const image = queueImages.get(entry.id);
       const source = entry.track.thumbnail_url;

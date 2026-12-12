@@ -128,6 +128,8 @@
         { "name": "cross", "properties": { "name": "cross", "size": 24 } },
         { "name": "chevron_left", "properties": { "name": "chevron_left" } },
         { "name": "chevron_right", "properties": { "name": "chevron_right" } },
+        { "name": "thick_chevron_left", "properties": { "name": "thick_chevron_left" } },
+        { "name": "thick_chevron_right", "properties": { "name": "thick_chevron_right" } },
         { "name": "dash", "properties": { "name": "dash" } },
         { "name": "file", "properties": { "name": "file" } },
         { "name": "grid", "properties": { "name": "grid" } },
