@@ -248,9 +248,10 @@ export function inspectUi(root) {
         const iconGlowOverride =
           path === "src/ui/primitives/button.css" &&
           decl.parent?.type === "rule" &&
-          decl.parent.selector === 'bezdna-button[variant="navigation"] > button[aria-pressed="true"]' &&
+          decl.parent.selector ===
+            'bezdna-button[variant="navigation"] > button[aria-pressed="true"]' &&
           decl.prop === "--icon-interaction-glow" &&
-          decl.value === "drop-shadow(0 0 var(--primitive-space-2) currentcolor)";
+          decl.value === "var(--icon-glow-active)";
         if (decl.prop.startsWith("--") && !interactionOverride && !iconGlowOverride)
           errors.push(`${path}: token definition outside design tokens`);
         for (const match of decl.value.matchAll(/var\(\s*(--[\w-]+)/g)) {

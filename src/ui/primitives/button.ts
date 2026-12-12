@@ -81,6 +81,10 @@ export class BezdnaButton extends HTMLElement {
     this.control.setAttribute("aria-pressed", String(value));
   }
 
+  set rounded(value: boolean) {
+    this.toggleAttribute("rounded", value);
+  }
+
   set shortcut(value: string) {
     if (this.control.getAttribute("aria-keyshortcuts") === value) return;
     this.control.setAttribute("aria-keyshortcuts", value);

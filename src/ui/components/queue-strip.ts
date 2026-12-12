@@ -45,6 +45,7 @@ export class BezdnaQueueStrip extends HTMLElement {
         const title = this.ownerDocument.createElement("div");
         title.className = "queue-strip-title";
         const titleText = new BezdnaText();
+        titleText.variant = "interface-title";
         title.append(titleText);
         const artist = this.ownerDocument.createElement("span");
         artist.className = "queue-strip-artist";

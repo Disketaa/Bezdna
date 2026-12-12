@@ -46,6 +46,7 @@ export class BezdnaTitlebar extends HTMLElement {
     logo.src = "/favicon.png";
     logo.alt = "";
     const brand = new BezdnaText();
+    brand.variant = "interface-title";
     brand.value = "Bezdna";
     const version = new BezdnaText();
     version.setAttribute("variant", "caption");

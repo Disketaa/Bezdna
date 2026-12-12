@@ -58,10 +58,6 @@
   transform: translateY(-50%);
 }
 
-.dock-seek bezdna-seek-bar:has(> input:disabled)::before {
-  opacity: 1;
-}
-
 .dock-controls {
   display: flex;
   align-items: center;
@@ -81,11 +77,51 @@
 }
 
 .dock-cover {
+  position: relative;
+  isolation: isolate;
   display: flex;
+  overflow: hidden;
   align-items: center;
+  align-self: stretch;
   gap: var(--primitive-space-4);
   min-width: 0;
   padding-inline: calc(var(--primitive-space-4) + var(--primitive-space-1));
+}
+
+.dock-cover::before,
+.dock-cover::after {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: min(100%, calc(var(--primitive-space-8) * 6));
+  height: 100%;
+  z-index: -1;
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dock-cover::before {
+  background: var(--color-liked-gradient);
+}
+
+.dock-cover::after {
+  background: var(--color-disliked-gradient);
+}
+
+.dock-cover[data-liked]::before {
+  opacity: 1;
+}
+
+.dock-cover[data-disliked]::after {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dock-cover::before,
+  .dock-cover::after {
+    transition: opacity var(--motion-focus) var(--motion-ease-in-out);
+  }
 }
 
 .dock-artwork-frame {
@@ -94,13 +130,18 @@
   width: min(100%, var(--size-dock-artwork));
   aspect-ratio: 1;
   border-radius: var(--primitive-space-3);
+  background: var(--color-border-default);
 }
 
-.dock-artwork-frame > bezdna-skeleton {
-  border-radius: inherit;
+.dock-like {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: var(--layer-content);
+  width: var(--primitive-space-6);
+  height: var(--primitive-space-6);
 }
 
-.dock-artwork-frame::after,
 .dock-artist-avatar-frame::after {
   position: absolute;
   inset: 0;
@@ -116,6 +157,25 @@
   width: calc(100% - 2 * var(--border-width-emphasis));
   height: calc(100% - 2 * var(--border-width-emphasis));
   border-radius: calc(var(--primitive-space-3) - var(--border-width-emphasis));
+  mask-image:
+    linear-gradient(var(--color-text-primary), var(--color-text-primary)),
+    linear-gradient(var(--color-text-primary), var(--color-text-primary)),
+    radial-gradient(
+      circle at 100% 100%,
+      transparent calc(var(--primitive-space-2) - var(--border-width-standard)),
+      var(--color-text-primary) var(--primitive-space-2)
+    );
+  mask-size:
+    100% calc(100% - var(--primitive-space-6) + var(--border-width-emphasis)),
+    calc(100% - var(--primitive-space-6) + var(--border-width-emphasis)) 100%,
+    var(--primitive-space-2) var(--primitive-space-2);
+  mask-position:
+    left top,
+    left top,
+    right calc(var(--primitive-space-6) - var(--primitive-space-2) - var(--border-width-emphasis))
+      bottom
+      calc(var(--primitive-space-6) - var(--primitive-space-2) - var(--border-width-emphasis));
+  mask-repeat: no-repeat;
   object-fit: cover;
 }
 
@@ -149,8 +209,29 @@
   color: var(--color-text-secondary);
 }
 
+.dock-cover[data-disliked] .dock-track-artist {
+  color: var(--color-text-danger);
+}
+
 .dock-artist-label {
   min-width: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dock-cover[data-dislike-mode] :is(.dock-track-title, .dock-artist-label) {
+    animation: card-remove-wiggle var(--motion-wiggle) var(--motion-ease-wiggle) infinite alternate;
+    transform-origin: center;
+  }
+}
+
+@keyframes card-remove-wiggle {
+  from {
+    transform: rotate(-1.1deg);
+  }
+
+  to {
+    transform: rotate(1.1deg);
+  }
 }
 
 .dock-artist-avatar-frame {

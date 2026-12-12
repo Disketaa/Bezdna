@@ -128,6 +128,9 @@ export class BezdnaSeekBar extends HTMLElement {
   set rounded(value: boolean) {
     this.toggleAttribute("rounded", value);
   }
+  set showDisabledTrack(value: boolean) {
+    this.toggleAttribute("show-disabled-track", value);
+  }
   set duration(value: number) {
     const duration = Math.max(0, value);
     this.range.max = String(duration);

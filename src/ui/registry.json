@@ -41,7 +41,15 @@
       "source": "src/ui/primitives/seek-bar.ts",
       "style": "src/ui/primitives/seek-bar.css",
       "owner": "ui",
-      "properties": ["label", "duration", "position", "loading", "behavior", "rounded"],
+      "properties": [
+        "label",
+        "duration",
+        "position",
+        "loading",
+        "behavior",
+        "rounded",
+        "showDisabledTrack"
+      ],
       "events": ["seek"],
       "variants": [],
       "sizes": [],
@@ -114,6 +122,13 @@
         { "name": "dash", "properties": { "name": "dash" } },
         { "name": "file", "properties": { "name": "file" } },
         { "name": "grid", "properties": { "name": "grid" } },
+        { "name": "heart", "properties": { "name": "heart", "size": 16 } },
+        { "name": "heart_filled", "properties": { "name": "heart_filled", "size": 16 } },
+        { "name": "broken_heart", "properties": { "name": "broken_heart", "size": 16 } },
+        {
+          "name": "broken_heart_filled",
+          "properties": { "name": "broken_heart_filled", "size": 16 }
+        },
         { "name": "log", "properties": { "name": "log" } },
         { "name": "maximise", "properties": { "name": "maximise" } },
         { "name": "minimise", "properties": { "name": "minimise" } },
@@ -141,6 +156,7 @@
       "properties": [
         "label",
         "pressed",
+        "rounded",
         "shortcut",
         "content",
         "size",
@@ -206,6 +222,12 @@
           "properties": { "disabled": true }
         },
         { "name": "Navigation normal", "variant": "navigation", "state": "normal" },
+        {
+          "name": "Navigation rounded",
+          "variant": "navigation",
+          "state": "normal",
+          "properties": { "rounded": true }
+        },
         { "name": "Queue normal", "variant": "queue", "state": "normal" },
         { "name": "Navigation hover", "variant": "navigation", "state": "hover" },
         { "name": "Navigation pressed", "variant": "navigation", "state": "pressed" },
@@ -240,13 +262,18 @@
       "owner": "ui",
       "properties": ["value", "variant"],
       "events": [],
-      "variants": ["caption", "track-title"],
+      "variants": ["caption", "track-title", "interface-title"],
       "sizes": [],
       "states": [],
       "dependencies": [],
       "examples": [
         { "name": "Interface text", "properties": { "value": "Bezdna" } },
         { "name": "Caption", "variant": "caption", "properties": { "value": "1.3.0" } },
+        {
+          "name": "Interface title",
+          "variant": "interface-title",
+          "properties": { "value": "Bezdna" }
+        },
         {
           "name": "Track title",
           "variant": "track-title",

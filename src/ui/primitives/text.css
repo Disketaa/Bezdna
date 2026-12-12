@@ -9,9 +9,13 @@ bezdna-text {
 }
 
 bezdna-text[variant="caption"] {
-  font-size: var(--font-size-caption);
-  font-weight: var(--font-weight-caption);
+  font-size: var(--font-size-version);
+  font-weight: var(--font-weight-regular);
   color: var(--color-text-caption);
+}
+
+bezdna-text[variant="interface-title"] {
+  font-family: var(--font-family-ui);
 }
 
 bezdna-text[variant="track-title"] {

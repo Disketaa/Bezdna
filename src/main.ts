@@ -9,6 +9,7 @@ import {
   volumeUpShortcuts,
   volumeDownShortcuts,
   muteShortcuts,
+  likeShortcuts,
 } from "./core/shortcuts";
 import { t } from "./core/i18n";
 import { isHistoryNavigation, SKIP_SETTLE_MS, stepQueuedSkip } from "./core/queue-navigation";
@@ -1391,6 +1392,7 @@ if (app) {
         updateSeek: (positionMs: number, durationMs: number, loading: boolean) => void;
         updateQueue: (entries: PlaybackEntry[], currentIndex: number) => void;
         updateVolume: (volume: number, muted: boolean) => void;
+        updateLike: (liked: boolean, disliked: boolean) => void;
         dispose: () => void;
       }
     | undefined;
@@ -1401,7 +1403,11 @@ if (app) {
     dockPlayback?.update(isPlaying, canStartDockPlayback(), repeat, currentTrack);
     dockPlayback?.updateQueue(playbackState.entries, queueIndex);
     dockPlayback?.updateVolume(currentVolume, currentMuted);
+    dockPlayback?.updateLike(nowPlaying.hasAttribute("liked"), nowPlaying.hasAttribute("disliked"));
   };
+  nowPlaying.addEventListener("change", () => {
+    dockPlayback?.updateLike(nowPlaying.hasAttribute("liked"), nowPlaying.hasAttribute("disliked"));
+  });
   const toggleDockPlayback = (): void => {
     if (canStartDockPlayback()) togglePlayback();
   };
@@ -1427,6 +1433,23 @@ if (app) {
         () => volume.toggleMute(),
         (url) => player.fetchImage(url),
         (artistId) => player.searchArtistAvatar(artistId),
+        (dislike) => {
+          if (!currentTrack) return;
+          if (dislike) {
+            const disliked = !nowPlaying.hasAttribute("disliked");
+            nowPlaying.setDisliked(disliked);
+            setTrackDislike(disliked);
+            return;
+          }
+          if (nowPlaying.hasAttribute("disliked")) {
+            nowPlaying.setDisliked(false);
+            setTrackDislike(false);
+            return;
+          }
+          const liked = !nowPlaying.hasAttribute("liked");
+          nowPlaying.setLiked(liked);
+          setTrackLike(liked);
+        },
       );
       dockPlayback.updateSeek(
         lastPositionMs,
@@ -1804,7 +1827,7 @@ if (app) {
     } else if (is("KeyL") || key === "l" || key === "L" || keyCode === 76) {
       event.preventDefault();
       seekBy(10000);
-    } else if (is("KeyF") || key === "f" || key === "F" || keyCode === 70) {
+    } else if (matchesShortcut(event, likeShortcuts) || (!event.code && keyCode === 70)) {
       if (!currentTrack) return;
       event.preventDefault();
       if (nowPlaying.hasAttribute("disliked")) {

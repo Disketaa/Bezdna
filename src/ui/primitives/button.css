@@ -50,10 +50,14 @@ bezdna-button[variant="navigation"] > button {
   color: var(--color-text-caption);
 }
 
+bezdna-button[variant="navigation"][rounded] > button {
+  border-radius: var(--primitive-space-2);
+}
+
 bezdna-button[variant="navigation"] > button[aria-pressed="true"] {
   color: var(--color-text-primary);
 
-  --icon-interaction-glow: drop-shadow(0 0 var(--primitive-space-2) currentcolor);
+  --icon-interaction-glow: var(--icon-glow-active);
 }
 
 bezdna-button[variant="playback"] > button {

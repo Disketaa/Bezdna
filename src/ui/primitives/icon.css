@@ -24,14 +24,24 @@ bezdna-icon svg {
   color: var(--icon-interaction-color);
 }
 
-bezdna-icon[tone="danger"] svg {
+bezdna-icon[tone="danger"] {
   color: var(--color-text-danger);
+  filter: var(--icon-glow-active);
+}
+
+bezdna-icon[tone="danger"] svg {
+  color: inherit;
+}
+
+bezdna-icon[tone="danger"][size="16"] {
+  filter: var(--icon-glow-active) var(--icon-glow-active);
 }
 
 @media (prefers-reduced-motion: no-preference) {
   bezdna-icon {
     transition:
       transform var(--motion-interaction) var(--motion-ease-out),
+      color var(--motion-interaction) var(--motion-ease-out),
       filter var(--motion-focus) var(--motion-ease-in-out);
   }
 

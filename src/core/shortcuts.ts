@@ -8,6 +8,8 @@ export const repeatShortcuts = ["P"] as const;
 export const volumeUpShortcuts = ["W", "ArrowUp"] as const;
 export const volumeDownShortcuts = ["S", "ArrowDown"] as const;
 export const muteShortcuts = ["M"] as const;
+export const likeShortcuts = ["F"] as const;
+export const dislikeShortcuts = ["Alt+F"] as const;
 export const layoutInspectorShortcuts = ["F1"] as const;
 
 export function matchesShortcut(event: KeyboardEvent, shortcuts: readonly string[]): boolean {

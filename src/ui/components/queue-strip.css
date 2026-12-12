@@ -64,7 +64,3 @@ bezdna-queue-strip .queue-strip-artist {
 bezdna-queue-strip .queue-strip-title {
   color: var(--color-text-primary);
 }
-
-bezdna-queue-strip .queue-strip-title bezdna-text {
-  font-family: var(--font-family-ui);
-}

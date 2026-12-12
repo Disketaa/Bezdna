@@ -2,6 +2,7 @@ bezdna-skeleton {
   display: block;
   width: 100%;
   height: 100%;
+  border-radius: inherit;
   background: var(--color-skeleton-gradient);
   background-size: 200% 100%;
 }

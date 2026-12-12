@@ -70,6 +70,10 @@ bezdna-seek-bar:has(> input:disabled) > div {
   opacity: var(--alpha-24);
 }
 
+bezdna-seek-bar[show-disabled-track]:has(> input:disabled)::before {
+  opacity: 1;
+}
+
 bezdna-seek-bar > input:disabled {
   cursor: default;
 }

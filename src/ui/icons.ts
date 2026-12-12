@@ -3,6 +3,10 @@ import cross from "../assets/icons/cross.svg?raw";
 import dash from "../assets/icons/dash.svg?raw";
 import file from "../assets/icons/file.svg?raw";
 import grid from "../assets/icons/grid.svg?raw";
+import heart from "../assets/icons/heart.svg?raw";
+import heart_filled from "../assets/icons/heart_filled.svg?raw";
+import broken_heart from "../assets/icons/broken_heart.svg?raw";
+import broken_heart_filled from "../assets/icons/broken_heart-1.svg?raw";
 import loop from "../assets/icons/loop.svg?raw";
 import shuffle from "../assets/icons/shuffle.svg?raw";
 import log from "../assets/icons/log.svg?raw";
@@ -23,6 +27,10 @@ export const icons: Record<string, string> = {
   dash,
   file,
   grid,
+  heart,
+  heart_filled,
+  broken_heart,
+  broken_heart_filled,
   log,
   loop,
   shuffle,

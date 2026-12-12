@@ -5,6 +5,8 @@ import {
   shuffleShortcuts,
   repeatShortcuts,
   muteShortcuts,
+  likeShortcuts,
+  dislikeShortcuts,
   volumeUpShortcuts,
   volumeDownShortcuts,
 } from "../core/shortcuts";
@@ -50,6 +52,7 @@ export function mountDockPlayback(
   toggleMute: () => void,
   fetchImage: (url: string) => Promise<ArrayBuffer>,
   resolveArtistAvatar: (artistId: string) => Promise<string | null>,
+  toggleLike: (dislike: boolean) => void,
 ): {
   update: (playing: boolean, available: boolean, repeating: boolean, track: Track | null) => void;
   animatePress: () => void;
@@ -59,6 +62,7 @@ export function mountDockPlayback(
   updateSeek: (positionMs: number, durationMs: number, loading: boolean) => void;
   updateQueue: (entries: PlaybackEntry[], currentIndex: number) => void;
   updateVolume: (volume: number, muted: boolean) => void;
+  updateLike: (liked: boolean, disliked: boolean) => void;
   dispose: () => void;
 } {
   const images = new ImageResources(fetchImage);
@@ -106,6 +110,7 @@ export function mountDockPlayback(
   const seekFrame = dock.ownerDocument.createElement("div");
   seekFrame.className = "dock-seek";
   const seekBar = new constructors.seekBar();
+  seekBar.showDisabledTrack = true;
   seekBar.label = t("seekPosition");
   seekBar.duration = 0;
   seekBar.addEventListener("seek", (event) => seek((event as CustomEvent<number>).detail));
@@ -192,6 +197,22 @@ export function mountDockPlayback(
   cover.className = "dock-artwork";
   cover.alt = "";
   cover.hidden = true;
+  const likeFrame = dock.ownerDocument.createElement("div");
+  likeFrame.className = "dock-like";
+  const likeButton = new constructors.button();
+  likeButton.variant = "navigation";
+  likeButton.rounded = true;
+  const likeIcon = new constructors.icon();
+  likeIcon.size = 16;
+  likeIcon.animateChanges = true;
+  likeButton.content = [likeIcon];
+  let altHeld = false;
+  let liked = false;
+  let disliked = false;
+  likeButton.addEventListener("click", (event) =>
+    toggleLike(altHeld || (event instanceof MouseEvent && event.altKey)),
+  );
+  likeFrame.append(likeButton);
   const details = dock.ownerDocument.createElement("div");
   details.className = "dock-track-details text-appear";
   const titleFrame = dock.ownerDocument.createElement("div");
@@ -214,7 +235,7 @@ export function mountDockPlayback(
   titleFrame.append(title);
   artistFrame.append(artistLabel, avatarFrame);
   details.append(titleFrame, artistFrame);
-  artworkFrame.append(skeleton, cover);
+  artworkFrame.append(skeleton, cover, likeFrame);
   coverFrame.append(artworkFrame, details);
   const createImageLoader = (image: HTMLImageElement, setLoading?: (loading: boolean) => void) => {
     let requested = "";
@@ -304,6 +325,52 @@ export function mountDockPlayback(
   volumeButtonFrame.append(volumeButton);
   volumeFrame.append(volumeButtonFrame, volumeTrack);
   dock.append(queueFrame, seekFrame, coverFrame, controls, volumeFrame);
+  const syncLike = (): void => {
+    const showDislike = altHeld || disliked;
+    coverFrame.toggleAttribute("data-liked", liked && !altHeld);
+    coverFrame.toggleAttribute("data-disliked", showDislike);
+    coverFrame.toggleAttribute("data-dislike-mode", altHeld);
+    likeButton.pressed = showDislike ? disliked : liked;
+    likeButton.label = t(
+      showDislike ? (disliked ? "removeDislike" : "dislike") : liked ? "removeLike" : "like",
+    );
+    likeButton.shortcut = (
+      altHeld
+        ? dislikeShortcuts
+        : disliked
+          ? likeShortcuts
+          : [...likeShortcuts, ...dislikeShortcuts]
+    ).join(" ");
+    likeIcon.name = showDislike
+      ? disliked
+        ? "broken_heart_filled"
+        : "broken_heart"
+      : liked
+        ? "heart_filled"
+        : "heart";
+    likeIcon.tone = showDislike ? "danger" : "";
+  };
+  const setAlt = (value: boolean): void => {
+    if (altHeld === value) return;
+    altHeld = value;
+    syncLike();
+  };
+  const view = dock.ownerDocument.defaultView!;
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === "Alt") event.preventDefault();
+    setAlt(
+      !dock.ownerDocument.documentElement.hasAttribute("data-layout-inspector-active") &&
+        (event.altKey || event.key === "Alt"),
+    );
+  };
+  const onKeyUp = (event: KeyboardEvent): void => {
+    if (event.key === "Alt") event.preventDefault();
+    setAlt(event.key === "Alt" ? false : event.altKey);
+  };
+  const onBlur = (): void => setAlt(false);
+  view.addEventListener("keydown", onKeyDown, true);
+  view.addEventListener("keyup", onKeyUp, true);
+  view.addEventListener("blur", onBlur);
   let displayedTrackId: string | null = null;
   const observer = new MutationObserver(() => {
     if (!dock.isConnected) dispose();
@@ -313,6 +380,9 @@ export function mountDockPlayback(
     disposed = true;
     avatarRevision += 1;
     observer.disconnect();
+    view.removeEventListener("keydown", onKeyDown, true);
+    view.removeEventListener("keyup", onKeyUp, true);
+    view.removeEventListener("blur", onBlur);
     images.dispose();
     queueImages.clear();
   };
@@ -320,6 +390,11 @@ export function mountDockPlayback(
   return {
     dispose,
     updateQueue,
+    updateLike: (nextLiked, nextDisliked) => {
+      liked = nextLiked;
+      disliked = nextDisliked;
+      syncLike();
+    },
     updateVolume: (volume, muted) => {
       const effective = muted ? 0 : volume;
       volumeBar.position = Math.round(effective * 100);

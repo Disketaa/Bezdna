@@ -25,13 +25,17 @@ export class PlaybackControlState extends EventTarget {
 
 export class TrackFeedbackState extends PlaybackControlState {
   setLiked(liked: boolean): void {
+    const previous = this.hasAttribute("liked");
     this.toggleAttribute("liked", liked);
     if (liked) this.setDisliked(false);
+    if (previous !== liked) this.dispatchEvent(new Event("change"));
   }
 
   setDisliked(disliked: boolean): void {
+    const previous = this.hasAttribute("disliked");
     this.toggleAttribute("disliked", disliked);
     if (disliked) this.setLiked(false);
+    if (previous !== disliked) this.dispatchEvent(new Event("change"));
   }
 }
 
