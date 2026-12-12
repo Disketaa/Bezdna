@@ -50,6 +50,9 @@ export function mountArtworkBackground(main: HTMLElement) {
   let animation: Animation | undefined;
   let target = "none";
   let displayed = "none";
+  let disposed = false;
+  let intensity = -1;
+  let lastBass = -1;
 
   const update = (): void => {
     if (animation || displayed === target) return;
@@ -61,6 +64,7 @@ export function mountArtworkBackground(main: HTMLElement) {
     incoming.setAttribute("data-entering", "");
     animation = incoming.getAnimations()[0];
     const finish = (): void => {
+      if (disposed) return;
       current.hidden = true;
       incoming.removeAttribute("data-entering");
       [current, incoming] = [incoming, current];
@@ -71,15 +75,25 @@ export function mountArtworkBackground(main: HTMLElement) {
       animation = undefined;
       update();
     };
-    if (animation) void animation.finished.then(finish, () => {});
+    if (animation) void animation.finished.then(finish, finish);
     else finish();
   };
 
   return {
-    setIntensity(value: number): void {
-      layer.style.opacity = String(0.68 + 0.32 * value);
+    setPlaying(playing: boolean): void {
+      layer.toggleAttribute("data-playing", playing);
     },
-    setArtwork(data?: Uint8ClampedArray, size = 0): string[] {
+    setIntensity(value: number, bass: number): void {
+      if (intensity !== value) {
+        intensity = value;
+        layer.style.opacity = String(0.68 + 0.32 * value);
+      }
+      if (lastBass !== bass) {
+        lastBass = bass;
+        layer.style.setProperty("--artwork-bass", String(bass));
+      }
+    },
+    setArtwork(data?: Uint8ClampedArray, size = 0): void {
       const colors = data ? dominantColors(data, size) : [];
       const tint = colors.reduce((best, sample) => (sample.chroma > best.chroma ? sample : best), {
         color: "",
@@ -106,9 +120,9 @@ export function mountArtworkBackground(main: HTMLElement) {
         target = "none";
       }
       update();
-      return colors.map(({ color }) => color);
     },
     dispose(): void {
+      disposed = true;
       animation?.cancel();
       layer.remove();
     },

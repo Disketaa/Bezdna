@@ -1,0 +1,242 @@
+import { onPlayerPeaks, type AudioPeaks, type Track } from "../core/ipc";
+import type { BezdnaText } from "../ui/primitives/text";
+import { createImageLoader, type ImageResources } from "./image-resources";
+import { attachArtworkGlow } from "./artwork-glow";
+import { mountArtworkBackground } from "./artwork-background";
+import { updateArtworkPeaks } from "./artwork-peaks";
+
+function largeCoverUrl(source: string): string {
+  try {
+    const url = new URL(source);
+    if (
+      (url.hostname === "music-avatars.music.yandex.net" ||
+        url.hostname === "avatars.yandex.net") &&
+      url.pathname.endsWith("/200x200")
+    ) {
+      url.pathname = url.pathname.replace(/\/200x200$/, "/1000x1000");
+      return url.toString();
+    }
+  } catch {
+    return source;
+  }
+  return source.includes("-large.") ? source.replace("-large.", "-t500x500.") : source;
+}
+
+export function mountMainArtwork(
+  main: HTMLElement,
+  Text: typeof BezdnaText,
+  images: ImageResources,
+) {
+  const artworkStage = main.ownerDocument.createElement("div");
+  artworkStage.className = "main-artwork-stage";
+  artworkStage.hidden = true;
+  const glow = main.ownerDocument.createElement("canvas");
+  glow.className = "main-artwork-glow";
+  glow.setAttribute("aria-hidden", "true");
+  const mainArtworkFrame = main.ownerDocument.createElement("div");
+  mainArtworkFrame.className = "artwork-frame main-artwork-frame";
+  const mainCover = main.ownerDocument.createElement("img");
+  mainCover.className = "main-artwork";
+  mainCover.alt = "";
+  mainCover.hidden = true;
+  const bassLight = main.ownerDocument.createElement("canvas");
+  bassLight.className = "artwork-peak-bass";
+  const highLight = main.ownerDocument.createElement("canvas");
+  highLight.className = "artwork-peak-high";
+  const darkBlurMask = main.ownerDocument.createElement("div");
+  darkBlurMask.className = "main-artwork-dark-mask";
+  darkBlurMask.setAttribute("aria-hidden", "true");
+  const darkBlur = main.ownerDocument.createElement("img");
+  darkBlur.className = "main-artwork-dark-blur";
+  darkBlur.alt = "";
+  darkBlurMask.append(darkBlur);
+  const mainDetails = main.ownerDocument.createElement("div");
+  mainDetails.className = "main-track-details text-appear";
+  const mainTitleFrame = main.ownerDocument.createElement("div");
+  mainTitleFrame.className = "main-track-title";
+  const mainTitle = new Text();
+  mainTitle.variant = "display-track";
+  const mainArtistFrame = main.ownerDocument.createElement("div");
+  mainArtistFrame.className = "main-track-artist";
+  const mainArtist = new Text();
+  mainArtist.variant = "display-artist";
+  mainTitleFrame.append(mainTitle);
+  mainArtistFrame.append(mainArtist);
+  mainDetails.append(mainTitleFrame, mainArtistFrame);
+  mainArtworkFrame.append(mainCover, darkBlurMask, bassLight, highLight);
+  artworkStage.append(glow, mainArtworkFrame, mainDetails);
+  main.append(artworkStage);
+  const artworkBackground = mountArtworkBackground(main);
+  let maskUrl: string | undefined;
+  let maskRevision = 0;
+  let disposed = false;
+  const clearMask = (): void => {
+    maskRevision += 1;
+    darkBlurMask.style.removeProperty("mask-image");
+    if (maskUrl) URL.revokeObjectURL(maskUrl);
+    maskUrl = undefined;
+  };
+  attachArtworkGlow(mainCover, glow, (data, size, pixels) => {
+    clearMask();
+    const revision = maskRevision;
+    artworkBackground.setArtwork(data, size);
+    darkBlur.src = mainCover.src;
+    updateArtworkPeaks(pixels, [bassLight, highLight], (blob) => {
+      if (!blob || disposed || revision !== maskRevision) return;
+      maskUrl = URL.createObjectURL(blob);
+      darkBlurMask.style.maskImage = `url("${maskUrl}")`;
+    });
+  });
+  const document = main.ownerDocument;
+  const reducedMotion = document.defaultView!.matchMedia("(prefers-reduced-motion: reduce)");
+  let artworkPlaying = false;
+  const view = document.defaultView!;
+  let frame: number | undefined;
+  let latestPeaks: AudioPeaks | undefined;
+  let lastEvent = 0;
+  let ambientLevel = -1;
+  let bassAverage = 0;
+  let highAverage = 0;
+  let bassLevelPrevious = 0;
+  let highLevelPrevious = 0;
+  let peakTime = 0;
+  let peakTimeout: number | undefined;
+  let accentTimeout: number | undefined;
+  let lastAccent = -Infinity;
+  const resetArtworkPeak = (): void => {
+    if (frame !== undefined) view.cancelAnimationFrame(frame);
+    frame = undefined;
+    latestPeaks = undefined;
+    ambientLevel = -1;
+    bassAverage = 0;
+    highAverage = 0;
+    bassLevelPrevious = 0;
+    highLevelPrevious = 0;
+    mainArtworkFrame.removeAttribute("data-bass-attack");
+    mainArtworkFrame.removeAttribute("data-high-attack");
+    peakTime = 0;
+    if (peakTimeout !== undefined) view.clearTimeout(peakTimeout);
+    peakTimeout = undefined;
+    if (accentTimeout !== undefined) view.clearTimeout(accentTimeout);
+    accentTimeout = undefined;
+    lastAccent = -Infinity;
+    artworkStage.removeAttribute("data-artwork-accent");
+    artworkStage.style.removeProperty("--artwork-bass");
+    artworkStage.style.removeProperty("--artwork-high");
+    bassLight.style.removeProperty("opacity");
+    highLight.style.removeProperty("opacity");
+    glow.style.removeProperty("opacity");
+    artworkBackground.setIntensity(0, 0);
+  };
+  const renderPeaks = (now: number): void => {
+    frame = undefined;
+    if (!latestPeaks) return;
+    const [bass, lowMid, highMid, treble] = latestPeaks;
+    latestPeaks = undefined;
+    const energy = Math.max(bass, lowMid * 0.8, highMid * 0.6, treble * 0.4) / 255;
+    const intensity = Math.round(Math.sqrt(energy) * 32) / 32;
+    const elapsed = peakTime ? Math.min((now - peakTime) / 1000, 1) : 0;
+    peakTime = now;
+    const bassInput = bass / 255;
+    const highInput = Math.max(treble, highMid * 0.6) / 255;
+    const smoothing = 1 - Math.exp(-elapsed / 0.65);
+    bassAverage += (bassInput - bassAverage) * smoothing;
+    highAverage += (highInput - highAverage) * smoothing;
+    const bassLevel = Math.round(Math.min(1, Math.max(0, bassInput - bassAverage) * 3) * 32) / 32;
+    const highLevel = Math.round(Math.min(1, Math.max(0, highInput - highAverage) * 3) * 32) / 32;
+    if (bassInput > 0.45 && bassLevel > 0.55 && now - lastAccent >= 2400) {
+      lastAccent = now;
+      artworkStage.setAttribute("data-artwork-accent", "");
+      accentTimeout = view.setTimeout(() => {
+        artworkStage.removeAttribute("data-artwork-accent");
+        accentTimeout = undefined;
+      }, 140);
+    }
+    if (bassLevel !== bassLevelPrevious) {
+      mainArtworkFrame.toggleAttribute("data-bass-attack", bassLevel > bassLevelPrevious);
+      bassLevelPrevious = bassLevel;
+      artworkStage.style.setProperty("--artwork-bass", String(bassLevel));
+      bassLight.style.opacity = String(0.24 * bassLevel);
+    }
+    if (highLevel !== highLevelPrevious) {
+      mainArtworkFrame.toggleAttribute("data-high-attack", highLevel > highLevelPrevious);
+      highLevelPrevious = highLevel;
+      artworkStage.style.setProperty("--artwork-high", String(highLevel));
+      highLight.style.opacity = String(0.24 * highLevel);
+    }
+    const ambient = Math.max(bassLevel, highLevel);
+    if (ambient !== ambientLevel) {
+      ambientLevel = ambient;
+      glow.style.opacity = String(0.24 + 0.76 * ambient);
+    }
+    artworkBackground.setIntensity(intensity, bassLevel);
+  };
+
+  const checkInactivity = (): void => {
+    peakTimeout = undefined;
+    const remaining = 500 - (view.performance.now() - lastEvent);
+    if (remaining > 0) peakTimeout = view.setTimeout(checkInactivity, remaining);
+    else resetArtworkPeak();
+  };
+
+  const unlistenArtworkPeaks = onPlayerPeaks((peaks) => {
+    if (!artworkPlaying || document.hidden || reducedMotion.matches || mainCover.hidden) return;
+    latestPeaks = peaks;
+    lastEvent = view.performance.now();
+    frame ??= view.requestAnimationFrame(renderPeaks);
+    peakTimeout ??= view.setTimeout(checkInactivity, 500);
+  });
+  const onVisibilityChange = (): void => {
+    artworkBackground.setPlaying(artworkPlaying && !document.hidden);
+    if (document.hidden) resetArtworkPeak();
+  };
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  reducedMotion.addEventListener("change", resetArtworkPeak);
+
+  const coverLoader = createImageLoader(images, mainCover, (loading) => {
+    if (mainCover.hidden) {
+      resetArtworkPeak();
+      clearMask();
+      darkBlur.removeAttribute("src");
+      if (!loading) artworkBackground.setArtwork();
+    }
+  });
+  let trackId: string | undefined;
+  let source: string | undefined;
+  return {
+    update(playing: boolean, track: Track | null): void {
+      if (playing !== artworkPlaying) {
+        artworkPlaying = playing;
+        if (!playing) resetArtworkPeak();
+        artworkBackground.setPlaying(playing && !document.hidden);
+      }
+      if (source !== track?.thumbnail_url) {
+        source = track?.thumbnail_url;
+        artworkStage.hidden = !source;
+        coverLoader.update(source ? largeCoverUrl(source) : null, source);
+      }
+      if (mainTitle.textContent !== (track?.title ?? "")) mainTitle.value = track?.title ?? "";
+      if (mainArtist.textContent !== (track?.artist ?? "")) mainArtist.value = track?.artist ?? "";
+      if (trackId !== track?.id) {
+        trackId = track?.id;
+        mainDetails.classList.remove("text-appear");
+        if (trackId) {
+          void mainDetails.offsetWidth;
+          mainDetails.classList.add("text-appear");
+        }
+      }
+    },
+    dispose(): void {
+      if (disposed) return;
+      disposed = true;
+      clearMask();
+      unlistenArtworkPeaks();
+      resetArtworkPeak();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      reducedMotion.removeEventListener("change", resetArtworkPeak);
+      coverLoader.dispose();
+      artworkBackground.dispose();
+      artworkStage.remove();
+    },
+  };
+}

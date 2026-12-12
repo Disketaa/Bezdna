@@ -220,12 +220,20 @@ function listen<K extends keyof IpcEventMap>(
     return () => {};
   }
   let unlisten: (() => void) | undefined;
+  let stopped = false;
   void api.event
-    .listen(event, (msg) => handler(msg.payload as IpcEventMap[K]))
+    .listen(event, (msg) => {
+      if (!stopped) handler(msg.payload as IpcEventMap[K]);
+    })
     .then((fn) => {
-      unlisten = fn;
+      if (stopped) fn();
+      else unlisten = fn;
     });
-  return () => unlisten?.();
+  return () => {
+    if (stopped) return;
+    stopped = true;
+    unlisten?.();
+  };
 }
 
 export interface SearchArtist {

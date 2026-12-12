@@ -1399,6 +1399,15 @@ if (app) {
     }
   };
 
+  let artwork: ReturnType<typeof import("./modules/main-artwork").mountMainArtwork> | undefined;
+  let dockImages: import("./modules/image-resources").ImageResources | undefined;
+  let visualsDisposed = false;
+  const disposeVisuals = (): void => {
+    visualsDisposed = true;
+    artwork?.dispose();
+    dockPlayback?.dispose();
+    dockImages?.dispose();
+  };
   let dockPlayback:
     | {
         update: (
@@ -1423,6 +1432,7 @@ if (app) {
     (Boolean(currentTrack) || queue.some((track) => track.playable !== false) || diveEnabled);
   refreshDock = (): void => {
     dockPlayback?.update(isPlaying, canStartDockPlayback(), repeat, currentTrack);
+    artwork?.update(isPlaying, currentTrack);
     dockPlayback?.updateQueue(playbackState.entries, queueIndex);
     dockPlayback?.updateVolume(currentVolume, currentMuted);
     dockPlayback?.updateLike(nowPlaying.hasAttribute("liked"), nowPlaying.hasAttribute("disliked"));
@@ -1434,37 +1444,41 @@ if (app) {
     if (canStartDockPlayback()) togglePlayback();
   };
   if (import.meta.env.DEV) {
-    void import("./dev/dock").then(({ mountDockPlayback }) => {
-      dockPlayback = mountDockPlayback(
-        dock,
-        main,
-        toggleDockPlayback,
-        (direction) => queueSkip(direction),
-        () => shuffleQueue(),
-        () => toggleRepeat(),
-        (positionMs) =>
-          progress.dispatchEvent(new CustomEvent("track-seek", { detail: { positionMs } })),
-        (id) => {
-          const index = indexForEntryId(id);
-          const track = queue[index];
-          if (track)
-            dive.dispatchEvent(new CustomEvent("queue-select", { detail: { index, track } }));
-        },
-        (value) => {
-          updateVolume(value, value <= 0);
-        },
-        () => volume.toggleMute(),
-        (url) => player.fetchImage(url),
-        (artistId) => player.searchArtistAvatar(artistId),
-        toggleTrackFeedback,
-      );
-      dockPlayback.updateSeek(
-        lastPositionMs,
-        currentTrack?.duration_ms ?? 0,
-        progress.hasAttribute("loading"),
-      );
-      refreshDock();
-    });
+    void Promise.all([import("./dev/dock"), import("./modules/image-resources")]).then(
+      ([{ mountDockPlayback, mountMainArtwork }, { ImageResources }]) => {
+        if (visualsDisposed) return;
+        dockImages = new ImageResources((url) => player.fetchImage(url));
+        artwork = mountMainArtwork(main, dockImages);
+        dockPlayback = mountDockPlayback(
+          dock,
+          toggleDockPlayback,
+          (direction) => queueSkip(direction),
+          () => shuffleQueue(),
+          () => toggleRepeat(),
+          (positionMs) =>
+            progress.dispatchEvent(new CustomEvent("track-seek", { detail: { positionMs } })),
+          (id) => {
+            const index = indexForEntryId(id);
+            const track = queue[index];
+            if (track)
+              dive.dispatchEvent(new CustomEvent("queue-select", { detail: { index, track } }));
+          },
+          (value) => {
+            updateVolume(value, value <= 0);
+          },
+          () => volume.toggleMute(),
+          dockImages,
+          (artistId) => player.searchArtistAvatar(artistId),
+          toggleTrackFeedback,
+        );
+        dockPlayback.updateSeek(
+          lastPositionMs,
+          currentTrack?.duration_ms ?? 0,
+          progress.hasAttribute("loading"),
+        );
+        refreshDock();
+      },
+    );
   }
 
   searchView.addEventListener("artist-playback-toggle", togglePlayback);
@@ -2267,14 +2281,14 @@ if (app) {
   });
 
   const onBeforeUnload = (): void => {
-    dockPlayback?.dispose();
+    disposeVisuals();
     window.clearTimeout(volumeSaveTimer);
     saveSession();
   };
   window.addEventListener("beforeunload", onBeforeUnload);
 
   import.meta.hot?.dispose(() => {
-    dockPlayback?.dispose();
+    disposeVisuals();
     window.clearTimeout(volumeSaveTimer);
     if (genreTimer !== null) window.clearTimeout(genreTimer);
     if (skipTimer) window.clearTimeout(skipTimer);

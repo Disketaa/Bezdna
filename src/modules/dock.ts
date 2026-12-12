@@ -17,30 +17,10 @@ import type { BezdnaSeekBar, SliderBehavior } from "../ui/primitives/seek-bar";
 import type { BezdnaIcon } from "../ui/primitives/icon";
 import type { BezdnaSkeleton } from "../ui/primitives/skeleton";
 import type { BezdnaText } from "../ui/primitives/text";
-import { onPlayerPeaks, type Track } from "../core/ipc";
+import type { Track } from "../core/ipc";
 import type { BezdnaQueueStrip, QueueStripItem } from "../ui/components/queue-strip";
 import type { PlaybackEntry } from "../core/playback-queue";
-import { ImageResources, type ImageLease } from "./image-resources";
-import { attachArtworkGlow } from "./artwork-glow";
-import { mountArtworkBackground } from "./artwork-background";
-import { updateArtworkPeaks } from "./artwork-peaks";
-
-function largeCoverUrl(source: string): string {
-  try {
-    const url = new URL(source);
-    if (
-      (url.hostname === "music-avatars.music.yandex.net" ||
-        url.hostname === "avatars.yandex.net") &&
-      url.pathname.endsWith("/200x200")
-    ) {
-      url.pathname = url.pathname.replace(/\/200x200$/, "/1000x1000");
-      return url.toString();
-    }
-  } catch {
-    return source;
-  }
-  return source.includes("-large.") ? source.replace("-large.", "-t500x500.") : source;
-}
+import { createImageLoader, type ImageResources, type ImageLease } from "./image-resources";
 
 export const volumeSliderBehavior: SliderBehavior = {
   wheelStep: 5,
@@ -62,7 +42,6 @@ export function mountDockPlayback(
     queueStrip: typeof BezdnaQueueStrip;
   },
   dock: HTMLElement,
-  main: HTMLElement,
   toggle: () => void,
   skip: (direction: -1 | 1) => void,
   shuffle: () => void,
@@ -71,7 +50,7 @@ export function mountDockPlayback(
   selectQueueEntry: (id: string) => void,
   setVolume: (volume: number) => void,
   toggleMute: () => void,
-  fetchImage: (url: string) => Promise<ArrayBuffer>,
+  images: ImageResources,
   resolveArtistAvatar: (artistId: string) => Promise<string | null>,
   toggleLike: (dislike: boolean) => void,
 ): {
@@ -86,7 +65,6 @@ export function mountDockPlayback(
   updateLike: (liked: boolean, disliked: boolean) => void;
   dispose: () => void;
 } {
-  const images = new ImageResources(fetchImage);
   let disposed = false;
   const button = new constructors.button();
   button.variant = "playback";
@@ -258,181 +236,14 @@ export function mountDockPlayback(
   details.append(titleFrame, artistFrame);
   artworkFrame.append(skeleton, cover, likeFrame);
   coverFrame.append(artworkFrame, details);
-  const artworkStage = dock.ownerDocument.createElement("div");
-  artworkStage.className = "main-artwork-stage";
-  artworkStage.hidden = true;
-  const glow = dock.ownerDocument.createElement("canvas");
-  glow.className = "main-artwork-glow";
-  glow.setAttribute("aria-hidden", "true");
-  const mainArtworkFrame = dock.ownerDocument.createElement("div");
-  mainArtworkFrame.className = "artwork-frame main-artwork-frame";
-  const mainCover = dock.ownerDocument.createElement("img");
-  mainCover.className = "main-artwork";
-  mainCover.alt = "";
-  mainCover.hidden = true;
-  const bassLight = dock.ownerDocument.createElement("canvas");
-  bassLight.className = "artwork-peak-bass";
-  const highLight = dock.ownerDocument.createElement("canvas");
-  highLight.className = "artwork-peak-high";
-  const darkBlurMask = dock.ownerDocument.createElement("div");
-  darkBlurMask.className = "main-artwork-dark-mask";
-  darkBlurMask.setAttribute("aria-hidden", "true");
-  const darkBlur = dock.ownerDocument.createElement("img");
-  darkBlur.className = "main-artwork-dark-blur";
-  darkBlur.alt = "";
-  darkBlurMask.append(darkBlur);
-  const mainDetails = dock.ownerDocument.createElement("div");
-  mainDetails.className = "main-track-details text-appear";
-  const mainTitleFrame = dock.ownerDocument.createElement("div");
-  mainTitleFrame.className = "main-track-title";
-  const mainTitle = new constructors.text();
-  mainTitle.variant = "display-track";
-  const mainArtistFrame = dock.ownerDocument.createElement("div");
-  mainArtistFrame.className = "main-track-artist";
-  const mainArtist = new constructors.text();
-  mainArtist.variant = "display-artist";
-  mainTitleFrame.append(mainTitle);
-  mainArtistFrame.append(mainArtist);
-  mainDetails.append(mainTitleFrame, mainArtistFrame);
-  mainArtworkFrame.append(mainCover, darkBlurMask, bassLight, highLight);
-  artworkStage.append(glow, mainArtworkFrame, mainDetails);
-  main.append(artworkStage);
-  const artworkBackground = mountArtworkBackground(main);
-  attachArtworkGlow(mainCover, glow, (data, size) => {
-    artworkBackground.setArtwork(data, size);
-    darkBlur.src = mainCover.src;
-    updateArtworkPeaks(mainCover, [bassLight, highLight], darkBlurMask);
-  });
-  const document = dock.ownerDocument;
-  const reducedMotion = document.defaultView!.matchMedia("(prefers-reduced-motion: reduce)");
-  let artworkPlaying = false;
-  let artworkPeak = 0;
-  let bassAverage = 0;
-  let highAverage = 0;
-  let bassLevelPrevious = 0;
-  let highLevelPrevious = 0;
-  let peakTime = 0;
-  let peakTimeout: number | undefined;
-  let accentTimeout: number | undefined;
-  let lastAccent = -Infinity;
-  const setArtworkPeak = (peak: number): void => {
-    if (peak === artworkPeak) return;
-    artworkPeak = peak;
-    main.style.setProperty("--artwork-peak", String(peak / 32));
-  };
-  const resetArtworkPeak = (): void => {
-    setArtworkPeak(0);
-    bassAverage = 0;
-    highAverage = 0;
-    bassLevelPrevious = 0;
-    highLevelPrevious = 0;
-    mainArtworkFrame.removeAttribute("data-bass-attack");
-    mainArtworkFrame.removeAttribute("data-high-attack");
-    peakTime = 0;
-    if (peakTimeout !== undefined) document.defaultView!.clearTimeout(peakTimeout);
-    peakTimeout = undefined;
-    if (accentTimeout !== undefined) document.defaultView!.clearTimeout(accentTimeout);
-    accentTimeout = undefined;
-    lastAccent = -Infinity;
-    main.removeAttribute("data-artwork-accent");
-    main.style.removeProperty("--artwork-bass");
-    main.style.removeProperty("--artwork-high");
-    bassLight.style.removeProperty("opacity");
-    highLight.style.removeProperty("opacity");
-    glow.style.removeProperty("opacity");
-    artworkBackground.setIntensity(0);
-  };
-  const unlistenArtworkPeaks = onPlayerPeaks(([bass, lowMid, highMid, treble]) => {
-    if (!artworkPlaying || document.hidden || reducedMotion.matches) return;
-    if (mainCover.hidden) return;
-    const energy = Math.max(bass, lowMid * 0.8, highMid * 0.6, treble * 0.4) / 255;
-    setArtworkPeak(Math.round(Math.sqrt(energy) * 32));
-    const now = performance.now();
-    const elapsed = peakTime ? Math.min((now - peakTime) / 1000, 1) : 0;
-    peakTime = now;
-    const bassInput = bass / 255;
-    const highInput = Math.max(treble, highMid * 0.6) / 255;
-    const smoothing = 1 - Math.exp(-elapsed / 0.65);
-    bassAverage += (bassInput - bassAverage) * smoothing;
-    highAverage += (highInput - highAverage) * smoothing;
-    const bassLevel = Math.round(Math.min(1, Math.max(0, bassInput - bassAverage) * 3) * 32) / 32;
-    const highLevel = Math.round(Math.min(1, Math.max(0, highInput - highAverage) * 3) * 32) / 32;
-    if (bassInput > 0.45 && bassLevel > 0.55 && now - lastAccent >= 2400) {
-      lastAccent = now;
-      main.setAttribute("data-artwork-accent", "");
-      accentTimeout = document.defaultView!.setTimeout(() => {
-        main.removeAttribute("data-artwork-accent");
-        accentTimeout = undefined;
-      }, 140);
-    }
-    mainArtworkFrame.toggleAttribute("data-bass-attack", bassLevel > bassLevelPrevious);
-    mainArtworkFrame.toggleAttribute("data-high-attack", highLevel > highLevelPrevious);
-    bassLevelPrevious = bassLevel;
-    highLevelPrevious = highLevel;
-    main.style.setProperty("--artwork-bass", String(bassLevel));
-    main.style.setProperty("--artwork-high", String(highLevel));
-    bassLight.style.opacity = String(0.24 * bassLevel);
-    highLight.style.opacity = String(0.24 * highLevel);
-    glow.style.opacity = String(0.24 + 0.76 * Math.max(bassLevel, highLevel));
-    artworkBackground.setIntensity(Math.sqrt(energy));
-    if (peakTimeout !== undefined) document.defaultView!.clearTimeout(peakTimeout);
-    peakTimeout = document.defaultView!.setTimeout(resetArtworkPeak, 500);
-  });
-  document.addEventListener("visibilitychange", resetArtworkPeak);
-  reducedMotion.addEventListener("change", resetArtworkPeak);
-  const createImageLoader = (image: HTMLImageElement, setLoading?: (loading: boolean) => void) => {
-    let requested = "";
-    let revision = 0;
-    let lease: ImageLease | null = null;
-    image.addEventListener("error", () => {
-      image.hidden = true;
-      setLoading?.(false);
-    });
-    image.addEventListener("load", () => {
-      image.hidden = false;
-      setLoading?.(false);
-    });
-    return (url: string | null, fallback?: string): void => {
-      const next = url ?? "";
-      if (next === requested) return;
-      requested = next;
-      const requestRevision = ++revision;
-      image.hidden = true;
-      image.removeAttribute("src");
-      lease?.release();
-      lease = null;
-      setLoading?.(Boolean(next));
-      if (!next) return;
-      lease = images.acquire(next);
-      void lease.url.then(async (objectUrl) => {
-        if (revision !== requestRevision || disposed) return;
-        if (!objectUrl && fallback && fallback !== next) {
-          lease?.release();
-          lease = images.acquire(fallback);
-          objectUrl = await lease.url;
-          if (revision !== requestRevision || disposed) return;
-        }
-        if (objectUrl) image.src = objectUrl;
-        else setLoading?.(false);
-      });
-    };
-  };
-  const updateCoverImage = createImageLoader(cover, (loading) => {
+  const coverImage = createImageLoader(images, cover, (loading) => {
     skeleton.hidden = !loading;
-  });
-  const updateMainCoverImage = createImageLoader(mainCover, (loading) => {
-    if (mainCover.hidden) {
-      resetArtworkPeak();
-      if (!loading) artworkBackground.setArtwork();
-    }
   });
   const updateCover = (url: string | null): void => {
     artworkFrame.hidden = !url;
-    artworkStage.hidden = !url;
-    updateCoverImage(url);
-    updateMainCoverImage(url ? largeCoverUrl(url) : null, url ?? undefined);
+    coverImage.update(url);
   };
-  const updateAvatar = createImageLoader(avatar);
+  const avatarImage = createImageLoader(images, avatar);
   let avatarKey = "";
   let avatarRevision = 0;
   const updateTrackAvatar = (track: Track | null): void => {
@@ -442,11 +253,11 @@ export function mountDockPlayback(
     if (key === avatarKey) return;
     avatarKey = key;
     const revision = ++avatarRevision;
-    updateAvatar(direct || null);
+    avatarImage.update(direct || null);
     if (direct || !artistId) return;
     void resolveArtistAvatar(artistId)
       .then((url) => {
-        if (!disposed && avatarRevision === revision) updateAvatar(url);
+        if (!disposed && avatarRevision === revision) avatarImage.update(url);
       })
       .catch((error: unknown) => {
         if (avatarRevision === revision) console.warn("Artist avatar could not be resolved", error);
@@ -540,16 +351,9 @@ export function mountDockPlayback(
     view.removeEventListener("keydown", onKeyDown, true);
     view.removeEventListener("keyup", onKeyUp, true);
     view.removeEventListener("blur", onBlur);
-    images.dispose();
-    unlistenArtworkPeaks();
-    resetArtworkPeak();
-    document.removeEventListener("visibilitychange", resetArtworkPeak);
-    reducedMotion.removeEventListener("change", resetArtworkPeak);
-    main.style.removeProperty("--artwork-peak");
-    main.style.removeProperty("--artwork-bass");
-    main.style.removeProperty("--artwork-high");
-    artworkBackground.dispose();
-    artworkStage.remove();
+    coverImage.dispose();
+    avatarImage.dispose();
+    for (const image of queueImages.values()) image.lease.release();
     queueImages.clear();
   };
   observer.observe(dock.ownerDocument, { childList: true, subtree: true });
@@ -570,24 +374,17 @@ export function mountDockPlayback(
       volumeButton.label = t(effective <= 0 ? "unmute" : "mute");
     },
     update: (playing, available, repeating, track) => {
-      artworkPlaying = playing;
-      if (!playing) resetArtworkPeak();
       updateCover(track?.thumbnail_url ?? null);
       updateTrackAvatar(track);
       if (title.textContent !== (track?.title ?? "")) title.value = track?.title ?? "";
       if (artist.textContent !== (track?.artist ?? "")) artist.value = track?.artist ?? "";
-      if (mainTitle.textContent !== (track?.title ?? "")) mainTitle.value = track?.title ?? "";
-      if (mainArtist.textContent !== (track?.artist ?? "")) mainArtist.value = track?.artist ?? "";
       const trackId = track?.id ?? null;
       if (trackId !== displayedTrackId) {
         displayedTrackId = trackId;
         details.classList.remove("text-appear");
-        mainDetails.classList.remove("text-appear");
         if (trackId) {
           void details.offsetWidth;
           details.classList.add("text-appear");
-          void mainDetails.offsetWidth;
-          mainDetails.classList.add("text-appear");
         }
       }
       button.disabled = !available;

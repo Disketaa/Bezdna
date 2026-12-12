@@ -59,3 +59,61 @@ export class ImageResources {
     this.entries.clear();
   }
 }
+
+export function createImageLoader(
+  images: ImageResources,
+  image: HTMLImageElement,
+  setLoading?: (loading: boolean) => void,
+) {
+  let requested = "";
+  let revision = 0;
+  let disposed = false;
+  let lease: ImageLease | null = null;
+  const onError = (): void => {
+    image.hidden = true;
+    setLoading?.(false);
+  };
+  const onLoad = (): void => {
+    image.hidden = false;
+    setLoading?.(false);
+  };
+  image.addEventListener("error", onError);
+  image.addEventListener("load", onLoad);
+  const update = (url: string | null, fallback?: string): void => {
+    const next = url ?? "";
+    if (disposed || next === requested) return;
+    requested = next;
+    const requestRevision = ++revision;
+    image.hidden = true;
+    image.removeAttribute("src");
+    lease?.release();
+    lease = null;
+    setLoading?.(Boolean(next));
+    if (!next) return;
+    lease = images.acquire(next);
+    void lease.url.then(async (objectUrl) => {
+      if (revision !== requestRevision) return;
+      if (!objectUrl && fallback && fallback !== next) {
+        lease?.release();
+        lease = images.acquire(fallback);
+        objectUrl = await lease.url;
+        if (revision !== requestRevision) return;
+      }
+      if (objectUrl) image.src = objectUrl;
+      else setLoading?.(false);
+    });
+  };
+  return {
+    update,
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      revision += 1;
+      image.removeEventListener("load", onLoad);
+      image.removeEventListener("error", onError);
+      image.removeAttribute("src");
+      lease?.release();
+      lease = null;
+    },
+  };
+}

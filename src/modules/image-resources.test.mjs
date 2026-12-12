@@ -1,6 +1,33 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ImageResources } from "./image-resources.ts";
+import { createImageLoader, ImageResources } from "./image-resources.ts";
+
+test("rapid image changes and disposal cannot publish obsolete covers", async () => {
+  const pending = new Map();
+  const resources = new ImageResources(
+    (source) => new Promise((resolve) => pending.set(source, resolve)),
+  );
+  const image = new EventTarget();
+  image.removeAttribute = () => delete image.src;
+  const loader = createImageLoader(resources, image);
+  loader.update("first");
+  loader.update("second");
+  await Promise.resolve();
+  pending.get("second")(new Uint8Array([2]).buffer);
+  await new Promise(setImmediate);
+  const active = image.src;
+  assert.deepEqual([...new Uint8Array(await (await fetch(active)).arrayBuffer())], [2]);
+  pending.get("first")(new Uint8Array([1]).buffer);
+  await new Promise(setImmediate);
+  assert.equal(image.src, active);
+  loader.update("third");
+  await Promise.resolve();
+  loader.dispose();
+  pending.get("third")(new Uint8Array([3]).buffer);
+  await new Promise(setImmediate);
+  assert.equal(image.src, undefined);
+  await assert.rejects(fetch(active));
+});
 
 test("shared images are fetched once and released after the last owner", async () => {
   let requests = 0;

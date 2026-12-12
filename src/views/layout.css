@@ -42,10 +42,15 @@
   .artwork-background[data-colored] {
     animation: artwork-background-drift calc(var(--motion-focus) * 40) var(--motion-ease-in-out)
       infinite;
+    animation-play-state: paused;
     scale: calc(1 + var(--artwork-bass, 0) * 0.06);
     transition:
       scale var(--motion-focus) var(--motion-ease-in-out),
       opacity var(--motion-focus) var(--motion-ease-in-out);
+  }
+
+  .artwork-background[data-colored][data-playing] {
+    animation-play-state: running;
   }
 
   .artwork-background > [data-entering] {
@@ -200,12 +205,12 @@
     transition: filter calc(var(--motion-focus) * 2) var(--motion-ease-out);
   }
 
-  .main[data-artwork-accent] .main-artwork-frame {
+  .main-artwork-stage[data-artwork-accent] .main-artwork-frame {
     scale: 1.012;
     transition-duration: var(--motion-interaction);
   }
 
-  .main[data-artwork-accent] .main-artwork-dark-blur {
+  .main-artwork-stage[data-artwork-accent] .main-artwork-dark-blur {
     filter: blur(var(--primitive-space-1));
     transition-duration: var(--motion-interaction);
   }

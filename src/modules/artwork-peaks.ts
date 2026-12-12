@@ -1,28 +1,9 @@
 export function updateArtworkPeaks(
-  image: HTMLImageElement,
+  pixels: ImageData,
   layers: HTMLCanvasElement[],
-  blurMask: HTMLElement,
+  setBlurMask: (blob: Blob | null) => void,
 ): void {
-  const size = 128;
-  const source = image.ownerDocument.createElement("canvas");
-  source.width = size;
-  source.height = size;
-  const context = source.getContext("2d", { willReadFrequently: true });
-  if (!context) return;
-  const side = Math.min(image.naturalWidth, image.naturalHeight);
-  if (!side) return;
-  context.drawImage(
-    image,
-    (image.naturalWidth - side) / 2,
-    (image.naturalHeight - side) / 2,
-    side,
-    side,
-    0,
-    0,
-    size,
-    size,
-  );
-  const pixels = context.getImageData(0, 0, size, size);
+  const size = pixels.width;
   const histogram = new Uint32Array(256);
   const luminance = new Uint8Array(size * size);
   for (let i = 0; i < luminance.length; i += 1) {
@@ -61,6 +42,6 @@ export function updateArtworkPeaks(
       result.data[offset + 3] = Math.round(mask * (pixels.data[offset + 3] ?? 0));
     }
     output.putImageData(result, 0, 0);
-    if (index === 0) blurMask.style.maskImage = `url("${layer.toDataURL()}")`;
+    if (index === 0) layer.toBlob(setBlurMask);
   }
 }

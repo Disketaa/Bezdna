@@ -8,8 +8,13 @@ const ARTWORK_INSET = GLOW_SIZE / 6;
 export function attachArtworkGlow(
   image: HTMLImageElement,
   glow: HTMLCanvasElement,
-  onSample: (data: Uint8ClampedArray, size: number) => void,
+  onSample: (data: Uint8ClampedArray, size: number, pixels: ImageData) => void,
 ): void {
+  const source = image.ownerDocument.createElement("canvas");
+  const sourceSize = 128;
+  source.width = sourceSize;
+  source.height = sourceSize;
+  const sourceContext = source.getContext("2d", { willReadFrequently: true });
   const sampler = image.ownerDocument.createElement("canvas");
   sampler.width = SAMPLE_SIZE;
   sampler.height = SAMPLE_SIZE;
@@ -17,7 +22,7 @@ export function attachArtworkGlow(
   glow.width = GLOW_SIZE;
   glow.height = GLOW_SIZE;
   const glowContext = glow.getContext("2d");
-  if (!sampleContext) return;
+  if (!sampleContext || !sourceContext) return;
 
   image.addEventListener("load", () => {
     if (!glow.isConnected) return;
@@ -26,8 +31,8 @@ export function attachArtworkGlow(
     if (!side) return;
 
     // Sample the same center crop as the visible square artwork.
-    sampleContext.clearRect(0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
-    sampleContext.drawImage(
+    sourceContext.clearRect(0, 0, sourceSize, sourceSize);
+    sourceContext.drawImage(
       image,
       (image.naturalWidth - side) / 2,
       (image.naturalHeight - side) / 2,
@@ -35,11 +40,13 @@ export function attachArtworkGlow(
       side,
       0,
       0,
-      SAMPLE_SIZE,
-      SAMPLE_SIZE,
+      sourceSize,
+      sourceSize,
     );
+    sampleContext.clearRect(0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
+    sampleContext.drawImage(source, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
     const { data } = sampleContext.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
-    onSample(data, SAMPLE_SIZE);
+    onSample(data, SAMPLE_SIZE, sourceContext.getImageData(0, 0, sourceSize, sourceSize));
     if (!glowContext) return;
     const light = new Float32Array(GLOW_SIZE * GLOW_SIZE * 4);
     const paintEdge = (
