@@ -45,6 +45,8 @@ export class BezdnaButton extends HTMLElement {
     const view = this.ownerDocument.defaultView;
     if (!view || this.control.disabled) return;
     view.clearTimeout(this.pressTimer);
+    this.removeAttribute("data-preview");
+    void this.offsetWidth;
     this.setAttribute("data-preview", "pressed");
     const duration = parseFloat(
       view.getComputedStyle(this).getPropertyValue("--motion-interaction"),

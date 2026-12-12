@@ -6,6 +6,9 @@ import {
   nextTrackShortcuts,
   shuffleShortcuts,
   repeatShortcuts,
+  volumeUpShortcuts,
+  volumeDownShortcuts,
+  muteShortcuts,
 } from "./core/shortcuts";
 import { t } from "./core/i18n";
 import { isHistoryNavigation, SKIP_SETTLE_MS, stepQueuedSkip } from "./core/queue-navigation";
@@ -1381,8 +1384,10 @@ if (app) {
         animatePress: () => void;
         animateSkip: (direction: -1 | 1) => void;
         animateMode: (mode: "shuffle" | "repeat") => void;
+        animateMute: () => void;
         updateSeek: (positionMs: number, durationMs: number, loading: boolean) => void;
         updateQueue: (entries: PlaybackEntry[], currentIndex: number) => void;
+        updateVolume: (volume: number, muted: boolean) => void;
         dispose: () => void;
       }
     | undefined;
@@ -1392,6 +1397,7 @@ if (app) {
   refreshDock = (): void => {
     dockPlayback?.update(isPlaying, canStartDockPlayback(), repeat, currentTrack);
     dockPlayback?.updateQueue(playbackState.entries, queueIndex);
+    dockPlayback?.updateVolume(currentVolume, currentMuted);
   };
   const toggleDockPlayback = (): void => {
     if (canStartDockPlayback()) togglePlayback();
@@ -1412,6 +1418,12 @@ if (app) {
           if (track)
             dive.dispatchEvent(new CustomEvent("queue-select", { detail: { index, track } }));
         },
+        (value) => {
+          volume.setAttribute("volume", String(value));
+          volume.toggleAttribute("muted", value <= 0);
+          volume.dispatchEvent(new CustomEvent("volume-change", { detail: { volume: value } }));
+        },
+        () => volume.toggleMute(),
         (url) => player.fetchImage(url),
         (artistId) => player.searchArtistAvatar(artistId),
       );
@@ -1532,6 +1544,7 @@ if (app) {
     currentMuted = next <= 0;
     volume.setAttribute("volume", String(next));
     volume.toggleAttribute("muted", currentMuted);
+    refreshDock();
     dive.showQueueNotification(
       currentMuted ? t("muted") : t("volume", { value: Math.round(next * 100) }),
       currentMuted ? "volume_mute" : "volume",
@@ -1737,11 +1750,12 @@ if (app) {
         dockPlayback?.animateMode("repeat");
         toggleRepeat();
       }
-    } else if (is("KeyM") || key === "m" || key === "M" || keyCode === 77) {
+    } else if (matchesShortcut(event, muteShortcuts) || (!event.code && keyCode === 77)) {
       event.preventDefault();
+      dockPlayback?.animateMute();
       volume.toggleMute();
     } else if (
-      is("KeyW", "ArrowUp") ||
+      matchesShortcut(event, volumeUpShortcuts) ||
       key === "w" ||
       key === "W" ||
       key === "ArrowUp" ||
@@ -1750,7 +1764,7 @@ if (app) {
       event.preventDefault();
       if (activeTab !== "settings") adjustVolume(0.05);
     } else if (
-      is("KeyS", "ArrowDown") ||
+      matchesShortcut(event, volumeDownShortcuts) ||
       key === "s" ||
       key === "S" ||
       key === "ArrowDown" ||
@@ -2032,6 +2046,7 @@ if (app) {
     const detail = (event as CustomEvent<{ volume: number }>).detail;
     currentVolume = detail.volume;
     currentMuted = detail.volume <= 0;
+    refreshDock();
     dive.showQueueNotification(
       currentMuted ? t("muted") : t("volume", { value: Math.round(detail.volume * 100) }),
       currentMuted ? "volume_mute" : "volume",
@@ -2046,6 +2061,7 @@ if (app) {
     if (!detail.muted && detail.volume > 0) {
       currentVolume = detail.volume;
     }
+    refreshDock();
     dive.showQueueNotification(
       currentMuted ? t("muted") : t("volume", { value: Math.round(currentVolume * 100) }),
       currentMuted ? "volume_mute" : "volume",

@@ -64,6 +64,18 @@
   gap: var(--primitive-space-4);
 }
 
+.dock-volume {
+  display: flex;
+  align-items: center;
+  gap: var(--primitive-space-2);
+  justify-self: end;
+  padding-inline: calc(var(--primitive-space-4) + var(--primitive-space-1));
+}
+
+.dock-volume-track {
+  width: var(--size-dock-height);
+}
+
 .dock-cover {
   display: flex;
   align-items: center;

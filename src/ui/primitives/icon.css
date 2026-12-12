@@ -17,6 +17,10 @@ bezdna-icon[size="32"] {
   height: var(--primitive-space-8);
 }
 
+bezdna-icon[tone="danger"] {
+  --icon-interaction-color: var(--color-text-danger);
+}
+
 bezdna-icon svg {
   width: 100%;
   height: 100%;

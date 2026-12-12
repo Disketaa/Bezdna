@@ -41,6 +41,7 @@ other stylesheet must consume semantic or component tokens from this file. */
     transparent
   );
   --color-text-inverse: var(--palette-neutral-50);
+  --color-text-danger: var(--palette-danger-500);
 
   /* Semantic borders and dividers. */
 

@@ -7,13 +7,14 @@ const sizes = ["16", "24", "32"] as const;
 
 export class BezdnaIcon extends HTMLElement {
   static get observedAttributes(): string[] {
-    return ["name", "size"];
+    return ["name", "size", "tone"];
   }
   connectedCallback(): void {
     this.render();
   }
   attributeChangedCallback(name: string, previous: string | null, value: string | null): void {
     if (name === "size") validateAttribute(this, name, previous, value, sizes);
+    if (name === "tone") validateAttribute(this, name, previous, value, ["danger"]);
     if (name === "name" && previous !== value && this.isConnected) this.render();
   }
   get name(): string {
@@ -24,6 +25,11 @@ export class BezdnaIcon extends HTMLElement {
   }
   set size(value: 16 | 24 | 32) {
     setValidatedAttribute(this, "size", String(value), sizes);
+  }
+
+  set tone(value: "danger" | "") {
+    if (value) setValidatedAttribute(this, "tone", value, ["danger"]);
+    else this.removeAttribute("tone");
   }
 
   private render(): void {

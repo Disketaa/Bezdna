@@ -58,7 +58,14 @@ export class BezdnaTooltip extends HTMLElement {
       key.textContent = shortcut
         .split("+")
         .map(
-          (part) => ({ Control: "Ctrl", ArrowLeft: "\u2190", ArrowRight: "\u2192" })[part] ?? part,
+          (part) =>
+            ({
+              Control: "Ctrl",
+              ArrowLeft: "\u2190",
+              ArrowRight: "\u2192",
+              ArrowUp: "\u2191",
+              ArrowDown: "\u2193",
+            })[part] ?? part,
         )
         .join(" + ");
       content.append(key);

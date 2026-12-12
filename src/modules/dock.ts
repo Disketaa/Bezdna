@@ -4,6 +4,7 @@ import {
   nextTrackShortcuts,
   shuffleShortcuts,
   repeatShortcuts,
+  muteShortcuts,
 } from "../core/shortcuts";
 import { t } from "../core/i18n";
 import { formatPlaybackTime } from "../core/time";
@@ -33,6 +34,8 @@ export function mountDockPlayback(
   repeat: () => void,
   seek: (positionMs: number) => void,
   selectQueueEntry: (id: string) => void,
+  setVolume: (volume: number) => void,
+  toggleMute: () => void,
   fetchImage: (url: string) => Promise<ArrayBuffer>,
   resolveArtistAvatar: (artistId: string) => Promise<string | null>,
 ): {
@@ -40,8 +43,10 @@ export function mountDockPlayback(
   animatePress: () => void;
   animateSkip: (direction: -1 | 1) => void;
   animateMode: (mode: "shuffle" | "repeat") => void;
+  animateMute: () => void;
   updateSeek: (positionMs: number, durationMs: number, loading: boolean) => void;
   updateQueue: (entries: PlaybackEntry[], currentIndex: number) => void;
+  updateVolume: (volume: number, muted: boolean) => void;
   dispose: () => void;
 } {
   const images = new ImageResources(fetchImage);
@@ -260,7 +265,31 @@ export function mountDockPlayback(
   const controls = dock.ownerDocument.createElement("div");
   controls.className = "dock-controls";
   controls.append(shuffleControl.frame, previous.frame, button, next.frame, repeatControl.frame);
-  dock.append(queueFrame, seekFrame, coverFrame, controls);
+  const volumeFrame = dock.ownerDocument.createElement("div");
+  volumeFrame.className = "dock-volume";
+  const volumeButton = new constructors.button();
+  const volumeButtonFrame = dock.ownerDocument.createElement("div");
+  volumeButtonFrame.className = "dock-control";
+  volumeButton.variant = "navigation";
+  volumeButton.size = "compact";
+  volumeButton.shortcut = muteShortcuts.join(" ");
+  volumeButton.addEventListener("click", toggleMute);
+  const volumeIcon = new constructors.icon();
+  volumeIcon.size = 32;
+  volumeButton.content = [volumeIcon];
+  const volumeTrack = dock.ownerDocument.createElement("div");
+  volumeTrack.className = "dock-volume-track";
+  const volumeBar = new constructors.seekBar();
+  volumeBar.volumeMode = true;
+  volumeBar.label = t("volumeLabel");
+  volumeBar.duration = 100;
+  volumeBar.addEventListener("seek", (event) => {
+    setVolume((event as CustomEvent<number>).detail / 100);
+  });
+  volumeTrack.append(volumeBar);
+  volumeButtonFrame.append(volumeButton);
+  volumeFrame.append(volumeButtonFrame, volumeTrack);
+  dock.append(queueFrame, seekFrame, coverFrame, controls, volumeFrame);
   let displayedTrackId: string | null = null;
   const observer = new MutationObserver(() => {
     if (!dock.isConnected) dispose();
@@ -277,6 +306,18 @@ export function mountDockPlayback(
   return {
     dispose,
     updateQueue,
+    updateVolume: (volume, muted) => {
+      const effective = muted ? 0 : volume;
+      volumeBar.position = Math.round(effective * 100);
+      const iconName = effective <= 0 ? "volume_mute" : effective >= 0.5 ? "volume_max" : "volume";
+      if (volumeIcon.name !== iconName) {
+        const wasInitialized = Boolean(volumeIcon.name);
+        volumeIcon.name = iconName;
+        if (wasInitialized) volumeButton.animatePress();
+      }
+      volumeIcon.tone = effective <= 0 ? "danger" : "";
+      volumeButton.label = t(effective <= 0 ? "unmute" : "mute");
+    },
     update: (playing, available, repeating, track) => {
       updateCover(track?.thumbnail_url ?? null);
       updateTrackAvatar(track);
@@ -312,6 +353,7 @@ export function mountDockPlayback(
       seekBar.position = positionMs;
     },
     animatePress: () => button.animatePress(),
+    animateMute: () => volumeButton.animatePress(),
     animateSkip: (direction) => (direction === -1 ? previous : next).button.animatePress(),
     animateMode: (mode) =>
       (mode === "shuffle" ? shuffleControl : repeatControl).button.animatePress(),

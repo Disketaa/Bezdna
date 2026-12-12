@@ -1,5 +1,10 @@
 import "../../design/tokens.css";
-import { seekBackwardShortcuts, seekForwardShortcuts } from "../../core/shortcuts";
+import {
+  seekBackwardShortcuts,
+  seekForwardShortcuts,
+  volumeUpShortcuts,
+  volumeDownShortcuts,
+} from "../../core/shortcuts";
 import { formatPlaybackTime } from "../../core/time";
 import { TooltipController, type BezdnaTooltip } from "./tooltip";
 import "./seek-bar.css";
@@ -11,6 +16,11 @@ export class BezdnaSeekBar extends HTMLElement {
   private isLoading = false;
   private positionMs = 0;
   private tooltip: TooltipController | null = null;
+  private isVolumeMode = false;
+
+  set volumeMode(value: boolean) {
+    this.isVolumeMode = value;
+  }
 
   constructor() {
     super();
@@ -32,12 +42,37 @@ export class BezdnaSeekBar extends HTMLElement {
     this.range.addEventListener("pointercancel", () => {
       this.dragging = false;
     });
+    this.range.addEventListener(
+      "wheel",
+      (event) => {
+        if (this.range.disabled || event.deltaY === 0) return;
+        event.preventDefault();
+        const step = this.isVolumeMode ? 5 : 5000;
+        const next = Math.max(
+          0,
+          Math.min(
+            Number(this.range.max),
+            this.range.valueAsNumber + (event.deltaY < 0 ? step : -step),
+          ),
+        );
+        this.range.value = String(next);
+        this.positionMs = next;
+        this.updateProgress();
+        this.dispatchEvent(new CustomEvent("seek", { detail: next, bubbles: true }));
+        this.updatePreview(event);
+      },
+      { passive: false },
+    );
     this.range.addEventListener("input", () => {
       if (this.range.disabled) return;
       this.updateProgress();
+      if (this.isVolumeMode)
+        this.dispatchEvent(
+          new CustomEvent("seek", { detail: this.range.valueAsNumber, bubbles: true }),
+        );
     });
     this.range.addEventListener("change", () => {
-      if (this.range.disabled) return;
+      if (this.range.disabled || this.isVolumeMode) return;
       this.dispatchEvent(
         new CustomEvent("seek", { detail: this.range.valueAsNumber, bubbles: true }),
       );
@@ -58,14 +93,19 @@ export class BezdnaSeekBar extends HTMLElement {
     this.tooltip = null;
   }
 
-  private updatePreview(event: PointerEvent): void {
+  private updatePreview(event: PointerEvent | WheelEvent): void {
     const duration = Number(this.range.max);
-    if (event.pointerType === "touch" || duration <= 0) return;
+    if (("pointerType" in event && event.pointerType === "touch") || duration <= 0) return;
     const bounds = this.range.getBoundingClientRect();
     if (!bounds.width) return;
     const fraction = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
     const target = Math.round(fraction * duration);
     const difference = target - this.positionMs;
+    if (this.isVolumeMode) {
+      const shortcuts = difference < 0 ? volumeDownShortcuts : volumeUpShortcuts;
+      this.tooltip?.setPreview(`${target}%`, shortcuts.join(" "), event.clientX);
+      return;
+    }
     const sign = difference < 0 ? "−" : "+";
     const shortcuts = difference < 0 ? seekBackwardShortcuts : seekForwardShortcuts;
     this.tooltip?.setPreview(
