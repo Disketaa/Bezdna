@@ -7,11 +7,11 @@
       "style": "src/ui/components/queue-strip.css",
       "owner": "ui",
       "properties": ["items", "playLabel"],
-      "events": ["queue-select"],
+      "events": ["queue-select", "queue-visible"],
       "variants": [],
       "sizes": [],
       "states": ["normal", "empty", "active", "unavailable", "long-title", "narrow"],
-      "dependencies": ["bezdna-button", "bezdna-text"],
+      "dependencies": ["bezdna-button", "bezdna-text", "bezdna-skeleton"],
       "examples": [
         { "name": "Queue", "state": "normal" },
         { "name": "Empty", "state": "empty" },
@@ -119,6 +119,8 @@
       "examples": [
         { "name": "components", "properties": { "name": "components", "size": 16 } },
         { "name": "cross", "properties": { "name": "cross", "size": 24 } },
+        { "name": "chevron_left", "properties": { "name": "chevron_left" } },
+        { "name": "chevron_right", "properties": { "name": "chevron_right" } },
         { "name": "dash", "properties": { "name": "dash" } },
         { "name": "file", "properties": { "name": "file" } },
         { "name": "grid", "properties": { "name": "grid" } },
@@ -162,7 +164,8 @@
         "size",
         "variant",
         "disabled",
-        "tooltipAbove"
+        "tooltipAbove",
+        "tabStop"
       ],
       "events": ["click"],
       "variants": ["icon", "icon-text", "close", "playback", "navigation", "queue"],

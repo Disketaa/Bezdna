@@ -125,7 +125,50 @@
 }
 
 .dock-queue-content {
+  position: relative;
   min-width: 0;
+}
+
+.dock-queue-arrow {
+  position: absolute;
+  bottom: calc(100% + var(--primitive-space-2));
+  height: var(--primitive-space-6);
+  color: var(--color-text-secondary);
+  border-radius: var(--primitive-space-2);
+}
+
+.dock-queue-arrow-content {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dock-queue-arrow[hidden] {
+  visibility: hidden;
+}
+
+.dock-queue-arrow-left {
+  left: 0;
+}
+
+.dock-queue-arrow-right {
+  right: 0;
+}
+
+.dock-queue-marker {
+  position: absolute;
+  bottom: calc(100% + var(--primitive-space-2));
+  width: var(--primitive-space-6);
+  height: var(--primitive-space-6);
+  transform: translateX(-50%);
+}
+
+.dock-queue-marker-dot {
+  display: block;
+  width: var(--primitive-space-2);
+  height: var(--primitive-space-2);
+  border-radius: 50%;
+  background: var(--color-interaction);
 }
 
 .dock-queue-time {

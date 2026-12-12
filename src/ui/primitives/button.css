@@ -27,6 +27,7 @@ bezdna-button[variant="queue"] {
 bezdna-button[variant="queue"] > button {
   justify-content: flex-start;
   padding: var(--primitive-space-3);
+  border-radius: calc(var(--primitive-space-3) - var(--border-width-emphasis));
   text-align: left;
 }
 
@@ -52,6 +53,14 @@ bezdna-button[variant="navigation"] > button {
 
 bezdna-button[variant="navigation"][rounded] > button {
   border-radius: var(--primitive-space-2);
+}
+
+bezdna-button[variant="navigation"][data-queue-scroll] > button {
+  padding: 0 var(--primitive-space-1);
+}
+
+bezdna-button[variant="queue"][data-queue-dragging] > button {
+  cursor: ew-resize;
 }
 
 bezdna-button[variant="navigation"] > button[aria-pressed="true"] {

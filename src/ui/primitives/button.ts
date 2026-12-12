@@ -77,6 +77,10 @@ export class BezdnaButton extends HTMLElement {
     if (value) this.tooltip?.dismiss();
   }
 
+  set tabStop(value: boolean) {
+    this.control.tabIndex = value ? 0 : -1;
+  }
+
   set pressed(value: boolean) {
     this.control.setAttribute("aria-pressed", String(value));
   }

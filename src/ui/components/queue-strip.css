@@ -5,10 +5,17 @@ bezdna-queue-strip {
   gap: var(--primitive-space-2);
   width: 100%;
   max-width: 100%;
+  padding-block: var(--primitive-space-4);
+  margin-block: calc(-1 * var(--primitive-space-4));
   overflow-x: auto;
   scrollbar-width: none;
   user-select: none;
   -webkit-user-select: none;
+  cursor: default;
+}
+
+bezdna-queue-strip[data-dragging] {
+  cursor: ew-resize;
 }
 
 bezdna-queue-strip[hidden] {
@@ -19,17 +26,40 @@ bezdna-queue-strip .queue-strip-card {
   position: relative;
   display: flex;
   align-items: center;
-  flex: 1 1 0;
+  flex: 0 0 calc((100% - 5 * var(--primitive-space-2)) / 6);
   min-width: 0;
   height: var(--size-queue-card-height);
   overflow: hidden;
-  border: var(--border-width-emphasis) solid var(--color-border-default);
+  border: var(--border-width-emphasis) solid var(--color-interaction-translucent);
   border-radius: var(--primitive-space-3);
   background: var(--color-surface-raised);
 }
 
+bezdna-queue-strip .queue-strip-spacer {
+  flex: none;
+}
+
+bezdna-queue-strip .queue-strip-spacer[hidden] {
+  display: none;
+}
+
+bezdna-queue-strip .queue-strip-skeleton {
+  position: absolute;
+  inset: 0;
+  opacity: var(--alpha-24);
+}
+
 bezdna-queue-strip .queue-strip-card[data-active] {
   border-color: var(--color-interaction);
+  box-shadow:
+    inset 0 0 var(--primitive-space-3) var(--color-interaction-translucent),
+    0 0 var(--queue-glow-radius) var(--color-text-glow);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  bezdna-queue-strip .queue-strip-card {
+    transition: box-shadow var(--motion-focus) var(--motion-ease-out);
+  }
 }
 
 bezdna-queue-strip .queue-strip-image {
@@ -37,12 +67,16 @@ bezdna-queue-strip .queue-strip-image {
   inset: 0;
   width: 100%;
   height: 100%;
-  opacity: var(--alpha-24);
+  opacity: var(--alpha-16);
   object-fit: cover;
 }
 
 bezdna-queue-strip .queue-strip-image[hidden] {
   display: none;
+}
+
+bezdna-queue-strip .queue-strip-card[data-active] .queue-strip-image {
+  opacity: var(--alpha-24);
 }
 
 bezdna-queue-strip .queue-strip-details {
@@ -63,4 +97,8 @@ bezdna-queue-strip .queue-strip-artist {
 
 bezdna-queue-strip .queue-strip-title {
   color: var(--color-text-primary);
+}
+
+bezdna-queue-strip .queue-strip-card:not([data-active]) .queue-strip-title {
+  opacity: var(--alpha-72);
 }

@@ -149,20 +149,104 @@ export function mountDockPlayback(
     selectQueueEntry((event as CustomEvent<string>).detail),
   );
   queueContent.append(queueStrip);
-  let observedCard: Element | null = null;
-  const queueResize = new ResizeObserver(() => {
-    if (!observedCard) return;
-    const gap = Number.parseFloat(getComputedStyle(queueStrip).columnGap) || 0;
-    setArtworkWidth(observedCard.getBoundingClientRect().width * 2 + gap);
-  });
-  const observeQueueCard = (): void => {
-    const card = queueStrip.querySelector(".queue-strip-card");
-    if (card === observedCard) return;
-    queueResize.disconnect();
-    observedCard = card;
-    if (card) queueResize.observe(card);
-    else setArtworkWidth(null);
+  const onQueueShortcutWheel = (event: WheelEvent): void => {
+    if (!event.shiftKey || queueStrip.hidden || queueStrip.scrollWidth <= queueStrip.clientWidth)
+      return;
+    queueStrip.handleWheel(event);
+    if (event.defaultPrevented) event.stopPropagation();
   };
+  dock.ownerDocument.addEventListener("wheel", onQueueShortcutWheel, {
+    capture: true,
+    passive: false,
+  });
+  queueContent.addEventListener(
+    "wheel",
+    (event) => {
+      if (
+        event.defaultPrevented ||
+        queueStrip.hidden ||
+        queueStrip.scrollWidth <= queueStrip.clientWidth
+      )
+        return;
+      queueStrip.handleWheel(event);
+    },
+    { passive: false },
+  );
+  let queueLength = 0;
+  let queueCurrentIndex = -1;
+  const markerFrame = dock.ownerDocument.createElement("div");
+  markerFrame.className = "dock-queue-marker";
+  const marker = new constructors.button();
+  marker.variant = "navigation";
+  marker.label = t("queueCurrentTrack");
+  marker.tooltipAbove = true;
+  const markerDot = dock.ownerDocument.createElement("span");
+  markerDot.className = "dock-queue-marker-dot";
+  marker.content = [markerDot];
+  marker.addEventListener("click", () => queueStrip.scrollToTrack(queueCurrentIndex));
+  markerFrame.append(marker);
+  queueContent.append(markerFrame);
+  const queueArrows = ([-1, 1] as const).map((direction) => {
+    const frame = dock.ownerDocument.createElement("div");
+    frame.className =
+      direction < 0
+        ? "dock-queue-arrow dock-queue-arrow-left"
+        : "dock-queue-arrow dock-queue-arrow-right";
+    const control = new constructors.button();
+    control.variant = "navigation";
+    control.setAttribute("data-queue-scroll", "");
+    control.rounded = true;
+    control.label = t(direction < 0 ? "queueScrollLeft" : "queueScrollRight");
+    control.tooltipAbove = true;
+    const glyph = new constructors.icon();
+    glyph.name = direction < 0 ? "chevron_left" : "chevron_right";
+    glyph.size = 24;
+    const count = new constructors.text();
+    const content = dock.ownerDocument.createElement("span");
+    content.className = "dock-queue-arrow-content";
+    if (direction < 0) content.append(glyph, count);
+    else content.append(count, glyph);
+    control.content = [content];
+    control.addEventListener("click", () => queueStrip.scrollCards(direction));
+    frame.append(control);
+    queueContent.append(frame);
+    return { frame, count };
+  });
+  const updateQueueArrows = (): void => {
+    const overflow = queueStrip.scrollWidth > queueStrip.clientWidth + 1;
+    const gap = Number.parseFloat(getComputedStyle(queueStrip).columnGap) || 0;
+    const step = (queueStrip.getBoundingClientRect().width - 5 * gap) / 6 + gap;
+    markerFrame.hidden = queueCurrentIndex < 0 || !queueLength || !step;
+    if (!markerFrame.hidden) {
+      const position =
+        (queueCurrentIndex * step + (step - gap) / 2 - queueStrip.scrollLeft) /
+        queueStrip.clientWidth;
+      markerFrame.style.left = `${Math.max(0.12, Math.min(0.88, position)) * 100}%`;
+    }
+    const left = step > 0 ? Math.max(0, Math.ceil((queueStrip.scrollLeft - 1) / step)) : 0;
+    const right =
+      step > 0
+        ? Math.max(
+            0,
+            queueLength -
+              Math.floor((queueStrip.scrollLeft + queueStrip.clientWidth + gap + 1) / step),
+          )
+        : 0;
+    for (const [index, count] of [left, right].entries()) {
+      const arrow = queueArrows[index]!;
+      arrow.frame.hidden = !overflow || count === 0;
+      arrow.count.value = count > 99 ? "99+" : String(count);
+    }
+  };
+  queueStrip.addEventListener("scroll", updateQueueArrows);
+  queueStrip.addEventListener("queue-visible", updateQueueArrows);
+  const queueResize = new ResizeObserver(() => {
+    const gap = Number.parseFloat(getComputedStyle(queueStrip).columnGap) || 0;
+    const width = queueStrip.getBoundingClientRect().width;
+    if (width > 0) setArtworkWidth(((width - 5 * gap) / 6) * 2 + gap);
+    updateQueueArrows();
+  });
+  queueResize.observe(queueStrip);
   const durationFrame = dock.ownerDocument.createElement("div");
   durationFrame.className = "dock-queue-time";
   const duration = new constructors.text();
@@ -172,12 +256,55 @@ export function mountDockPlayback(
   let queueKey = "";
   const queueImages = new Map<string, { source: string; lease: ImageLease; url?: string }>();
   let queueItems: QueueStripItem[] = [];
+  let queueSources = new Map<string, string>();
+  let visibleIds: string[] = [];
+  let visibleUpdatePending = false;
+  queueStrip.addEventListener("queue-visible", (event) => {
+    visibleIds = (event as CustomEvent<string[]>).detail;
+    if (visibleUpdatePending) return;
+    visibleUpdatePending = true;
+    queueMicrotask(() => {
+      visibleUpdatePending = false;
+      if (disposed) return;
+      const visible = new Set(visibleIds);
+      for (const [id, image] of queueImages) {
+        if (!visible.has(id) || queueSources.get(id) !== image.source) {
+          image.lease.release();
+          queueImages.delete(id);
+          const item = queueItems.find((candidate) => candidate.id === id);
+          if (item) {
+            item.image = undefined;
+            item.loading = Boolean(queueSources.get(id));
+          }
+        }
+      }
+      for (const id of visible) {
+        const source = queueSources.get(id);
+        if (!source || queueImages.has(id)) continue;
+        const image = {
+          source,
+          lease: images.acquire(source),
+          url: undefined as string | undefined,
+        };
+        queueImages.set(id, image);
+        void image.lease.url.then((url) => {
+          if (disposed || queueImages.get(id) !== image) return;
+          const item = queueItems.find((candidate) => candidate.id === id);
+          if (!item) return;
+          image.url = url ?? undefined;
+          item.image = image.url;
+          item.loading = false;
+          queueStrip.items = queueItems;
+        });
+      }
+    });
+  });
   const updateQueue = (entries: PlaybackEntry[], currentIndex: number): void => {
-    const end = Math.min(entries.length, Math.max(currentIndex + 1, 6));
-    const visible = entries.slice(Math.max(0, end - 6), end);
+    queueLength = entries.length;
+    queueCurrentIndex = currentIndex >= 0 && currentIndex < entries.length ? currentIndex : -1;
     const key = JSON.stringify([
       currentIndex,
-      visible.map((entry) => [
+      entries.map((entry) => [
         entry.id,
         entry.track.title,
         entry.track.artist,
@@ -187,38 +314,23 @@ export function mountDockPlayback(
     ]);
     if (key === queueKey) return;
     queueKey = key;
-    const sources = new Map(visible.map((entry) => [entry.id, entry.track.thumbnail_url ?? ""]));
-    for (const [id, image] of queueImages) {
-      if (sources.get(id) !== image.source) {
-        image.lease.release();
-        queueImages.delete(id);
-      }
-    }
-    queueItems = visible.map((entry) => ({
-      id: entry.id,
-      title: entry.track.title,
-      artist: entry.track.artist,
-      active: entry.id === entries[currentIndex]?.id,
-      disabled: entry.track.playable === false,
-      image: queueImages.get(entry.id)?.url,
-    }));
+    queueSources = new Map(entries.map((entry) => [entry.id, entry.track.thumbnail_url ?? ""]));
+    queueItems = entries.map((entry) => {
+      const image = queueImages.get(entry.id);
+      const source = queueSources.get(entry.id);
+      const matching = image?.source === source;
+      return {
+        id: entry.id,
+        title: entry.track.title,
+        artist: entry.track.artist,
+        active: entry.id === entries[currentIndex]?.id,
+        disabled: entry.track.playable === false,
+        image: matching ? image?.url : undefined,
+        imageKey: source,
+        loading: Boolean(source && (!matching || !image?.url)),
+      };
+    });
     queueStrip.items = queueItems;
-    observeQueueCard();
-    for (const entry of visible) {
-      const source = entry.track.thumbnail_url;
-      if (!source || queueImages.has(entry.id)) continue;
-      const image = { source, lease: images.acquire(source), url: undefined as string | undefined };
-      queueImages.set(entry.id, image);
-      void image.lease.url.then((url) => {
-        if (!url || disposed || queueImages.get(entry.id) !== image) return;
-        image.url = url;
-        const item = queueItems.find((candidate) => candidate.id === entry.id);
-        if (item) {
-          item.image = url;
-          queueStrip.items = queueItems;
-        }
-      });
-    }
   };
   const coverFrame = dock.ownerDocument.createElement("div");
   coverFrame.className = "dock-cover";
@@ -381,6 +493,7 @@ export function mountDockPlayback(
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
+    dock.ownerDocument.removeEventListener("wheel", onQueueShortcutWheel, true);
     avatarRevision += 1;
     observer.disconnect();
     view.removeEventListener("keydown", onKeyDown, true);

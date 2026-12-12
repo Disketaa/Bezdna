@@ -2,6 +2,7 @@ import { playbackBehavior } from "./seek-bar-playback";
 import "../../design/tokens.css";
 import { TooltipController, type BezdnaTooltip } from "./tooltip";
 import "./seek-bar.css";
+import { wheelDirection } from "./wheel";
 
 export interface SliderBehavior {
   wheelStep: number;
@@ -50,15 +51,13 @@ export class BezdnaSeekBar extends HTMLElement {
     this.range.addEventListener(
       "wheel",
       (event) => {
-        if (this.range.disabled || event.deltaY === 0) return;
+        const direction = wheelDirection(event);
+        if (this.range.disabled || direction === 0) return;
         event.preventDefault();
         const step = this.behavior.wheelStep;
         const next = Math.max(
           0,
-          Math.min(
-            Number(this.range.max),
-            this.range.valueAsNumber + (event.deltaY < 0 ? step : -step),
-          ),
+          Math.min(Number(this.range.max), this.range.valueAsNumber - direction * step),
         );
         this.range.value = String(next);
         this.positionMs = next;

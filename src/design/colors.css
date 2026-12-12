@@ -32,6 +32,7 @@ other stylesheet must consume semantic or component tokens from this file. */
   --alpha-12: 12%;
   --alpha-16: 16%;
   --alpha-24: 24%;
+  --alpha-72: 72%;
 
   /* Semantic text. Alpha composition keeps muted roles consistent on any
   surface instead of introducing per-color opacity values. */
