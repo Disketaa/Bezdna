@@ -2,6 +2,7 @@ export function updateArtworkPeaks(
   pixels: ImageData,
   layers: HTMLCanvasElement[],
   setBlurMask: (blob: Blob | null) => void,
+  setLightMask: (blob: Blob | null) => void,
 ): void {
   const size = pixels.width;
   const histogram = new Uint32Array(256);
@@ -43,5 +44,6 @@ export function updateArtworkPeaks(
     }
     output.putImageData(result, 0, 0);
     if (index === 0) layer.toBlob(setBlurMask);
+    if (index === 1) layer.toBlob(setLightMask);
   }
 }

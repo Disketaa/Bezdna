@@ -524,12 +524,12 @@ if (app) {
     pendingRestorePlay = false;
     pendingRestoreSeekMs = initialPositionMs > 0 ? initialPositionMs : null;
     currentTrack = track;
-    refreshDock();
     crossfadeTriggeredForId = null;
     currentTrackFailed = false;
     actualListenedMs = 0;
     playTickWallMs = null;
     isPlaying = true;
+    refreshDock();
     activeTransition = { ...transition, submittedAt: performance.now() };
     recordPlaybackTiming("dispatched", {
       play_seq: playSeq,
@@ -561,7 +561,9 @@ if (app) {
         refreshDock();
         transport.toggleAttribute("error", true);
         transport.setAttribute("error-message", reason);
-        if (reason.includes("queue playback")) return;
+        if (reason.includes("queue playback target no longer authorized") && playbackEntryId) {
+          return;
+        }
         if (!reason.toLowerCase().includes("network failure")) {
           searchView.markTrackUnavailable(track.id, reason);
         }
@@ -1324,12 +1326,12 @@ if (app) {
   const resumeRestoredTrack = (): void => {
     if (!currentTrack) return;
     const entryId = entryIdAt(queueIndex);
-    playTrackItem(currentTrack, 0, lastPositionMs, entryId ?? undefined, entryId !== null);
+    playTrackItem(currentTrack, 0, lastPositionMs, entryId ?? undefined, false);
   };
 
   const resumePlayback = (): void => {
     if (currentTrackFailed && queueIndex >= 0) {
-      void playAtIndex(queueIndex, false, 0, lastPositionMs, true);
+      void playAtIndex(queueIndex, false, 0, lastPositionMs, false);
     } else if (pendingRestorePlay || currentTrackFailed) {
       resumeRestoredTrack();
     } else {
@@ -1470,6 +1472,7 @@ if (app) {
           dockImages,
           (artistId) => player.searchArtistAvatar(artistId),
           toggleTrackFeedback,
+          (width) => artwork?.setQueueWidth(width),
         );
         dockPlayback.updateSeek(
           lastPositionMs,
@@ -2265,6 +2268,7 @@ if (app) {
 
     if (
       !(skipTimer && pendingSkip?.index !== queueIndex) &&
+      !(pendingNavigationId && crossfadeTriggeredForId === currentTrack?.id) &&
       state.status === "ended" &&
       lastStatus !== "ended" &&
       queue.length > 0

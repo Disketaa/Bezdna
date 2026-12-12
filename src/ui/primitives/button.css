@@ -47,7 +47,7 @@ bezdna-button > button {
 
 bezdna-button[variant="navigation"] > button {
   border-radius: 50%;
-  color: var(--color-text-caption);
+  color: var(--color-interaction);
 }
 
 bezdna-button[variant="navigation"][rounded] > button {
@@ -55,7 +55,7 @@ bezdna-button[variant="navigation"][rounded] > button {
 }
 
 bezdna-button[variant="navigation"] > button[aria-pressed="true"] {
-  color: var(--color-text-primary);
+  color: var(--color-interaction);
 
   --icon-interaction-glow: var(--icon-glow-active);
 }
@@ -63,7 +63,7 @@ bezdna-button[variant="navigation"] > button[aria-pressed="true"] {
 bezdna-button[variant="playback"] > button {
   border-radius: 50%;
   color: var(--color-text-secondary);
-  background-color: var(--color-button-hover);
+  background-color: var(--color-interaction-translucent);
 }
 
 bezdna-button[variant="playback"] > button:is(:hover, :focus-visible),
@@ -111,7 +111,7 @@ bezdna-button[data-preview="pressed"] > button {
 
 bezdna-button[variant="playback"] > button[aria-pressed="true"] {
   color: var(--color-text-inverse);
-  background-color: var(--color-text-primary);
+  background-color: var(--color-interaction);
 
   --icon-interaction-color: var(--color-text-inverse);
 }
@@ -123,7 +123,7 @@ bezdna-button[variant="playback"]:is(
     [data-preview="pressed"]
   )
   > button[aria-pressed="true"] {
-  background-color: var(--color-text-primary);
+  background-color: var(--color-interaction);
   filter: brightness(var(--interaction-brightness-hover));
 }
 

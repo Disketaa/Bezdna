@@ -9,6 +9,7 @@ export function attachArtworkGlow(
   image: HTMLImageElement,
   glow: HTMLCanvasElement,
   onSample: (data: Uint8ClampedArray, size: number, pixels: ImageData) => void,
+  isCurrent: () => boolean,
 ): void {
   const source = image.ownerDocument.createElement("canvas");
   const sourceSize = 128;
@@ -25,7 +26,7 @@ export function attachArtworkGlow(
   if (!sampleContext || !sourceContext) return;
 
   image.addEventListener("load", () => {
-    if (!glow.isConnected) return;
+    if (!glow.isConnected || !isCurrent()) return;
     glowContext?.clearRect(0, 0, GLOW_SIZE, GLOW_SIZE);
     const side = Math.min(image.naturalWidth, image.naturalHeight);
     if (!side) return;

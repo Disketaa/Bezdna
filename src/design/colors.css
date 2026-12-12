@@ -1,8 +1,15 @@
 /* The palette is the only place where raw color literals are allowed. Every
 other stylesheet must consume semantic or component tokens from this file. */
 
+@property --color-interaction {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #cebafa;
+}
+
 :root {
   color-scheme: dark;
+  transition: --color-interaction var(--motion-focus) var(--motion-ease-in-out);
 
   /* Approved original Bezdna colors remain available for future semantic roles. */
 
@@ -28,10 +35,16 @@ other stylesheet must consume semantic or component tokens from this file. */
 
   /* Semantic text. Alpha composition keeps muted roles consistent on any
   surface instead of introducing per-color opacity values. */
+  --color-interaction: var(--palette-violet-500);
+  --color-interaction-translucent: color-mix(
+    in srgb,
+    var(--color-interaction) var(--alpha-12),
+    transparent
+  );
   --color-text-primary: var(--palette-neutral-900);
   --color-text-secondary: color-mix(
     in srgb,
-    var(--palette-violet-500) var(--alpha-16),
+    var(--color-interaction) var(--alpha-16),
     var(--palette-neutral-700)
   );
   --color-text-muted: var(--palette-neutral-700);
@@ -47,7 +60,7 @@ other stylesheet must consume semantic or component tokens from this file. */
 
   --color-border-default: color-mix(
     in srgb,
-    var(--palette-violet-500) var(--alpha-16),
+    var(--color-interaction) var(--alpha-16),
     var(--palette-neutral-500)
   );
   --color-divider: color-mix(in srgb, var(--color-border-default) var(--alpha-24), transparent);
@@ -72,8 +85,12 @@ other stylesheet must consume semantic or component tokens from this file. */
     var(--color-surface-danger-highlight),
     transparent
   );
-  --color-selection: color-mix(in srgb, var(--palette-violet-500) var(--alpha-24), transparent);
-  --color-surface-raised: var(--palette-neutral-400);
+  --color-selection: color-mix(in srgb, var(--color-interaction) var(--alpha-24), transparent);
+  --color-surface-raised: color-mix(
+    in srgb,
+    var(--color-interaction) 10%,
+    var(--palette-neutral-400)
+  );
   --color-skeleton-gradient: linear-gradient(
     90deg,
     var(--color-surface-raised),
@@ -101,4 +118,10 @@ other stylesheet must consume semantic or component tokens from this file. */
   );
   --color-button-close-hover: var(--palette-danger-700);
   --color-button-close-pressed: var(--palette-danger-600);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    transition: none;
+  }
 }

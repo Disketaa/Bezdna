@@ -440,6 +440,24 @@ impl DiveController {
             dive_allowed,
             publish.expect("unpublished playback"),
         );
+        if matches!(&result, Ok(None)) {
+            let snapshot = queue.try_state().ok();
+            let current = snapshot
+                .as_ref()
+                .and_then(|state| state.current_index.and_then(|index| state.entries.get(index)));
+            tracing::warn!(
+                requested_entry_id = entry_id,
+                requested_track_id = track_id,
+                current_entry_id = current.map(|entry| entry.id.as_str()),
+                current_track_id = current.map(|entry| entry.track.id.as_str()),
+                current_origin = ?current.map(|entry| entry.origin),
+                current_playable = current.map(|entry| entry.track.playable),
+                queue_revision = snapshot.as_ref().map(|state| state.revision),
+                automatic,
+                dive_allowed,
+                "playback authorization rejected"
+            );
+        }
         let auth_hold_ms = auth_started.elapsed().as_secs_f64() * 1000.0;
         crate::audio::diagnostics::diagnostic!({
             "event": "playback_lock",

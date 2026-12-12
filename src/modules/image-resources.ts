@@ -69,11 +69,16 @@ export function createImageLoader(
   let revision = 0;
   let disposed = false;
   let lease: ImageLease | null = null;
+  let assignedUrl = "";
+  const isCurrent = (): boolean =>
+    !disposed && Boolean(assignedUrl) && image.currentSrc === assignedUrl;
   const onError = (): void => {
+    if (!isCurrent()) return;
     image.hidden = true;
     setLoading?.(false);
   };
   const onLoad = (): void => {
+    if (!isCurrent()) return;
     image.hidden = false;
     setLoading?.(false);
   };
@@ -84,6 +89,7 @@ export function createImageLoader(
     if (disposed || next === requested) return;
     requested = next;
     const requestRevision = ++revision;
+    assignedUrl = "";
     image.hidden = true;
     image.removeAttribute("src");
     lease?.release();
@@ -99,16 +105,20 @@ export function createImageLoader(
         objectUrl = await lease.url;
         if (revision !== requestRevision) return;
       }
-      if (objectUrl) image.src = objectUrl;
-      else setLoading?.(false);
+      if (objectUrl) {
+        assignedUrl = objectUrl;
+        image.src = objectUrl;
+      } else setLoading?.(false);
     });
   };
   return {
     update,
+    isCurrent,
     dispose: () => {
       if (disposed) return;
       disposed = true;
       revision += 1;
+      assignedUrl = "";
       image.removeEventListener("load", onLoad);
       image.removeEventListener("error", onError);
       image.removeAttribute("src");

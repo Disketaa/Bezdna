@@ -29,7 +29,7 @@ bezdna-queue-strip .queue-strip-card {
 }
 
 bezdna-queue-strip .queue-strip-card[data-active] {
-  border-color: var(--color-text-secondary);
+  border-color: var(--color-interaction);
 }
 
 bezdna-queue-strip .queue-strip-image {

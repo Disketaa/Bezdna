@@ -53,6 +53,7 @@ export function mountDockPlayback(
   images: ImageResources,
   resolveArtistAvatar: (artistId: string) => Promise<string | null>,
   toggleLike: (dislike: boolean) => void,
+  setArtworkWidth: (width: number | null) => void,
 ): {
   update: (playing: boolean, available: boolean, repeating: boolean, track: Track | null) => void;
   animatePress: () => void;
@@ -129,6 +130,20 @@ export function mountDockPlayback(
     selectQueueEntry((event as CustomEvent<string>).detail),
   );
   queueContent.append(queueStrip);
+  let observedCard: Element | null = null;
+  const queueResize = new ResizeObserver(() => {
+    if (!observedCard) return;
+    const gap = Number.parseFloat(getComputedStyle(queueStrip).columnGap) || 0;
+    setArtworkWidth(observedCard.getBoundingClientRect().width * 2 + gap);
+  });
+  const observeQueueCard = (): void => {
+    const card = queueStrip.querySelector(".queue-strip-card");
+    if (card === observedCard) return;
+    queueResize.disconnect();
+    observedCard = card;
+    if (card) queueResize.observe(card);
+    else setArtworkWidth(null);
+  };
   const durationFrame = dock.ownerDocument.createElement("div");
   durationFrame.className = "dock-queue-time";
   const duration = new constructors.text();
@@ -169,6 +184,7 @@ export function mountDockPlayback(
       image: queueImages.get(entry.id)?.url,
     }));
     queueStrip.items = queueItems;
+    observeQueueCard();
     for (const entry of visible) {
       const source = entry.track.thumbnail_url;
       if (!source || queueImages.has(entry.id)) continue;
@@ -352,6 +368,7 @@ export function mountDockPlayback(
     view.removeEventListener("keyup", onKeyUp, true);
     view.removeEventListener("blur", onBlur);
     coverImage.dispose();
+    queueResize.disconnect();
     avatarImage.dispose();
     for (const image of queueImages.values()) image.lease.release();
     queueImages.clear();

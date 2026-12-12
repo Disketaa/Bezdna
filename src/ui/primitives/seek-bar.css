@@ -23,7 +23,7 @@ bezdna-seek-bar > div {
   left: 0;
   height: var(--primitive-space-1);
   border-radius: 0 var(--primitive-space-2) var(--primitive-space-2) 0;
-  background: var(--color-text-secondary);
+  background: var(--color-interaction);
   transform: translateY(-50%);
   pointer-events: none;
 }

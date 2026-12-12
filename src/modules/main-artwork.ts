@@ -4,6 +4,7 @@ import { createImageLoader, type ImageResources } from "./image-resources";
 import { attachArtworkGlow } from "./artwork-glow";
 import { mountArtworkBackground } from "./artwork-background";
 import { updateArtworkPeaks } from "./artwork-peaks";
+import { extractAccentFromImageData } from "../core/averagecolor";
 
 function largeCoverUrl(source: string): string {
   try {
@@ -35,6 +36,10 @@ export function mountMainArtwork(
   glow.setAttribute("aria-hidden", "true");
   const mainArtworkFrame = main.ownerDocument.createElement("div");
   mainArtworkFrame.className = "artwork-frame main-artwork-frame";
+  const artworkClip = main.ownerDocument.createElement("div");
+  artworkClip.className = "main-artwork-clip";
+  const artworkImage = main.ownerDocument.createElement("div");
+  artworkImage.className = "main-artwork-image";
   const mainCover = main.ownerDocument.createElement("img");
   mainCover.className = "main-artwork";
   mainCover.alt = "";
@@ -50,6 +55,13 @@ export function mountMainArtwork(
   darkBlur.className = "main-artwork-dark-blur";
   darkBlur.alt = "";
   darkBlurMask.append(darkBlur);
+  const lightScaleMask = main.ownerDocument.createElement("div");
+  lightScaleMask.className = "main-artwork-light-mask";
+  lightScaleMask.setAttribute("aria-hidden", "true");
+  const lightScaleImage = main.ownerDocument.createElement("img");
+  lightScaleImage.className = "main-artwork-light-image";
+  lightScaleImage.alt = "";
+  lightScaleMask.append(lightScaleImage);
   const mainDetails = main.ownerDocument.createElement("div");
   mainDetails.className = "main-track-details text-appear";
   const mainTitleFrame = main.ownerDocument.createElement("div");
@@ -63,30 +75,55 @@ export function mountMainArtwork(
   mainTitleFrame.append(mainTitle);
   mainArtistFrame.append(mainArtist);
   mainDetails.append(mainTitleFrame, mainArtistFrame);
-  mainArtworkFrame.append(mainCover, darkBlurMask, bassLight, highLight);
+  artworkImage.append(mainCover, darkBlurMask, lightScaleMask, bassLight, highLight);
+  artworkClip.append(artworkImage);
+  mainArtworkFrame.append(artworkClip);
   artworkStage.append(glow, mainArtworkFrame, mainDetails);
   main.append(artworkStage);
   const artworkBackground = mountArtworkBackground(main);
   let maskUrl: string | undefined;
+  let lightMaskUrl: string | undefined;
   let maskRevision = 0;
   let disposed = false;
   const clearMask = (): void => {
     maskRevision += 1;
     darkBlurMask.style.removeProperty("mask-image");
     if (maskUrl) URL.revokeObjectURL(maskUrl);
+    lightScaleMask.style.removeProperty("mask-image");
+    if (lightMaskUrl) URL.revokeObjectURL(lightMaskUrl);
     maskUrl = undefined;
+    lightMaskUrl = undefined;
   };
-  attachArtworkGlow(mainCover, glow, (data, size, pixels) => {
-    clearMask();
-    const revision = maskRevision;
-    artworkBackground.setArtwork(data, size);
-    darkBlur.src = mainCover.src;
-    updateArtworkPeaks(pixels, [bassLight, highLight], (blob) => {
-      if (!blob || disposed || revision !== maskRevision) return;
-      maskUrl = URL.createObjectURL(blob);
-      darkBlurMask.style.maskImage = `url("${maskUrl}")`;
-    });
-  });
+  attachArtworkGlow(
+    mainCover,
+    glow,
+    (data, size, pixels) => {
+      clearMask();
+      const revision = maskRevision;
+      main.ownerDocument.documentElement.style.setProperty(
+        "--color-interaction",
+        extractAccentFromImageData(data),
+      );
+      artworkBackground.setArtwork(data, size);
+      darkBlur.src = mainCover.src;
+      lightScaleImage.src = mainCover.src;
+      updateArtworkPeaks(
+        pixels,
+        [bassLight, highLight],
+        (blob) => {
+          if (!blob || disposed || revision !== maskRevision) return;
+          maskUrl = URL.createObjectURL(blob);
+          darkBlurMask.style.maskImage = `url("${maskUrl}")`;
+        },
+        (blob) => {
+          if (!blob || disposed || revision !== maskRevision) return;
+          lightMaskUrl = URL.createObjectURL(blob);
+          lightScaleMask.style.maskImage = `url("${lightMaskUrl}")`;
+        },
+      );
+    },
+    () => coverLoader.isCurrent(),
+  );
   const document = main.ownerDocument;
   const reducedMotion = document.defaultView!.matchMedia("(prefers-reduced-motion: reduce)");
   let artworkPlaying = false;
@@ -144,7 +181,7 @@ export function mountMainArtwork(
     highAverage += (highInput - highAverage) * smoothing;
     const bassLevel = Math.round(Math.min(1, Math.max(0, bassInput - bassAverage) * 3) * 32) / 32;
     const highLevel = Math.round(Math.min(1, Math.max(0, highInput - highAverage) * 3) * 32) / 32;
-    if (bassInput > 0.45 && bassLevel > 0.55 && now - lastAccent >= 2400) {
+    if (bassInput > 0.8 && bassLevel > 0.55 && now - lastAccent >= 2400) {
       lastAccent = now;
       artworkStage.setAttribute("data-artwork-accent", "");
       accentTimeout = view.setTimeout(() => {
@@ -198,12 +235,17 @@ export function mountMainArtwork(
       resetArtworkPeak();
       clearMask();
       darkBlur.removeAttribute("src");
+      lightScaleImage.removeAttribute("src");
       if (!loading) artworkBackground.setArtwork();
     }
   });
   let trackId: string | undefined;
   let source: string | undefined;
   return {
+    setQueueWidth(width: number | null): void {
+      if (width === null) artworkStage.style.removeProperty("width");
+      else artworkStage.style.width = `min(${width}px, 70%, 60vh)`;
+    },
     update(playing: boolean, track: Track | null): void {
       if (playing !== artworkPlaying) {
         artworkPlaying = playing;
@@ -215,6 +257,7 @@ export function mountMainArtwork(
         artworkStage.hidden = !source;
         coverLoader.update(source ? largeCoverUrl(source) : null, source);
       }
+      if (!track) main.ownerDocument.documentElement.style.removeProperty("--color-interaction");
       if (mainTitle.textContent !== (track?.title ?? "")) mainTitle.value = track?.title ?? "";
       if (mainArtist.textContent !== (track?.artist ?? "")) mainArtist.value = track?.artist ?? "";
       if (trackId !== track?.id) {
@@ -229,6 +272,7 @@ export function mountMainArtwork(
     dispose(): void {
       if (disposed) return;
       disposed = true;
+      main.ownerDocument.documentElement.style.removeProperty("--color-interaction");
       clearMask();
       unlistenArtworkPeaks();
       resetArtworkPeak();
