@@ -1,27 +1,12 @@
 # Technical Debt
-Status: 1.2.0 release freeze — 2026-12-06. Open issues are deferred to the
-following development phases. Passing mocked tests does not establish live
-provider reliability.
+Open work. Passing mocked tests does not establish live provider reliability.
 
 ## 1.3 — Recommendation Reliability and Intelligence
 ### P0 — Queue replenishment and playback identity
-- Restore automatic queue replenishment when the internal Dive buffer recovers
-  after starvation. In the live Monetochka — Monopoliya session, the buffer reached
-  4/4 at 12:00:10 UTC, but at 12:03:41 the authoritative queue still had no future
-  entry (pool: 130, discovery eligible: 7). Trace recovery notifications, append
-  scheduling, reservation validation and frontend queue synchronization. Do not
-  require another skip or manual interaction to resume replenishment.
-- Investigate the currently playing track being selected into the internal buffer
-  again. In the live IC3PEAK — VAMPIR session, playback started at 11:47:43.748 UTC
-  and the same provider track was inserted into the buffer at 11:47:43.804 UTC.
-  This is evidence of repeated buffer selection, not a confirmed duplicate
-  authoritative queue entry or repeated playback. Verify current-track exclusions,
-  canonical identity, playback occurrence identity and rapid-skip behavior.
-- Verify autonomous recovery after sustained transient provider failures. Phase 8.4
-  proves a six-failure bound and recovery through a forced append retry, but not
-  automatic recovery after the provider becomes available. Preserve bounded request
-  budgets, cooldowns, cancellation and stale-generation protections. Audit the
-  cooldown-excluded exception to the low-yield retry limit.
+- Verify live Dive recovery after starvation and transient provider failures.
+  Confirm that a recovered buffer populates the authoritative queue without a
+  skip and that rapid navigation does not reinsert the current recording.
+  Audit the cooldown-excluded exception to the low-yield retry limit.
 - Eliminate timing-dependent failures in `slow_failed_and_recovery`. Phase 8.4
   reported both 10/12 and 12/12 filled slots in different runs. Establish a
   deterministic regression test without weakening the existing assertions.
@@ -97,24 +82,16 @@ provider reliability.
   explicitly, separately from routine quality gates.
 
 ## 1.4 — Architecture and Performance
-- Decompose the Dive controller and `src/main.ts` into focused modules. Preserve
+- Decompose `src/main.ts` into focused modules. Preserve
   queue authority, transaction boundaries, lock ordering, reservation semantics,
   public IPC contracts and existing test coverage. Avoid unrelated rewrites.
 - Persist playback occurrence history across restarts where required for diversity
   and fatigue. Queue entry identity alone is not occurrence identity; legitimate
   replays must remain separate events. Audit crash consistency and persistence
   failures without claiming exactly-once behavior across crashes.
-- Audit frontend rendering performance before the planned UI redesign. Reported CPU
-  usage is approximately 0.5–1% minimized and 20–25% visible on an unspecified i5;
-  the cause is not established. Profile visualization, animation frames, DOM updates,
-  compositor effects and hardware acceleration. Measure per-component cost,
-  long-session RAM/CPU and cache growth. Benchmark a small native Rust UI prototype
-  against optimized Tauri only if the results justify considering migration.
-- Add integration coverage for asynchronous queue recovery, playback authorization,
-  prefetch invalidation, persistence failures and stale events. Strengthen frontend
-  visual regression tests and layout contracts, including the Phase 8.5 skeleton
-  lifecycle and overlapping animation scenarios, without reopening the manually
-  accepted animation fix unless a regression is reproduced.
+- Profile per-component rendering cost and long-session RAM and CPU in WebView2.
+- Add end-to-end coverage across the Tauri IPC boundary for playback authorization
+  and stale player events.
 - Profile SQLite access, cache eviction and recommendation work under extended
   playback. Optimize measured bottlenecks rather than applying speculative tuning.
 - Measure physical SQLite and WAL writes during cursor changes in a release
@@ -128,12 +105,3 @@ provider reliability.
 - Capture p95 periodic session save time in WebView2 on 10, 100 and 999 entries.
   Target under 1 ms for payload preparation at 999 entries. Validate live
   restart with repeated tracks and a legacy session.
-
-## Release validation
-- Phase 8.4 reported a successful production executable build, 434 passing Rust
-  library tests (excluding evaluation), 102 passing frontend tests, passing Clippy,
-  quick checks and comment checks. Eight Rust tests were ignored. The subsequent
-  Phase 8.5 animation changes were manually accepted; final post-change build and
-  published release assets have not been independently verified here.
-- Keep routine quality gates passing; run live and full evaluation suites as explicit
-  validation tasks. Recheck production packaging and live settings after changes.
