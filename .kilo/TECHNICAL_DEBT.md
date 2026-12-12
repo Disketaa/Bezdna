@@ -121,10 +121,10 @@ provider reliability.
   build. The current write still stores the full queue JSON. Investigate smaller
   writes if write amplification warrants a storage change. Preserve restart
   recovery, conflict retries and failure atomicity. See `bench/README.md`.
-- Use backend `prefetch_hit` and `prefetch_miss` events to measure at least 100
-  transitions per provider. Report hit rate, p50/p95 until audible playback and
-  underruns for cold starts and hits. Correlate results by playback sequence and
-  distinguish recommendation wait from stream initialization.
+- Capture at least 100 live playback transitions per provider. Use the prefetch
+  summary in `bench/README.md` for hit rate and engine initialization. Also
+  measure time until audible playback, underruns and recommendation wait
+  separately for cold starts and prefetch hits.
 - Capture p95 periodic session save time in WebView2 on 10, 100 and 999 entries.
   Target under 1 ms for payload preparation at 999 entries. Validate live
   restart with repeated tracks and a legacy session.

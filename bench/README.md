@@ -102,3 +102,17 @@ python bench/trace/analyze.py bench/results/<trace-file>.json
 
 The Python tool analyzes Chrome trace JSON. Its test file is
 `bench/trace/test_analyze.py`.
+
+## Playback prefetch
+
+Set `BEZDNA_DIAGNOSTICS_JSONL` to a new file before launching the player,
+then run:
+
+```powershell
+node bench/trace/prefetch-summary.mjs bench/results/audio.jsonl
+```
+
+The summary groups hits and misses by provider and reports p50/p95 audio
+initialization time. It groups attempts with no provider event as unknown.
+Initialization time starts inside the audio engine and does not measure audible
+output, provider resolution or recommendation wait.
