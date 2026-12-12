@@ -1485,6 +1485,19 @@ if (app) {
             if (track)
               dive.dispatchEvent(new CustomEvent("queue-select", { detail: { index, track } }));
           },
+          (id) => {
+            const index = indexForEntryId(id);
+            if (index >= 0)
+              dive.dispatchEvent(new CustomEvent("queue-remove", { detail: { index } }));
+          },
+          (id, targetId) => {
+            const fromIndex = indexForEntryId(id);
+            const toIndex = indexForEntryId(targetId);
+            if (fromIndex >= 0 && toIndex >= 0)
+              dive.dispatchEvent(
+                new CustomEvent("queue-reorder", { detail: { fromIndex, toIndex } }),
+              );
+          },
           (value) => {
             updateVolume(value, value <= 0);
           },

@@ -1,13 +1,17 @@
 @import url("../../design/tokens.css");
+@import url("../../styles/card-wiggle.css");
 
 bezdna-queue-strip {
+  container-type: inline-size;
   display: flex;
-  gap: var(--primitive-space-2);
-  width: 100%;
-  max-width: 100%;
-  padding-block: var(--primitive-space-4);
-  margin-block: calc(-1 * var(--primitive-space-4));
+  gap: var(--primitive-space-3);
+  width: calc(100% + 2 * var(--primitive-space-4));
+  margin-inline: calc(-1 * var(--primitive-space-4));
+  padding-inline: var(--primitive-space-4);
+  padding-block: calc(var(--primitive-space-8) * 3);
+  margin-block: calc(-1 * var(--primitive-space-8) * 3);
   overflow-x: auto;
+  overflow-anchor: none;
   scrollbar-width: none;
   user-select: none;
   -webkit-user-select: none;
@@ -26,7 +30,7 @@ bezdna-queue-strip .queue-strip-card {
   position: relative;
   display: flex;
   align-items: center;
-  flex: 0 0 calc((100% - 5 * var(--primitive-space-2)) / 6);
+  flex: 0 0 calc((100% - 5 * var(--primitive-space-3)) / 6);
   min-width: 0;
   height: var(--size-queue-card-height);
   overflow: hidden;
@@ -58,7 +62,14 @@ bezdna-queue-strip .queue-strip-card[data-active] {
 
 @media (prefers-reduced-motion: no-preference) {
   bezdna-queue-strip .queue-strip-card {
-    transition: box-shadow var(--motion-focus) var(--motion-ease-out);
+    transition:
+      box-shadow var(--motion-focus) var(--motion-ease-out),
+      transform var(--motion-interaction) var(--motion-ease-out),
+      translate var(--motion-focus) var(--motion-ease-out);
+  }
+
+  bezdna-queue-strip .queue-strip-card[data-lifted] {
+    transition-property: box-shadow, transform;
   }
 }
 
@@ -101,4 +112,39 @@ bezdna-queue-strip .queue-strip-title {
 
 bezdna-queue-strip .queue-strip-card:not([data-active]) .queue-strip-title {
   opacity: var(--alpha-72);
+}
+
+bezdna-queue-strip .queue-strip-card[data-removing],
+bezdna-queue-strip[data-state="removing"] .queue-strip-card:nth-child(2) {
+  border-color: var(--color-text-danger);
+  background: var(--color-surface-danger-highlight);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  bezdna-queue-strip .queue-strip-card[data-removing],
+  bezdna-queue-strip[data-state="removing"] .queue-strip-card:nth-child(2) {
+    animation: card-remove-wiggle var(--motion-wiggle) var(--motion-ease-wiggle) infinite alternate;
+  }
+}
+
+bezdna-queue-strip .queue-strip-card[data-shifted],
+bezdna-queue-strip[data-state="removing"] .queue-strip-card:nth-child(n + 3) {
+  transform: translateX(calc((100cqi + var(--primitive-space-3)) / -6));
+}
+
+bezdna-queue-strip[data-card-dragging] {
+  cursor: grabbing;
+}
+
+bezdna-queue-strip[data-card-dragging][data-removing] {
+  cursor: not-allowed;
+}
+
+bezdna-queue-strip .queue-strip-card[data-lifted] {
+  z-index: 1;
+  pointer-events: none;
+}
+
+bezdna-queue-strip .queue-strip-card[data-shifted-right] {
+  transform: translateX(calc((100cqi + var(--primitive-space-3)) / 6));
 }

@@ -7,10 +7,16 @@
       "style": "src/ui/components/queue-strip.css",
       "owner": "ui",
       "properties": ["items", "playLabel"],
-      "events": ["queue-select", "queue-visible", "queue-geometry"],
+      "events": [
+        "queue-select",
+        "queue-remove",
+        "queue-reorder",
+        "queue-visible",
+        "queue-geometry"
+      ],
       "variants": [],
       "sizes": [],
-      "states": ["normal", "empty", "active", "unavailable", "long-title", "narrow"],
+      "states": ["normal", "empty", "active", "unavailable", "long-title", "narrow", "removing"],
       "dependencies": ["bezdna-button", "bezdna-text", "bezdna-skeleton"],
       "examples": [
         { "name": "Queue", "state": "normal" },
@@ -18,7 +24,8 @@
         { "name": "Active track", "state": "active" },
         { "name": "Unavailable track", "state": "unavailable" },
         { "name": "Long title", "state": "long-title" },
-        { "name": "Narrow width", "state": "narrow" }
+        { "name": "Narrow width", "state": "narrow" },
+        { "name": "Removing", "state": "removing" }
       ],
       "status": "draft"
     },

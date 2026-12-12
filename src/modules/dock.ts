@@ -48,6 +48,8 @@ export function mountDockPlayback(
   repeat: () => void,
   seek: (positionMs: number) => void,
   selectQueueEntry: (id: string) => void,
+  removeQueueEntry: (id: string) => void,
+  reorderQueueEntry: (id: string, targetId: string) => void,
   setVolume: (volume: number) => void,
   toggleMute: () => void,
   images: ImageResources,
@@ -148,6 +150,13 @@ export function mountDockPlayback(
   queueStrip.addEventListener("queue-select", (event) =>
     selectQueueEntry((event as CustomEvent<string>).detail),
   );
+  queueStrip.addEventListener("queue-remove", (event) =>
+    removeQueueEntry((event as CustomEvent<string>).detail),
+  );
+  queueStrip.addEventListener("queue-reorder", (event) => {
+    const { id, targetId } = (event as CustomEvent<{ id: string; targetId: string }>).detail;
+    reorderQueueEntry(id, targetId);
+  });
   queueContent.append(queueStrip);
   const onQueueShortcutWheel = (event: WheelEvent): void => {
     if (!event.shiftKey || queueStrip.hidden || queueStrip.scrollWidth <= queueStrip.clientWidth)

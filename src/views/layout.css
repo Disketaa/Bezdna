@@ -1,5 +1,6 @@
 @import url("../design/tokens.css");
 @import url("../styles/text-appear.css");
+@import url("../styles/card-wiggle.css");
 
 .layout {
   display: flex;
@@ -115,7 +116,9 @@
 .dock-queue {
   position: absolute;
   right: calc(var(--primitive-space-4) + var(--primitive-space-1));
-  bottom: calc(100% + var(--primitive-space-4));
+
+  /* The seek track straddles the top edge of the dock. */
+  bottom: calc(100% + var(--primitive-space-3) + var(--primitive-space-1) / 2);
   left: calc(var(--primitive-space-4) + var(--primitive-space-1));
   display: grid;
   grid-template-columns: var(--size-button-playback) minmax(0, 1fr) var(--size-button-playback);
@@ -557,16 +560,6 @@
   .dock-cover[data-dislike-mode] :is(.dock-track-title, .dock-artist-label) {
     animation: card-remove-wiggle var(--motion-wiggle) var(--motion-ease-wiggle) infinite alternate;
     transform-origin: center;
-  }
-}
-
-@keyframes card-remove-wiggle {
-  from {
-    transform: rotate(-1.1deg);
-  }
-
-  to {
-    transform: rotate(1.1deg);
   }
 }
 

@@ -1,0 +1,9 @@
+@keyframes card-remove-wiggle {
+  from {
+    transform: rotate(-1.1deg);
+  }
+
+  to {
+    transform: rotate(1.1deg);
+  }
+}
