@@ -2,18 +2,23 @@ import type { Track } from "./ipc";
 
 export type TabId = "dive" | "settings";
 
-export const SESSION_KEY = "bezdna:session";
+const SESSION_KEY = "bezdna:session";
 
-export interface SavedSession {
+interface SessionState {
   track: Track | null;
-  queue: Track[];
-  queueIndex: number;
-  history: number[];
+  entryId: string | null;
+  historyIds: string[];
   positionMs: number;
   repeat: boolean;
   activeTab: TabId;
   volume: number;
   muted: boolean;
+}
+
+interface SavedSession extends SessionState {
+  queue: Track[];
+  queueIndex: number;
+  history: number[];
 }
 
 export function loadSavedSession(): SavedSession | null {
@@ -26,6 +31,10 @@ export function loadSavedSession(): SavedSession | null {
       parsed.activeTab === "dive" || parsed.activeTab === "settings" ? parsed.activeTab : "dive";
     return {
       track: parsed.track && typeof parsed.track.id === "string" ? parsed.track : null,
+      entryId: typeof parsed.entryId === "string" ? parsed.entryId : null,
+      historyIds: Array.isArray(parsed.historyIds)
+        ? parsed.historyIds.slice(-100).filter((id): id is string => typeof id === "string")
+        : [],
       queue: Array.isArray(parsed.queue) ? parsed.queue : [],
       queueIndex: typeof parsed.queueIndex === "number" ? parsed.queueIndex : -1,
       history: Array.isArray(parsed.history)
@@ -50,7 +59,7 @@ export function loadSavedSession(): SavedSession | null {
   }
 }
 
-export function saveSessionState(session: SavedSession): void {
+export function saveSessionState(session: SessionState): void {
   try {
     localStorage.setItem(SESSION_KEY, JSON.stringify(session));
   } catch {

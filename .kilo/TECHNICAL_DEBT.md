@@ -117,6 +117,18 @@ provider reliability.
   accepted animation fix unless a regression is reproduced.
 - Profile SQLite access, cache eviction and recommendation work under extended
   playback. Optimize measured bottlenecks rather than applying speculative tuning.
+- Measure queue mutex wait and hold time, SQLite bytes written and revision
+  conflicts for 10, 100 and 999 entries. Cursor changes currently serialize and
+  persist the complete snapshot under the mutex. Target a 30% reduction in p95
+  lock hold time on 999 entries. Verify conflict retries, failure atomicity and
+  restart recovery before changing the persistence layout.
+- Use backend `prefetch_hit` and `prefetch_miss` events to measure at least 100
+  transitions per provider. Report hit rate, p50/p95 until audible playback and
+  underruns for cold starts and hits. Correlate results by playback sequence and
+  distinguish recommendation wait from stream initialization.
+- Capture p95 periodic session save time in WebView2 on 10, 100 and 999 entries.
+  Target under 1 ms for payload preparation at 999 entries and no full queue
+  serialization. Validate live restart with repeated tracks and a legacy session.
 
 ## Release validation
 - Phase 8.4 reported a successful production executable build, 434 passing Rust

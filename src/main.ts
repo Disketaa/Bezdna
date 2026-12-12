@@ -47,8 +47,7 @@ import {
   type Track,
 } from "./core/ipc";
 
-const SESSION_KEY = "bezdna:session";
-import { loadSavedSession, type SavedSession, type TabId } from "./core/session-storage";
+import { loadSavedSession, saveSessionState, type TabId } from "./core/session-storage";
 
 const DIVE_DEBUG_ENABLED = false;
 
@@ -115,10 +114,12 @@ if (app) {
     exclusions: [],
   };
   let playbackQueueUncertain = false;
+  let sessionQueueInitialized = false;
   let currentTrack: Track | null = saved?.track ?? null;
   let queue: Track[] = [];
   let queueIndex = -1;
-  let historyIds: string[] = [];
+  let historyIds = saved?.historyIds ?? [];
+  let queueIndicesById = new Map<string, number>();
   const forwardHistory = new Set<string>();
   let pendingNavigationId: string | null = null;
   let navigationSequence = 0;
@@ -129,7 +130,7 @@ if (app) {
   ): PlaybackEntry => ({ id, origin, track });
   const entryIdAt = (index: number): string | null => playbackState.entries[index]?.id ?? null;
   const indexForEntryId = (id: string | null): number =>
-    id ? playbackState.entries.findIndex((entry) => entry.id === id) : -1;
+    id ? (queueIndicesById.get(id) ?? -1) : -1;
   const computeHistoryIndices = (): number[] =>
     historyIds.map((id) => indexForEntryId(id)).filter((idx) => idx >= 0);
   const setHistoryFromIndices = (indices: number[]): void => {
@@ -154,9 +155,9 @@ if (app) {
     queue = state.entries.map((entry) => entry.track);
     queueIndex = state.current_index ?? -1;
     refreshDock();
-    const validIds = new Set(state.entries.map((entry) => entry.id));
-    historyIds = historyIds.filter((id) => validIds.has(id));
-    for (const id of forwardHistory) if (!validIds.has(id)) forwardHistory.delete(id);
+    queueIndicesById = new Map(state.entries.map((entry, index) => [entry.id, index]));
+    historyIds = historyIds.filter((id) => queueIndicesById.has(id));
+    for (const id of forwardHistory) if (!queueIndicesById.has(id)) forwardHistory.delete(id);
     if (historyIds.length > 100) historyIds = historyIds.slice(-100);
     diveDebug("applyConfirmedState", {
       previous,
@@ -228,23 +229,21 @@ if (app) {
   let currentTrackFailed = false;
 
   const saveSession = (): void => {
-    try {
-      lastSavedPositionMs = lastPositionMs;
-      const payload: SavedSession = {
-        track: currentTrack,
-        queue,
-        queueIndex,
-        history: computeHistoryIndices().slice(-100),
-        positionMs: lastPositionMs,
-        repeat,
-        activeTab,
-        volume: currentVolume,
-        muted: currentMuted,
-      };
-      localStorage.setItem(SESSION_KEY, JSON.stringify(payload));
-    } catch {
-      // Ignore storage quota/availability failures
-    }
+    // Keep the legacy snapshot intact until SQLite has been read or the queue imported.
+    if (!sessionQueueInitialized) return;
+    lastSavedPositionMs = lastPositionMs;
+    saveSessionState({
+      track: currentTrack,
+      entryId:
+        currentPlaybackEntryId ??
+        (queue[queueIndex]?.id === currentTrack?.id ? entryIdAt(queueIndex) : null),
+      historyIds,
+      positionMs: lastPositionMs,
+      repeat,
+      activeTab,
+      volume: currentVolume,
+      muted: currentMuted,
+    });
   };
 
   const syncDiveQueue = (): void => {
@@ -1974,7 +1973,10 @@ if (app) {
       applyConfirmedState(state);
       const confirmedTrack = queueIndex >= 0 ? (queue[queueIndex] ?? null) : null;
       if (confirmedTrack) {
-        if (confirmedTrack.id !== currentTrack?.id) {
+        if (
+          confirmedTrack.id !== currentTrack?.id ||
+          (saved?.entryId && saved.entryId !== entryIdAt(queueIndex))
+        ) {
           lastPositionMs = 0;
           lastSavedPositionMs = 0;
         }
@@ -1997,6 +1999,7 @@ if (app) {
       }
       syncDiveQueue();
       dive.setPosition(lastPositionMs);
+      sessionQueueInitialized = true;
       saveSession();
     } catch (error) {
       console.error("failed to initialize playback queue", error);
