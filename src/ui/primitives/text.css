@@ -29,3 +29,12 @@ bezdna-text[variant="track-title"] {
   font-family: var(--font-family-ui);
   font-size: var(--font-size-track-title);
 }
+
+bezdna-text[variant="display-track"] {
+  font-family: var(--font-family-ui);
+  font-size: var(--font-size-display-track);
+}
+
+bezdna-text[variant="display-artist"] {
+  font-size: var(--font-size-display-artist);
+}

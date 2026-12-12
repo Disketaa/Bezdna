@@ -1437,6 +1437,7 @@ if (app) {
     void import("./dev/dock").then(({ mountDockPlayback }) => {
       dockPlayback = mountDockPlayback(
         dock,
+        main,
         toggleDockPlayback,
         (direction) => queueSkip(direction),
         () => shuffleQueue(),

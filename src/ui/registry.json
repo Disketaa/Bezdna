@@ -262,7 +262,14 @@
       "owner": "ui",
       "properties": ["value", "variant"],
       "events": [],
-      "variants": ["caption", "version", "track-title", "interface-title"],
+      "variants": [
+        "caption",
+        "version",
+        "track-title",
+        "interface-title",
+        "display-track",
+        "display-artist"
+      ],
       "sizes": [],
       "states": [],
       "dependencies": [],
@@ -270,6 +277,16 @@
         { "name": "Interface text", "properties": { "value": "Bezdna" } },
         { "name": "Caption", "variant": "caption", "properties": { "value": "Caption" } },
         { "name": "Version", "variant": "version", "properties": { "value": "1.3.0" } },
+        {
+          "name": "Display track",
+          "variant": "display-track",
+          "properties": { "value": "Track title" }
+        },
+        {
+          "name": "Display artist",
+          "variant": "display-artist",
+          "properties": { "value": "Artist" }
+        },
         {
           "name": "Interface title",
           "variant": "interface-title",

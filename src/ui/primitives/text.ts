@@ -2,7 +2,14 @@ import "../../design/typography.css";
 import "./text.css";
 import { setValidatedAttribute, validateAttribute } from "./validation";
 
-const variants = ["caption", "version", "track-title", "interface-title"] as const;
+const variants = [
+  "caption",
+  "version",
+  "track-title",
+  "interface-title",
+  "display-track",
+  "display-artist",
+] as const;
 
 export class BezdnaText extends HTMLElement {
   static get observedAttributes(): string[] {
