@@ -6,6 +6,17 @@ and the UI benchmark requires a global `WebSocket`.
 filename before recording; replace the example paths below with available names.
 
 ## UI
+
+Run the isolated queue benchmark with an installed Chromium browser:
+
+```powershell
+node bench/ui/queue-benchmark.mjs 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+```
+
+It mounts the development dock, reverses scrolling every 12 frames, and clears
+each queue. It reports peak DOM elements, renderer task time, the 95th percentile
+frame interval, synthetic image requests and the JavaScript heap delta. Cover
+bytes are served in memory. The heap delta excludes native and GPU allocations.
 Build the debug application and ensure the WebView profile's parent directory
 exists. Launch the application in one PowerShell window and the test in another:
 

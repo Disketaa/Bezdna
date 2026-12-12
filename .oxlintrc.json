@@ -19,7 +19,12 @@
     "unicorn/consistent-function-scoping": "off",
     "unicorn/prefer-add-event-listener": "off",
     "unicorn/no-new-array": "warn",
-    "unicorn/no-useless-spread": "warn"
+    "eslint/no-duplicate-imports": "error",
+    "oxc/no-accumulating-spread": "error",
+    "unicorn/no-useless-spread": "error"
   },
+  "overrides": [
+    { "files": ["src/modules/**/*.ts", "src/ui/**/*.ts"], "rules": { "oxc/no-map-spread": "warn" } }
+  ],
   "ignorePatterns": [".kilo/worktrees/", "node_modules/", "dist/", "target/", "src-tauri/target/"]
 }

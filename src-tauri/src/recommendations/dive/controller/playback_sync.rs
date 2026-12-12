@@ -442,9 +442,11 @@ impl DiveController {
         );
         if matches!(&result, Ok(None)) {
             let snapshot = queue.try_state().ok();
-            let current = snapshot
-                .as_ref()
-                .and_then(|state| state.current_index.and_then(|index| state.entries.get(index)));
+            let current = snapshot.as_ref().and_then(|state| {
+                state
+                    .current_index
+                    .and_then(|index| state.entries.get(index))
+            });
             tracing::warn!(
                 requested_entry_id = entry_id,
                 requested_track_id = track_id,

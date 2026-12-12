@@ -3,16 +3,20 @@ Desktop music player: TypeScript + Vite frontend and Tauri + Rust backend. Recom
 
 ## Frontend
 - `index.html` -> `src/main.ts`: creates screens and components; coordinates search, playback, queue, Dive, appearance and Tauri events, delegating to `src/core/{dive-coordinator,appearance-controller,session-storage}.ts`. Start here to trace interactions.
-- `src/views/{search-view,settings-view}.{ts,css}`: screens. `settings-fields.ts` and `settings-search.ts`: settings definitions and search. `layout.css`: sidebar, titlebar, content and dock layout.
-- `src/components/`: custom elements using `src/core/component.ts` and adjacent CSS. Player: `dive.ts` (queue/player view) + `queue-notifications.ts`, `playback-dock.ts`, `now-playing.ts`, `transport-controls.ts`, `track-progress.ts`, `volume-control.ts`. Track UI: `music-card.ts`, `track-row.ts`, `track-list.ts`, `album-cover.ts`, `album-metadata.ts`.
-- `src/core/ipc.ts`: typed Tauri commands and events. `src/core/playback-queue.ts`: queue intents, serialized mutations and revision-conflict retries. `queue-navigation.ts`, `shuffle-queue.ts`, `virtual-queue.ts`: navigation and virtualization.
+- The `redesign` branch reset the previous visual layer. `src/modules/dock.ts` composes playback controls and the queue; `src/modules/main-artwork.ts` owns the main cover and reactive artwork. Both are mounted through `src/dev/dock.ts` in development. `src/ui/components/queue-strip.ts` owns the virtualized strip; `src/ui/primitives/` owns its reusable controls.
+- `src/modules/image-resources.ts` shares image leases and handles asynchronous image lifetimes. `src/modules/artwork-{background,glow,peaks}.ts` support cover effects. `src/dev/` contains the component gallery, layout inspector and diagnostics.
+- `src/core/ipc.ts`: typed Tauri commands and events. `src/core/playback-queue.ts`: queue intents, serialized mutations and revision-conflict retries. `queue-navigation.ts` and `shuffle-queue.ts` handle navigation and shuffle; strip virtualization is in `src/ui/components/queue-strip.ts`.
 - `src/assets/translations.ts` and `src/core/i18n.ts`: EN/RU strings, interpolation and pluralization. Add UI text to both languages. Tooltips use `data-tooltip`, not native `title`.
 
 ## Design
-- `src/styles/tokens.css`: typography, spacing, colors, radii, dimensions and motion; use tokens instead of literal hex, `px` or `rem` in other CSS. `base.css`: global styles and focus. Preserve the existing dark visual language.
-- `src/core/appearance-settings.ts` and `src/views/settings-fields.ts`: appearance preferences; `applyAppearance` in `src/main.ts` applies them. `src/core/averagecolor.ts` extracts cover colors for adaptive accent.
-- `src/components/gradient-canvas.ts`, `album-cover.ts`, `pause-spectrum.ts`: visual effects. `src/core/reveal.ts` and `src/styles/{reveal-outline,glint,ambient-glow,reactive-outline}.css`: interaction effects. Respect reduced motion and `src/core/visual-visibility.ts` when adding animation.
-- `src/components/modal-dialog.ts`: shared modal, focus trap and Escape handling. `window-titlebar.ts` handles the custom window frame; native window settings are in `src-tauri/tauri.conf.json`. Shared styles: `src/styles/{surface-button,range,modal-content,confirmation}.css`.
+- `src/design/{tokens,colors,typography}.css` owns the design system. Follow `docs/ui-foundation.md` for token and component ownership; preserve the existing dark visual language. `src/core/averagecolor.ts` extracts adaptive cover colors.
+- `src/modules/main-artwork.ts` and the artwork modules own reactive effects; respect reduced motion, visibility and resource cleanup. The development layout inspector is `src/dev/layout-inspector.ts`; its active state is reflected on the document root.
+- `src/modules/titlebar.ts` owns the redesigned titlebar; native window settings are in `src-tauri/tauri.conf.json`.
+
+## Queue performance context
+- At `c4b8242`, `refreshDock` invokes `updateQueue` for player refreshes; the dock serializes queue fields to detect changes. The strip virtualizes cards with overscan, but recomputes geometry and reads layout during scrolling. Image completion resets the full strip item list, while offscreen image leases are released immediately.
+- Preserve queue entry identity, revision and playback cursor semantics when optimizing. Test queue mutation, rapid reverse scrolling and disposal; measure image churn before adding retention. Main artwork currently reaches the queue through a DOM query for bass intensity. Scroll interpolation currently uses a fixed per-frame factor.
+- Requested performance work includes 10, 100 and 999 entry measurements for DOM nodes, renderer task and frame timing, image requests and memory. Existing benchmarks in `bench/README.md` do not establish these queue-specific results. Do not claim live gains without measurements.
 
 ## Backend and Audio
 - `src-tauri/src/lib.rs`: configuration, `AppState`, SQLite, providers, audio and Tauri command registration. `commands/` (`mod,search,playback,window,feedback,dive`): IPC boundary. `http_pool.rs`: shared HTTP clients; `error.rs`: backend errors.

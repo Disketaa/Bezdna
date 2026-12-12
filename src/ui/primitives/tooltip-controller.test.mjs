@@ -10,7 +10,7 @@ const result = await build({
   format: "esm",
   platform: "node",
 });
-globalThis.HTMLElement = class {};
+globalThis.HTMLElement = EventTarget;
 globalThis.customElements = { define() {} };
 const { TooltipController } = await import(
   `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}`
@@ -84,7 +84,7 @@ function setup() {
     });
   }
   function flush() {
-    for (const fn of [...timers.values()]) fn();
+    for (const fn of timers.values()) fn();
   }
   return { doc, view, timers, anchor, flush };
 }

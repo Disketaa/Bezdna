@@ -7,7 +7,7 @@
       "style": "src/ui/components/queue-strip.css",
       "owner": "ui",
       "properties": ["items", "playLabel"],
-      "events": ["queue-select", "queue-visible"],
+      "events": ["queue-select", "queue-visible", "queue-geometry"],
       "variants": [],
       "sizes": [],
       "states": ["normal", "empty", "active", "unavailable", "long-title", "narrow"],

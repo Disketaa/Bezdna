@@ -1436,13 +1436,22 @@ if (app) {
         dispose: () => void;
       }
     | undefined;
+  let dockQueueRevision = -1;
+  let dockQueueIndex = -2;
   const canStartDockPlayback = (): boolean =>
     !playbackQueueUncertain &&
     (Boolean(currentTrack) || queue.some((track) => track.playable !== false) || diveEnabled);
   refreshDock = (): void => {
     dockPlayback?.update(isPlaying, canStartDockPlayback(), repeat, currentTrack);
     artwork?.update(isPlaying, currentTrack);
-    dockPlayback?.updateQueue(playbackState.entries, queueIndex);
+    if (
+      dockPlayback &&
+      (dockQueueRevision !== playbackState.revision || dockQueueIndex !== queueIndex)
+    ) {
+      dockQueueRevision = playbackState.revision;
+      dockQueueIndex = queueIndex;
+      dockPlayback.updateQueue(playbackState.entries, queueIndex);
+    }
     dockPlayback?.updateVolume(currentVolume, currentMuted);
     dockPlayback?.updateLike(nowPlaying.hasAttribute("liked"), nowPlaying.hasAttribute("disliked"));
   };

@@ -174,9 +174,7 @@ export function mountMainArtwork(
     artworkStage.removeAttribute("data-artwork-accent");
     artworkStage.style.removeProperty("--artwork-bass");
     artworkStage.style.removeProperty("--artwork-high");
-    main.ownerDocument
-      .querySelector<HTMLElement>("bezdna-queue-strip")
-      ?.style.removeProperty("--artwork-bass");
+    main.ownerDocument.documentElement.style.removeProperty("--artwork-bass");
     bassLight.style.removeProperty("opacity");
     highLight.style.removeProperty("opacity");
     glow.style.removeProperty("opacity");
@@ -210,9 +208,7 @@ export function mountMainArtwork(
       mainArtworkFrame.toggleAttribute("data-bass-attack", bassLevel > bassLevelPrevious);
       bassLevelPrevious = bassLevel;
       artworkStage.style.setProperty("--artwork-bass", String(bassLevel));
-      main.ownerDocument
-        .querySelector<HTMLElement>("bezdna-queue-strip")
-        ?.style.setProperty("--artwork-bass", String(bassLevel));
+      main.ownerDocument.documentElement.style.setProperty("--artwork-bass", String(bassLevel));
       bassLight.style.opacity = String(0.24 * bassLevel);
     }
     if (highLevel !== highLevelPrevious) {
@@ -256,7 +252,10 @@ export function mountMainArtwork(
       clearMask();
       darkBlur.removeAttribute("src");
       lightScaleImage.removeAttribute("src");
-      if (!loading) artworkBackground.setArtwork();
+      if (!loading) {
+        main.ownerDocument.documentElement.style.removeProperty("--color-interaction");
+        artworkBackground.setArtwork();
+      }
     }
   });
   mainCover.addEventListener("load", () => {
@@ -318,7 +317,8 @@ export function mountMainArtwork(
         artworkStage.hidden = !source;
         coverLoader.update(source ? largeCoverUrl(source) : null, source);
       }
-      if (!track) main.ownerDocument.documentElement.style.removeProperty("--color-interaction");
+      if (!track?.thumbnail_url)
+        main.ownerDocument.documentElement.style.removeProperty("--color-interaction");
       const detailsChanged =
         mainTitle.textContent !== (track?.title ?? "") ||
         mainArtist.textContent !== (track?.artist ?? "");

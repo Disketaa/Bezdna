@@ -15,7 +15,7 @@ import { parseComments as parseToml } from "../comments/parsers/toml.mjs";
 import { parseComments as parseYaml } from "../comments/parsers/yaml.mjs";
 import { parseComments as parseJsonc } from "../comments/parsers/jsonc.mjs";
 import { parseComments as parseHtml } from "../comments/parsers/html.mjs";
-import { scanFiles, parseFile, summary } from "../comments/scanner.mjs";
+import { discoverRepository, scanFiles, parseFile, summary } from "../comments/scanner.mjs";
 import { applyProtection } from "../comments/protection.mjs";
 import { lintComments, hasErrors } from "../comments/rules.mjs";
 import {
@@ -26,7 +26,6 @@ import {
 } from "../comments/formatter.mjs";
 import { auditComments, summarizeAudit, formatJSON } from "../comments/audit.mjs";
 import { COMMENT_STYLE, languageForFile, budgetForLanguage } from "../comments/config.mjs";
-import { discoverRepository } from "../comments/scanner.mjs";
 
 test("TS parser: line and block comments", () => {
   const src = `// line comment\n/* block comment */\nconst x = 1;`;

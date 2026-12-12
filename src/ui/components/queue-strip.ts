@@ -3,6 +3,7 @@ import { BezdnaButton } from "../primitives/button";
 import { BezdnaText } from "../primitives/text";
 import { wheelDirection } from "../primitives/wheel";
 import { getCoverAccentHex } from "../../core/averagecolor";
+import { queueGeometry, queueWindow, scrollInterpolation } from "./queue-geometry";
 
 export interface QueueStripItem {
   id: string;
@@ -18,6 +19,7 @@ export interface QueueStripItem {
 export class BezdnaQueueStrip extends HTMLElement {
   playLabel = "Play track";
   private allItems: QueueStripItem[] = [];
+  private itemsById = new Map<string, QueueStripItem>();
   private readonly artworkAccents = new Map<string, string>();
   private activeId: string | undefined;
   private resizeObserver: ResizeObserver | null = null;
@@ -37,6 +39,22 @@ export class BezdnaQueueStrip extends HTMLElement {
   private frame = 0;
   private renderedStart = -1;
   private renderedEnd = -1;
+  private width = 0;
+  private gap = 0;
+  private step = 0;
+  private lastFrame = 0;
+
+  private measure = (): void => {
+    this.width = this.clientWidth;
+    this.gap = parseFloat(getComputedStyle(this).columnGap) || 0;
+    this.step = queueGeometry(this.width, this.gap).step;
+    this.renderWindow();
+    this.dispatchEvent(new CustomEvent("queue-geometry"));
+  };
+
+  get geometry(): { width: number; gap: number; step: number } {
+    return { width: this.width, gap: this.gap, step: this.step };
+  }
 
   connectedCallback(): void {
     this.leading.className = "queue-strip-spacer";
@@ -48,9 +66,9 @@ export class BezdnaQueueStrip extends HTMLElement {
     this.addEventListener("pointerdown", this.pointerDown);
     this.addEventListener("click", this.cancelDragClick, true);
     this.addEventListener("dragstart", this.preventNativeDrag);
-    this.resizeObserver = new ResizeObserver(this.renderWindow);
+    this.resizeObserver = new ResizeObserver(this.measure);
     this.resizeObserver.observe(this);
-    this.renderWindow();
+    this.measure();
   }
 
   disconnectedCallback(): void {
@@ -64,6 +82,7 @@ export class BezdnaQueueStrip extends HTMLElement {
     this.artworkAccents.clear();
     cancelAnimationFrame(this.frame);
     this.frame = 0;
+    this.lastFrame = 0;
     this.renderedStart = -1;
   }
 
@@ -75,8 +94,8 @@ export class BezdnaQueueStrip extends HTMLElement {
     this.scrollCards(direction);
   };
   scrollCards(direction: number): void {
-    const gap = parseFloat(getComputedStyle(this).columnGap) || 0;
-    const step = (this.getBoundingClientRect().width - 5 * gap) / 6 + gap;
+    const step = this.step;
+    if (step <= 0) return;
     const current = this.frame ? this.targetScroll : this.scrollLeft;
     this.targetScroll = Math.max(
       0,
@@ -90,9 +109,8 @@ export class BezdnaQueueStrip extends HTMLElement {
 
   scrollToTrack(index: number): void {
     if (index < 0 || index >= this.allItems.length) return;
-    const gap = parseFloat(getComputedStyle(this).columnGap) || 0;
-    const width = this.getBoundingClientRect().width;
-    const step = (width - 5 * gap) / 6 + gap;
+    const { gap, width, step } = this.geometry;
+    if (step <= 0) return;
     const center = index * step + (step - gap) / 2;
     this.targetScroll = Math.max(
       0,
@@ -112,6 +130,7 @@ export class BezdnaQueueStrip extends HTMLElement {
     this.suppressClick = false;
     cancelAnimationFrame(this.frame);
     this.frame = 0;
+    this.lastFrame = 0;
     this.drag = {
       id: event.pointerId,
       x: event.clientX,
@@ -145,18 +164,22 @@ export class BezdnaQueueStrip extends HTMLElement {
     if (!this.frame) this.frame = requestAnimationFrame(this.animateScroll);
     event.preventDefault();
   };
-  private animateScroll = (): void => {
+  private animateScroll = (now: number): void => {
     this.targetScroll = Math.max(
       0,
       Math.min(this.scrollWidth - this.clientWidth, this.targetScroll),
     );
     const distance = this.targetScroll - this.scrollLeft;
     const previous = this.scrollLeft;
-    this.scrollLeft += Math.abs(distance) < 0.5 ? distance : distance * 0.3;
+    const elapsed = this.lastFrame ? Math.min(now - this.lastFrame, 100) : 1000 / 60;
+    this.lastFrame = now;
+    this.scrollLeft +=
+      Math.abs(distance) < 0.5 ? distance : distance * scrollInterpolation(elapsed);
     this.frame =
       Math.abs(distance) < 0.5 || this.scrollLeft === previous
         ? 0
         : requestAnimationFrame(this.animateScroll);
+    if (!this.frame) this.lastFrame = 0;
   };
   private pointerUp = (event: PointerEvent): void => {
     if (!this.drag || event.pointerId !== this.drag.id) return;
@@ -172,8 +195,11 @@ export class BezdnaQueueStrip extends HTMLElement {
       );
     }
     if (this.drag.moved && event.type === "pointerup") {
-      const gap = parseFloat(getComputedStyle(this).columnGap) || 0;
-      const step = (this.getBoundingClientRect().width - 5 * gap) / 6 + gap;
+      const step = this.step;
+      if (step <= 0) {
+        this.stopDrag();
+        return;
+      }
       this.targetScroll = Math.max(
         0,
         Math.min(this.scrollWidth - this.clientWidth, Math.round(this.targetScroll / step) * step),
@@ -193,15 +219,10 @@ export class BezdnaQueueStrip extends HTMLElement {
   }
 
   private renderWindow = (): void => {
-    if (!this.clientWidth) return;
-    const gap = parseFloat(getComputedStyle(this).columnGap) || 0;
-    const cardWidth = (this.getBoundingClientRect().width - 5 * gap) / 6;
-    const step = cardWidth + gap;
-    const start = Math.max(0, Math.floor(this.scrollLeft / step) - 3);
-    const end = Math.min(
-      this.allItems.length,
-      Math.ceil((this.scrollLeft + this.clientWidth) / step) + 3,
-    );
+    const { width, gap, step } = this.geometry;
+    if (!width || step <= 0) return;
+    const scroll = this.scrollLeft;
+    const { start, end } = queueWindow(this.allItems.length, scroll, width, step);
     const changed = start !== this.renderedStart || end !== this.renderedEnd;
     if (changed) {
       this.renderCards(this.allItems.slice(start, end));
@@ -212,10 +233,12 @@ export class BezdnaQueueStrip extends HTMLElement {
     this.leading.style.width = `${Math.max(0, start * step - gap)}px`;
     this.trailing.hidden = end === this.allItems.length;
     this.trailing.style.width = `${Math.max(0, (this.allItems.length - end) * step - gap)}px`;
-    const viewport = this.getBoundingClientRect();
-    for (const card of this.cards.values()) {
-      const bounds = card.frame.getBoundingClientRect();
-      card.button.tabStop = bounds.left >= viewport.left - 1 && bounds.right <= viewport.right + 1;
+    for (let index = start; index < end; index++) {
+      const item = this.allItems[index]!;
+      const card = this.cards.get(item.id);
+      if (!card) continue;
+      const left = index * step - scroll;
+      card.button.tabStop = left >= -1 && left + step - gap <= width + 1;
     }
     if (changed)
       this.dispatchEvent(
@@ -240,20 +263,43 @@ export class BezdnaQueueStrip extends HTMLElement {
     const active = items.findIndex((item) => item.active);
     const activeId = items[active]?.id;
     this.allItems = items;
+    this.itemsById = new Map(items.map((item) => [item.id, item]));
     this.renderedStart = -1;
     this.hidden = items.length === 0;
+    if (items.length === 0) {
+      this.renderCards([]);
+      this.activeId = undefined;
+      this.dispatchEvent(new CustomEvent("queue-visible", { detail: [] }));
+      return;
+    }
     if (activeId && activeId !== this.activeId && this.clientWidth) {
-      const gap = parseFloat(getComputedStyle(this).columnGap) || 0;
-      const step = (this.getBoundingClientRect().width - 5 * gap) / 6 + gap;
+      const { gap, step } = this.geometry;
       const desiredRight = Math.min(items.length - 1, active + 1);
       const visibleRight = this.scrollLeft + this.clientWidth;
-      if ((desiredRight + 1) * step - gap > visibleRight || active * step < this.scrollLeft) {
+      if (
+        step > 0 &&
+        ((desiredRight + 1) * step - gap > visibleRight || active * step < this.scrollLeft)
+      ) {
         this.targetScroll = Math.max(0, (desiredRight - 5) * step);
         if (!this.frame) this.frame = requestAnimationFrame(this.animateScroll);
       }
     }
     this.activeId = activeId;
     this.renderWindow();
+  }
+
+  updateArtwork(id: string, url?: string): void {
+    const card = this.cards.get(id);
+    if (!card) return;
+    card.skeleton.hidden = true;
+    if (url) {
+      if (card.image.getAttribute("src") !== url) card.image.src = url;
+      card.image.hidden = false;
+    } else {
+      card.image.hidden = true;
+      card.image.removeAttribute("src");
+      card.title.style.removeProperty("color");
+    }
   }
 
   private renderCards(items: QueueStripItem[]): void {
@@ -264,7 +310,8 @@ export class BezdnaQueueStrip extends HTMLElement {
         this.cards.delete(id);
       }
     }
-    for (const [index, item] of items.entries()) {
+    let next = this.leading.nextElementSibling;
+    for (const item of items) {
       let existing = this.cards.get(item.id);
       if (!existing) {
         const card = this.ownerDocument.createElement("div");
@@ -273,7 +320,7 @@ export class BezdnaQueueStrip extends HTMLElement {
         image.className = "queue-strip-image";
         image.alt = "";
         image.addEventListener("load", () => {
-          const current = this.allItems.find((candidate) => candidate.id === item.id);
+          const current = this.itemsById.get(item.id);
           const key = current?.imageKey;
           const url = current?.image;
           if (!key || !url || image.getAttribute("src") !== url) return;
@@ -284,8 +331,7 @@ export class BezdnaQueueStrip extends HTMLElement {
           }
           void getCoverAccentHex(image)
             .then((accent) => {
-              if (this.allItems.find((candidate) => candidate.id === item.id)?.image !== url)
-                return;
+              if (this.itemsById.get(item.id)?.image !== url) return;
               this.artworkAccents.set(key, accent);
               if (this.artworkAccents.size > 128) {
                 const oldest = this.artworkAccents.keys().next().value;
@@ -334,10 +380,10 @@ export class BezdnaQueueStrip extends HTMLElement {
         existing.image.hidden = true;
         existing.image.removeAttribute("src");
       }
-      const current = this.querySelectorAll(":scope > .queue-strip-card")[index];
-      if (current !== existing.frame) {
-        this.insertBefore(existing.frame, current ?? this.trailing);
+      if (next !== existing.frame) {
+        this.insertBefore(existing.frame, next ?? this.trailing);
       }
+      next = existing.frame.nextElementSibling;
     }
     this.hidden = items.length === 0;
   }

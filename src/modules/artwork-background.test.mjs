@@ -41,7 +41,8 @@ function fixture() {
   return { background, layer: main.children[0], animations };
 }
 
-const palette = (r, g, b) => new Uint8ClampedArray(Array(4).fill([r, g, b, 255]).flat());
+const palette = (r, g, b) =>
+  new Uint8ClampedArray([r, g, b, 255, r, g, b, 255, r, g, b, 255, r, g, b, 255]);
 
 test("the background runs only while playback is enabled", () => {
   const { background, layer } = fixture();
