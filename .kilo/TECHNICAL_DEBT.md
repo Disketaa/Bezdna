@@ -7,9 +7,6 @@ Open work. Passing mocked tests does not establish live provider reliability.
   Confirm that a recovered buffer populates the authoritative queue without a
   skip and that rapid navigation does not reinsert the current recording.
   Audit the cooldown-excluded exception to the low-yield retry limit.
-- Eliminate timing-dependent failures in `slow_failed_and_recovery`. Phase 8.4
-  reported both 10/12 and 12/12 filled slots in different runs. Establish a
-  deterministic regression test without weakening the existing assertions.
 
 ### P0 — Session compatibility and evaluation
 - Audit the context gate, fallback tiers and genre evidence before tuning ranking.

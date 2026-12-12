@@ -26,22 +26,15 @@ fn phase8_adaptive_retrieval_validation_metrics() {
         discography_by_artist: HashMap<String, Vec<TrackIdentity>>,
         artists: Vec<ArtistIdentity>,
         requests: AtomicUsize,
-        fail_every_n: usize,
+        fail_first_anchor_radio: bool,
         delay_ms: u64,
         exhaust_primary_after: usize,
         primary_calls: AtomicUsize,
     }
 
     impl AdaptiveScenarioProvider {
-        fn bump(&self) -> Result<(), RecommendationError> {
-            let n = self.requests.fetch_add(1, Ordering::Relaxed) + 1;
-            if self.fail_every_n > 0 && n % self.fail_every_n == 0 {
-                return Err(RecommendationError::ProviderUnavailable {
-                    provider: "yandex".into(),
-                    message: "simulated transient failure".into(),
-                });
-            }
-            Ok(())
+        fn bump(&self) {
+            self.requests.fetch_add(1, Ordering::Relaxed);
         }
     }
 
@@ -88,7 +81,7 @@ fn phase8_adaptive_retrieval_validation_metrics() {
             if self.delay_ms > 0 {
                 tokio::time::sleep(Duration::from_millis(self.delay_ms)).await;
             }
-            self.bump()?;
+            self.bump();
             Ok(self
                 .popular_by_artist
                 .get(external_artist_id)
@@ -112,7 +105,7 @@ fn phase8_adaptive_retrieval_validation_metrics() {
             if self.delay_ms > 0 {
                 tokio::time::sleep(Duration::from_millis(self.delay_ms)).await;
             }
-            self.bump()?;
+            self.bump();
             let offset = cursor.and_then(|c| c.parse::<usize>().ok()).unwrap_or(0);
             let tracks = self
                 .discography_by_artist
@@ -132,7 +125,7 @@ fn phase8_adaptive_retrieval_validation_metrics() {
             if self.delay_ms > 0 {
                 tokio::time::sleep(Duration::from_millis(self.delay_ms)).await;
             }
-            self.bump()?;
+            self.bump();
             Ok(self
                 .similar_artists_map
                 .get(external_artist_id)
@@ -165,7 +158,7 @@ fn phase8_adaptive_retrieval_validation_metrics() {
             if self.delay_ms > 0 {
                 tokio::time::sleep(Duration::from_millis(self.delay_ms)).await;
             }
-            self.bump()?;
+            self.bump();
             Ok(self
                 .primary_radio
                 .iter()
@@ -193,9 +186,15 @@ fn phase8_adaptive_retrieval_validation_metrics() {
             if self.delay_ms > 0 {
                 tokio::time::sleep(Duration::from_millis(self.delay_ms)).await;
             }
-            self.bump()?;
+            self.bump();
             let list = if external_track_id == "ym:1" || external_track_id == "1" {
                 let count = self.primary_calls.fetch_add(1, Ordering::Relaxed);
+                if self.fail_first_anchor_radio && count == 0 {
+                    return Err(RecommendationError::ProviderUnavailable {
+                        provider: "yandex".into(),
+                        message: "simulated transient failure".into(),
+                    });
+                }
                 if self.exhaust_primary_after > 0 && count >= self.exhaust_primary_after {
                     &self.primary_radio[..self.primary_radio.len().min(6)]
                 } else {
@@ -230,7 +229,7 @@ fn phase8_adaptive_retrieval_validation_metrics() {
             if self.delay_ms > 0 {
                 tokio::time::sleep(Duration::from_millis(self.delay_ms)).await;
             }
-            self.bump()?;
+            self.bump();
             let list = self
                 .popular_by_artist
                 .get(external_artist_id)
@@ -436,7 +435,7 @@ fn phase8_adaptive_retrieval_validation_metrics() {
                 discography_by_artist: discography_by_artist.clone(),
                 artists: artists.clone(),
                 requests: AtomicUsize::new(0),
-                fail_every_n: 0,
+                fail_first_anchor_radio: false,
                 delay_ms: 15,
                 exhaust_primary_after: 0,
                 primary_calls: AtomicUsize::new(0),
@@ -495,7 +494,7 @@ fn phase8_adaptive_retrieval_validation_metrics() {
                     wc.refill_if_needed(None, None, now).await;
                     m.refill_latencies_ms.push(t0.elapsed().as_millis() as u64);
                 }
-                tokio::time::sleep(Duration::from_millis(80)).await;
+                wc.refill_if_needed(None, None, now).await;
                 if let Some(lat) = wc.get_diagnostics().last_refill_latency_ms {
                     m.refill_latencies_ms.push(lat);
                 }
@@ -524,7 +523,7 @@ fn phase8_adaptive_retrieval_validation_metrics() {
                 discography_by_artist: discography_by_artist.clone(),
                 artists: artists.clone(),
                 requests: AtomicUsize::new(0),
-                fail_every_n: 0,
+                fail_first_anchor_radio: false,
                 delay_ms: 15,
                 exhaust_primary_after: 0,
                 primary_calls: AtomicUsize::new(0),
@@ -583,7 +582,7 @@ fn phase8_adaptive_retrieval_validation_metrics() {
                     wc.refill_if_needed(None, None, now).await;
                     m.refill_latencies_ms.push(t0.elapsed().as_millis() as u64);
                 }
-                tokio::time::sleep(Duration::from_millis(80)).await;
+                wc.refill_if_needed(None, None, now).await;
             }
             if let Some(lat) = wc.get_diagnostics().last_refill_latency_ms {
                 m.refill_latencies_ms.push(lat);
@@ -617,7 +616,7 @@ fn phase8_adaptive_retrieval_validation_metrics() {
                 discography_by_artist: discography_by_artist.clone(),
                 artists: artists.clone(),
                 requests: AtomicUsize::new(0),
-                fail_every_n: 0,
+                fail_first_anchor_radio: false,
                 delay_ms: 10,
                 exhaust_primary_after: 0,
                 primary_calls: AtomicUsize::new(0),
@@ -738,7 +737,7 @@ fn phase8_adaptive_retrieval_validation_metrics() {
                 discography_by_artist: HashMap::new(),
                 artists: vec![],
                 requests: AtomicUsize::new(0),
-                fail_every_n: 0,
+                fail_first_anchor_radio: false,
                 delay_ms: 0,
                 exhaust_primary_after: 1,
                 primary_calls: AtomicUsize::new(0),
@@ -822,7 +821,7 @@ fn phase8_adaptive_retrieval_validation_metrics() {
                 discography_by_artist: discography_by_artist.clone(),
                 artists: artists.clone(),
                 requests: AtomicUsize::new(0),
-                fail_every_n: 3,
+                fail_first_anchor_radio: true,
                 delay_ms: 40,
                 exhaust_primary_after: 0,
                 primary_calls: AtomicUsize::new(0),
@@ -892,7 +891,7 @@ fn phase8_adaptive_retrieval_validation_metrics() {
                         }
                     }
                 }
-                tokio::time::sleep(Duration::from_millis(80)).await;
+                wc.refill_if_needed(None, None, now).await;
             }
             m.api_requests = prov.requests.load(Ordering::Relaxed);
             m.report();
@@ -901,6 +900,10 @@ fn phase8_adaptive_retrieval_validation_metrics() {
                 "slow_failed_and_recovery filled={}/{}",
                 m.filled_steps,
                 m.steps
+            );
+            assert!(
+                prov.primary_calls.load(Ordering::Relaxed) > 0,
+                "slow_failed_and_recovery did not exercise the failing anchor request"
             );
         }
     });
