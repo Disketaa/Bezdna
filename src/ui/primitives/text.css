@@ -3,7 +3,7 @@ bezdna-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--font-family-ui);
+  font-family: var(--font-family-body);
   font-size: var(--font-size-ui);
   line-height: var(--line-height-ui);
 }
@@ -15,5 +15,6 @@ bezdna-text[variant="caption"] {
 }
 
 bezdna-text[variant="track-title"] {
+  font-family: var(--font-family-ui);
   font-size: var(--font-size-track-title);
 }

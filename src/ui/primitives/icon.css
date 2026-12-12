@@ -4,6 +4,7 @@ bezdna-icon {
   width: var(--primitive-space-6);
   height: var(--primitive-space-6);
   color: inherit;
+  filter: var(--icon-interaction-glow);
   transform: scale(var(--icon-interaction-scale));
 }
 
@@ -29,7 +30,9 @@ bezdna-icon[tone="danger"] svg {
 
 @media (prefers-reduced-motion: no-preference) {
   bezdna-icon {
-    transition: transform var(--motion-interaction) var(--motion-ease-out);
+    transition:
+      transform var(--motion-interaction) var(--motion-ease-out),
+      filter var(--motion-focus) var(--motion-ease-in-out);
   }
 
   bezdna-icon svg {

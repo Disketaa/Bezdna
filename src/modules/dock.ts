@@ -293,6 +293,7 @@ export function mountDockPlayback(
   const volumeTrack = dock.ownerDocument.createElement("div");
   volumeTrack.className = "dock-volume-track";
   const volumeBar = new constructors.seekBar();
+  volumeBar.rounded = true;
   volumeBar.behavior = volumeSliderBehavior;
   volumeBar.label = t("volumeLabel");
   volumeBar.duration = 100;

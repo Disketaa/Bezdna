@@ -58,6 +58,10 @@
   transform: translateY(-50%);
 }
 
+.dock-seek bezdna-seek-bar:has(> input:disabled)::before {
+  opacity: 1;
+}
+
 .dock-controls {
   display: flex;
   align-items: center;
@@ -89,8 +93,11 @@
   flex: none;
   width: min(100%, var(--size-dock-artwork));
   aspect-ratio: 1;
-  overflow: hidden;
   border-radius: var(--primitive-space-3);
+}
+
+.dock-artwork-frame > bezdna-skeleton {
+  border-radius: inherit;
 }
 
 .dock-artwork-frame::after,
@@ -105,9 +112,10 @@
 
 .dock-artwork {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  inset: var(--border-width-emphasis);
+  width: calc(100% - 2 * var(--border-width-emphasis));
+  height: calc(100% - 2 * var(--border-width-emphasis));
+  border-radius: calc(var(--primitive-space-3) - var(--border-width-emphasis));
   object-fit: cover;
 }
 

@@ -245,7 +245,13 @@ export function inspectUi(root) {
             ["var(--color-text-primary)", "var(--color-text-inverse)"].includes(decl.value)) ||
             (decl.prop === "--icon-interaction-scale" &&
               decl.value === "var(--motion-press-scale)"));
-        if (decl.prop.startsWith("--") && !interactionOverride)
+        const iconGlowOverride =
+          path === "src/ui/primitives/button.css" &&
+          decl.parent?.type === "rule" &&
+          decl.parent.selector === 'bezdna-button[variant="navigation"] > button[aria-pressed="true"]' &&
+          decl.prop === "--icon-interaction-glow" &&
+          decl.value === "drop-shadow(0 0 var(--primitive-space-2) currentcolor)";
+        if (decl.prop.startsWith("--") && !interactionOverride && !iconGlowOverride)
           errors.push(`${path}: token definition outside design tokens`);
         for (const match of decl.value.matchAll(/var\(\s*(--[\w-]+)/g)) {
           if (!tokenNames.has(match[1])) errors.push(`${path}: unauthorized token ${match[1]}`);

@@ -100,7 +100,12 @@ export class BezdnaSeekBar extends HTMLElement {
 
   private updatePreview(event: PointerEvent | WheelEvent, followPosition = false): void {
     const duration = Number(this.range.max);
-    if (("pointerType" in event && event.pointerType === "touch") || duration <= 0) return;
+    if (
+      this.range.disabled ||
+      ("pointerType" in event && event.pointerType === "touch") ||
+      duration <= 0
+    )
+      return;
     const bounds = this.range.getBoundingClientRect();
     if (!bounds.width) return;
     this.pointerX = event.clientX;
@@ -120,6 +125,9 @@ export class BezdnaSeekBar extends HTMLElement {
   set label(value: string) {
     this.range.setAttribute("aria-label", value);
   }
+  set rounded(value: boolean) {
+    this.toggleAttribute("rounded", value);
+  }
   set duration(value: number) {
     const duration = Math.max(0, value);
     this.range.max = String(duration);
@@ -134,6 +142,7 @@ export class BezdnaSeekBar extends HTMLElement {
     this.range.disabled = this.isLoading || Number(this.range.max) <= 0;
     if (this.range.disabled) {
       this.dragging = false;
+      this.pointerX = null;
       this.tooltip?.dismiss();
     }
   }

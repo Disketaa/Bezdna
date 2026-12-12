@@ -198,6 +198,7 @@ export class TooltipController {
     this.clearTimer();
     this.tooltip?.remove();
     this.tooltip = null;
+    this.preview = null;
     if (active.get(this.doc) !== this) return;
     active.delete(this.doc);
     this.doc.removeEventListener("keydown", this.keydown);
@@ -208,7 +209,7 @@ export class TooltipController {
   private readonly clearPending = (): void => this.clearTimer();
 
   private readonly enter = (event: PointerEvent): void => {
-    if (event.pointerType === "touch") return;
+    if (event.pointerType === "touch" || this.anchor.matches(":disabled")) return;
     this.clearTimer();
     this.claim();
     if (this.tooltip) return;

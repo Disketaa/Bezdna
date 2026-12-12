@@ -22,9 +22,15 @@ bezdna-seek-bar > div {
   top: 50%;
   left: 0;
   height: var(--primitive-space-1);
+  border-radius: 0 var(--primitive-space-2) var(--primitive-space-2) 0;
   background: var(--color-text-secondary);
   transform: translateY(-50%);
   pointer-events: none;
+}
+
+bezdna-seek-bar[rounded]::before,
+bezdna-seek-bar[rounded] > div {
+  border-radius: var(--primitive-space-2);
 }
 
 bezdna-seek-bar:has(> input:hover:not(:disabled)) > div {

@@ -12,7 +12,7 @@ export interface QueueStripItem {
 }
 
 export class BezdnaQueueStrip extends HTMLElement {
-  playLabel = "Play";
+  playLabel = "Play track";
   private readonly cards = new Map<
     string,
     {

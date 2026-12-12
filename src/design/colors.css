@@ -52,6 +52,7 @@ other stylesheet must consume semantic or component tokens from this file. */
   );
   --color-divider: color-mix(in srgb, var(--color-border-default) var(--alpha-24), transparent);
   --color-focus: color-mix(in srgb, var(--palette-neutral-900) var(--alpha-24), transparent);
+  --color-selection: color-mix(in srgb, var(--palette-violet-500) var(--alpha-24), transparent);
   --color-surface-raised: var(--palette-neutral-400);
   --color-skeleton-gradient: linear-gradient(
     90deg,

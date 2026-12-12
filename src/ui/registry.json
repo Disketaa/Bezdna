@@ -41,7 +41,7 @@
       "source": "src/ui/primitives/seek-bar.ts",
       "style": "src/ui/primitives/seek-bar.css",
       "owner": "ui",
-      "properties": ["label", "duration", "position", "loading", "behavior"],
+      "properties": ["label", "duration", "position", "loading", "behavior", "rounded"],
       "events": ["seek"],
       "variants": [],
       "sizes": [],
@@ -51,7 +51,7 @@
         {
           "name": "Volume",
           "state": "normal",
-          "properties": { "label": "Volume", "duration": 100, "position": 60 }
+          "properties": { "label": "Volume", "duration": 100, "position": 60, "rounded": true }
         },
         {
           "name": "Seek bar",

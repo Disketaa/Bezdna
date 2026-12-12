@@ -22,3 +22,14 @@ bezdna-titlebar {
   align-items: baseline;
   gap: var(--primitive-space-1);
 }
+
+.bezdna-titlebar__label bezdna-text:first-child {
+  font-family: var(--font-family-ui);
+}
+
+.bezdna-titlebar__label bezdna-text[variant="caption"] {
+  font-family: var(--font-family-body);
+  font-size: calc(var(--font-size-caption) * 0.9);
+  font-weight: normal;
+  color: var(--color-text-caption);
+}

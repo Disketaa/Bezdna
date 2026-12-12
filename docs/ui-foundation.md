@@ -32,7 +32,8 @@ gallery Colors page lists every palette token with copyable HEX values, opacity 
 per color and switchable preview backgrounds.
 
 ## Component ownership
-A parent can set `--icon-interaction-color` and `--icon-interaction-scale` on its
+A parent can set `--icon-interaction-color`, `--icon-interaction-scale` and
+`--icon-interaction-glow` on its
 own element to communicate transient icon presentation. Icons consume these inherited
 values; the button's permitted interaction overrides are validated by the UI checker.
 

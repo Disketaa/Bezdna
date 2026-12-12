@@ -14,7 +14,7 @@
   --space-layout: var(--primitive-space-4);
   --size-touch-target: 44px;
   --font-family-ui: "Geologica", sans-serif;
-  --font-family-tooltip: "Golos Text", sans-serif;
+  --font-family-body: "Golos Text", sans-serif;
   --font-size-ui: 14px;
   --font-size-track-title: 16px;
   --font-size-caption: 12px;
@@ -43,6 +43,7 @@
   --interaction-brightness-pressed: 1.6;
   --icon-interaction-scale: 1;
   --icon-interaction-color: currentcolor;
+  --icon-interaction-glow: drop-shadow(0 0 var(--primitive-space-2) transparent);
   --font-weight-caption: 700;
   --radius-none: 0px;
   --layer-content: 0;

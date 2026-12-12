@@ -8,7 +8,7 @@ bezdna-tooltip {
   border-radius: var(--primitive-space-2);
   background: var(--color-tooltip-surface);
   color: var(--color-text-secondary);
-  font-family: var(--font-family-tooltip);
+  font-family: var(--font-family-body);
   font-size: var(--font-size-caption);
   line-height: var(--line-height-ui);
   overflow-wrap: anywhere;
@@ -44,5 +44,6 @@ bezdna-tooltip kbd {
   border-radius: var(--primitive-space-1);
   color: var(--color-tooltip-shortcut);
   font: inherit;
+  font-family: var(--font-family-ui);
   white-space: nowrap;
 }
