@@ -54,15 +54,18 @@ export class BezdnaQueueStrip extends HTMLElement {
   private targetScroll = 0;
   private frame = 0;
   private wheelIdle = 0;
+  private wheelMotion: { position: number; velocity: number } | null = null;
   private edgeFrame = 0;
   private edgeTime = 0;
   private collapse = 0;
+  private removalAnimation: Animation | null = null;
   private readonly dragShifts = new Map<string, number>();
   private renderedStart = -1;
   private renderedEnd = -1;
   private width = 0;
   private gap = 0;
   private step = 0;
+  private cardHeight = 0;
   private lastFrame = 0;
   private renderedScroll = -1;
   private settling: { from: number; start: number | null; duration: number } | null = null;
@@ -73,6 +76,7 @@ export class BezdnaQueueStrip extends HTMLElement {
     this.width = Math.max(0, this.clientWidth - padding);
     this.gap = parseFloat(style.columnGap) || 0;
     this.step = queueGeometry(this.width, this.gap).step;
+    this.cardHeight = parseFloat(style.getPropertyValue("--size-queue-card-height")) || 0;
     this.renderedScroll = -1;
     this.renderWindow();
     this.dispatchEvent(new CustomEvent("queue-geometry"));
@@ -104,9 +108,12 @@ export class BezdnaQueueStrip extends HTMLElement {
     this.removeEventListener("pointerdown", this.pointerDown);
     this.removeEventListener("click", this.cancelDragClick, true);
     this.removeEventListener("dragstart", this.preventNativeDrag);
+    this.removalAnimation?.cancel();
+    this.removalAnimation = null;
     this.stopDrag();
     window.clearTimeout(this.wheelIdle);
     this.wheelIdle = 0;
+    this.removeAttribute("data-wheel-scrolling");
     this.artworkAccents.clear();
     cancelAnimationFrame(this.frame);
     this.frame = 0;
@@ -121,8 +128,13 @@ export class BezdnaQueueStrip extends HTMLElement {
     if (!delta || this.scrollWidth <= this.clientWidth) return;
     event.preventDefault();
     if (this.drag?.moved) return;
+    if (!this.hasAttribute("data-wheel-scrolling")) {
+      this.wheelMotion = { position: this.scrollLeft, velocity: 0 };
+      this.lastFrame = 0;
+    }
+    this.setAttribute("data-wheel-scrolling", "");
     const continuing = this.wheelIdle !== 0;
-    const current = continuing && this.frame ? this.targetScroll : this.scrollLeft;
+    const current = continuing ? this.targetScroll : this.scrollLeft;
     const unit =
       event.deltaMode === WheelEvent.DOM_DELTA_LINE
         ? this.step / 3
@@ -135,9 +147,12 @@ export class BezdnaQueueStrip extends HTMLElement {
     window.clearTimeout(this.wheelIdle);
     this.wheelIdle = window.setTimeout(() => {
       this.wheelIdle = 0;
-      if (this.step <= 0) return;
+      if (this.step <= 0) {
+        this.removeAttribute("data-wheel-scrolling");
+        return;
+      }
       this.targetScroll = this.clampScroll(Math.round(this.targetScroll / this.step) * this.step);
-      this.settleScroll();
+      if (!this.frame) this.frame = requestAnimationFrame(this.animateScroll);
     }, 80);
   };
 
@@ -150,9 +165,30 @@ export class BezdnaQueueStrip extends HTMLElement {
     if (step <= 0) return;
     window.clearTimeout(this.wheelIdle);
     this.wheelIdle = 0;
+    this.removeAttribute("data-wheel-scrolling");
     const current = this.frame ? this.targetScroll : this.scrollLeft;
     this.settling = null;
     this.targetScroll = this.clampScroll((Math.round(current / step) + direction) * step);
+    this.settleScroll();
+  }
+
+  scrollToBoundary(direction: -1 | 1): void {
+    window.clearTimeout(this.wheelIdle);
+    this.wheelIdle = 0;
+    this.removeAttribute("data-wheel-scrolling");
+    this.targetScroll = direction < 0 ? 0 : this.clampScroll(this.scrollWidth);
+    this.settleScroll();
+  }
+
+  scrollToTrack(index: number): void {
+    if (index < 0 || index >= this.allItems.length || this.step <= 0) return;
+    window.clearTimeout(this.wheelIdle);
+    this.wheelIdle = 0;
+    this.removeAttribute("data-wheel-scrolling");
+    const { gap, step, width } = this.geometry;
+    const center = index * step + (step - gap) / 2;
+    const nearestSlot = Math.round((center - width / 2) / step);
+    this.targetScroll = this.clampScroll(nearestSlot * step);
     this.settleScroll();
   }
 
@@ -163,7 +199,7 @@ export class BezdnaQueueStrip extends HTMLElement {
     event.stopImmediatePropagation();
   };
   private pointerDown = (event: PointerEvent): void => {
-    if (this.drag || event.pointerType !== "mouse" || (event.button !== 0 && event.button !== 1))
+    if (this.removalAnimation || this.drag || event.pointerType !== "mouse" || (event.button !== 0 && event.button !== 1))
       return;
     if (
       event.button === 0 &&
@@ -171,6 +207,7 @@ export class BezdnaQueueStrip extends HTMLElement {
     )
       return;
     if (event.button === 1) event.preventDefault();
+    this.removeAttribute("data-wheel-scrolling");
     window.clearTimeout(this.wheelIdle);
     this.wheelIdle = 0;
     this.suppressClick = false;
@@ -216,8 +253,10 @@ export class BezdnaQueueStrip extends HTMLElement {
     if (drag.itemId) {
       drag.pointerX = event.clientX;
       drag.pointerY = event.clientY;
-      this.updateCardDrag();
-      if (!this.edgeFrame) this.edgeFrame = requestAnimationFrame(this.scrollDragEdge);
+      if (!this.edgeFrame) {
+        this.updateCardDrag();
+        this.edgeFrame = requestAnimationFrame(this.scrollDragEdge);
+      }
       event.preventDefault();
       return;
     }
@@ -278,7 +317,7 @@ export class BezdnaQueueStrip extends HTMLElement {
       0,
       Math.min(this.width - this.step + this.gap, origin + delta + this.scrollLeft - drag.scroll),
     );
-    const maxLift = card.frame.offsetHeight + this.gap;
+    const maxLift = this.cardHeight + this.gap;
     const lift = Math.min(0, Math.max(-maxLift, vertical * 0.7));
     card.frame.style.translate = `${position - origin}px ${lift}px`;
     this.renderedScroll = -1;
@@ -337,13 +376,36 @@ export class BezdnaQueueStrip extends HTMLElement {
       } else {
         this.settling = null;
         this.frame = 0;
+        if (!this.wheelIdle) this.removeAttribute("data-wheel-scrolling");
+      }
+      return;
+    }
+    const elapsed = this.lastFrame ? Math.min(now - this.lastFrame, 32) : 1000 / 60;
+    this.lastFrame = now;
+    const wheel = this.hasAttribute("data-wheel-scrolling") ? this.wheelMotion : null;
+    if (wheel) {
+      // Preserve velocity when the wheel changes the target so snapping cannot restart the motion.
+      const offset = wheel.position - this.targetScroll;
+      const response = 48;
+      const decay = Math.exp(-elapsed / response);
+      const slope = wheel.velocity + offset / response;
+      wheel.position = this.targetScroll + (offset + slope * elapsed) * decay;
+      wheel.velocity = (wheel.velocity - (slope * elapsed) / response) * decay;
+      const settled =
+        Math.abs(wheel.position - this.targetScroll) < 0.5 && Math.abs(wheel.velocity) < 0.01;
+      this.scrollLeft = settled ? this.targetScroll : wheel.position;
+      this.renderWindow();
+      if (!settled) {
+        this.frame = requestAnimationFrame(this.animateScroll);
+      } else {
+        this.frame = 0;
+        this.lastFrame = 0;
+        if (!this.wheelIdle) this.removeAttribute("data-wheel-scrolling");
       }
       return;
     }
     const distance = this.targetScroll - this.scrollLeft;
     const previous = this.scrollLeft;
-    const elapsed = this.lastFrame ? Math.min(now - this.lastFrame, 100) : 1000 / 60;
-    this.lastFrame = now;
     this.scrollLeft +=
       Math.abs(distance) < 0.5 ? distance : distance * scrollInterpolation(elapsed);
     this.renderWindow();
@@ -361,10 +423,29 @@ export class BezdnaQueueStrip extends HTMLElement {
       const remove = event.type === "pointerup" && event.clientY - this.drag.y <= -removeThreshold;
       const targetId = this.drag.targetId;
       if (this.hasPointerCapture(event.pointerId)) this.releasePointerCapture(event.pointerId);
+      if (remove && this.itemsById.has(id) && !this.prefersReducedMotion()) {
+        const card = this.cards.get(id);
+        if (card) {
+          cancelAnimationFrame(this.edgeFrame);
+          this.edgeFrame = 0;
+          const animation = card.frame.animate(
+            [{ opacity: 1, scale: "1" }, { opacity: 0, scale: "0.9" }],
+            { duration: 180, easing: "ease-out", fill: "forwards" },
+          );
+          this.removalAnimation = animation;
+          void animation.finished.then(() => {
+            if (this.removalAnimation !== animation) return;
+            this.removalAnimation = null;
+            this.stopDrag();
+            this.dispatchEvent(new CustomEvent("queue-remove", { detail: id, bubbles: true }));
+          }).catch(() => {});
+          return;
+        }
+      }
       this.stopDrag();
-      if (remove && id && this.itemsById.has(id)) {
+      if (remove && this.itemsById.has(id)) {
         this.dispatchEvent(new CustomEvent("queue-remove", { detail: id, bubbles: true }));
-      } else if (event.type === "pointerup" && id && targetId && id !== targetId) {
+      } else if (event.type === "pointerup" && targetId && id !== targetId) {
         this.dispatchEvent(
           new CustomEvent("queue-reorder", { detail: { id, targetId }, bubbles: true }),
         );

@@ -72,6 +72,10 @@ export class BezdnaButton extends HTMLElement {
     }
   }
 
+  set danger(value: boolean) {
+    this.toggleAttribute("data-danger", value);
+  }
+
   set disabled(value: boolean) {
     this.control.disabled = value;
     if (value) this.tooltip?.dismiss();

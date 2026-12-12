@@ -1,4 +1,5 @@
 import {
+  matchesShortcut,
   playbackShortcuts,
   previousTrackShortcuts,
   nextTrackShortcuts,
@@ -8,9 +9,15 @@ import {
   likeShortcuts,
   dislikeShortcuts,
   volumeUpShortcuts,
+  showCurrentTrackShortcuts,
+  clearQueueShortcuts,
+  queueScrollLeftShortcuts,
+  queueScrollRightShortcuts,
+  queueStartShortcuts,
+  queueEndShortcuts,
   volumeDownShortcuts,
 } from "../core/shortcuts";
-import { t } from "../core/i18n";
+import { t, trackCount } from "../core/i18n";
 import { formatPlaybackTime } from "../core/time";
 import type { BezdnaButton } from "../ui/primitives/button";
 import type { BezdnaSeekBar, SliderBehavior } from "../ui/primitives/seek-bar";
@@ -50,6 +57,7 @@ export function mountDockPlayback(
   selectQueueEntry: (id: string) => void,
   removeQueueEntry: (id: string) => void,
   reorderQueueEntry: (id: string, targetId: string) => void,
+  clearQueue: () => void,
   setVolume: (volume: number) => void,
   toggleMute: () => void,
   images: ImageResources,
@@ -59,6 +67,9 @@ export function mountDockPlayback(
 ): {
   update: (playing: boolean, available: boolean, repeating: boolean, track: Track | null) => void;
   animatePress: () => void;
+  showCurrentTrack: () => void;
+  requestClearQueue: () => void;
+  scrollQueue: (direction: -1 | 1, toBoundary?: boolean) => void;
   animateSkip: (direction: -1 | 1) => void;
   animateMode: (mode: "shuffle" | "repeat") => void;
   animateMute: () => void;
@@ -121,6 +132,12 @@ export function mountDockPlayback(
   queueFrame.className = "dock-queue";
   const elapsedFrame = dock.ownerDocument.createElement("div");
   elapsedFrame.className = "dock-queue-time dock-elapsed";
+  const animateDigitChange = (frame: HTMLElement, text: BezdnaText, value: string): void => {
+    frame.classList.remove("dock-digit-appear");
+    text.value = value;
+    void frame.offsetWidth;
+    frame.classList.add("dock-digit-appear");
+  };
   const elapsedDigits: { frame: HTMLElement; text: BezdnaText }[] = [];
   const updateElapsed = (value: string): void => {
     elapsedFrame.setAttribute("aria-label", value);
@@ -136,10 +153,7 @@ export function mountDockPlayback(
     for (const [index, digit] of elapsedDigits.entries()) {
       const character = value[index] ?? "";
       if (digit.text.textContent === character) continue;
-      digit.frame.classList.remove("dock-digit-appear");
-      digit.text.value = character;
-      void digit.frame.offsetWidth;
-      digit.frame.classList.add("dock-digit-appear");
+      animateDigitChange(digit.frame, digit.text, character);
     }
   };
   updateElapsed("0:00");
@@ -157,7 +171,14 @@ export function mountDockPlayback(
     const { id, targetId } = (event as CustomEvent<{ id: string; targetId: string }>).detail;
     reorderQueueEntry(id, targetId);
   });
-  queueContent.append(queueStrip);
+  const queueSummary = dock.ownerDocument.createElement("div");
+  queueSummary.className = "dock-queue-summary";
+  queueSummary.hidden = true;
+  const queueSummaryText = new constructors.text();
+  queueSummary.append(queueSummaryText);
+  const queueHeader = dock.ownerDocument.createElement("div");
+  queueHeader.className = "dock-queue-header";
+  queueContent.append(queueStrip, queueHeader);
   const onQueueShortcutWheel = (event: WheelEvent): void => {
     if (!event.shiftKey || queueStrip.hidden || queueStrip.scrollWidth <= queueStrip.clientWidth)
       return;
@@ -182,19 +203,23 @@ export function mountDockPlayback(
     { passive: false },
   );
   let queueLength = 0;
+  let queueCurrentIndex = -1;
+  let locationEntryId: string | undefined;
   const queueArrows = ([-1, 1] as const).map((direction) => {
     const frame = dock.ownerDocument.createElement("div");
-    frame.className = "dock-queue-arrow";
+    frame.className = "dock-queue-control dock-queue-arrow";
     frame.dataset.direction = direction < 0 ? "left" : "right";
     const control = new constructors.button();
     control.variant = "navigation";
     control.setAttribute("data-queue-scroll", direction < 0 ? "left" : "right");
     control.rounded = true;
     control.label = t(direction < 0 ? "queueScrollLeft" : "queueScrollRight");
+    control.shortcut = (direction < 0 ? queueScrollLeftShortcuts : queueScrollRightShortcuts).join(" ");
     control.tooltipAbove = true;
     const glyph = new constructors.icon();
     glyph.name = direction < 0 ? "thick_chevron_left" : "thick_chevron_right";
     glyph.size = 16;
+    glyph.animateChanges = true;
     const count = new constructors.text();
     const countSlot = dock.ownerDocument.createElement("span");
     countSlot.className = "dock-queue-arrow-count";
@@ -206,13 +231,132 @@ export function mountDockPlayback(
     if (direction < 0) content.append(glyph, countSlot);
     else content.append(countSlot, glyph);
     control.content = [content];
-    control.addEventListener("click", () => queueStrip.scrollCards(direction));
+    control.addEventListener("click", (event) => {
+      if (event.altKey) queueStrip.scrollToBoundary(direction);
+      else queueStrip.scrollCards(direction);
+    });
     frame.append(control);
-    return { frame, count, control };
+    return { frame, count, countSlot, control, glyph, direction };
   });
+  const clearFrame = dock.ownerDocument.createElement("div");
+  clearFrame.className = "dock-queue-control";
+  const clearButton = new constructors.button();
+  clearButton.variant = "navigation";
+  clearButton.setAttribute("data-queue-scroll", "action");
+  clearButton.rounded = true;
+  clearButton.tooltipAbove = true;
+  clearButton.shortcut = clearQueueShortcuts.join(" ");
+  clearButton.danger = true;
+  const clearText = new constructors.text();
+  const clearIcon = new constructors.icon();
+  clearIcon.size = 16;
+  let clearArmed = false;
+  let clearTimer = 0;
+  const setClearArmed = (armed: boolean): void => {
+    window.clearTimeout(clearTimer);
+    clearArmed = armed;
+    clearButton.pressed = armed;
+    clearText.value = t("clearQueueShort");
+    clearIcon.name = armed ? "thick_trash_filled" : "thick_trash";
+    const content = dock.ownerDocument.createElement("span");
+    content.className = "dock-queue-clear-content text-appear";
+    content.append(clearText, clearIcon);
+    clearButton.content = [content];
+    clearButton.label = t(armed ? "confirmClearQueue" : "clearQueue");
+    if (armed) clearTimer = window.setTimeout(() => setClearArmed(false), 5000);
+  };
+  setClearArmed(false);
+  const requestClearQueue = (): void => {
+    if (queueLength === 0) return;
+    if (!clearArmed) {
+      setClearArmed(true);
+      return;
+    }
+    setClearArmed(false);
+    clearQueue();
+  };
+  const cancelClearOnPointer = (event: PointerEvent): void => {
+    if (clearArmed && event.target instanceof Node && !clearButton.contains(event.target)) {
+      setClearArmed(false);
+    }
+  };
+  const cancelClearOnKey = (event: KeyboardEvent): void => {
+    if (!clearArmed || event.repeat) return;
+    if (["Alt", "Control", "Shift", "Meta"].includes(event.key)) return;
+    const target = event.target instanceof Element ? event.target : null;
+    const editing = target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
+    if (!editing && matchesShortcut(event, clearQueueShortcuts)) return;
+    if (target && clearButton.contains(target) && (event.key === "Enter" || event.key === " ")) return;
+    setClearArmed(false);
+  };
+  const cancelClearOnWheel = (): void => {
+    if (clearArmed) setClearArmed(false);
+  };
+  dock.ownerDocument.addEventListener("pointerdown", cancelClearOnPointer, true);
+  dock.ownerDocument.addEventListener("keydown", cancelClearOnKey, true);
+  dock.ownerDocument.addEventListener("wheel", cancelClearOnWheel, true);
+  clearButton.addEventListener("click", requestClearQueue);
+  clearButton.addEventListener("focusout", () => setClearArmed(false));
+  clearButton.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && clearArmed) {
+      event.stopPropagation();
+      setClearArmed(false);
+    }
+  });
+  clearFrame.append(clearButton);
+  const locationTrack = dock.ownerDocument.createElement("div");
+  locationTrack.className = "dock-queue-location-track";
+  const locationFrame = dock.ownerDocument.createElement("div");
+  locationFrame.className = "dock-queue-control dock-queue-location";
+  const locationButton = new constructors.button();
+  locationButton.variant = "navigation";
+  locationButton.rounded = true;
+  locationButton.tooltipAbove = true;
+  locationButton.label = t("queueCurrentTrack");
+  locationButton.shortcut = showCurrentTrackShortcuts.join(" ");
+  locationButton.disabled = true;
+  const locationGlyph = dock.ownerDocument.createElement("span");
+  locationGlyph.className = "dock-queue-location-glyph";
+  const locationIcon = new constructors.icon();
+  locationIcon.name = "thick_location";
+  locationIcon.size = 16;
+  locationGlyph.append(locationIcon);
+  locationButton.content = [locationGlyph];
+  const showCurrentTrack = (): void => queueStrip.scrollToTrack(queueCurrentIndex);
+  locationButton.addEventListener("click", showCurrentTrack);
+  locationFrame.append(locationButton);
+  locationTrack.append(locationFrame);
+  queueHeader.append(
+    queueSummary,
+    queueArrows[0]!.frame,
+    locationTrack,
+    queueArrows[1]!.frame,
+    clearFrame,
+  );
   const updateQueueArrows = (): void => {
     const { width, gap, step } = queueStrip.geometry;
     const overflow = queueLength * step - gap > width + 1;
+    const cardWidth = step - gap;
+    const validCurrent =
+      queueCurrentIndex >= 0 && queueCurrentIndex < queueLength && width > 0 && cardWidth > 0;
+    const currentLeft = queueCurrentIndex * step - queueStrip.scrollLeft;
+    const outsideLeft = Math.max(0, -currentLeft - 1);
+    const outsideRight = Math.max(0, currentLeft + cardWidth - width - 1);
+    const distance = validCurrent ? outsideLeft - outsideRight : 0;
+    const proximity = validCurrent ? Math.min(1, Math.abs(distance) / cardWidth) : 0;
+    if (validCurrent) {
+      const center = currentLeft + cardWidth / 2;
+      const aligned = center - locationTrack.offsetLeft;
+      const trackWidth = locationTrack.clientWidth;
+      const bounded = Math.max(0, Math.min(1, center / width)) * trackWidth;
+      const position = aligned + (bounded - aligned) * proximity;
+      locationFrame.style.left = `${Math.max(0, Math.min(trackWidth, position))}px`;
+    }
+    locationFrame.style.opacity = String(validCurrent ? 0.6 + 0.4 * proximity : 0);
+    locationFrame.toggleAttribute("inert", !validCurrent);
+    const angle = 45 * Math.sign(distance);
+    locationGlyph.style.rotate = `${angle}deg`;
+    locationButton.disabled = !validCurrent;
     const left = step > 0 ? Math.max(0, Math.ceil((queueStrip.scrollLeft - 1) / step)) : 0;
     const right =
       step > 0
@@ -222,7 +366,8 @@ export function mountDockPlayback(
       const arrow = queueArrows[index]!;
       arrow.control.disabled = !overflow || count === 0;
       const value = count > 99 ? "99+" : String(count);
-      if (arrow.count.textContent !== value) arrow.count.value = value;
+      if (arrow.count.textContent !== value)
+        animateDigitChange(arrow.countSlot, arrow.count, value);
     }
   };
   queueStrip.addEventListener("scroll", updateQueueArrows);
@@ -238,13 +383,7 @@ export function mountDockPlayback(
   const duration = new constructors.text();
   duration.value = "0:00";
   durationFrame.append(duration);
-  queueFrame.append(
-    elapsedFrame,
-    queueArrows[0]!.frame,
-    queueContent,
-    queueArrows[1]!.frame,
-    durationFrame,
-  );
+  queueFrame.append(elapsedFrame, queueContent, durationFrame);
   const queueImages = new Map<
     string,
     { source: string; lease: ImageLease; url?: string; settled: boolean }
@@ -313,6 +452,29 @@ export function mountDockPlayback(
   });
   const updateQueue = (entries: PlaybackEntry[], currentIndex: number): void => {
     queueLength = entries.length;
+    queueCurrentIndex = currentIndex >= 0 && currentIndex < entries.length ? currentIndex : -1;
+    const currentEntryId = entries[queueCurrentIndex]?.id;
+    if (currentEntryId !== locationEntryId) {
+      locationEntryId = currentEntryId;
+      if (currentEntryId !== undefined) {
+        const appearance = dock.ownerDocument.createElement("span");
+        appearance.className = "text-appear";
+        appearance.append(locationGlyph);
+        locationButton.content = [appearance];
+      }
+    }
+    clearButton.disabled = queueLength === 0;
+    if (!queueLength) setClearArmed(false);
+    const totalMs = entries.reduce((sum, entry) => {
+      const duration = entry.track.duration_ms;
+      return sum + (Number.isFinite(duration) ? Math.max(0, duration) : 0);
+    }, 0);
+    const minutes = Math.floor(totalMs / 60000);
+    const durationLabel = minutes >= 60
+      ? t("durationHours", { hours: Math.floor(minutes / 60), minutes: minutes % 60 })
+      : t("durationMinutes", { minutes });
+    queueSummaryText.value = `${trackCount(queueLength)} \u2022 ${durationLabel}`;
+    queueSummary.hidden = queueLength === 0;
     const queueItems = entries.map((entry): QueueStripItem => {
       const image = queueImages.get(entry.id);
       const source = entry.track.thumbnail_url;
@@ -330,6 +492,7 @@ export function mountDockPlayback(
     });
     queueItemsById = new Map(queueItems.map((item) => [item.id, item]));
     queueStrip.items = queueItems;
+    updateQueueArrows();
   };
   const coverFrame = dock.ownerDocument.createElement("div");
   coverFrame.className = "dock-cover";
@@ -468,6 +631,18 @@ export function mountDockPlayback(
     if (altHeld === value) return;
     altHeld = value;
     syncLike();
+    for (const arrow of queueArrows) {
+      const left = arrow.direction < 0;
+      arrow.glyph.name = value
+        ? left ? "thick_chevron_stop_left" : "thick_chevron_stop_right"
+        : left ? "thick_chevron_left" : "thick_chevron_right";
+      arrow.control.label = t(value
+        ? left ? "queueScrollStart" : "queueScrollEnd"
+        : left ? "queueScrollLeft" : "queueScrollRight");
+      arrow.control.shortcut = (value
+        ? left ? queueStartShortcuts : queueEndShortcuts
+        : left ? queueScrollLeftShortcuts : queueScrollRightShortcuts).join(" ");
+    }
   };
   const view = dock.ownerDocument.defaultView!;
   const onKeyDown = (event: KeyboardEvent): void => {
@@ -492,6 +667,10 @@ export function mountDockPlayback(
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
+    window.clearTimeout(clearTimer);
+    dock.ownerDocument.removeEventListener("pointerdown", cancelClearOnPointer, true);
+    dock.ownerDocument.removeEventListener("keydown", cancelClearOnKey, true);
+    dock.ownerDocument.removeEventListener("wheel", cancelClearOnWheel, true);
     dock.ownerDocument.removeEventListener("wheel", onQueueShortcutWheel, true);
     avatarRevision += 1;
     observer.disconnect();
@@ -556,6 +735,10 @@ export function mountDockPlayback(
       seekBar.position = positionMs;
     },
     animatePress: () => button.animatePress(),
+    showCurrentTrack,
+    requestClearQueue,
+    scrollQueue: (direction, toBoundary) =>
+      toBoundary ? queueStrip.scrollToBoundary(direction) : queueStrip.scrollCards(direction),
     animateMute: () => volumeButton.animatePress(),
     animateSkip: (direction) => (direction === -1 ? previous : next).button.animatePress(),
     animateMode: (mode) =>

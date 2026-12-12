@@ -151,3 +151,29 @@ test("dismissing a disabled anchor cancels pending and visible tooltips", () => 
   assert.equal(env.doc.listeners.get("keydown").size, 0);
   controller.disconnect();
 });
+
+test("scroll repositions a hovered tooltip and dismisses it once the anchor leaves the pointer", () => {
+  const env = setup();
+  const anchor = env.anchor();
+  let hovered = true;
+  let left = 80;
+  anchor.matches = (selector) => selector === ":hover" && hovered;
+  anchor.getBoundingClientRect = () => ({ left, width: 20, top: 70, bottom: 90 });
+  const controller = new TooltipController(anchor, () => env.doc.createElement());
+  anchor.dispatch("pointerenter", { pointerType: "mouse" });
+
+  env.doc.dispatch("scroll");
+  env.flush();
+  const tooltip = controller.tooltip;
+  assert.equal(tooltip.style.left, "50px");
+
+  left = 68;
+  env.doc.dispatch("scroll");
+  assert.equal(controller.tooltip, tooltip);
+  assert.equal(tooltip.style.left, "38px");
+
+  hovered = false;
+  env.doc.dispatch("scroll");
+  assert.equal(controller.tooltip, null);
+  assert.equal(tooltip.removed, true);
+});

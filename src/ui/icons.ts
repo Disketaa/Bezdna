@@ -3,6 +3,9 @@ import cross from "../assets/icons/cross.svg?raw";
 import dash from "../assets/icons/dash.svg?raw";
 import chevron_left from "../assets/icons/chevron_left.svg?raw";
 import chevron_right from "../assets/icons/chevron_right.svg?raw";
+import thick_chevron_stop_left from "../assets/icons/thick_chevron_stop_left.svg?raw";
+import thick_chevron_stop_right from "../assets/icons/thick_chevron_stop_right.svg?raw";
+import thick_location from "../assets/icons/thick_location.svg?raw";
 import thick_chevron_left from "../assets/icons/thick_chevron_left.svg?raw";
 import thick_chevron_right from "../assets/icons/thick_chevron_right.svg?raw";
 import file from "../assets/icons/file.svg?raw";
@@ -20,6 +23,10 @@ import previous from "../assets/icons/previous.svg?raw";
 import minimise from "../assets/icons/minimise.svg?raw";
 import play from "../assets/icons/play.svg?raw";
 import pause from "../assets/icons/pause.svg?raw";
+import thick_trash from "../assets/icons/thick_trash.svg?raw";
+import thick_trash_filled from "../assets/icons/thick_trash_filled.svg?raw";
+import trash from "../assets/icons/trash.svg?raw";
+import trash_filled from "../assets/icons/trash_filled.svg?raw";
 import search from "../assets/icons/search.svg?raw";
 import volume from "../assets/icons/volume.svg?raw";
 import volume_max from "../assets/icons/volume_max.svg?raw";
@@ -31,6 +38,9 @@ export const icons: Record<string, string> = {
   dash,
   chevron_left,
   chevron_right,
+  thick_chevron_stop_left,
+  thick_chevron_stop_right,
+  thick_location,
   thick_chevron_left,
   thick_chevron_right,
   file,
@@ -46,6 +56,10 @@ export const icons: Record<string, string> = {
   minimise,
   next,
   previous,
+  thick_trash,
+  thick_trash_filled,
+  trash,
+  trash_filled,
   search,
   play,
   pause,

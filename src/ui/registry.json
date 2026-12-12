@@ -6,7 +6,10 @@
       "source": "src/ui/components/queue-strip.ts",
       "style": "src/ui/components/queue-strip.css",
       "owner": "ui",
-      "properties": ["items", "playLabel"],
+      "properties": [
+        "items",
+        "playLabel"
+      ],
       "events": [
         "queue-select",
         "queue-remove",
@@ -16,16 +19,49 @@
       ],
       "variants": [],
       "sizes": [],
-      "states": ["normal", "empty", "active", "unavailable", "long-title", "narrow", "removing"],
-      "dependencies": ["bezdna-button", "bezdna-text", "bezdna-skeleton"],
+      "states": [
+        "normal",
+        "empty",
+        "active",
+        "unavailable",
+        "long-title",
+        "narrow",
+        "removing"
+      ],
+      "dependencies": [
+        "bezdna-button",
+        "bezdna-text",
+        "bezdna-skeleton"
+      ],
       "examples": [
-        { "name": "Queue", "state": "normal" },
-        { "name": "Empty", "state": "empty" },
-        { "name": "Active track", "state": "active" },
-        { "name": "Unavailable track", "state": "unavailable" },
-        { "name": "Long title", "state": "long-title" },
-        { "name": "Narrow width", "state": "narrow" },
-        { "name": "Removing", "state": "removing" }
+        {
+          "name": "Queue",
+          "state": "normal"
+        },
+        {
+          "name": "Empty",
+          "state": "empty"
+        },
+        {
+          "name": "Active track",
+          "state": "active"
+        },
+        {
+          "name": "Unavailable track",
+          "state": "unavailable"
+        },
+        {
+          "name": "Long title",
+          "state": "long-title"
+        },
+        {
+          "name": "Narrow width",
+          "state": "narrow"
+        },
+        {
+          "name": "Removing",
+          "state": "removing"
+        }
       ],
       "status": "draft"
     },
@@ -38,9 +74,16 @@
       "events": [],
       "variants": [],
       "sizes": [],
-      "states": ["loading"],
+      "states": [
+        "loading"
+      ],
       "dependencies": [],
-      "examples": [{ "name": "Loading", "state": "loading" }],
+      "examples": [
+        {
+          "name": "Loading",
+          "state": "loading"
+        }
+      ],
       "status": "draft"
     },
     {
@@ -57,26 +100,47 @@
         "rounded",
         "showDisabledTrack"
       ],
-      "events": ["seek"],
+      "events": [
+        "seek"
+      ],
       "variants": [],
       "sizes": [],
-      "states": ["normal", "disabled", "loading"],
-      "dependencies": ["bezdna-tooltip"],
+      "states": [
+        "normal",
+        "disabled",
+        "loading"
+      ],
+      "dependencies": [
+        "bezdna-tooltip"
+      ],
       "examples": [
         {
           "name": "Volume",
           "state": "normal",
-          "properties": { "label": "Volume", "duration": 100, "position": 60, "rounded": true }
+          "properties": {
+            "label": "Volume",
+            "duration": 100,
+            "position": 60,
+            "rounded": true
+          }
         },
         {
           "name": "Seek bar",
           "state": "normal",
-          "properties": { "label": "Track position", "duration": 240000, "position": 90000 }
+          "properties": {
+            "label": "Track position",
+            "duration": 240000,
+            "position": 90000
+          }
         },
         {
           "name": "Unavailable",
           "state": "disabled",
-          "properties": { "label": "Track position", "duration": 0, "position": 0 }
+          "properties": {
+            "label": "Track position",
+            "duration": 0,
+            "position": 0
+          }
         },
         {
           "name": "Loading",
@@ -96,18 +160,35 @@
       "source": "src/ui/primitives/tooltip.ts",
       "style": "src/ui/primitives/tooltip.css",
       "owner": "ui",
-      "properties": ["value", "shortcuts"],
+      "properties": [
+        "value",
+        "shortcuts"
+      ],
       "events": [],
       "variants": [],
       "sizes": [],
       "states": [],
       "dependencies": [],
       "examples": [
-        { "name": "Tooltip", "properties": { "value": "Minimize" } },
-        { "name": "Shortcut", "properties": { "value": "Layout inspector", "shortcuts": "F1" } },
+        {
+          "name": "Tooltip",
+          "properties": {
+            "value": "Minimize"
+          }
+        },
+        {
+          "name": "Shortcut",
+          "properties": {
+            "value": "Layout inspector",
+            "shortcuts": "F1"
+          }
+        },
         {
           "name": "Alternative shortcuts",
-          "properties": { "value": "Search", "shortcuts": "Control+K Meta+K" }
+          "properties": {
+            "value": "Search",
+            "shortcuts": "Control+K Meta+K"
+          }
         }
       ],
       "status": "draft"
@@ -117,45 +198,241 @@
       "source": "src/ui/primitives/icon.ts",
       "style": "src/ui/primitives/icon.css",
       "owner": "ui",
-      "properties": ["name", "size", "tone", "animateChanges"],
+      "properties": [
+        "name",
+        "size",
+        "tone",
+        "animateChanges"
+      ],
       "events": [],
       "variants": [],
-      "sizes": ["16", "24", "32"],
+      "sizes": [
+        "16",
+        "24",
+        "32"
+      ],
       "states": [],
       "dependencies": [],
       "examples": [
-        { "name": "components", "properties": { "name": "components", "size": 16 } },
-        { "name": "cross", "properties": { "name": "cross", "size": 24 } },
-        { "name": "chevron_left", "properties": { "name": "chevron_left" } },
-        { "name": "chevron_right", "properties": { "name": "chevron_right" } },
-        { "name": "thick_chevron_left", "properties": { "name": "thick_chevron_left" } },
-        { "name": "thick_chevron_right", "properties": { "name": "thick_chevron_right" } },
-        { "name": "dash", "properties": { "name": "dash" } },
-        { "name": "file", "properties": { "name": "file" } },
-        { "name": "grid", "properties": { "name": "grid" } },
-        { "name": "heart", "properties": { "name": "heart", "size": 16 } },
-        { "name": "heart_filled", "properties": { "name": "heart_filled", "size": 16 } },
-        { "name": "broken_heart", "properties": { "name": "broken_heart", "size": 16 } },
+        {
+          "name": "components",
+          "properties": {
+            "name": "components",
+            "size": 16
+          }
+        },
+        {
+          "name": "cross",
+          "properties": {
+            "name": "cross",
+            "size": 24
+          }
+        },
+        {
+          "name": "chevron_left",
+          "properties": {
+            "name": "chevron_left"
+          }
+        },
+        {
+          "name": "chevron_right",
+          "properties": {
+            "name": "chevron_right"
+          }
+        },
+        {
+          "name": "thick_chevron_left",
+          "properties": {
+            "name": "thick_chevron_left"
+          }
+        },
+        {
+          "name": "thick_chevron_right",
+          "properties": {
+            "name": "thick_chevron_right"
+          }
+        },
+        {
+          "name": "dash",
+          "properties": {
+            "name": "dash"
+          }
+        },
+        {
+          "name": "file",
+          "properties": {
+            "name": "file"
+          }
+        },
+        {
+          "name": "grid",
+          "properties": {
+            "name": "grid"
+          }
+        },
+        {
+          "name": "heart",
+          "properties": {
+            "name": "heart",
+            "size": 16
+          }
+        },
+        {
+          "name": "heart_filled",
+          "properties": {
+            "name": "heart_filled",
+            "size": 16
+          }
+        },
+        {
+          "name": "broken_heart",
+          "properties": {
+            "name": "broken_heart",
+            "size": 16
+          }
+        },
         {
           "name": "broken_heart_filled",
-          "properties": { "name": "broken_heart_filled", "size": 16 }
+          "properties": {
+            "name": "broken_heart_filled",
+            "size": 16
+          }
         },
-        { "name": "log", "properties": { "name": "log" } },
-        { "name": "maximise", "properties": { "name": "maximise" } },
-        { "name": "minimise", "properties": { "name": "minimise" } },
-        { "name": "search", "properties": { "name": "search" } },
-        { "name": "play", "properties": { "name": "play" } },
-        { "name": "pause", "properties": { "name": "pause" } },
-        { "name": "next", "properties": { "name": "next", "size": 32 } },
-        { "name": "previous", "properties": { "name": "previous", "size": 24 } },
-        { "name": "loop", "properties": { "name": "loop", "size": 24 } },
-        { "name": "shuffle", "properties": { "name": "shuffle", "size": 24 } },
+        {
+          "name": "log",
+          "properties": {
+            "name": "log"
+          }
+        },
+        {
+          "name": "maximise",
+          "properties": {
+            "name": "maximise"
+          }
+        },
+        {
+          "name": "minimise",
+          "properties": {
+            "name": "minimise"
+          }
+        },
+        {
+          "name": "search",
+          "properties": {
+            "name": "search"
+          }
+        },
+        {
+          "name": "play",
+          "properties": {
+            "name": "play"
+          }
+        },
+        {
+          "name": "pause",
+          "properties": {
+            "name": "pause"
+          }
+        },
+        {
+          "name": "next",
+          "properties": {
+            "name": "next",
+            "size": 32
+          }
+        },
+        {
+          "name": "previous",
+          "properties": {
+            "name": "previous",
+            "size": 24
+          }
+        },
+        {
+          "name": "loop",
+          "properties": {
+            "name": "loop",
+            "size": 24
+          }
+        },
+        {
+          "name": "shuffle",
+          "properties": {
+            "name": "shuffle",
+            "size": 24
+          }
+        },
         {
           "name": "volume",
-          "properties": { "name": "volume", "size": 32, "animateChanges": true }
+          "properties": {
+            "name": "volume",
+            "size": 32,
+            "animateChanges": true
+          }
         },
-        { "name": "volume_max", "properties": { "name": "volume_max", "size": 32 } },
-        { "name": "volume_mute", "properties": { "name": "volume_mute", "size": 32 } }
+        {
+          "name": "volume_max",
+          "properties": {
+            "name": "volume_max",
+            "size": 32
+          }
+        },
+        {
+          "name": "volume_mute",
+          "properties": {
+            "name": "volume_mute",
+            "size": 32
+          }
+        },
+        {
+          "name": "trash",
+          "properties": {
+            "name": "trash",
+            "size": 16
+          }
+        },
+        {
+          "name": "trash_filled",
+          "properties": {
+            "name": "trash_filled",
+            "size": 16
+          }
+        },
+        {
+          "name": "thick_trash",
+          "properties": {
+            "name": "thick_trash",
+            "size": 16
+          }
+        },
+        {
+          "name": "thick_trash_filled",
+          "properties": {
+            "name": "thick_trash_filled",
+            "size": 16
+          }
+        },
+        {
+          "name": "thick_location",
+          "properties": {
+            "name": "thick_location",
+            "size": 16
+          }
+        },
+        {
+          "name": "thick_chevron_stop_left",
+          "properties": {
+            "name": "thick_chevron_stop_left",
+            "size": 16
+          }
+        },
+        {
+          "name": "thick_chevron_stop_right",
+          "properties": {
+            "name": "thick_chevron_stop_right",
+            "size": 16
+          }
+        }
       ],
       "status": "draft"
     },
@@ -174,81 +451,242 @@
         "variant",
         "disabled",
         "tooltipAbove",
-        "tabStop"
+        "tabStop",
+        "danger"
       ],
-      "events": ["click"],
-      "variants": ["icon", "icon-text", "close", "playback", "navigation", "queue"],
-      "sizes": ["compact"],
-      "states": ["normal", "hover", "pressed", "focus"],
-      "dependencies": ["bezdna-tooltip"],
+      "events": [
+        "click"
+      ],
+      "variants": [
+        "icon",
+        "icon-text",
+        "close",
+        "playback",
+        "navigation",
+        "queue"
+      ],
+      "sizes": [
+        "compact"
+      ],
+      "states": [
+        "normal",
+        "hover",
+        "pressed",
+        "focus"
+      ],
+      "dependencies": [
+        "bezdna-tooltip"
+      ],
       "examples": [
         {
           "name": "Icon",
           "variant": "icon",
           "state": "normal",
-          "properties": { "size": "compact" }
+          "properties": {
+            "size": "compact"
+          }
         },
-        { "name": "Icon-Text", "variant": "icon-text", "state": "normal" },
-        { "name": "Close", "variant": "close", "state": "normal" },
-        { "name": "Icon hover", "variant": "icon", "state": "hover" },
-        { "name": "Icon pressed", "variant": "icon", "state": "pressed" },
-        { "name": "Icon focus", "variant": "icon", "state": "focus" },
-        { "name": "Icon-Text hover", "variant": "icon-text", "state": "hover" },
-        { "name": "Icon-Text pressed", "variant": "icon-text", "state": "pressed" },
-        { "name": "Icon-Text focus", "variant": "icon-text", "state": "focus" },
-        { "name": "Close hover", "variant": "close", "state": "hover" },
-        { "name": "Close pressed", "variant": "close", "state": "pressed" },
-        { "name": "Close focus", "variant": "close", "state": "focus" },
-        { "name": "Playback normal", "variant": "playback", "state": "normal" },
-        { "name": "Playback hover", "variant": "playback", "state": "hover" },
-        { "name": "Playback pressed", "variant": "playback", "state": "pressed" },
-        { "name": "Playback focus", "variant": "playback", "state": "focus" },
+        {
+          "name": "Icon-Text",
+          "variant": "icon-text",
+          "state": "normal"
+        },
+        {
+          "name": "Close",
+          "variant": "close",
+          "state": "normal"
+        },
+        {
+          "name": "Icon hover",
+          "variant": "icon",
+          "state": "hover"
+        },
+        {
+          "name": "Icon pressed",
+          "variant": "icon",
+          "state": "pressed"
+        },
+        {
+          "name": "Icon focus",
+          "variant": "icon",
+          "state": "focus"
+        },
+        {
+          "name": "Icon-Text hover",
+          "variant": "icon-text",
+          "state": "hover"
+        },
+        {
+          "name": "Icon-Text pressed",
+          "variant": "icon-text",
+          "state": "pressed"
+        },
+        {
+          "name": "Icon-Text focus",
+          "variant": "icon-text",
+          "state": "focus"
+        },
+        {
+          "name": "Close hover",
+          "variant": "close",
+          "state": "hover"
+        },
+        {
+          "name": "Close pressed",
+          "variant": "close",
+          "state": "pressed"
+        },
+        {
+          "name": "Close focus",
+          "variant": "close",
+          "state": "focus"
+        },
+        {
+          "name": "Playback normal",
+          "variant": "playback",
+          "state": "normal"
+        },
+        {
+          "name": "Playback hover",
+          "variant": "playback",
+          "state": "hover"
+        },
+        {
+          "name": "Playback pressed",
+          "variant": "playback",
+          "state": "pressed"
+        },
+        {
+          "name": "Playback focus",
+          "variant": "playback",
+          "state": "focus"
+        },
         {
           "name": "Playback playing normal",
           "variant": "playback",
           "state": "normal",
-          "properties": { "pressed": true }
+          "properties": {
+            "pressed": true
+          }
         },
         {
           "name": "Playback playing hover",
           "variant": "playback",
           "state": "hover",
-          "properties": { "pressed": true }
+          "properties": {
+            "pressed": true
+          }
         },
         {
           "name": "Playback playing pressed",
           "variant": "playback",
           "state": "pressed",
-          "properties": { "pressed": true }
+          "properties": {
+            "pressed": true
+          }
         },
         {
           "name": "Playback playing focus",
           "variant": "playback",
           "state": "focus",
-          "properties": { "pressed": true }
+          "properties": {
+            "pressed": true
+          }
         },
         {
           "name": "Playback disabled",
           "variant": "playback",
           "state": "normal",
-          "properties": { "disabled": true }
+          "properties": {
+            "disabled": true
+          }
         },
-        { "name": "Navigation normal", "variant": "navigation", "state": "normal" },
+        {
+          "name": "Navigation normal",
+          "variant": "navigation",
+          "state": "normal"
+        },
         {
           "name": "Navigation rounded",
           "variant": "navigation",
           "state": "normal",
-          "properties": { "rounded": true }
+          "properties": {
+            "rounded": true
+          }
         },
-        { "name": "Queue normal", "variant": "queue", "state": "normal" },
-        { "name": "Navigation hover", "variant": "navigation", "state": "hover" },
-        { "name": "Navigation pressed", "variant": "navigation", "state": "pressed" },
-        { "name": "Navigation focus", "variant": "navigation", "state": "focus" },
+        {
+          "name": "Queue normal",
+          "variant": "queue",
+          "state": "normal"
+        },
+        {
+          "name": "Navigation hover",
+          "variant": "navigation",
+          "state": "hover"
+        },
+        {
+          "name": "Navigation pressed",
+          "variant": "navigation",
+          "state": "pressed"
+        },
+        {
+          "name": "Navigation focus",
+          "variant": "navigation",
+          "state": "focus"
+        },
         {
           "name": "Navigation active",
           "variant": "navigation",
           "state": "normal",
-          "properties": { "pressed": true }
+          "properties": {
+            "pressed": true
+          }
+        },
+        {
+          "name": "Danger normal",
+          "variant": "navigation",
+          "state": "normal",
+          "properties": {
+            "danger": true,
+            "rounded": true
+          }
+        },
+        {
+          "name": "Danger hover",
+          "variant": "navigation",
+          "state": "hover",
+          "properties": {
+            "danger": true,
+            "rounded": true
+          }
+        },
+        {
+          "name": "Danger pressed",
+          "variant": "navigation",
+          "state": "pressed",
+          "properties": {
+            "danger": true,
+            "rounded": true
+          }
+        },
+        {
+          "name": "Danger focus",
+          "variant": "navigation",
+          "state": "focus",
+          "properties": {
+            "danger": true,
+            "rounded": true
+          }
+        },
+        {
+          "name": "Danger armed",
+          "variant": "navigation",
+          "state": "normal",
+          "properties": {
+            "danger": true,
+            "pressed": true,
+            "rounded": true
+          }
         }
       ],
       "status": "draft"
@@ -264,7 +702,11 @@
       "sizes": [],
       "states": [],
       "dependencies": [],
-      "examples": [{ "name": "Vertical" }],
+      "examples": [
+        {
+          "name": "Vertical"
+        }
+      ],
       "status": "draft"
     },
     {
@@ -272,7 +714,10 @@
       "source": "src/ui/primitives/text.ts",
       "style": "src/ui/primitives/text.css",
       "owner": "ui",
-      "properties": ["value", "variant"],
+      "properties": [
+        "value",
+        "variant"
+      ],
       "events": [],
       "variants": [
         "caption",
@@ -286,28 +731,53 @@
       "states": [],
       "dependencies": [],
       "examples": [
-        { "name": "Interface text", "properties": { "value": "Bezdna" } },
-        { "name": "Caption", "variant": "caption", "properties": { "value": "Caption" } },
-        { "name": "Version", "variant": "version", "properties": { "value": "1.3.0" } },
+        {
+          "name": "Interface text",
+          "properties": {
+            "value": "Bezdna"
+          }
+        },
+        {
+          "name": "Caption",
+          "variant": "caption",
+          "properties": {
+            "value": "Caption"
+          }
+        },
+        {
+          "name": "Version",
+          "variant": "version",
+          "properties": {
+            "value": "1.3.0"
+          }
+        },
         {
           "name": "Display track",
           "variant": "display-track",
-          "properties": { "value": "Track title" }
+          "properties": {
+            "value": "Track title"
+          }
         },
         {
           "name": "Display artist",
           "variant": "display-artist",
-          "properties": { "value": "Artist" }
+          "properties": {
+            "value": "Artist"
+          }
         },
         {
           "name": "Interface title",
           "variant": "interface-title",
-          "properties": { "value": "Bezdna" }
+          "properties": {
+            "value": "Bezdna"
+          }
         },
         {
           "name": "Track title",
           "variant": "track-title",
-          "properties": { "value": "Track title" }
+          "properties": {
+            "value": "Track title"
+          }
         }
       ],
       "status": "draft"
@@ -317,19 +787,58 @@
       "source": "src/modules/titlebar.ts",
       "style": "src/modules/titlebar.css",
       "owner": "ui",
-      "properties": ["windowLabels", "maximized", "developmentControls"],
-      "events": ["titlebar-action"],
+      "properties": [
+        "windowLabels",
+        "maximized",
+        "developmentControls"
+      ],
+      "events": [
+        "titlebar-action"
+      ],
       "variants": [],
       "sizes": [],
-      "states": ["normal", "maximized", "hover", "pressed", "focus", "production"],
-      "dependencies": ["bezdna-button", "bezdna-divider", "bezdna-icon", "bezdna-text"],
+      "states": [
+        "normal",
+        "maximized",
+        "hover",
+        "pressed",
+        "focus",
+        "production"
+      ],
+      "dependencies": [
+        "bezdna-button",
+        "bezdna-divider",
+        "bezdna-icon",
+        "bezdna-text"
+      ],
       "examples": [
-        { "name": "Normal", "state": "normal" },
-        { "name": "Maximized", "state": "maximized", "properties": { "maximized": true } },
-        { "name": "Hover", "state": "hover" },
-        { "name": "Pressed", "state": "pressed" },
-        { "name": "Focus", "state": "focus" },
-        { "name": "Production", "state": "production" }
+        {
+          "name": "Normal",
+          "state": "normal"
+        },
+        {
+          "name": "Maximized",
+          "state": "maximized",
+          "properties": {
+            "maximized": true
+          }
+        },
+        {
+          "name": "Hover",
+          "state": "hover"
+        },
+        {
+          "name": "Pressed",
+          "state": "pressed"
+        },
+        {
+          "name": "Focus",
+          "state": "focus"
+        },
+        {
+          "name": "Production",
+          "state": "production"
+        }
       ],
       "status": "draft"
     }

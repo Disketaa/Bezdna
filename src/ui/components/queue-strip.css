@@ -19,6 +19,10 @@ bezdna-queue-strip {
   cursor: default;
 }
 
+bezdna-queue-strip[data-wheel-scrolling] {
+  cursor: pointer;
+}
+
 bezdna-queue-strip[data-dragging] {
   cursor: ew-resize;
 }
@@ -137,6 +141,7 @@ bezdna-queue-strip[data-state="removing"] .queue-strip-card:nth-child(n + 3) {
 }
 
 bezdna-queue-strip[data-card-dragging] {
+  z-index: var(--layer-overlay);
   cursor: move;
 }
 

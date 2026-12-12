@@ -7,6 +7,12 @@ import {
   shuffleShortcuts,
   repeatShortcuts,
   volumeUpShortcuts,
+  showCurrentTrackShortcuts,
+  clearQueueShortcuts,
+  queueScrollLeftShortcuts,
+  queueScrollRightShortcuts,
+  queueStartShortcuts,
+  queueEndShortcuts,
   volumeDownShortcuts,
   muteShortcuts,
   likeShortcuts,
@@ -1430,6 +1436,9 @@ if (app) {
           track: Track | null,
         ) => void;
         animatePress: () => void;
+        showCurrentTrack: () => void;
+        requestClearQueue: () => void;
+        scrollQueue: (direction: -1 | 1, toBoundary?: boolean) => void;
         animateSkip: (direction: -1 | 1) => void;
         animateMode: (mode: "shuffle" | "repeat") => void;
         animateMute: () => void;
@@ -1498,6 +1507,7 @@ if (app) {
                 new CustomEvent("queue-reorder", { detail: { fromIndex, toIndex } }),
               );
           },
+          () => dive.dispatchEvent(new CustomEvent("queue-clear")),
           (value) => {
             updateVolume(value, value <= 0);
           },
@@ -1786,6 +1796,51 @@ if (app) {
       if (!currentTrack) return;
       event.preventDefault();
       if (!event.repeat) toggleTrackFeedback(true);
+      return;
+    }
+
+    if (
+      dockPlayback &&
+      !isEditingTarget(event.target) &&
+      !isEditingTarget(document.activeElement) &&
+      matchesShortcut(event, clearQueueShortcuts)
+    ) {
+      event.preventDefault();
+      if (!event.repeat) dockPlayback.requestClearQueue();
+      return;
+    }
+
+    if (
+      dockPlayback &&
+      !isEditingTarget(event.target) &&
+      !isEditingTarget(document.activeElement) &&
+      matchesShortcut(event, showCurrentTrackShortcuts)
+    ) {
+      event.preventDefault();
+      if (!event.repeat) dockPlayback.showCurrentTrack();
+      return;
+    }
+
+    if (
+      dockPlayback &&
+      !isEditingTarget(event.target) &&
+      !isEditingTarget(document.activeElement) &&
+      (matchesShortcut(event, queueStartShortcuts) || matchesShortcut(event, queueEndShortcuts))
+    ) {
+      event.preventDefault();
+      if (!event.repeat) dockPlayback.scrollQueue(matchesShortcut(event, queueStartShortcuts) ? -1 : 1, true);
+      return;
+    }
+
+    if (
+      dockPlayback &&
+      !isEditingTarget(event.target) &&
+      !isEditingTarget(document.activeElement) &&
+      (matchesShortcut(event, queueScrollLeftShortcuts) ||
+        matchesShortcut(event, queueScrollRightShortcuts))
+    ) {
+      event.preventDefault();
+      dockPlayback.scrollQueue(matchesShortcut(event, queueScrollLeftShortcuts) ? -1 : 1);
       return;
     }
 

@@ -63,12 +63,22 @@ bezdna-button[variant="navigation"][data-queue-scroll] > button {
   padding-block: 0;
 }
 
+bezdna-button[variant="navigation"][data-queue-scroll="action"] > button {
+  gap: var(--primitive-space-1);
+}
+
 bezdna-button[variant="navigation"][data-queue-scroll="left"] > button {
   padding-inline: var(--primitive-space-1) var(--primitive-space-2);
 }
 
 bezdna-button[variant="navigation"][data-queue-scroll="right"] > button {
   padding-inline: var(--primitive-space-2) var(--primitive-space-1);
+}
+
+bezdna-button[variant="navigation"][data-queue-scroll]:not([data-danger]) > button:active,
+bezdna-button[variant="navigation"][data-queue-scroll]:not([data-danger])[data-preview="pressed"]
+  > button {
+  color: var(--color-text-primary);
 }
 
 bezdna-button[variant="queue"][data-queue-dragging] > button {
@@ -230,4 +240,19 @@ bezdna-button[data-preview="focus"] > button {
     outline: var(--focus-width) solid Highlight;
     outline-offset: calc(-1 * var(--focus-width));
   }
+}
+
+bezdna-button[variant="navigation"][data-danger] > button:is(:hover, :focus-visible, :active) > *,
+bezdna-button[variant="navigation"][data-danger]:is(
+    [data-preview="hover"],
+    [data-preview="focus"],
+    [data-preview="pressed"]
+  ) > button > * {
+  color: var(--color-interaction);
+  --icon-interaction-color: var(--color-interaction);
+}
+
+bezdna-button[variant="navigation"][data-danger] > button[aria-pressed="true"] > * {
+  color: var(--color-text-danger);
+  --icon-interaction-color: var(--color-text-danger);
 }

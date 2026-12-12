@@ -136,7 +136,7 @@ export class TooltipController {
     previous?.hide();
     active.set(this.doc, this);
     this.doc.addEventListener("keydown", this.keydown);
-    this.doc.addEventListener("scroll", this.hide, true);
+    this.doc.addEventListener("scroll", this.onScroll, true);
     this.view.addEventListener("resize", this.hide);
   }
 
@@ -171,6 +171,8 @@ export class TooltipController {
 
   private position(tooltip: BezdnaTooltip): void {
     const anchor = this.anchor.getBoundingClientRect();
+    // Reset the old horizontal position before measuring a tooltip whose contents may have changed.
+    tooltip.style.left = `${0}px`;
     const bounds = tooltip.getBoundingClientRect();
     const margin = parseFloat(
       this.view.getComputedStyle(tooltip).getPropertyValue("--primitive-space-2"),
@@ -202,8 +204,20 @@ export class TooltipController {
     if (active.get(this.doc) !== this) return;
     active.delete(this.doc);
     this.doc.removeEventListener("keydown", this.keydown);
-    this.doc.removeEventListener("scroll", this.hide, true);
+    this.doc.removeEventListener("scroll", this.onScroll, true);
     this.view.removeEventListener("resize", this.hide);
+  };
+
+  private readonly onScroll = (): void => {
+    if (
+      !this.anchor.isConnected ||
+      !this.anchor.matches(":hover") ||
+      this.anchor.matches(":disabled")
+    ) {
+      this.hide();
+      return;
+    }
+    if (this.tooltip) this.position(this.tooltip);
   };
 
   private readonly clearPending = (): void => this.clearTimer();

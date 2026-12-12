@@ -121,7 +121,7 @@
   bottom: calc(100% + var(--primitive-space-3) + var(--primitive-space-1) / 2);
   left: calc(var(--primitive-space-4) + var(--primitive-space-1));
   display: grid;
-  grid-template-columns: max-content auto minmax(0, 1fr) auto max-content;
+  grid-template-columns: var(--size-button-playback) minmax(0, 1fr) var(--size-button-playback);
   align-items: end;
   gap: var(--primitive-space-2);
   min-width: 0;
@@ -130,20 +130,86 @@
 .dock-queue-content {
   position: relative;
   min-width: 0;
+  margin-left: var(--primitive-space-2);
+}
+
+.dock-queue-header {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--primitive-space-1) + var(--border-width-emphasis));
+  left: 0;
+  z-index: var(--layer-content);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--primitive-space-3);
+}
+
+.dock-queue-summary {
+  color: var(--color-text-caption);
+}
+
+.dock-queue-summary[hidden] {
+  display: none;
+}
+
+.dock-queue-control {
+  height: var(--primitive-space-6);
 }
 
 .dock-queue-arrow {
   display: flex;
   justify-content: flex-start;
   width: var(--size-button-playback);
-  height: var(--primitive-space-6);
-  transform: translateY(var(--primitive-space-1));
   color: var(--color-text-secondary);
   border-radius: var(--primitive-space-2);
 }
 
 .dock-queue-arrow[data-direction="right"] {
   justify-content: flex-end;
+}
+
+.dock-queue-location-track {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  margin-inline: var(--primitive-space-3);
+  height: var(--primitive-space-6);
+}
+
+.dock-queue-location {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  border-radius: var(--primitive-space-2);
+  opacity: 0;
+}
+
+.dock-queue-location:not([inert]):is(:hover, :has(:focus-visible)) {
+  background-color: var(--color-button-hover);
+}
+
+.dock-queue-location-glyph {
+  display: flex;
+  transform-origin: center 75%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dock-queue-location {
+    transition:
+      opacity var(--motion-focus) var(--motion-ease-out),
+      background-color var(--motion-interaction) var(--motion-ease-out);
+  }
+
+  .dock-queue-location-glyph {
+    transition: rotate var(--motion-focus) var(--motion-ease-out);
+  }
+}
+
+.dock-queue-clear-content {
+  display: flex;
+  align-items: center;
+  gap: var(--primitive-space-1);
 }
 
 .dock-queue-arrow-content {
@@ -173,17 +239,17 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .dock-digit-appear {
-    animation: dock-digit-fade var(--motion-focus) var(--motion-ease-out);
+    animation: dock-digit-brightness var(--motion-focus) var(--motion-ease-out);
   }
 }
 
-@keyframes dock-digit-fade {
+@keyframes dock-digit-brightness {
   from {
-    opacity: 0.5;
+    filter: brightness(var(--interaction-brightness-pressed));
   }
 
   to {
-    opacity: 1;
+    filter: brightness(var(--interaction-brightness-rest));
   }
 }
 

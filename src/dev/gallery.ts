@@ -212,8 +212,16 @@ export function openGallery(): void {
                   : "components",
           size: example.variant === "playback" || example.variant === "navigation" ? 24 : 16,
         });
-        button.content =
-          example.variant === "icon-text" ? [logo, doc.createTextNode("Bezdna")] : [icon];
+        if (example.properties?.danger) {
+          button.setAttribute("data-queue-scroll", "action");
+          const text = doc.createElement("bezdna-text");
+          text.textContent = "Clear";
+          Object.assign(icon, { name: example.properties?.pressed ? "thick_trash_filled" : "thick_trash", size: 16 });
+          button.content = [text, icon];
+        } else {
+          button.content =
+            example.variant === "icon-text" ? [logo, doc.createTextNode("Bezdna")] : [icon];
+        }
         if (example.state) button.setAttribute("data-preview", example.state);
       }
       frame.append(component);
