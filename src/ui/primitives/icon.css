@@ -17,14 +17,14 @@ bezdna-icon[size="32"] {
   height: var(--primitive-space-8);
 }
 
-bezdna-icon[tone="danger"] {
-  --icon-interaction-color: var(--color-text-danger);
-}
-
 bezdna-icon svg {
   width: 100%;
   height: 100%;
   color: var(--icon-interaction-color);
+}
+
+bezdna-icon[tone="danger"] svg {
+  color: var(--color-text-danger);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -34,5 +34,19 @@ bezdna-icon svg {
 
   bezdna-icon svg {
     transition: color var(--motion-interaction) var(--motion-ease-out);
+  }
+
+  bezdna-icon[data-animate-changes] svg {
+    animation: icon-appear var(--motion-interaction) var(--motion-ease-out);
+  }
+}
+
+@keyframes icon-appear {
+  from {
+    transform: scale(var(--motion-press-scale));
+  }
+
+  to {
+    transform: scale(1);
   }
 }

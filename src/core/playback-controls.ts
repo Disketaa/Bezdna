@@ -59,3 +59,28 @@ export class VolumeState extends PlaybackControlState {
     );
   }
 }
+
+export function coalesceVolumeRequests(
+  send: (value: number) => Promise<void>,
+): (value: number) => void {
+  let pending = false;
+  let queued: number | null = null;
+  return (value) => {
+    queued = value;
+    if (pending) return;
+    pending = true;
+    const flush = async (): Promise<void> => {
+      while (queued !== null) {
+        const next = queued;
+        queued = null;
+        try {
+          await send(next);
+        } catch (error) {
+          console.error("volume update failed", error);
+        }
+      }
+      pending = false;
+    };
+    void flush();
+  };
+}

@@ -41,7 +41,7 @@
       "source": "src/ui/primitives/seek-bar.ts",
       "style": "src/ui/primitives/seek-bar.css",
       "owner": "ui",
-      "properties": ["label", "duration", "position", "loading", "volumeMode"],
+      "properties": ["label", "duration", "position", "loading", "behavior"],
       "events": ["seek"],
       "variants": [],
       "sizes": [],
@@ -51,7 +51,7 @@
         {
           "name": "Volume",
           "state": "normal",
-          "properties": { "label": "Volume", "duration": 100, "position": 60, "volumeMode": true }
+          "properties": { "label": "Volume", "duration": 100, "position": 60 }
         },
         {
           "name": "Seek bar",
@@ -102,7 +102,7 @@
       "source": "src/ui/primitives/icon.ts",
       "style": "src/ui/primitives/icon.css",
       "owner": "ui",
-      "properties": ["name", "size", "tone"],
+      "properties": ["name", "size", "tone", "animateChanges"],
       "events": [],
       "variants": [],
       "sizes": ["16", "24", "32"],
@@ -124,7 +124,10 @@
         { "name": "previous", "properties": { "name": "previous", "size": 24 } },
         { "name": "loop", "properties": { "name": "loop", "size": 24 } },
         { "name": "shuffle", "properties": { "name": "shuffle", "size": 24 } },
-        { "name": "volume", "properties": { "name": "volume", "size": 32 } },
+        {
+          "name": "volume",
+          "properties": { "name": "volume", "size": 32, "animateChanges": true }
+        },
         { "name": "volume_max", "properties": { "name": "volume_max", "size": 32 } },
         { "name": "volume_mute", "properties": { "name": "volume_mute", "size": 32 } }
       ],

@@ -5,11 +5,13 @@ import {
   shuffleShortcuts,
   repeatShortcuts,
   muteShortcuts,
+  volumeUpShortcuts,
+  volumeDownShortcuts,
 } from "../core/shortcuts";
 import { t } from "../core/i18n";
 import { formatPlaybackTime } from "../core/time";
 import type { BezdnaButton } from "../ui/primitives/button";
-import type { BezdnaSeekBar } from "../ui/primitives/seek-bar";
+import type { BezdnaSeekBar, SliderBehavior } from "../ui/primitives/seek-bar";
 import type { BezdnaIcon } from "../ui/primitives/icon";
 import type { BezdnaSkeleton } from "../ui/primitives/skeleton";
 import type { BezdnaText } from "../ui/primitives/text";
@@ -17,6 +19,16 @@ import type { Track } from "../core/ipc";
 import type { BezdnaQueueStrip, QueueStripItem } from "../ui/components/queue-strip";
 import type { PlaybackEntry } from "../core/playback-queue";
 import { ImageResources, type ImageLease } from "./image-resources";
+
+export const volumeSliderBehavior: SliderBehavior = {
+  wheelStep: 5,
+  continuous: true,
+  followPosition: true,
+  preview: (target, position, hoverTarget) => ({
+    text: `${target}%`,
+    shortcuts: (hoverTarget < position ? volumeDownShortcuts : volumeUpShortcuts).join(" "),
+  }),
+};
 
 export function mountDockPlayback(
   constructors: {
@@ -276,11 +288,12 @@ export function mountDockPlayback(
   volumeButton.addEventListener("click", toggleMute);
   const volumeIcon = new constructors.icon();
   volumeIcon.size = 32;
+  volumeIcon.animateChanges = true;
   volumeButton.content = [volumeIcon];
   const volumeTrack = dock.ownerDocument.createElement("div");
   volumeTrack.className = "dock-volume-track";
   const volumeBar = new constructors.seekBar();
-  volumeBar.volumeMode = true;
+  volumeBar.behavior = volumeSliderBehavior;
   volumeBar.label = t("volumeLabel");
   volumeBar.duration = 100;
   volumeBar.addEventListener("seek", (event) => {
@@ -310,11 +323,7 @@ export function mountDockPlayback(
       const effective = muted ? 0 : volume;
       volumeBar.position = Math.round(effective * 100);
       const iconName = effective <= 0 ? "volume_mute" : effective >= 0.5 ? "volume_max" : "volume";
-      if (volumeIcon.name !== iconName) {
-        const wasInitialized = Boolean(volumeIcon.name);
-        volumeIcon.name = iconName;
-        if (wasInitialized) volumeButton.animatePress();
-      }
+      if (volumeIcon.name !== iconName) volumeIcon.name = iconName;
       volumeIcon.tone = effective <= 0 ? "danger" : "";
       volumeButton.label = t(effective <= 0 ? "unmute" : "mute");
     },

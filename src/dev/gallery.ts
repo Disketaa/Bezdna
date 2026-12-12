@@ -1,3 +1,5 @@
+import { volumeSliderBehavior } from "../modules/dock";
+import type { BezdnaSeekBar } from "../ui/primitives/seek-bar";
 import type { BezdnaButton } from "../ui/primitives/button";
 import type { BezdnaTitlebar } from "../modules/titlebar";
 import type { BezdnaQueueStrip } from "../ui/components/queue-strip";
@@ -146,6 +148,9 @@ export function openGallery(): void {
           },
         ];
         (component as BezdnaQueueStrip).items = example.state === "empty" ? [] : items;
+      }
+      if (entry.id === "bezdna-seek-bar" && example.name === "Volume") {
+        (component as BezdnaSeekBar).behavior = volumeSliderBehavior;
       }
       if (example.variant) component.setAttribute("variant", example.variant);
       if (example.state) component.setAttribute("data-state", example.state);

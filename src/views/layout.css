@@ -73,7 +73,7 @@
 }
 
 .dock-volume-track {
-  width: var(--size-dock-height);
+  width: calc(var(--primitive-space-8) * 3);
 }
 
 .dock-cover {

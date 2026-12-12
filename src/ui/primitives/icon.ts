@@ -27,6 +27,10 @@ export class BezdnaIcon extends HTMLElement {
     setValidatedAttribute(this, "size", String(value), sizes);
   }
 
+  set animateChanges(value: boolean) {
+    this.toggleAttribute("data-animate-changes", value);
+  }
+
   set tone(value: "danger" | "") {
     if (value) setValidatedAttribute(this, "tone", value, ["danger"]);
     else this.removeAttribute("tone");

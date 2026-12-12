@@ -27,6 +27,7 @@ import {
   shuffleUpcomingEntries,
 } from "./core/playback-queue";
 import "./views/layout.css";
+import { coalesceVolumeRequests } from "./core/playback-controls";
 import { initializeApplicationControls } from "./core/application-controls";
 import { checkForUpdates } from "./core/updater";
 import { APP_VERSION } from "./core/version";
@@ -308,6 +309,7 @@ if (app) {
   const clearNowPlaying = (): void => {
     refreshDock();
     syncWindowTitle(null);
+    window.clearTimeout(volumeSaveTimer);
     if (genreTimer !== null) window.clearTimeout(genreTimer);
     genreTimer = null;
     ++trackContextRequestId;
@@ -390,6 +392,7 @@ if (app) {
       })
       .catch(() => {});
 
+    window.clearTimeout(volumeSaveTimer);
     if (genreTimer !== null) window.clearTimeout(genreTimer);
     genreTimer = window.setTimeout(
       () => {
@@ -1419,9 +1422,7 @@ if (app) {
             dive.dispatchEvent(new CustomEvent("queue-select", { detail: { index, track } }));
         },
         (value) => {
-          volume.setAttribute("volume", String(value));
-          volume.toggleAttribute("muted", value <= 0);
-          volume.dispatchEvent(new CustomEvent("volume-change", { detail: { volume: value } }));
+          updateVolume(value, value <= 0);
         },
         () => volume.toggleMute(),
         (url) => player.fetchImage(url),
@@ -1538,19 +1539,30 @@ if (app) {
     }, SKIP_SETTLE_MS);
   };
 
+  let volumeSaveTimer = 0;
+  const sendVolume = coalesceVolumeRequests((value) => player.setVolume(value));
+  const updateVolume = (value: number, muted: boolean): void => {
+    const next = Math.min(1, Math.max(0, value));
+    if (next === currentVolume && muted === currentMuted) return;
+    currentVolume = next;
+    currentMuted = muted;
+    volume.setAttribute("volume", String(next));
+    volume.toggleAttribute("muted", muted);
+    dockPlayback?.updateVolume(next, muted);
+    sendVolume(muted ? 0 : next);
+    window.clearTimeout(volumeSaveTimer);
+    volumeSaveTimer = window.setTimeout(() => {
+      volumeSaveTimer = 0;
+      dive.showQueueNotification(
+        currentMuted ? t("muted") : t("volume", { value: Math.round(currentVolume * 100) }),
+        currentMuted ? "volume_mute" : "volume",
+      );
+      saveSession();
+    }, 150);
+  };
   const adjustVolume = (delta: number): void => {
     const next = Math.min(1, Math.max(0, currentVolume + delta));
-    currentVolume = next;
-    currentMuted = next <= 0;
-    volume.setAttribute("volume", String(next));
-    volume.toggleAttribute("muted", currentMuted);
-    refreshDock();
-    dive.showQueueNotification(
-      currentMuted ? t("muted") : t("volume", { value: Math.round(next * 100) }),
-      currentMuted ? "volume_mute" : "volume",
-    );
-    saveSession();
-    void player.setVolume(currentMuted ? 0 : currentVolume);
+    updateVolume(next, next <= 0);
   };
 
   const seekBy = (deltaMs: number): void => {
@@ -2044,33 +2056,15 @@ if (app) {
 
   volume.addEventListener("volume-change", (event) => {
     const detail = (event as CustomEvent<{ volume: number }>).detail;
-    currentVolume = detail.volume;
-    currentMuted = detail.volume <= 0;
-    refreshDock();
-    dive.showQueueNotification(
-      currentMuted ? t("muted") : t("volume", { value: Math.round(detail.volume * 100) }),
-      currentMuted ? "volume_mute" : "volume",
-    );
-    saveSession();
-    void player.setVolume(detail.volume);
+    updateVolume(detail.volume, detail.volume <= 0);
   });
 
   volume.addEventListener("volume-toggle", (event) => {
     const detail = (event as CustomEvent<{ muted: boolean; volume: number }>).detail;
-    currentMuted = detail.muted;
-    if (!detail.muted && detail.volume > 0) {
-      currentVolume = detail.volume;
-    }
-    refreshDock();
-    dive.showQueueNotification(
-      currentMuted ? t("muted") : t("volume", { value: Math.round(currentVolume * 100) }),
-      currentMuted ? "volume_mute" : "volume",
-    );
-    saveSession();
-    void player.setVolume(detail.muted ? 0 : currentVolume);
+    updateVolume(detail.muted ? currentVolume : detail.volume, detail.muted);
   });
 
-  void player.setVolume(currentMuted ? 0 : currentVolume).catch(() => {});
+  sendVolume(currentMuted ? 0 : currentVolume);
 
   const unlistenDiveRecovered = onDiveRecovered(() => diveCoordinator.onRecovered());
   const unlistenPlaybackQueue = onPlaybackQueueUpdated((state) => {
@@ -2258,12 +2252,14 @@ if (app) {
 
   const onBeforeUnload = (): void => {
     dockPlayback?.dispose();
+    window.clearTimeout(volumeSaveTimer);
     saveSession();
   };
   window.addEventListener("beforeunload", onBeforeUnload);
 
   import.meta.hot?.dispose(() => {
     dockPlayback?.dispose();
+    window.clearTimeout(volumeSaveTimer);
     if (genreTimer !== null) window.clearTimeout(genreTimer);
     if (skipTimer) window.clearTimeout(skipTimer);
     window.removeEventListener("beforeunload", onBeforeUnload);

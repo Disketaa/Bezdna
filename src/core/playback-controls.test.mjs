@@ -9,7 +9,7 @@ const result = await build({
   format: "esm",
   platform: "node",
 });
-const { TrackFeedbackState, VolumeState } = await import(
+const { TrackFeedbackState, VolumeState, coalesceVolumeRequests } = await import(
   `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}`
 );
 
@@ -36,4 +36,26 @@ test("mute restores the last audible volume and emits the existing contract", ()
     { muted: false, volume: 0.4 },
     { muted: true, volume: 0 },
   ]);
+});
+
+test("volume requests send immediately and coalesce intermediate pending values", async () => {
+  const calls = [];
+  const completions = [];
+  const send = coalesceVolumeRequests((value) => {
+    calls.push(value);
+    return new Promise((resolve) => completions.push(resolve));
+  });
+  send(0.1);
+  send(0.3);
+  send(1);
+  assert.deepEqual(calls, [0.1]);
+  completions.shift()();
+  await Promise.resolve();
+  assert.deepEqual(calls, [0.1, 1]);
+  send(0);
+  completions.shift()();
+  await Promise.resolve();
+  assert.deepEqual(calls, [0.1, 1, 0]);
+  completions.shift()();
+  await Promise.resolve();
 });

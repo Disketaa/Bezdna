@@ -8,6 +8,14 @@ class Element {
   value = "0";
   max = "100";
   setAttribute() {}
+  getBoundingClientRect() {
+    return { width: 0 };
+  }
+  dispatchEvent(event) {
+    this.events ??= [];
+    this.events.push(event);
+    return true;
+  }
   addEventListener(name, callback) {
     this.listeners[name] = callback;
   }
@@ -63,4 +71,61 @@ test("loading disables seeking and restores it when playback is ready", () => {
   seek.duration = 0;
   seek.loading = false;
   assert.equal(seek.range.disabled, true);
+});
+
+test("continuous slider emits drag values and clamps wheel changes", () => {
+  const slider = new BezdnaSeekBar();
+  slider.behavior = {
+    wheelStep: 5,
+    continuous: true,
+    preview: () => ({ text: "", shortcuts: "" }),
+  };
+  slider.duration = 100;
+  slider.position = 98;
+  slider.range.value = "99";
+  slider.range.listeners.input();
+  assert.equal(slider.events.at(-1).detail, 99);
+  let prevented = false;
+  slider.range.listeners.wheel({
+    deltaY: -1,
+    preventDefault: () => (prevented = true),
+    clientX: 0,
+  });
+  assert.equal(prevented, true);
+  assert.equal(slider.events.at(-1).detail, 100);
+  slider.range.value = "2";
+  slider.range.listeners.wheel({ deltaY: 1, preventDefault() {}, clientX: 0 });
+  assert.equal(slider.events.at(-1).detail, 0);
+  slider.loading = true;
+  const count = slider.events.length;
+  slider.range.listeners.wheel({
+    deltaY: -1,
+    preventDefault() {
+      throw new Error("disabled");
+    },
+  });
+  assert.equal(slider.events.length, count);
+});
+
+test("hover preview follows external volume changes without moving the pointer", () => {
+  const slider = new BezdnaSeekBar();
+  slider.behavior = {
+    wheelStep: 5,
+    continuous: true,
+    followPosition: true,
+    preview: (target, position, hoverTarget) => ({
+      text: `${target}%`,
+      shortcuts: String(hoverTarget < position),
+    }),
+  };
+  slider.duration = 100;
+  slider.range.getBoundingClientRect = () => ({ left: 0, width: 100 });
+  const previews = [];
+  slider.tooltip = { setPreview: (...args) => previews.push(args) };
+  slider.range.listeners.pointermove({ clientX: 25 });
+  slider.position = 60;
+  assert.deepEqual(previews.at(-1).slice(0, 3), ["60%", "true", 25]);
+  slider.range.listeners.pointerleave();
+  slider.position = 70;
+  assert.equal(previews.length, 2);
 });
