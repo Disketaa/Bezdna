@@ -62,3 +62,13 @@ export function queueSnapPosition(
   }
   return incomingWidth >= edges.cardWidth / 2 ? lower : upper;
 }
+
+export function queueFlingPosition(position: number, step: number, velocity: number, idle: number) {
+  if (step <= 0 || idle >= 80) return null;
+  const speed = velocity * (1 - idle / 80);
+  if (Math.abs(speed) < 0.65) return null;
+  const distance = Math.min(3 * step, Math.abs(speed) * 150);
+  const projected = Math.round((position + Math.sign(speed) * distance) / step);
+  const next = speed > 0 ? Math.ceil(position / step) : Math.floor(position / step);
+  return (speed > 0 ? Math.max(next, projected) : Math.min(next, projected)) * step;
+}

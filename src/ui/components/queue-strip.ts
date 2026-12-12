@@ -6,6 +6,7 @@ import { getCoverAccentHex } from "../../core/averagecolor";
 import {
   queueEdgeReveal,
   queueEdges,
+  queueFlingPosition,
   queueGeometry,
   queueSnapPosition,
   queueWindow,
@@ -40,6 +41,9 @@ export class BezdnaQueueStrip extends HTMLElement {
     targetId: string | null;
     scroll: number;
     moved: boolean;
+    lastX: number;
+    lastMovement: number;
+    velocity: number;
   } | null = null;
   private readonly leading = document.createElement("div");
   private readonly trailing = document.createElement("div");
@@ -127,7 +131,7 @@ export class BezdnaQueueStrip extends HTMLElement {
       if (this.step <= 0) return;
       this.targetScroll = this.clampScroll(Math.round(this.targetScroll / this.step) * this.step);
       this.settleScroll();
-    }, 100);
+    }, 80);
   };
 
   private clampScroll(position: number): number {
@@ -184,6 +188,9 @@ export class BezdnaQueueStrip extends HTMLElement {
       targetId: null,
       scroll: this.scrollLeft,
       moved: false,
+      lastX: event.clientX,
+      lastMovement: event.timeStamp,
+      velocity: 0,
     };
     window.addEventListener("pointermove", this.pointerMove);
     window.addEventListener("pointerup", this.pointerUp);
@@ -232,6 +239,17 @@ export class BezdnaQueueStrip extends HTMLElement {
       event.preventDefault();
       return;
     }
+    const movement = drag.lastX - event.clientX;
+    if (movement) {
+      const elapsed = event.timeStamp - drag.lastMovement;
+      const speed = movement / Math.max(8, elapsed);
+      drag.velocity =
+        elapsed < 80 && Math.sign(speed) === Math.sign(drag.velocity)
+          ? drag.velocity * 0.3 + speed * 0.7
+          : speed;
+      drag.lastX = event.clientX;
+      drag.lastMovement = event.timeStamp;
+    }
     this.targetScroll = this.clampScroll(drag.scroll - delta);
     if (!this.frame) this.frame = requestAnimationFrame(this.animateScroll);
     event.preventDefault();
@@ -242,7 +260,7 @@ export class BezdnaQueueStrip extends HTMLElement {
     if (settling) {
       settling.start ??= now;
       const progress = Math.min(1, (now - settling.start) / settling.duration);
-      const eased = progress * progress * (3 - 2 * progress);
+      const eased = 1 - (1 - progress) ** 2;
       this.scrollLeft = settling.from + (this.targetScroll - settling.from) * eased;
       this.renderWindow();
       if (progress < 1) {
@@ -288,22 +306,38 @@ export class BezdnaQueueStrip extends HTMLElement {
       const { step } = this;
       const scroll = this.scrollLeft;
       const direction = Math.sign(this.targetScroll - this.drag.scroll);
+      const fling = this.prefersReducedMotion()
+        ? null
+        : queueFlingPosition(
+            this.targetScroll,
+            step,
+            this.drag.velocity,
+            Math.max(0, event.timeStamp - this.drag.lastMovement),
+          );
       this.targetScroll = this.clampScroll(
-        queueSnapPosition(this.allItems.length, scroll, this.width, step, this.gap, direction),
+        fling ??
+          queueSnapPosition(this.allItems.length, scroll, this.width, step, this.gap, direction),
       );
-      this.settleScroll();
+      const travel = Math.abs(this.targetScroll - scroll);
+      this.settleScroll(fling === null ? 0 : Math.min(240, (travel / step) * 70));
     }
     if (this.hasPointerCapture(event.pointerId)) this.releasePointerCapture(event.pointerId);
     this.stopDrag();
   };
-  private settleScroll(): void {
-    const cssDuration = getComputedStyle(this).getPropertyValue("--motion-focus").trim();
+  private prefersReducedMotion(): boolean {
+    return (
+      this.ownerDocument.defaultView?.matchMedia("(prefers-reduced-motion: reduce)").matches ??
+      false
+    );
+  }
+
+  private settleScroll(extraDuration = 0): void {
+    const cssDuration = getComputedStyle(this).getPropertyValue("--motion-interaction").trim();
     const duration = parseFloat(cssDuration) * (cssDuration.endsWith("ms") ? 1 : 1000);
-    const reducedMotion = this.ownerDocument.defaultView?.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
     this.settling =
-      !reducedMotion && duration > 0 ? { from: this.scrollLeft, start: null, duration } : null;
+      !this.prefersReducedMotion() && duration > 0
+        ? { from: this.scrollLeft, start: null, duration: duration + extraDuration }
+        : null;
     this.lastFrame = 0;
     if (!this.frame) this.frame = requestAnimationFrame(this.animateScroll);
   }

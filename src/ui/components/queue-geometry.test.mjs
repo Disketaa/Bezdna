@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   queueEdgeReveal,
   queueEdges,
+  queueFlingPosition,
   queueGeometry,
   queueSnapPosition,
   queueWindow,
@@ -57,4 +58,12 @@ test("snap advances when the outgoing first card is nearly hidden", () => {
   assert.equal(snap(0.35 * step, -1), step);
   assert.equal(snap(0.1 * step, -1), 0);
   assert.equal(snap(step - 0.5, 1), step);
+});
+
+test("only a recent fast drag flings the queue, in the direction of release", () => {
+  assert.equal(queueFlingPosition(160, 100, 0.3, 0), null);
+  assert.equal(queueFlingPosition(160, 100, 3, 80), null);
+  assert.equal(queueFlingPosition(160, 100, 1, 0), 300);
+  assert.equal(queueFlingPosition(460, 100, -1, 0), 300);
+  assert.equal(queueFlingPosition(100, 100, 20, 0), 400);
 });
