@@ -462,6 +462,15 @@ impl PlaybackQueue {
             .inner
             .lock()
             .map_err(|_| PlaybackQueueError::LockPoisoned)?;
+        self.replace_locked(&mut state, expected, replacement)
+    }
+
+    fn replace_locked(
+        &self,
+        state: &mut PlaybackState,
+        expected: u64,
+        replacement: PlaybackReplacement,
+    ) -> Result<PlaybackState, PlaybackQueueError> {
         if state.revision != expected {
             return Err(PlaybackQueueError::RevisionConflict {
                 expected,
@@ -525,6 +534,111 @@ impl PlaybackQueue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "opt-in SQLite performance measurement"]
+    fn benchmark_playback_queue_cursor_writes() {
+        use std::sync::Barrier;
+        use std::thread;
+        use std::time::{Duration, Instant};
+
+        fn p95(values: &mut [Duration]) -> f64 {
+            values.sort_unstable();
+            values[(values.len() * 95).div_ceil(100) - 1].as_secs_f64() * 1000.0
+        }
+
+        const ROUNDS: usize = 100;
+        for size in [10, 100, 999] {
+            let path = std::env::temp_dir().join(format!("bezdna-queue-{}.sqlite", Uuid::new_v4()));
+            let db = Database::open(&path).unwrap();
+            let queue = PlaybackQueue::with_db(db.clone());
+            let entries: Vec<_> = (0..size)
+                .map(|index| PlaybackEntry::new(track(&format!("ym:{index}")), QueueOrigin::Manual))
+                .collect();
+            let initial = queue
+                .replace(
+                    0,
+                    PlaybackReplacement {
+                        entries: entries.clone(),
+                        current_index: Some(0),
+                        exclusions: vec![],
+                    },
+                )
+                .unwrap();
+            for writers in [1, 4] {
+                let revision = queue.state().revision;
+                let barrier = Barrier::new(writers);
+                let samples = thread::scope(|scope| {
+                    let workers: Vec<_> = (0..writers)
+                        .map(|_| {
+                            scope.spawn(|| {
+                                let mut samples = Vec::with_capacity(ROUNDS);
+                                for round in 0..ROUNDS {
+                                    let replacement = PlaybackReplacement {
+                                        entries: entries.clone(),
+                                        current_index: Some((round + 1) % size),
+                                        exclusions: vec![],
+                                    };
+                                    barrier.wait();
+                                    let queued = Instant::now();
+                                    let mut guard = queue.inner.lock().unwrap();
+                                    let acquired = Instant::now();
+                                    let result = queue.replace_locked(
+                                        &mut guard,
+                                        revision + round as u64,
+                                        replacement,
+                                    );
+                                    drop(guard);
+                                    let held = acquired.elapsed();
+                                    let completed = match result {
+                                        Ok(_) => true,
+                                        Err(PlaybackQueueError::RevisionConflict { .. }) => false,
+                                        Err(error) => panic!("unexpected queue error: {error:?}"),
+                                    };
+                                    samples.push((acquired - queued, held, completed));
+                                }
+                                samples
+                            })
+                        })
+                        .collect();
+                    workers
+                        .into_iter()
+                        .flat_map(|worker| worker.join().unwrap())
+                        .collect::<Vec<_>>()
+                });
+                let mut waits: Vec<_> = samples.iter().map(|sample| sample.0).collect();
+                let mut holds: Vec<_> = samples
+                    .iter()
+                    .filter(|sample| sample.2)
+                    .map(|sample| sample.1)
+                    .collect();
+                let conflicts = samples.len() - holds.len();
+                assert_eq!(holds.len(), ROUNDS);
+                assert_eq!(conflicts, ROUNDS * (writers - 1));
+                let bytes = db
+                    .get_setting(PLAYBACK_QUEUE_SETTING_KEY)
+                    .unwrap()
+                    .unwrap()
+                    .len();
+                println!(
+                    "entries={size} writers={writers} p95_wait_ms={:.3} p95_commit_hold_ms={:.3} \
+                     sqlite_value_bytes={bytes} conflicts={conflicts}/{}",
+                    p95(&mut waits),
+                    p95(&mut holds),
+                    samples.len(),
+                );
+            }
+            let final_state = queue.state();
+            assert_eq!(final_state.revision, initial.revision + (ROUNDS * 2) as u64);
+            assert_eq!(final_state.entries, entries);
+            drop(queue);
+            drop(db);
+            let reopened = PlaybackQueue::with_db(Database::open(&path).unwrap());
+            assert_eq!(reopened.state(), final_state);
+            drop(reopened);
+            std::fs::remove_file(path).unwrap();
+        }
+    }
 
     fn track(id: &str) -> Track {
         serde_json::from_value(serde_json::json!({

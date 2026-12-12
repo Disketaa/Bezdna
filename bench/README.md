@@ -58,6 +58,18 @@ restoration cannot be guaranteed after forced termination or system failure.
 The script waits for the sampler to finish after the phases; sampler startup and
 window transitions add time beyond the requested phase durations.
 
+## Playback queue SQLite
+
+```powershell
+cargo test --manifest-path src-tauri/Cargo.toml --lib benchmark_playback_queue_cursor_writes -- --ignored --nocapture
+```
+
+The benchmark runs 100 cursor changes per scenario against a disposable SQLite
+database for 10, 100 and 999 entries. Four-writer scenarios intentionally submit
+the same revision. The reported byte count is the JSON value passed to SQLite,
+and does not include physical WAL or disk writes. The benchmark checks that the
+last committed queue survives reopening the database.
+
 ## CPU
 ```powershell
 .\bench\cpu\cpu-sample.ps1 -ProcessId <PID> -DurationSeconds 30 -OutputPath bench/results/<new-cpu-file>.jsonl

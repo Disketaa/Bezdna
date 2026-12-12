@@ -139,42 +139,47 @@ if (app) {
   let refreshDock = (): void => {};
   const applyConfirmedState = (state: PlaybackState): void => {
     if (state.revision < playbackState.revision) return;
-    for (const entry of state.entries) {
+    const previous = DIVE_DEBUG_ENABLED
+      ? {
+          currentIndex: queueIndex,
+          queueLength: queue.length,
+          revision: playbackState.revision,
+          currentTitle: currentTrack?.title ?? null,
+        }
+      : undefined;
+    playbackState = state;
+    queueIndicesById = new Map<string, number>();
+    queue = state.entries.map((entry, index) => {
+      queueIndicesById.set(entry.id, index);
       if (entry.origin === "dive") {
         entry.track.dive_generated = true;
         entry.track.dive_entry_id = entry.id;
       }
-    }
-    const previous = {
-      currentIndex: queueIndex,
-      queueLength: queue.length,
-      revision: playbackState.revision,
-      currentTitle: currentTrack?.title ?? null,
-    };
-    playbackState = state;
-    queue = state.entries.map((entry) => entry.track);
+      return entry.track;
+    });
     queueIndex = state.current_index ?? -1;
     refreshDock();
-    queueIndicesById = new Map(state.entries.map((entry, index) => [entry.id, index]));
     historyIds = historyIds.filter((id) => queueIndicesById.has(id));
     for (const id of forwardHistory) if (!queueIndicesById.has(id)) forwardHistory.delete(id);
     if (historyIds.length > 100) historyIds = historyIds.slice(-100);
-    diveDebug("applyConfirmedState", {
-      previous,
-      next: {
-        currentIndex: queueIndex,
-        queueLength: queue.length,
-        revision: state.revision,
-        currentTitle: queue[queueIndex]?.title ?? null,
-      },
-      managedDivePreload,
-      entries: state.entries.map((entry) => ({
-        id: entry.id,
-        origin: entry.origin,
-        title: entry.track.title,
-        diveEntryId: entry.track.dive_entry_id ?? null,
-      })),
-    });
+    if (DIVE_DEBUG_ENABLED) {
+      diveDebug("applyConfirmedState", {
+        previous,
+        next: {
+          currentIndex: queueIndex,
+          queueLength: queue.length,
+          revision: state.revision,
+          currentTitle: queue[queueIndex]?.title ?? null,
+        },
+        managedDivePreload,
+        entries: state.entries.map((entry) => ({
+          id: entry.id,
+          origin: entry.origin,
+          title: entry.track.title,
+          diveEntryId: entry.track.dive_entry_id ?? null,
+        })),
+      });
+    }
   };
   let repeat = saved?.repeat ?? false;
   let currentVolume = saved?.volume ?? 0.7;

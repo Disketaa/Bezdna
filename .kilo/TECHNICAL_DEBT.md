@@ -117,11 +117,15 @@ provider reliability.
   accepted animation fix unless a regression is reproduced.
 - Profile SQLite access, cache eviction and recommendation work under extended
   playback. Optimize measured bottlenecks rather than applying speculative tuning.
-- Measure queue mutex wait and hold time, SQLite bytes written and revision
-  conflicts for 10, 100 and 999 entries. Cursor changes currently serialize and
-  persist the complete snapshot under the mutex. Target a 30% reduction in p95
-  lock hold time on 999 entries. Verify conflict retries, failure atomicity and
-  restart recovery before changing the persistence layout.
+- Reduce playback cursor write cost. The isolated Windows debug baseline for
+  10, 100 and 999 entries is 0.20, 0.51 and 4.99 ms p95 mutex hold with one
+  writer, and 1,452, 14,052 and 140,813 bytes of JSON per write. At 999 entries
+  with four concurrent writers, mutex wait p95 is 4.75 ms and the intentionally
+  shared-revision workload produces 300 conflicts out of 400 attempts.
+  Reproduce with the SQLite benchmark in `bench/README.md`. Measure physical
+  SQLite writes and confirm the release baseline. Target a 30% reduction in p95
+  hold time on 999 entries while preserving restart recovery, conflict retries
+  and failure atomicity.
 - Use backend `prefetch_hit` and `prefetch_miss` events to measure at least 100
   transitions per provider. Report hit rate, p50/p95 until audible playback and
   underruns for cold starts and hits. Correlate results by playback sequence and
