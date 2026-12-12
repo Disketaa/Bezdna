@@ -58,6 +58,11 @@ pub struct PlaybackState {
     pub exclusions: Vec<String>,
 }
 
+struct PreparedReplacement {
+    state: PlaybackState,
+    json: Option<Result<String, serde_json::Error>>,
+}
+
 impl PlaybackState {
     pub(crate) fn validate_dive_current(
         &self,
@@ -458,18 +463,35 @@ impl PlaybackQueue {
         expected: u64,
         replacement: PlaybackReplacement,
     ) -> Result<PlaybackState, PlaybackQueueError> {
+        let prepared = self.prepare_replacement(expected, replacement);
         let mut state = self
             .inner
             .lock()
             .map_err(|_| PlaybackQueueError::LockPoisoned)?;
-        self.replace_locked(&mut state, expected, replacement)
+        self.replace_locked(&mut state, expected, prepared)
+    }
+
+    fn prepare_replacement(
+        &self,
+        expected: u64,
+        replacement: PlaybackReplacement,
+    ) -> PreparedReplacement {
+        let state = PlaybackState {
+            revision: expected.saturating_add(1),
+            entries: replacement.entries,
+            current_index: replacement.current_index,
+            exclusions: replacement.exclusions,
+        };
+        // Encode the candidate before locking; commit still checks the authoritative revision.
+        let json = self.db.as_ref().map(|_| serde_json::to_string(&state));
+        PreparedReplacement { state, json }
     }
 
     fn replace_locked(
         &self,
         state: &mut PlaybackState,
         expected: u64,
-        replacement: PlaybackReplacement,
+        prepared: PreparedReplacement,
     ) -> Result<PlaybackState, PlaybackQueueError> {
         if state.revision != expected {
             return Err(PlaybackQueueError::RevisionConflict {
@@ -477,15 +499,19 @@ impl PlaybackQueue {
                 actual: state.revision,
             });
         }
-        if replacement
+        let PreparedReplacement {
+            state: next_state,
+            json,
+        } = prepared;
+        if next_state
             .current_index
-            .is_some_and(|index| index >= replacement.entries.len())
+            .is_some_and(|index| index >= next_state.entries.len())
         {
             return Err(PlaybackQueueError::InvalidCurrentIndex);
         }
-        if let Some(entry) = replacement
+        if let Some(entry) = next_state
             .current_index
-            .and_then(|i| replacement.entries.get(i))
+            .and_then(|i| next_state.entries.get(i))
         {
             if entry.origin == QueueOrigin::Dive
                 && self
@@ -498,7 +524,7 @@ impl PlaybackQueue {
             }
         }
         let mut ids = BTreeSet::new();
-        for entry in &replacement.entries {
+        for entry in &next_state.entries {
             if entry.id.is_empty() {
                 return Err(PlaybackQueueError::EmptyEntryId);
             }
@@ -508,19 +534,11 @@ impl PlaybackQueue {
                 });
             }
         }
-        let revision = state
-            .revision
-            .checked_add(1)
-            .ok_or(PlaybackQueueError::RevisionExhausted)?;
-        let next_state = PlaybackState {
-            revision,
-            entries: replacement.entries,
-            current_index: replacement.current_index,
-            exclusions: replacement.exclusions,
-        };
-        if let Some(db) = &self.db {
-            let json = serde_json::to_string(&next_state)
-                .map_err(|_| PlaybackQueueError::PersistenceFailed)?;
+        if expected == u64::MAX {
+            return Err(PlaybackQueueError::RevisionExhausted);
+        }
+        if let (Some(db), Some(json)) = (&self.db, json) {
+            let json = json.map_err(|_| PlaybackQueueError::PersistenceFailed)?;
             if let Err(err) = db.set_setting(PLAYBACK_QUEUE_SETTING_KEY, &json) {
                 tracing::error!(%err, "failed to persist playback queue state");
                 return Err(PlaybackQueueError::PersistenceFailed);
@@ -579,15 +597,14 @@ mod tests {
                                         current_index: Some((round + 1) % size),
                                         exclusions: vec![],
                                     };
+                                    let expected = revision + round as u64;
+                                    let prepared = queue.prepare_replacement(expected, replacement);
                                     barrier.wait();
                                     let queued = Instant::now();
                                     let mut guard = queue.inner.lock().unwrap();
                                     let acquired = Instant::now();
-                                    let result = queue.replace_locked(
-                                        &mut guard,
-                                        revision + round as u64,
-                                        replacement,
-                                    );
+                                    let result =
+                                        queue.replace_locked(&mut guard, expected, prepared);
                                     drop(guard);
                                     let held = acquired.elapsed();
                                     let completed = match result {

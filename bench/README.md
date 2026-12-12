@@ -70,6 +70,11 @@ the same revision. The reported byte count is the JSON value passed to SQLite,
 and does not include physical WAL or disk writes. The benchmark checks that the
 last committed queue survives reopening the database.
 
+In the Windows debug benchmark, moving JSON encoding outside the queue mutex
+reduced p95 lock hold from 4.99 ms to 2.63 ms with one writer and 999 entries.
+The commit still writes a 140,813-byte JSON value. This measures lock hold time,
+so encoding time outside the lock is excluded.
+
 ## CPU
 ```powershell
 .\bench\cpu\cpu-sample.ps1 -ProcessId <PID> -DurationSeconds 30 -OutputPath bench/results/<new-cpu-file>.jsonl
