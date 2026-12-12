@@ -511,7 +511,7 @@ export class BezdnaQueueStrip extends HTMLElement {
           visible = true;
         }
       }
-      if (collapsing && index !== source) {
+      if (collapsing && shift !== 0 && index !== source) {
         const right = left + cardWidth;
         visible = right > 0 && left < width;
         offset = left < 0 ? -left : 0;
