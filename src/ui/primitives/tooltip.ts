@@ -210,7 +210,7 @@ export class TooltipController {
       const duration = reducedMotion
         ? 0
         : cssTimeToMilliseconds(
-            this.view.getComputedStyle(tooltip).getPropertyValue("--motion-interaction"),
+            this.view.getComputedStyle(tooltip).getPropertyValue("--motion-interaction") ?? "",
           );
       if (duration > 0) {
         fadingActive.get(this.doc)?.remove();

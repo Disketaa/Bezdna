@@ -6,7 +6,7 @@ import { cssTimeToMilliseconds } from "./css-time";
 import { wheelDirection } from "./wheel";
 
 export interface SliderBehavior {
-  wheelStep: number;
+  wheelStep?: number;
   continuous: boolean;
   followPosition?: boolean;
   preview: (
@@ -53,10 +53,10 @@ export class BezdnaSeekBar extends HTMLElement {
     this.range.addEventListener(
       "wheel",
       (event) => {
-        const direction = wheelDirection(event);
-        if (this.range.disabled || direction === 0) return;
-        event.preventDefault();
         const step = this.behavior.wheelStep;
+        const direction = wheelDirection(event);
+        if (step === undefined || this.range.disabled || direction === 0) return;
+        event.preventDefault();
         const next = Math.max(
           0,
           Math.min(Number(this.range.max), this.range.valueAsNumber - direction * step),

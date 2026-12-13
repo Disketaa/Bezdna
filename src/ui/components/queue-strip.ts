@@ -66,6 +66,11 @@ export class BezdnaQueueStrip extends HTMLElement {
       },
       getGeometry: () => this.geometry,
       getItemCount: () => this.allItems.length,
+      getEdgeCards: (direction, count) => {
+        const items = direction < 0 ? this.allItems.slice(0, count) : this.allItems.slice(-count);
+        if (direction > 0) items.reverse();
+        return items.flatMap(({ id }) => this.cards.get(id)?.frame ?? []);
+      },
       onRender: () => this.renderWindow(),
       onDestinationChange: () => this.notifyScrollDestination(),
     });
@@ -94,6 +99,7 @@ export class BezdnaQueueStrip extends HTMLElement {
       onSettleTo: (position, extraDuration) => this.scroller.settleTo(position, extraDuration),
       onSyncScroll: (position) => this.scroller.syncDirectScroll(position),
       onResetRendered: () => {
+        this.scroller.releaseEdgePull();
         this.renderedStart = -1;
       },
       onRender: () => {
@@ -133,6 +139,7 @@ export class BezdnaQueueStrip extends HTMLElement {
     this.renderedScroll = -1;
     this.drag.refreshBounds();
     if (this.width > 0 && previousStep > this.gap && step !== previousStep) {
+      this.scroller.releaseEdgePull();
       // Preserve the card and fractional offset at the left edge across slot size changes.
       const ratio = step / previousStep;
       const limit = Math.max(0, (this.allItems.length - visibleCards) * step);
@@ -324,6 +331,7 @@ export class BezdnaQueueStrip extends HTMLElement {
     const changed =
       items.length !== this.allItems.length ||
       items.some((item, index) => item.id !== this.allItems[index]?.id);
+    if (changed) this.scroller.releaseEdgePull();
     const update = (rebuild = false): void => {
       if (changed && this.drag.dropPending) this.drag.stopDrag(false);
       this.updateItems(items, rebuild);

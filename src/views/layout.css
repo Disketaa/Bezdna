@@ -240,7 +240,6 @@
 }
 
 .dock-queue-header[data-notifying] .dock-queue-location {
-  opacity: 0;
   pointer-events: none;
 }
 
@@ -461,6 +460,10 @@
 
 .main-track-artist {
   color: var(--color-text-secondary);
+}
+
+.main-track-details .main-track-artist {
+  margin-top: calc(-1 * var(--primitive-space-3));
 }
 
 .main-artwork-glow {

@@ -119,6 +119,20 @@ test("continuous slider emits drag values and clamps wheel changes", () => {
   assert.equal(slider.events.length, count);
 });
 
+test("playback slider ignores wheel input", () => {
+  const seek = new BezdnaSeekBar();
+  seek.duration = 200000;
+  seek.position = 50000;
+  let prevented = false;
+  seek.range.listeners.wheel({
+    deltaY: -1,
+    preventDefault: () => (prevented = true),
+  });
+  assert.equal(prevented, false);
+  assert.equal(seek.range.valueAsNumber, 50000);
+  assert.equal(seek.events?.length ?? 0, 0);
+});
+
 test("hover preview follows external volume changes without moving the pointer", () => {
   const slider = new BezdnaSeekBar();
   slider.behavior = {

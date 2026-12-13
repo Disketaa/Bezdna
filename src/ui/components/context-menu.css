@@ -61,7 +61,7 @@ bezdna-context-menu[data-closing] {
 }
 
 bezdna-context-menu .context-menu-row {
-  height: var(--size-titlebar-height);
+  height: var(--primitive-space-8);
 }
 
 bezdna-context-menu .context-menu-icon {

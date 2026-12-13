@@ -1,10 +1,10 @@
-import { getActionTooltip } from "../core/actions";
+import { getActionNotification, getActionTooltip } from "../core/actions";
 import { queueEndShortcuts, queueStartShortcuts } from "../core/shortcuts";
 import { t } from "../core/i18n";
-import { BezdnaContextMenu, type ContextMenuItem } from "../ui/components/context-menu";
-import { dismissActiveTooltip } from "../ui/primitives/tooltip";
-import { cssTimeToMilliseconds } from "../ui/primitives/css-time";
-import { menuPosition } from "./context-menu-position";
+import type { ContextMenuItem } from "../ui/components/context-menu";
+import "../ui/components/context-menu";
+import { createContextMenuLifecycle } from "./context-menu-lifecycle";
+import { runContextOperation } from "./context-menu-operations";
 import "./context-menu-target.css";
 
 interface ContextMenuHost {
@@ -21,50 +21,13 @@ interface ContextMenuHost {
 }
 
 export function installContextMenu(doc: Document, host: ContextMenuHost): () => void {
-  let menu: BezdnaContextMenu | null = null;
-  let previous: HTMLElement | null = null;
-  let contextTarget: HTMLElement | null = null;
-  let closingMenu: BezdnaContextMenu | null = null;
-  let closingTimer = 0;
-  let handlers = new Map<string, () => void>();
-  const clearClosing = (): void => {
-    doc.defaultView?.clearTimeout(closingTimer);
-    closingMenu?.remove();
-    closingMenu = null;
-  };
-  const close = (restore = false, immediate = false): void => {
-    clearClosing();
-    contextTarget?.classList.remove("context-menu-target");
-    contextTarget = null;
-    const old = menu;
-    menu = null;
-    if (old) {
-      const view = doc.defaultView;
-      const duration =
-        !immediate && view && !view.matchMedia("(prefers-reduced-motion: reduce)").matches
-          ? cssTimeToMilliseconds(
-              view.getComputedStyle(old).getPropertyValue("--motion-interaction"),
-            )
-          : 0;
-      if (view && duration > 0) {
-        closingMenu = old;
-        old.setAttribute("data-closing", "");
-        closingTimer = view.setTimeout(clearClosing, duration);
-      } else old.remove();
-    }
-    handlers.clear();
-    if (restore && previous?.isConnected) previous.focus();
-    previous = null;
-  };
+  const lifecycle = createContextMenuLifecycle(doc);
   const notifyOperation = (work: () => Promise<void>): void => {
-    void work()
-      .then(() => host.notify(t("contextCompleted")))
-      .catch(() => host.notify(t("actionFailed"), true));
-  };
-  const copyText = (): void => {
-    const track = host.track();
-    if (track)
-      notifyOperation(() => navigator.clipboard.writeText(`${track.artist} — ${track.title}`));
+    runContextOperation(
+      work,
+      () => host.notify(t("contextCompleted")),
+      () => host.notify(t("actionFailed"), true),
+    );
   };
   const onContext = (event: MouseEvent): void => {
     const target = event.target instanceof Element ? event.target : null;
@@ -76,10 +39,10 @@ export function installContextMenu(doc: Document, host: ContextMenuHost): () => 
     )
       return;
     event.preventDefault();
-    close(false, true);
+    lifecycle.close(false, true);
     const items: ContextMenuItem[] = [];
     let feedbackState: Promise<string> | undefined;
-    handlers = new Map();
+    const handlers = new Map<string, () => void>();
     const add = (
       id: string,
       label: string,
@@ -91,8 +54,29 @@ export function installContextMenu(doc: Document, host: ContextMenuHost): () => 
       items.push({ id, label, icon, shortcut, destructive });
       handlers.set(id, run);
     };
+    const addFeedback = (run: (dislike: boolean) => void, showShortcuts: boolean): void => {
+      for (const [id, dislike] of [
+        ["like", false],
+        ["dislike", true],
+      ] as const) {
+        const info = getActionTooltip(id);
+        add(
+          id,
+          info.label,
+          getActionNotification(id, { active: false })!.icon,
+          () => run(dislike),
+          showShortcuts ? info.shortcuts : undefined,
+          dislike,
+        );
+      }
+    };
     const track = host.track();
+    const copyText = (): void => {
+      if (track && host.track() === track)
+        notifyOperation(() => navigator.clipboard.writeText(`${track.artist} - ${track.title}`));
+    };
     const card = target.closest<HTMLElement>(".queue-strip-card[data-entry-id]");
+    const entryIdAtOpen = card?.dataset.entryId;
     if (card?.dataset.entryId) {
       const entryId = card.dataset.entryId;
       items.push({
@@ -102,22 +86,19 @@ export function installContextMenu(doc: Document, host: ContextMenuHost): () => 
         disabled: !host.queueCanPlayNext(entryId),
       });
       handlers.set("queuePlayNext", () => host.queuePlayNext(entryId));
-      for (const [id, dislike, icon] of [
-        ["like", false, "heart"],
-        ["dislike", true, "broken_heart"],
-      ] as const) {
-        const info = getActionTooltip(id);
-        add(id, info.label, icon, () => host.queueFeedback(entryId, dislike), undefined, dislike);
-      }
+      addFeedback((dislike) => host.queueFeedback(entryId, dislike), false);
       const remove = getActionTooltip("queueRemove");
       add("queueRemove", remove.label, "trash", () => host.queueRemove(entryId), undefined, true);
       feedbackState = host.queueFeedbackState(entryId);
     } else if (target.closest(".dock-artwork-frame") && track) {
       add("copyTrack", t("contextCopyTrack"), "copy", copyText);
       const image = doc.querySelector<HTMLImageElement>(".dock-artwork:not([hidden])");
-      if (image?.src)
+      const imageSource = image?.src;
+      if (image && imageSource)
         add("copyImage", t("contextCopyImage"), "image", () =>
           notifyOperation(async () => {
+            if (!image.isConnected || image.src !== imageSource || host.track() !== track)
+              throw new Error("Image unavailable");
             const canvas = doc.createElement("canvas");
             canvas.width = image.naturalWidth;
             canvas.height = image.naturalHeight;
@@ -133,20 +114,18 @@ export function installContextMenu(doc: Document, host: ContextMenuHost): () => 
             await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
           }),
         );
-      for (const [id, dislike, icon] of [
-        ["like", false, "heart"],
-        ["dislike", true, "broken_heart"],
-      ] as const) {
-        const info = getActionTooltip(id);
-        add(id, info.label, icon, () => host.feedback(dislike), info.shortcuts, dislike);
-      }
+      addFeedback((dislike) => {
+        if (host.track() === track) host.feedback(dislike);
+      }, true);
       feedbackState = Promise.resolve(host.currentFeedbackState());
     } else if (target.closest(".main-artwork-clip")) {
       const image = doc.querySelector<HTMLImageElement>(".main-artwork:not([hidden])");
-      if (image?.src)
+      const imageSource = image?.src;
+      if (image && imageSource)
         add("saveImage", t("contextSaveImage"), "image", () => {
+          if (!image.isConnected || image.src !== imageSource) return;
           const link = doc.createElement("a");
-          link.href = image.src;
+          link.href = imageSource;
           link.download = "bezdna-artwork";
           link.click();
         });
@@ -179,121 +158,29 @@ export function installContextMenu(doc: Document, host: ContextMenuHost): () => 
       }
     }
     if (!items.length) return;
-    contextTarget = target.closest<HTMLElement>(
+    const source = target.closest<HTMLElement>(
       ".queue-strip-card, .dock-artwork-frame, .main-artwork-clip, .main-track-title, .main-track-artist, .dock-queue-arrow",
     );
-    contextTarget?.classList.add("context-menu-target");
-    dismissActiveTooltip(doc);
-    previous = doc.activeElement instanceof HTMLElement ? doc.activeElement : null;
-    menu = doc.createElement("bezdna-context-menu") as BezdnaContextMenu;
-    menu.dataset.floating = "";
-    menu.items = items;
-    doc.body.append(menu);
-    const openedMenu = menu;
-    const positionMenu = (): void => {
-      const width = openedMenu.offsetWidth;
-      const height = openedMenu.offsetHeight;
-      const margin =
-        parseFloat(getComputedStyle(openedMenu).getPropertyValue("--primitive-space-2")) || 0;
-      const position = menuPosition(
-        event.clientX,
-        event.clientY,
-        width,
-        height,
-        doc.documentElement.clientWidth,
-        doc.documentElement.clientHeight,
-        margin,
-      );
-      openedMenu.style.left = `${position.x}px`;
-      openedMenu.style.top = `${position.y}px`;
-      openedMenu.toggleAttribute("data-origin-right", event.clientX > position.x + width / 2);
-      openedMenu.toggleAttribute("data-origin-bottom", event.clientY > position.y + height / 2);
-    };
+    const opened = lifecycle.open(event, items, handlers, source);
+    if (!opened) return;
     void feedbackState
       ?.then((state) => {
-        if (menu !== openedMenu) return;
+        if (card && card.dataset.entryId !== entryIdAtOpen) return;
+        if (!card && track && host.track() !== track) return;
         for (const item of items) {
           if ("separator" in item || (item.id !== "like" && item.id !== "dislike")) continue;
           const active = state === (item.id === "like" ? "liked" : "disliked");
           item.checked = active;
           item.label = getActionTooltip(item.id, { active }).label;
-          item.icon =
-            item.id === "like"
-              ? active
-                ? "heart_filled"
-                : "heart"
-              : active
-                ? "broken_heart_filled"
-                : "broken_heart";
+          item.icon = getActionNotification(item.id, { active })!.icon;
         }
-        openedMenu.items = items;
-        positionMenu();
+        opened.update(items);
       })
       .catch(() => {});
-    positionMenu();
-  };
-  const onSelect = (event: Event): void => {
-    if (!menu || !menu.contains(event.target as Node)) return;
-    const id = (event as CustomEvent<string>).detail;
-    const action = handlers.get(id);
-    if (id === "layoutInspector") {
-      action?.();
-      return;
-    }
-    close(true);
-    action?.();
-  };
-  const onPointer = (event: PointerEvent): void => {
-    if (doc.documentElement.hasAttribute("data-layout-inspector-active")) return;
-    if (menu && !menu.contains(event.target as Node)) close();
-  };
-  const onKey = (event: KeyboardEvent): void => {
-    if (!menu || doc.documentElement.hasAttribute("data-layout-inspector-active")) return;
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      close(true);
-      return;
-    }
-    if (
-      !["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End", "Tab"].includes(event.key)
-    )
-      return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (event.key === "ArrowLeft" || event.key === "ArrowRight") return;
-    const buttons = [...menu.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
-    if (!buttons.length) return;
-    const current = buttons.indexOf(doc.activeElement as HTMLButtonElement);
-    const index =
-      event.key === "Home"
-        ? 0
-        : event.key === "End"
-          ? buttons.length - 1
-          : current < 0
-            ? event.key === "ArrowUp" || (event.key === "Tab" && event.shiftKey)
-              ? buttons.length - 1
-              : 0
-            : (current +
-                (event.key === "ArrowUp" || (event.key === "Tab" && event.shiftKey) ? -1 : 1) +
-                buttons.length) %
-              buttons.length;
-    buttons[index]?.focus();
-  };
-  const onBlur = (): void => {
-    if (!doc.documentElement.hasAttribute("data-layout-inspector-active")) close();
   };
   doc.addEventListener("contextmenu", onContext);
-  doc.addEventListener("menu-select", onSelect);
-  doc.addEventListener("pointerdown", onPointer, true);
-  doc.addEventListener("keydown", onKey, true);
-  doc.defaultView?.addEventListener("blur", onBlur);
   return () => {
-    close(false, true);
     doc.removeEventListener("contextmenu", onContext);
-    doc.removeEventListener("menu-select", onSelect);
-    doc.removeEventListener("pointerdown", onPointer, true);
-    doc.removeEventListener("keydown", onKey, true);
-    doc.defaultView?.removeEventListener("blur", onBlur);
+    lifecycle.dispose();
   };
 }

@@ -2,7 +2,6 @@ import { seekBackwardShortcuts, seekForwardShortcuts } from "../../core/shortcut
 import { formatPlaybackTime } from "../../core/time";
 
 export const playbackBehavior = {
-  wheelStep: 5000,
   continuous: false,
   preview: (target: number, position: number) => {
     const difference = target - position;

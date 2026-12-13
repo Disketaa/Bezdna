@@ -1923,9 +1923,7 @@ if (app) {
     if (
       import.meta.env.DEV &&
       document.querySelector("bezdna-context-menu[data-floating]:not([data-closing])") &&
-      ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "Tab", "Escape"].includes(
-        event.key,
-      )
+      event.key !== "F1"
     )
       return;
     if (

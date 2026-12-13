@@ -95,6 +95,10 @@ bezdna-button[variant="playback"] > button {
   background-color: var(--color-interaction-translucent);
 }
 
+bezdna-button[variant="playback"] > button > * {
+  pointer-events: none;
+}
+
 bezdna-button[variant="playback"] > button:is(:hover, :focus-visible),
 bezdna-button[variant="playback"]:is([data-preview="hover"], [data-preview="focus"]) > button,
 bezdna-button[variant="playback"] > button:active,
@@ -242,7 +246,9 @@ bezdna-button[variant="icon-text"][rounded]:is(
 }
 
 bezdna-button > button:focus-visible,
-bezdna-button[data-preview="focus"] > button {
+bezdna-button[data-preview="focus"] > button,
+bezdna-button[variant="playback"] > button[aria-pressed="true"]:focus-visible,
+bezdna-button[variant="playback"][data-preview="focus"] > button[aria-pressed="true"] {
   outline: none;
   box-shadow: inset 0 0 0 var(--focus-width) var(--color-focus);
 }
@@ -265,8 +271,7 @@ bezdna-button[data-preview="focus"] > button {
     transition:
       background-color var(--motion-interaction) var(--motion-ease-out),
       filter var(--motion-interaction) var(--motion-ease-out),
-      backdrop-filter var(--motion-interaction) var(--motion-ease-out),
-      box-shadow var(--motion-focus) var(--motion-ease-in-out);
+      backdrop-filter var(--motion-interaction) var(--motion-ease-out);
   }
 
   bezdna-button[variant="navigation"] > button:active:not(:disabled),

@@ -17,6 +17,9 @@ bezdna-queue-strip {
   user-select: none;
   -webkit-user-select: none;
   cursor: default;
+
+  /* Vertical paint space extends over the dock controls. */
+  pointer-events: none;
 }
 
 bezdna-queue-strip[data-wheel-scrolling] {
@@ -47,6 +50,7 @@ bezdna-queue-strip .queue-strip-card {
   border: var(--border-width-emphasis) solid var(--color-cover-outline);
   border-radius: var(--primitive-space-3);
   background: var(--color-surface-raised);
+  pointer-events: auto;
 }
 
 bezdna-queue-strip .queue-strip-spacer {
@@ -86,6 +90,7 @@ bezdna-queue-strip .queue-strip-card[data-active]::after {
     transition:
       transform var(--motion-interaction) var(--motion-ease-out),
       translate var(--motion-focus) var(--motion-ease-out),
+      scale var(--motion-focus) var(--motion-ease-out),
       border-color var(--motion-interaction) var(--motion-ease-out),
       background-color var(--motion-interaction) var(--motion-ease-out);
   }
@@ -95,6 +100,10 @@ bezdna-queue-strip .queue-strip-card[data-active]::after {
   }
 
   bezdna-queue-strip .queue-strip-card[data-lifted] {
+    transition-property: transform, border-color, background-color;
+  }
+
+  bezdna-queue-strip .queue-strip-card[data-edge-pulling] {
     transition-property: transform, border-color, background-color;
   }
 }

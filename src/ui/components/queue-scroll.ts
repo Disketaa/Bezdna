@@ -8,6 +8,7 @@ export interface QueueScrollHost {
   readonly prefersReducedMotion: boolean;
   getGeometry(): { width: number; gap: number; step: number };
   getItemCount(): number;
+  getEdgeCards(direction: -1 | 1, count: number): HTMLElement[];
   onRender(): void;
   onDestinationChange(): void;
 }
@@ -16,6 +17,8 @@ export class QueueScrollController {
   private targetScroll = 0;
   private frame = 0;
   private wheelIdle = 0;
+  private wheelPull = 0;
+  private pulledCards: HTMLElement[] = [];
   private wheelMotion: { position: number; velocity: number } | null = null;
   private lastFrame = 0;
   private settling: { from: number; start: number | null; duration: number } | null = null;
@@ -64,7 +67,8 @@ export class QueueScrollController {
     const { element } = this.host;
     const { width, step } = this.host.getGeometry();
     const delta = dominantWheelDelta(event);
-    if (!delta || element.scrollWidth <= element.clientWidth) return;
+    if (!delta || !this.host.getItemCount()) return;
+    if (element.scrollWidth <= element.clientWidth && this.host.prefersReducedMotion) return;
     event.preventDefault();
     if (this.host.isDraggingCard) return;
     if (!element.hasAttribute("data-wheel-scrolling")) {
@@ -81,11 +85,19 @@ export class QueueScrollController {
           ? width
           : 1;
     this.settling = null;
-    this.targetScroll = this.clamp(current + delta * unit);
+    const requested = current + delta * unit;
+    this.targetScroll = this.clamp(requested);
+    const overflow = requested - this.targetScroll;
+    this.wheelPull = overflow
+      ? overflow + (Math.sign(overflow) === Math.sign(this.wheelPull) ? this.wheelPull : 0)
+      : 0;
+    this.wheelPull = Math.max(-step, Math.min(step, this.wheelPull));
+    this.paintEdgePull(this.wheelPull);
     if (!this.frame) this.frame = requestAnimationFrame(this.animate);
     window.clearTimeout(this.wheelIdle);
     this.wheelIdle = window.setTimeout(() => {
       this.wheelIdle = 0;
+      this.releaseEdgePull();
       if (this.host.getGeometry().step <= 0) {
         element.removeAttribute("data-wheel-scrolling");
         return;
@@ -140,7 +152,43 @@ export class QueueScrollController {
 
   panTo(position: number): void {
     this.targetScroll = this.clamp(position);
+    this.paintEdgePull(position - this.targetScroll);
     if (!this.frame) this.frame = requestAnimationFrame(this.animate);
+  }
+
+  releaseEdgePull(): void {
+    this.wheelPull = 0;
+    this.paintEdgePull(0);
+  }
+
+  private paintEdgePull(overflow: number): void {
+    const { gap, step, width } = this.host.getGeometry();
+    const direction = overflow < 0 ? -1 : 1;
+    const count = Math.min(this.host.getItemCount(), Math.round((width + gap) / step));
+    const cards =
+      overflow && gap > 0 && step > gap && count > 1 && !this.host.prefersReducedMotion
+        ? this.host.getEdgeCards(direction, count)
+        : [];
+    const active = cards.length === count && count > 1 ? cards : [];
+    for (const card of this.pulledCards) {
+      if (active.includes(card)) continue;
+      card.removeAttribute("data-edge-pulling");
+      card.style.removeProperty("scale");
+      card.style.removeProperty("translate");
+    }
+    this.pulledCards = active;
+    if (!active.length) return;
+    const pressure = Math.abs(overflow);
+    const stretch = (gap * pressure) / (pressure + 2 * gap);
+    const ratio = stretch / (step - gap);
+    for (const [index, card] of active.entries()) {
+      const first = index === 0;
+      const last = index === active.length - 1;
+      card.setAttribute("data-edge-pulling", "");
+      card.style.transformOrigin = first === direction < 0 ? "left center" : "right center";
+      card.style.scale = `${first ? 1 + ratio : last ? 1 - ratio : 1} 1`;
+      card.style.translate = first || last ? "none" : `${-direction * stretch}px`;
+    }
   }
 
   settleTo(position: number, extraDuration = 0): void {
@@ -179,6 +227,7 @@ export class QueueScrollController {
   private clearWheelState(): void {
     window.clearTimeout(this.wheelIdle);
     this.wheelIdle = 0;
+    this.releaseEdgePull();
     this.host.element.removeAttribute("data-wheel-scrolling");
   }
 
