@@ -30,7 +30,6 @@
   --size-dock-height: 96px;
   --size-button-playback: 56px;
   --size-dock-artwork: 56px;
-  --artwork-queue-width: calc(var(--primitive-space-8) * 12);
   --size-queue-card-height: 56px;
   --size-queue-card-width: 144px;
   --size-button-compact-width: 48px;

@@ -5,6 +5,8 @@ import { attachArtworkGlow } from "./artwork-glow";
 import { mountArtworkBackground } from "./artwork-background";
 import { updateArtworkPeaks } from "./artwork-peaks";
 import { extractAccentFromImageData } from "../core/averagecolor";
+import { attachMarquee } from "../core/marquee";
+import { renderTrackTitle } from "../core/track-format";
 
 function largeCoverUrl(source: string): string {
   try {
@@ -70,15 +72,17 @@ export function mountMainArtwork(
   const mainDetails = main.ownerDocument.createElement("div");
   mainDetails.className = "main-track-details text-appear";
   const mainTitleFrame = main.ownerDocument.createElement("div");
-  mainTitleFrame.className = "main-track-title";
+  mainTitleFrame.className = "main-track-title marquee-viewport";
   const mainTitle = new Text();
   mainTitle.variant = "display-track";
   const mainArtistFrame = main.ownerDocument.createElement("div");
-  mainArtistFrame.className = "main-track-artist";
+  mainArtistFrame.className = "main-track-artist marquee-viewport";
   const mainArtist = new Text();
   mainArtist.variant = "display-artist";
   mainTitleFrame.append(mainTitle);
   mainArtistFrame.append(mainArtist);
+  const titleMarquee = attachMarquee(mainTitleFrame, mainTitle);
+  const artistMarquee = attachMarquee(mainArtistFrame, mainArtist);
   mainDetails.append(mainTitleFrame, mainArtistFrame);
   artworkImage.append(previousCover, mainCover, darkBlurMask, lightScaleMask, bassLight, highLight);
   artworkClip.append(artworkImage);
@@ -276,11 +280,9 @@ export function mountMainArtwork(
         ? Math.min(mainRect.bottom, queueHeaderRect.top)
         : mainRect.bottom;
 
-    const detailsRect = mainDetails.getBoundingClientRect();
-    const stageRect = artworkStage.getBoundingClientRect();
     const detailsExtra =
-      !artworkStage.hidden && detailsRect.height > 0 && stageRect.height > 0
-        ? Math.max(0, detailsRect.bottom - stageRect.bottom) * invScaleY
+      !artworkStage.hidden && mainDetails.offsetHeight > 0 && artworkStage.offsetHeight > 0
+        ? Math.max(0, mainDetails.offsetTop + mainDetails.offsetHeight - artworkStage.offsetHeight)
         : 0;
 
     const paddingTop = Math.max(0, topBound - mainRect.top) * invScaleY + ARTWORK_STAGE_PADDING;
@@ -353,11 +355,9 @@ export function mountMainArtwork(
   });
   let trackId: string | undefined;
   let source: string | undefined;
+  let renderedTitle = "";
+  let renderedArtist = "";
   return {
-    setQueueWidth(width: number | null): void {
-      if (width === null) artworkStage.style.removeProperty("--artwork-queue-width");
-      else artworkStage.style.setProperty("--artwork-queue-width", `${width}px`);
-    },
     update(playing: boolean, track: Track | null): void {
       if (playing !== artworkPlaying) {
         artworkPlaying = playing;
@@ -397,12 +397,16 @@ export function mountMainArtwork(
       }
       if (!track?.thumbnail_url)
         main.ownerDocument.documentElement.style.removeProperty("--color-interaction");
-      const detailsChanged =
-        mainTitle.textContent !== (track?.title ?? "") ||
-        mainArtist.textContent !== (track?.artist ?? "");
+      const nextTitle = track?.title ?? "";
+      const nextArtist = track?.artist ?? "";
+      const detailsChanged = renderedTitle !== nextTitle || renderedArtist !== nextArtist;
       if (detailsChanged) {
-        mainTitle.value = track?.title ?? "";
-        mainArtist.value = track?.artist ?? "";
+        renderedTitle = nextTitle;
+        renderedArtist = nextArtist;
+        renderTrackTitle(mainTitle, nextTitle, nextArtist);
+        mainArtist.value = nextArtist;
+        titleMarquee.update();
+        artistMarquee.update();
       }
       if (trackId !== track?.id || detailsChanged) {
         trackId = track?.id;
@@ -432,6 +436,8 @@ export function mountMainArtwork(
       reducedMotion.removeEventListener("change", resetArtworkPeak);
       compactHeight.removeEventListener("change", updateTextSize);
       coverLoader.dispose();
+      titleMarquee.stop();
+      artistMarquee.stop();
       artworkBackground.dispose();
       artworkStage.remove();
     },

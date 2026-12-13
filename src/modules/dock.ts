@@ -22,6 +22,8 @@ import type { PlaybackEntry } from "../core/playback-queue";
 import type { BezdnaQueueStrip } from "../ui/components/queue-strip";
 import { mountDockQueue } from "./dock-queue";
 import { createImageLoader, type ImageResources } from "./image-resources";
+import { attachMarquee } from "../core/marquee";
+import { renderTrackTitle } from "../core/track-format";
 
 export const volumeSliderBehavior: SliderBehavior = {
   wheelStep: 5,
@@ -57,7 +59,6 @@ export function mountDockPlayback(
   images: ImageResources,
   resolveArtistAvatar: (artistId: string) => Promise<string | null>,
   toggleLike: (dislike: boolean) => void,
-  setArtworkWidth: (width: number | null) => void,
 ): {
   update: (playing: boolean, available: boolean, repeating: boolean, track: Track | null) => void;
   animatePress: () => void;
@@ -159,7 +160,6 @@ export function mountDockPlayback(
     document: dock.ownerDocument,
     constructors,
     images,
-    setArtworkWidth,
     animateDigitChange,
     selectQueueEntry,
     removeQueueEntry,
@@ -202,15 +202,17 @@ export function mountDockPlayback(
   const details = dock.ownerDocument.createElement("div");
   details.className = "dock-track-details text-appear";
   const titleFrame = dock.ownerDocument.createElement("div");
-  titleFrame.className = "dock-track-title";
+  titleFrame.className = "dock-track-title marquee-viewport";
   const artistFrame = dock.ownerDocument.createElement("div");
   artistFrame.className = "dock-track-artist";
   const title = new constructors.text();
   title.variant = "track-title";
   const artist = new constructors.text();
   const artistLabel = dock.ownerDocument.createElement("div");
-  artistLabel.className = "dock-artist-label";
+  artistLabel.className = "dock-artist-label marquee-viewport";
   artistLabel.append(artist);
+  const titleMarquee = attachMarquee(titleFrame, title);
+  const artistMarquee = attachMarquee(artistLabel, artist);
   const avatar = dock.ownerDocument.createElement("img");
   avatar.className = "dock-artist-avatar";
   avatar.alt = "";
@@ -328,6 +330,8 @@ export function mountDockPlayback(
   view.addEventListener("keyup", onKeyUp, true);
   view.addEventListener("blur", onBlur);
   let displayedTrackId: string | null = null;
+  let renderedTitle = "";
+  let renderedArtist = "";
   const observer = new MutationObserver(() => {
     if (!dock.isConnected) dispose();
   });
@@ -341,6 +345,8 @@ export function mountDockPlayback(
     view.removeEventListener("blur", onBlur);
     coverImage.dispose();
     avatarImage.dispose();
+    titleMarquee.stop();
+    artistMarquee.stop();
     dockQueue.dispose();
   };
   observer.observe(dock.ownerDocument, { childList: true, subtree: true });
@@ -363,8 +369,18 @@ export function mountDockPlayback(
     update: (playing, available, repeating, track) => {
       updateCover(track?.thumbnail_url ?? null);
       updateTrackAvatar(track);
-      if (title.textContent !== (track?.title ?? "")) title.value = track?.title ?? "";
-      if (artist.textContent !== (track?.artist ?? "")) artist.value = track?.artist ?? "";
+      const nextTitle = track?.title ?? "";
+      const nextArtist = track?.artist ?? "";
+      if (renderedTitle !== nextTitle || renderedArtist !== nextArtist) {
+        renderedTitle = nextTitle;
+        if (renderedArtist !== nextArtist) {
+          renderedArtist = nextArtist;
+          artist.value = nextArtist;
+          artistMarquee.update();
+        }
+        renderTrackTitle(title, nextTitle, nextArtist);
+        titleMarquee.update();
+      }
       const trackId = track?.id ?? null;
       if (trackId !== displayedTrackId) {
         displayedTrackId = trackId;

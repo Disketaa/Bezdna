@@ -1571,7 +1571,6 @@ if (app) {
           dockImages,
           (artistId) => player.searchArtistAvatar(artistId),
           toggleTrackFeedback,
-          (width) => artwork?.setQueueWidth(width),
         );
         dockPlayback.updateSeek(
           lastPositionMs,

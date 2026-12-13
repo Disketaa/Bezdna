@@ -28,7 +28,6 @@ export interface DockQueueOptions {
   document: Document;
   constructors: DockQueueConstructors;
   images: ImageResources;
-  setArtworkWidth: (width: number) => void;
   animateDigitChange: (frame: HTMLElement, text: BezdnaText, value: string) => void;
   selectQueueEntry: (id: string) => void;
   removeQueueEntry: (id: string) => Promise<void>;
@@ -54,7 +53,6 @@ export function mountDockQueue({
   document: doc,
   constructors,
   images,
-  setArtworkWidth,
   animateDigitChange,
   selectQueueEntry,
   removeQueueEntry,
@@ -330,8 +328,6 @@ export function mountDockQueue({
   queueStrip.addEventListener("queue-scroll-target", updateQueueArrows);
 
   const onQueueResize = (): void => {
-    const { width, gap, step } = queueStrip.geometry;
-    if (width > 0) setArtworkWidth(step * 2 - gap);
     measureLocationTrack();
     updateQueueNavigation();
   };
