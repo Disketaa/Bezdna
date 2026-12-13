@@ -1,5 +1,9 @@
 export const translations = {
   en: {
+    windowMinimize: "Minimize",
+    windowMaximize: "Maximize",
+    windowRestore: "Restore",
+    windowClose: "Close",
     servicesHint: "Manage connected music services.",
     listenBrainzConnectTitle: "Connect Listen Brainz",
     listenBrainzInstructions: "How to connect",
@@ -246,6 +250,10 @@ export const translations = {
     updateProgressStats: "{downloaded} / {total} MB · {percent}%",
   },
   ru: {
+    windowMinimize: "Свернуть",
+    windowMaximize: "Развернуть",
+    windowRestore: "Восстановить",
+    windowClose: "Закрыть",
     servicesHint: "Управление подключёнными музыкальными сервисами.",
     listenBrainzConnectTitle: "Подключение Listen Brainz",
     listenBrainzInstructions: "Как подключить",

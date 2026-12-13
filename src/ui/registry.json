@@ -20,7 +20,7 @@
         { "name": "Disabled", "state": "disabled" },
         { "name": "Destructive", "state": "destructive" }
       ],
-      "status": "draft"
+      "status": "approved"
     },
     {
       "id": "bezdna-queue-strip",
@@ -59,7 +59,7 @@
         { "name": "Narrow width", "state": "narrow" },
         { "name": "Removing", "state": "removing" }
       ],
-      "status": "draft"
+      "status": "approved"
     },
     {
       "id": "bezdna-skeleton",
@@ -73,7 +73,7 @@
       "states": ["loading"],
       "dependencies": [],
       "examples": [{ "name": "Loading", "state": "loading" }],
-      "status": "draft"
+      "status": "approved"
     },
     {
       "id": "bezdna-seek-bar",
@@ -121,7 +121,7 @@
           }
         }
       ],
-      "status": "draft"
+      "status": "approved"
     },
     {
       "id": "bezdna-tooltip",
@@ -142,7 +142,7 @@
           "properties": { "value": "Search", "shortcuts": "Control+K Meta+K" }
         }
       ],
-      "status": "draft"
+      "status": "approved"
     },
     {
       "id": "bezdna-icon",
@@ -225,7 +225,7 @@
         { "name": "thick_chevron_up", "properties": { "name": "thick_chevron_up", "size": 16 } },
         { "name": "thick_chevron_down", "properties": { "name": "thick_chevron_down", "size": 16 } }
       ],
-      "status": "draft"
+      "status": "approved"
     },
     {
       "id": "bezdna-button",
@@ -350,21 +350,7 @@
           "properties": { "danger": true, "pressed": true, "rounded": true }
         }
       ],
-      "status": "draft"
-    },
-    {
-      "id": "bezdna-divider",
-      "source": "src/ui/primitives/divider.ts",
-      "style": "src/ui/primitives/divider.css",
-      "owner": "ui",
-      "properties": [],
-      "events": [],
-      "variants": [],
-      "sizes": [],
-      "states": [],
-      "dependencies": [],
-      "examples": [{ "name": "Vertical" }],
-      "status": "draft"
+      "status": "approved"
     },
     {
       "id": "bezdna-text",
@@ -409,28 +395,24 @@
           "properties": { "value": "Track title" }
         }
       ],
-      "status": "draft"
+      "status": "approved"
     },
     {
       "id": "bezdna-titlebar",
       "source": "src/modules/titlebar.ts",
       "style": "src/modules/titlebar.css",
       "owner": "ui",
-      "properties": ["windowLabels", "maximized", "developmentControls"],
+      "properties": ["windowLabels", "maximized"],
       "events": ["titlebar-action"],
       "variants": [],
       "sizes": [],
-      "states": ["normal", "maximized", "hover", "pressed", "focus", "production"],
-      "dependencies": ["bezdna-button", "bezdna-divider", "bezdna-icon", "bezdna-text"],
+      "states": ["normal", "maximized"],
+      "dependencies": ["bezdna-button", "bezdna-icon", "bezdna-text"],
       "examples": [
         { "name": "Normal", "state": "normal" },
-        { "name": "Maximized", "state": "maximized", "properties": { "maximized": true } },
-        { "name": "Hover", "state": "hover" },
-        { "name": "Pressed", "state": "pressed" },
-        { "name": "Focus", "state": "focus" },
-        { "name": "Production", "state": "production" }
+        { "name": "Maximized", "state": "maximized", "properties": { "maximized": true } }
       ],
-      "status": "draft"
+      "status": "approved"
     },
     {
       "id": "bezdna-notification",
@@ -495,7 +477,7 @@
           }
         }
       ],
-      "status": "draft"
+      "status": "approved"
     }
   ]
 }

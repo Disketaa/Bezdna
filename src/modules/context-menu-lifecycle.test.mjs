@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { build } from "esbuild";
 
 const result = await build({
-  entryPoints: ["src/dev/context-menu-lifecycle.ts"],
+  entryPoints: ["src/modules/context-menu-lifecycle.ts"],
   bundle: true,
   write: false,
   format: "esm",
@@ -132,6 +132,19 @@ test("keyboard navigation, disabled dispatch and dismissal", () => {
   assert.equal(s.menu().isConnected, false);
   s.lifecycle.dispose();
   assert.equal(s.doc.listeners.get("keydown").size, 0);
+});
+test("inspector action closes the menu before opening the editor", () => {
+  const s = setup();
+  let menuWasClosed = false;
+  s.lifecycle.open(
+    event,
+    [{ id: "layoutInspector", label: "Editor" }],
+    new Map([["layoutInspector", () => (menuWasClosed = !s.menu().isConnected)]]),
+    null,
+  );
+  s.doc.dispatch("menu-select", { target: s.menu(), detail: "layoutInspector" });
+  assert.equal(menuWasClosed, true);
+  s.lifecycle.dispose();
 });
 test("escape restores focus and stale updates do not reopen a menu", () => {
   const s = setup();

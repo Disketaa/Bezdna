@@ -47,10 +47,6 @@ export function createContextMenuLifecycle(doc: Document) {
     const item = currentItems.find((entry) => !("separator" in entry) && entry.id === id);
     if (!item || "separator" in item || item.disabled) return;
     const action = handlers.get(id);
-    if (id === "layoutInspector") {
-      action?.();
-      return;
-    }
     close(true);
     action?.();
   };

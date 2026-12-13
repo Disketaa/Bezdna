@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { build } from "esbuild";
 
 const result = await build({
-  entryPoints: ["src/dev/context-menu-position.ts"],
+  entryPoints: ["src/modules/context-menu-position.ts"],
   bundle: true,
   write: false,
   format: "esm",

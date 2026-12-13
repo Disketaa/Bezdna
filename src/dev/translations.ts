@@ -3,6 +3,7 @@ import { getLanguage } from "../core/i18n";
 const labels = {
   en: {
     galleryLongTrack: "A very long track title that does not fit in the card",
+    galleryReplayRemoval: "Replay removal",
     galleryMissingSource: "Missing source",
     galleryColors: "Colors",
     galleryPalette: "Palette",
@@ -43,7 +44,6 @@ const labels = {
     galleryComfortable: "Comfortable",
     galleryCompact: "Compact",
     layoutInspector: "Toggle layout inspector",
-    layoutInspectorActive: "Exit layout inspector",
     layoutInspectorGrid: "Grid",
     layoutInspectorGuides: "Guides",
     layoutInspectorElements: "Elements",
@@ -52,12 +52,10 @@ const labels = {
     copyQueueAudit: "Copy detailed queue audit",
     queueLogCopied: "Queue log copied",
     queueLogCopyFailed: "Could not copy queue log",
-    minimize: "Minimize",
-    maximize: "Maximize",
-    restore: "Restore",
     close: "Close",
   },
   ru: {
+    galleryReplayRemoval: "Повторить удаление",
     galleryLongTrack: "Очень длинное название трека, которое не помещается в карточку",
     galleryMissingSource: "Источник не найден",
     galleryColors: "Цвета",
@@ -99,7 +97,6 @@ const labels = {
     galleryComfortable: "Обычная",
     galleryCompact: "Компактная",
     layoutInspector: "Инспектор макета",
-    layoutInspectorActive: "Выйти из инспектора макета",
     layoutInspectorGrid: "Сетка",
     layoutInspectorGuides: "Направляющие",
     layoutInspectorElements: "Элементы",
@@ -108,9 +105,6 @@ const labels = {
     copyQueueAudit: "Скопировать подробный аудит очереди",
     queueLogCopied: "Лог очереди скопирован",
     queueLogCopyFailed: "Не удалось скопировать лог очереди",
-    minimize: "Свернуть",
-    maximize: "Развернуть",
-    restore: "Восстановить",
     close: "Закрыть",
   },
 } as const;

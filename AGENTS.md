@@ -2,11 +2,11 @@
 Desktop music player: TypeScript + Vite frontend and Tauri + Rust backend. Recommendations are **Dive**. Audio streams and third-party APIs use their own terminology.
 
 ## Frontend
-- `index.html` -> `src/main.ts`: creates screens and components; coordinates search, playback, queue, Dive, appearance and Tauri events, delegating to `src/core/{dive-coordinator,appearance-controller,session-storage}.ts`. Start here to trace interactions.
-- The `redesign` branch reset the previous visual layer. `src/modules/dock.ts` composes playback controls and the queue; `src/modules/main-artwork.ts` owns the main cover and reactive artwork. Both are mounted through `src/dev/dock.ts` in development. `src/ui/components/queue-strip.ts` owns the virtualized strip; `src/ui/primitives/` owns its reusable controls.
+- `index.html` -> `src/main.ts`: coordinates playback, queue, Dive, headless search and settings state, and Tauri events. Supporting logic includes `src/core/{dive-coordinator,session-storage}.ts`. Start here to trace interactions.
+- The `redesign` branch reset the previous visual layer. `src/modules/dock.ts` composes playback controls and the queue; `src/modules/main-artwork.ts` owns the main cover and reactive artwork. Both are mounted through `src/modules/application-visuals.ts` in development and production. `src/ui/components/queue-strip.ts` owns the virtualized strip; `src/ui/primitives/` owns its reusable controls.
 - `src/modules/image-resources.ts` shares image leases and handles asynchronous image lifetimes. `src/modules/artwork-{background,glow,peaks}.ts` support cover effects. `src/dev/` contains the component gallery, layout inspector and diagnostics.
 - `src/core/ipc.ts`: typed Tauri commands and events. `src/core/playback-queue.ts`: queue intents, serialized mutations and revision-conflict retries. `queue-navigation.ts` and `shuffle-queue.ts` handle navigation and shuffle; strip virtualization is in `src/ui/components/queue-strip.ts`.
-- `src/assets/translations.ts` and `src/core/i18n.ts`: EN/RU strings, interpolation and pluralization. Add UI text to both languages. Tooltips use `data-tooltip`, not native `title`.
+- `src/assets/translations.ts` and `src/core/i18n.ts`: EN/RU strings, interpolation and pluralization. Add UI text to both languages. Use the button tooltip API, not native `title`.
 
 ## Design
 - `src/design/{tokens,colors,typography}.css` owns the design system. Follow `docs/ui-foundation.md` for token and component ownership; preserve the existing dark visual language. `src/core/averagecolor.ts` extracts adaptive cover colors.

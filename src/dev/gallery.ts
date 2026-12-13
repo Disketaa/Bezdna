@@ -2,10 +2,8 @@ import { t } from "../core/i18n";
 import { volumeSliderBehavior } from "../modules/dock";
 import type { BezdnaSeekBar } from "../ui/primitives/seek-bar";
 import type { BezdnaButton } from "../ui/primitives/button";
-import type { BezdnaTitlebar } from "../modules/titlebar";
 import type { BezdnaQueueStrip } from "../ui/components/queue-strip";
 import { icons } from "../ui/icons";
-import { createDevelopmentControls } from "./titlebar-controls";
 import { renderColorGallery } from "./gallery-colors";
 import { devT } from "./translations";
 import registryText from "../ui/registry.json?raw";
@@ -149,6 +147,19 @@ export function openGallery(): void {
           },
         ];
         (component as BezdnaQueueStrip).items = example.state === "empty" ? [] : items;
+        if (example.state === "removing") {
+          const replay = doc.createElement("button");
+          replay.type = "button";
+          replay.textContent = devT("galleryReplayRemoval");
+          replay.addEventListener("click", () => {
+            const strip = component as BezdnaQueueStrip;
+            strip.items = items;
+            requestAnimationFrame(() => {
+              if (strip.isConnected) strip.items = items.slice(0, -1);
+            });
+          });
+          section.append(replay);
+        }
       }
       if (entry.id === "bezdna-seek-bar" && example.name === "Volume") {
         (component as BezdnaSeekBar).behavior = volumeSliderBehavior;
@@ -177,19 +188,9 @@ export function openGallery(): void {
       section.prepend(label);
       const frame = doc.createElement("div");
       frame.className = "gallery-example";
-      if (entry.id === "bezdna-divider") frame.classList.add("gallery-example--centered");
       if (entry.id === "bezdna-skeleton") frame.classList.add("gallery-example--skeleton");
       if (entry.id === "bezdna-queue-strip" && example.state === "narrow")
         frame.classList.add("gallery-example--queue-narrow");
-      if (entry.id === "bezdna-titlebar") {
-        const bar = component as BezdnaTitlebar;
-        if (example.state !== "production") {
-          const tools = createDevelopmentControls(doc);
-          if (example.state && ["hover", "pressed", "focus"].includes(example.state))
-            tools.gallery.setAttribute("data-preview", example.state);
-          bar.developmentControls = tools.buttons;
-        }
-      }
       if (entry.id === "bezdna-button") {
         const button = component as BezdnaButton;
         button.size = "compact";

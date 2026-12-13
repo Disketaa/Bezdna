@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 const result = await build({
-  entryPoints: ["src/dev/context-menu-operations.ts"],
+  entryPoints: ["src/modules/context-menu-operations.ts"],
   bundle: true,
   write: false,
   format: "esm",

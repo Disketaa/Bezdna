@@ -3,6 +3,12 @@
 @import url("../styles/card-wiggle.css");
 @import url("../styles/translucent-blur.css");
 
+.window-titlebar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 6;
+}
+
 .layout {
   display: flex;
   flex-direction: column;

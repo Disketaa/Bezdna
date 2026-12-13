@@ -334,9 +334,15 @@ if (app) {
       maybeFinishBench();
     });
   });
+  let disposeTitlebar = (): void => {};
+  let titlebarDisposed = false;
   if (import.meta.env.DEV) {
     void import("./dev/titlebar").then(() => {
-      app.prepend(document.createElement("window-titlebar"));
+      if (!titlebarDisposed) app.prepend(document.createElement("window-titlebar"));
+    });
+  } else {
+    void import("./modules/window-titlebar").then(({ mountWindowTitlebar }) => {
+      if (!titlebarDisposed) disposeTitlebar = mountWindowTitlebar(app);
     });
   }
   let trackContextRequestId = 0;
@@ -1587,14 +1593,22 @@ if (app) {
   let visualsDisposed = false;
   const disposeVisuals = (): void => {
     visualsDisposed = true;
+    titlebarDisposed = true;
+    disposeTitlebar();
     artwork?.dispose();
     dockPlayback?.dispose();
     dockImages?.dispose();
   };
   let dockPlayback: ReturnType<typeof import("./modules/dock").mountDockPlayback> | undefined;
   let disposeContextMenu = (): void => {};
+  let developmentItems: typeof import("./dev/menu-actions").developmentMenuItems = () => [];
   if (import.meta.env.DEV) {
-    void import("./dev/context-menu").then(({ installContextMenu }) => {
+    void import("./dev/menu-actions").then((module) => {
+      developmentItems = module.developmentMenuItems;
+    });
+  }
+  {
+    void import("./modules/context-menu").then(({ installContextMenu }) => {
       if (visualsDisposed) return;
       disposeContextMenu = installContextMenu(document, {
         track: () => currentTrack,
@@ -1655,21 +1669,16 @@ if (app) {
             icon: "copy",
             tone: error ? "error" : "success",
           }),
+        developmentItems: () =>
+          developmentItems((message, error) =>
+            dockPlayback?.showNotification({
+              message,
+              icon: "copy",
+              tone: error ? "error" : "success",
+            }),
+          ),
       });
     });
-  } else {
-    const suppressContextMenu = (event: MouseEvent): void => {
-      const target = event.target instanceof Element ? event.target : null;
-      if (
-        target?.closest(
-          'input:not([type="range"]), textarea, select, [contenteditable]:not([contenteditable="false"])',
-        )
-      )
-        return;
-      event.preventDefault();
-    };
-    document.addEventListener("contextmenu", suppressContextMenu);
-    disposeContextMenu = () => document.removeEventListener("contextmenu", suppressContextMenu);
   }
   const emitActionFeedback = (id: ActionId, context?: ActionContext): void => {
     const payload = getActionNotification(id, context);
@@ -1710,44 +1719,45 @@ if (app) {
   const toggleDockPlayback = (): void => {
     if (canStartDockPlayback()) togglePlayback();
   };
-  if (import.meta.env.DEV) {
-    void Promise.all([import("./dev/dock"), import("./modules/image-resources")]).then(
-      ([{ mountDockPlayback, mountMainArtwork }, { ImageResources }]) => {
-        if (visualsDisposed) return;
-        dockImages = new ImageResources((url) => player.fetchImage(url));
-        artwork = mountMainArtwork(main, dockImages);
-        dockPlayback = mountDockPlayback(
-          dock,
-          toggleDockPlayback,
-          (direction) => queueSkip(direction),
-          () => shuffleQueue(),
-          () => toggleRepeat(),
-          (positionMs) =>
-            progress.dispatchEvent(new CustomEvent("track-seek", { detail: { positionMs } })),
-          (id) => {
-            const index = indexForEntryId(id);
-            const track = queue[index];
-            if (track)
-              dive.dispatchEvent(new CustomEvent("queue-select", { detail: { index, track } }));
-          },
-          (id) => removeQueueEntry(indexForEntryId(id)),
-          (id, targetId) => reorderQueue(indexForEntryId(id), indexForEntryId(targetId)),
-          () => dive.dispatchEvent(new CustomEvent("queue-clear")),
-          (value) => {
-            updateVolume(value, value <= 0);
-          },
-          () => volume.toggleMute(),
-          dockImages,
-          (artistId) => player.searchArtistAvatar(artistId),
-          toggleTrackFeedback,
-        );
-        const initialSeekLoading =
-          progress.hasAttribute("loading") || (queueHydrationState === "loading" && !currentTrack);
-        progress.toggleAttribute("loading", initialSeekLoading);
-        dockPlayback.updateSeek(lastPositionMs, currentTrack?.duration_ms ?? 0, initialSeekLoading);
-        refreshDock();
-      },
-    );
+  {
+    void Promise.all([
+      import("./modules/application-visuals"),
+      import("./modules/image-resources"),
+    ]).then(([{ mountDockPlayback, mountMainArtwork }, { ImageResources }]) => {
+      if (visualsDisposed) return;
+      dockImages = new ImageResources((url) => player.fetchImage(url));
+      artwork = mountMainArtwork(main, dockImages);
+      dockPlayback = mountDockPlayback(
+        dock,
+        toggleDockPlayback,
+        (direction) => queueSkip(direction),
+        () => shuffleQueue(),
+        () => toggleRepeat(),
+        (positionMs) =>
+          progress.dispatchEvent(new CustomEvent("track-seek", { detail: { positionMs } })),
+        (id) => {
+          const index = indexForEntryId(id);
+          const track = queue[index];
+          if (track)
+            dive.dispatchEvent(new CustomEvent("queue-select", { detail: { index, track } }));
+        },
+        (id) => removeQueueEntry(indexForEntryId(id)),
+        (id, targetId) => reorderQueue(indexForEntryId(id), indexForEntryId(targetId)),
+        () => dive.dispatchEvent(new CustomEvent("queue-clear")),
+        (value) => {
+          updateVolume(value, value <= 0);
+        },
+        () => volume.toggleMute(),
+        dockImages,
+        (artistId) => player.searchArtistAvatar(artistId),
+        toggleTrackFeedback,
+      );
+      const initialSeekLoading =
+        progress.hasAttribute("loading") || (queueHydrationState === "loading" && !currentTrack);
+      progress.toggleAttribute("loading", initialSeekLoading);
+      dockPlayback.updateSeek(lastPositionMs, currentTrack?.duration_ms ?? 0, initialSeekLoading);
+      refreshDock();
+    });
   }
 
   searchView.addEventListener("artist-playback-toggle", togglePlayback);
@@ -1921,7 +1931,6 @@ if (app) {
 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (
-      import.meta.env.DEV &&
       document.querySelector("bezdna-context-menu[data-floating]:not([data-closing])") &&
       event.key !== "F1"
     )

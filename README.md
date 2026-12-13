@@ -13,6 +13,10 @@ Bezdna is a personal project exploring how music recommendations can make listen
 ## Project status
 Bezdna is still in development. The interface and recommendation engine are actively changing.
 
+The redesigned artwork, dock, queue, titlebar and context menu are integrated. Search,
+Settings and Modal retain headless state while their redesigned views are in progress.
+The [UI foundation](docs/ui-foundation.md) documents component ownership and development.
+
 ## Built with
 Rust, Tauri 2, TypeScript, Vite, SQLite.
 

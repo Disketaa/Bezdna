@@ -1,6 +1,5 @@
 import { APP_VERSION } from "../core/version";
 import { BezdnaButton } from "../ui/primitives/button";
-import "../ui/primitives/divider";
 import { BezdnaIcon } from "../ui/primitives/icon";
 import { BezdnaText } from "../ui/primitives/text";
 import "./titlebar.css";
@@ -15,7 +14,6 @@ export type TitlebarAction = "identity" | (typeof windowButtons)[number][0];
 type TitlebarLabels = Partial<Record<Exclude<TitlebarAction, "identity"> | "restore", string>>;
 
 export class BezdnaTitlebar extends HTMLElement {
-  private readonly development = document.createElement("div");
   private readonly buttons = new Map<TitlebarAction, BezdnaButton>();
   private maximizeIcon: BezdnaIcon | undefined;
   private labels: TitlebarLabels = {};
@@ -29,11 +27,6 @@ export class BezdnaTitlebar extends HTMLElement {
   set maximized(value: boolean) {
     this.isMaximized = value;
     this.syncWindowControls();
-  }
-
-  set developmentControls(value: HTMLElement[]) {
-    this.development.replaceChildren(...value);
-    if (value.length) this.development.append(document.createElement("bezdna-divider"));
   }
 
   connectedCallback(): void {
@@ -62,8 +55,6 @@ export class BezdnaTitlebar extends HTMLElement {
     dragRegion.setAttribute("data-tauri-drag-region", "");
     dragRegion.addEventListener("dblclick", () => this.emitAction("maximize"));
 
-    this.development.className = "bezdna-titlebar__group bezdna-titlebar__development";
-    this.development.hidden = true;
     const windows = document.createElement("div");
     windows.className = "bezdna-titlebar__group";
     for (const [action, , icon] of windowButtons) {
@@ -76,7 +67,7 @@ export class BezdnaTitlebar extends HTMLElement {
       windows.append(button);
       if (action === "maximize") this.maximizeIcon = glyph;
     }
-    bar.append(identity, dragRegion, this.development, windows);
+    bar.append(identity, dragRegion, windows);
     this.append(bar);
     this.syncWindowControls();
   }

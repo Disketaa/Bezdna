@@ -5,7 +5,7 @@ import type { ContextMenuItem } from "../ui/components/context-menu";
 import "../ui/components/context-menu";
 import { createContextMenuLifecycle } from "./context-menu-lifecycle";
 import { runContextOperation } from "./context-menu-operations";
-import "./context-menu-target.css";
+import "../styles/context-menu-target.css";
 
 interface ContextMenuHost {
   track: () => { title: string; artist: string } | null;
@@ -18,6 +18,15 @@ interface ContextMenuHost {
   queueFeedback: (id: string, dislike: boolean) => void;
   queueFeedbackState: (id: string) => Promise<string>;
   currentFeedbackState: () => string;
+  developmentItems: () => DevelopmentMenuItem[];
+}
+
+export interface DevelopmentMenuItem {
+  id: string;
+  label: string;
+  icon: string;
+  shortcut?: string;
+  run: () => void;
 }
 
 export function installContextMenu(doc: Document, host: ContextMenuHost): () => void {
@@ -148,25 +157,8 @@ export function installContextMenu(doc: Document, host: ContextMenuHost): () => 
       } else {
         const titlebar = target.closest<HTMLElement>("header.bezdna-titlebar");
         if (!titlebar) return;
-        const controls = titlebar.querySelectorAll<HTMLElement>(
-          ".bezdna-titlebar__development bezdna-button",
-        );
-        for (const [index, control] of [...controls].entries()) {
-          const button = control.querySelector<HTMLButtonElement>("button");
-          const label = button?.getAttribute("aria-label");
-          const icon = control.querySelector("bezdna-icon")?.getAttribute("name");
-          const id = control.hasAttribute("data-layout-inspector-trigger")
-            ? "layoutInspector"
-            : `tool${index}`;
-          if (label && icon)
-            add(
-              id,
-              label,
-              icon,
-              () => button?.click(),
-              button?.getAttribute("aria-keyshortcuts") ?? undefined,
-            );
-        }
+        for (const item of host.developmentItems())
+          add(item.id, item.label, item.icon, item.run, item.shortcut);
       }
     }
     if (!items.length) return;

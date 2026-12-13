@@ -9,20 +9,13 @@ import {
 } from "./layout-inspector-math";
 import "./layout-inspector.css";
 
-interface LayoutInspectorOptions {
-  trigger: HTMLElement;
-  onActiveChange: (active: boolean) => void;
-}
-
 interface SavedLayout {
   transform: string;
   transformOrigin: string;
   titlebarPointerEvents: string;
-  triggerPointerEvents: string;
   focusedElement: HTMLElement | null;
 }
 
-const DOUBLE_CLICK_DELAY = 220;
 const GRID_SIZE = 4;
 const STORAGE_KEY = "bezdna.dev.layout-inspector";
 type Guide = { axis: "x" | "y"; position: number };
@@ -96,10 +89,7 @@ function loadInspectorState(): {
 
 /** Development-only viewport inspector. It owns every listener, style mutation
 and the grid overlay so the application shell stays free of inspector state. */
-export function initLayoutInspector({
-  trigger,
-  onActiveChange,
-}: LayoutInspectorOptions): () => void {
+export function initLayoutInspector(): () => void {
   const app = document.querySelector<HTMLElement>("#app");
   if (!app) return () => {};
 
@@ -126,7 +116,6 @@ export function initLayoutInspector({
     clientY: number;
     startSnaps: MeasurementSnap[];
   } | null = null;
-  let clickTimer = 0;
   let viewRaf = 0;
   let saved: SavedLayout | null = null;
   let lastPointer: PointerEvent | null = null;
@@ -743,7 +732,6 @@ export function initLayoutInspector({
       transform: app.style.transform,
       transformOrigin: app.style.transformOrigin,
       titlebarPointerEvents: titlebar?.style.pointerEvents ?? "",
-      triggerPointerEvents: trigger.style.pointerEvents,
       focusedElement: document.activeElement instanceof HTMLElement ? document.activeElement : null,
     };
 
@@ -1016,14 +1004,11 @@ export function initLayoutInspector({
     elementResizeObserver.observe(app);
     applyView();
     if (titlebar) titlebar.style.pointerEvents = "none";
-    trigger.style.pointerEvents = "auto";
-    onActiveChange(true);
     document.documentElement.setAttribute("data-layout-inspector-active", "");
     overlay.focus({ preventScroll: true });
   };
 
   const disable = (): void => {
-    window.clearTimeout(clickTimer);
     if (!active || !saved) return;
     active = false;
     lastPointer = null;
@@ -1049,43 +1034,14 @@ export function initLayoutInspector({
     }
     externalDialogs.clear();
     if (titlebar) titlebar.style.pointerEvents = saved.titlebarPointerEvents;
-    trigger.style.pointerEvents = saved.triggerPointerEvents;
-    onActiveChange(false);
     document.documentElement.removeAttribute("data-layout-inspector-active");
     if (saved.focusedElement?.isConnected) saved.focusedElement.focus({ preventScroll: true });
     saved = null;
   };
 
-  const reset = (): void => {
-    view = { scale: 1, x: 0, y: 0 };
-    if (active) scheduleView();
-  };
-
   const toggle = (): void => {
     if (active) disable();
     else enable();
-  };
-
-  const toggleLater = (): void => {
-    window.clearTimeout(clickTimer);
-    clickTimer = window.setTimeout(toggle, DOUBLE_CLICK_DELAY);
-  };
-
-  const onTriggerClick = (event: MouseEvent): void => {
-    if (event.detail > 1) return;
-    toggleLater();
-  };
-
-  const onTriggerDoubleClick = (event: MouseEvent): void => {
-    event.preventDefault();
-    window.clearTimeout(clickTimer);
-    if (active) reset();
-    else enable();
-  };
-
-  const onTriggerPointerDown = (event: PointerEvent): void => {
-    event.stopPropagation();
-    if (active) event.preventDefault();
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
@@ -1101,7 +1057,6 @@ export function initLayoutInspector({
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation();
-      window.clearTimeout(clickTimer);
       toggle();
       return;
     }
@@ -1164,9 +1119,7 @@ export function initLayoutInspector({
     event.stopImmediatePropagation();
   };
 
-  trigger.addEventListener("click", onTriggerClick);
-  trigger.addEventListener("dblclick", onTriggerDoubleClick);
-  trigger.addEventListener("pointerdown", onTriggerPointerDown);
+  document.addEventListener("bezdna-inspector-toggle", toggle);
   window.addEventListener("keydown", onKeyDown, true);
   const hideElementInfo = (): void => {
     const info = overlay?.querySelector<HTMLElement>(".layout-inspector__element-info");
@@ -1185,11 +1138,8 @@ export function initLayoutInspector({
   window.addEventListener("resize", onResize);
 
   return () => {
-    window.clearTimeout(clickTimer);
     disable();
-    trigger.removeEventListener("click", onTriggerClick);
-    trigger.removeEventListener("dblclick", onTriggerDoubleClick);
-    trigger.removeEventListener("pointerdown", onTriggerPointerDown);
+    document.removeEventListener("bezdna-inspector-toggle", toggle);
     window.removeEventListener("keydown", onKeyDown, true);
     window.removeEventListener("keyup", onKeyUp, true);
     window.removeEventListener("blur", hideElementInfo);

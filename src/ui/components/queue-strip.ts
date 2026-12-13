@@ -1,6 +1,7 @@
 import "./queue-strip.css";
 import { BezdnaButton } from "../primitives/button";
 import { BezdnaText } from "../primitives/text";
+import "../primitives/skeleton";
 import { getCoverAccentHex } from "../../core/averagecolor";
 import { QueueDragController } from "./queue-drag";
 import { queueCardEdges, queueGeometry, queueWindow } from "./queue-geometry";

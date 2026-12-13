@@ -19,10 +19,6 @@ bezdna-titlebar {
   gap: var(--primitive-space-1);
 }
 
-.bezdna-titlebar__group[hidden] {
-  display: none;
-}
-
 .bezdna-titlebar__label {
   display: flex;
   align-items: baseline;

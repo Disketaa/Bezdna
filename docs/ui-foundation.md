@@ -1,14 +1,13 @@
 # UI foundation
 `src/design` owns approved tokens, themes, typography and grid. `src/ui/primitives`
 owns foundational elements; `src/ui/components` composes primitives. `src/modules`
-coordinates behavior with core, while `src/layouts` composes modules. `src/dev` owns
-the gallery and diagnostics. Core must not depend on these visual layers.
+coordinates behavior with core. `src/main.ts` composes the application; `src/dev`
+owns the gallery, guide editor and diagnostics. Core must not depend on visual layers.
 
 The grid is 4 CSS pixels with an 8 pixel primary rhythm. Tokens are separated into
 primitive values, semantic names and component aliases. Color, font roles, elevation
-and component aliases require design approval before values are added. Candidate fonts
-are Geologica, Unbounded and Roboto Slab; none is selected. Use responsive composition,
-safe-area insets, compact and comfortable density, and keyboard and touch access.
+and component aliases require design approval before values are added. The font roles
+are Geologica for UI and Golos Text for body text. Use keyboard and touch access.
 
 ## Color architecture
 `src/design/colors.css` is the only authorized place for raw color literals. Colors are
@@ -51,14 +50,36 @@ entry must declare `id`, `source`, `owner`, `properties`, `events`, `variants`,
 `approved` or `deprecated`. Examples must render the actual component and cover each
 supported variant and state. Maintainers explicitly approve production use.
 
-## Production titlebar preparation
-The first module needs an approved interactive control primitive, accessible labels,
-a draggable region, and a composition for window controls. Native actions are
-minimize, toggle maximize, query maximized state and close, through `windowControls`
-in `src/core/ipc.ts`. The maximize control must reflect external window resizing;
-double-clicking a drag region must exclude controls. Platform-specific window frame,
-safe areas, control ordering and maximize behavior need platform review before design
-approval. The development titlebar remains independent.
+## Runtime and contracts
+`src/main.ts` mounts `src/modules/application-visuals.ts` for artwork and dock, and
+`src/modules/context-menu.ts` for contextual actions. `src/modules/window-titlebar.ts`
+connects the registered titlebar to native window commands. Gallery, Guide Editor and
+queue diagnostics are loaded only in development. Search, Settings and Modal retain
+headless state in `src/core/` and do not yet have redesigned views.
+
+The registry is the source of truth for public properties, methods, events, variants,
+states and dependencies. Components register their own transitive custom elements.
+New or changed designs are developed and reviewed in Gallery before promotion; the
+maintainer authorizes approval. `scripts/check-ui.mjs` checks registry coverage and
+production use, boundaries, token usage, raw controls and component stylesheet ownership.
+
+Actions and shortcut definitions live in `src/core/actions.ts` and
+`src/core/shortcuts.ts`. Dock notifications use `src/core/notifications.ts`; buttons
+and seek bars use the shared tooltip controller. Context menu actions reuse action labels,
+icons and shortcuts.
+
+The queue strip virtualizes cards around the viewport and tracks entries by queue ID.
+`src/modules/dock-queue.ts` handles queue interactions and visible artwork leases;
+`src/modules/image-resources.ts` shares requests and revokes object URLs when leases end
+or the owner is disposed. Layout, scrolling, dragging and transitions have separate
+controllers. Dynamic geometry is computed at runtime and must not be used for static
+styling.
+
+Startup mounts a shell before asynchronous visual modules and queue restoration finish.
+Artwork, seek bar and queue use Skeleton or loading states while data is hydrated.
+Playback and queue behavior remain owned by the core and backend, independent of these
+visual states. Motion durations and easing are defined in `src/design/tokens.css`; effects
+must honor reduced motion and be stopped when hidden or disposed.
 
 ## Validation scope and exceptions
 
@@ -73,4 +94,4 @@ The gallery loads registered custom elements in a same-origin development iframe
 examples list their variant, state and typed initial properties. Each module must
 register its element when imported. The Guide Editor's F1 shortcut remains available
 and discovers the gallery through its dialog role. Registry changes are maintainer
-review decisions; an approved status is never assigned by an agent.
+review decisions; a maintainer may explicitly authorize promotion of validated designs.

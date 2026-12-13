@@ -14,11 +14,6 @@ body {
   min-width: 0;
 }
 
-.gallery-example--centered {
-  display: flex;
-  align-items: center;
-}
-
 .gallery-example--skeleton {
   width: var(--size-button-playback);
   height: var(--size-button-playback);
