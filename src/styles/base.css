@@ -21,8 +21,8 @@ body {
   background-color: var(--color-selection);
 }
 
-:root[data-visual-hidden] *,
-:root[data-visual-hidden] *::before,
-:root[data-visual-hidden] *::after {
-  animation-play-state: paused !important;
+:root[data-visual-hidden]:root:root *,
+:root[data-visual-hidden]:root:root *::before,
+:root[data-visual-hidden]:root:root *::after {
+  animation-play-state: paused;
 }

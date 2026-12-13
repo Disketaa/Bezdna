@@ -103,20 +103,4 @@ export class DiveState extends PlaybackControlState {
   get isQueueExpanded(): boolean {
     return this.expanded && !this.hidden;
   }
-
-  showQueueNotification(message: string, icon: string): void {
-    this.dispatchEvent(new CustomEvent("queue-notification", { detail: { message, icon } }));
-  }
-
-  notifyTracksAdded(count: number): void {
-    this.dispatchEvent(new CustomEvent("queue-tracks-added", { detail: { count } }));
-  }
-
-  notifyTracksRemoved(count = 1): void {
-    this.dispatchEvent(new CustomEvent("queue-tracks-removed", { detail: { count } }));
-  }
-
-  notifySeek(deltaMs: number, positionMs: number): void {
-    this.dispatchEvent(new CustomEvent("queue-seek", { detail: { deltaMs, positionMs } }));
-  }
 }

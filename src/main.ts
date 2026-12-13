@@ -1123,6 +1123,11 @@ if (app) {
         if (syncLiked && current) {
           const state = res.explicit_state;
           nowPlaying.setState(state === "liked" || state === "disliked" ? state : "none");
+          if (eventType === "like" || eventType === "unlike") {
+            emitActionFeedback("like", { active: state === "liked" });
+          } else if (eventType === "dislike" || eventType === "undislike") {
+            emitActionFeedback("dislike", { active: state === "disliked" });
+          }
         }
         if (!settingsView.hidden) void settingsView.refresh();
         if (eventType === "dislike" && current) {
@@ -1135,7 +1140,15 @@ if (app) {
           }
         }
       })
-      .catch((err) => console.error("feedback error", err));
+      .catch((err) => {
+        console.error("feedback error", err);
+        if (syncLiked) {
+          emitActionFeedback(
+            eventType === "dislike" || eventType === "undislike" ? "dislike" : "like",
+            { error: true },
+          );
+        }
+      });
   };
 
   searchView.addEventListener("track-enqueue", (event) => {
@@ -1390,7 +1403,6 @@ if (app) {
   const setTrackLike = (liked: boolean): void => {
     if (currentTrack) {
       explicitStateOverride.set(currentTrack.id, liked ? "liked" : "none");
-      emitActionFeedback("like", { active: liked });
     }
     if (liked) {
       sendTrackFeedback("like");
@@ -1405,7 +1417,6 @@ if (app) {
   const setTrackDislike = (disliked: boolean): void => {
     if (!currentTrack) return;
     explicitStateOverride.set(currentTrack.id, disliked ? "disliked" : "none");
-    emitActionFeedback("dislike", { active: disliked });
     sendTrackFeedback(disliked ? "dislike" : "undislike");
   };
   nowPlaying.addEventListener("dislike-toggle", (event) => {
@@ -1444,15 +1455,30 @@ if (app) {
     diveCoordinator.cancelAutoplay();
   };
 
-  const resumePlayback = (): void => {
+  const resumePlayback = (): Promise<void> => {
     cancelAutomaticAdvance();
     if (currentTrackFailed && queueIndex >= 0) {
-      void playAtIndex(queueIndex, false, 0, lastPositionMs, false);
-    } else if (pendingRestorePlay || currentTrackFailed) {
-      resumeRestoredTrack();
-    } else {
-      void player.resume();
+      return playAtIndex(queueIndex, false, 0, lastPositionMs, false);
     }
+    if (pendingRestorePlay || currentTrackFailed) {
+      resumeRestoredTrack();
+      return Promise.resolve();
+    }
+    return player.resume();
+  };
+
+  const pausePlayback = (): void => {
+    cancelAutomaticAdvance();
+    void player
+      .pause()
+      .then(() => emitActionFeedback("pause"))
+      .catch(() => emitActionFeedback("pause", { error: true }));
+  };
+
+  const confirmResumePlayback = (): void => {
+    void resumePlayback()
+      .then(() => emitActionFeedback("play"))
+      .catch(() => emitActionFeedback("play", { error: true }));
   };
 
   transport.addEventListener("transport-toggle", (event) => {
@@ -1472,12 +1498,10 @@ if (app) {
       }
       return;
     }
-    if (currentTrack) emitActionFeedback(detail.playing ? "play" : "pause");
     if (detail.playing) {
-      resumePlayback();
+      confirmResumePlayback();
     } else {
-      cancelAutomaticAdvance();
-      void player.pause();
+      pausePlayback();
     }
   });
 
@@ -1506,12 +1530,10 @@ if (app) {
         void playAtIndex(nextIndex(false), true, undefined, 0, true);
       return;
     }
-    emitActionFeedback(isPlaying ? "pause" : "play");
     if (isPlaying) {
-      cancelAutomaticAdvance();
-      void player.pause();
+      pausePlayback();
     } else {
-      resumePlayback();
+      confirmResumePlayback();
     }
   };
 
@@ -1527,21 +1549,16 @@ if (app) {
   let dockPlayback: ReturnType<typeof import("./modules/dock").mountDockPlayback> | undefined;
   const emitActionFeedback = (id: ActionId, context?: ActionContext): void => {
     const payload = getActionNotification(id, context);
-    if (!payload) return;
-    dockPlayback?.showNotification(payload);
-    dive.showQueueNotification(payload.message, payload.icon);
+    if (payload) dockPlayback?.showNotification(payload);
   };
   const notifyTracksAdded = (count: number): void => {
     dockPlayback?.notifyAdded(count);
-    dive.notifyTracksAdded(count);
   };
   const notifyTracksRemoved = (count = 1): void => {
     dockPlayback?.notifyRemoved(count);
-    dive.notifyTracksRemoved(count);
   };
   const notifySeek = (deltaMs: number, positionMs: number): void => {
     dockPlayback?.notifySeek(deltaMs, positionMs);
-    dive.notifySeek(deltaMs, positionMs);
   };
   let dockQueueRevision = -1;
   let dockQueueIndex = -2;
@@ -1767,10 +1784,15 @@ if (app) {
       }
     }
     const next = Math.min(Math.max(lastPositionMs + deltaMs, 0), durationMs || 0);
-    notifySeek(next - lastPositionMs, next);
+    const delta = next - lastPositionMs;
     lastPositionMs = next;
     dive.setPosition(next);
-    void player.seek(next);
+    void player
+      .seek(next)
+      .then(() => notifySeek(delta, next))
+      .catch(() =>
+        emitActionFeedback(deltaMs < 0 ? "seekBackward" : "seekForward", { error: true }),
+      );
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
@@ -2235,7 +2257,7 @@ if (app) {
   progress.addEventListener("track-seek", (event) => {
     if (progress.hasAttribute("loading")) return;
     const detail = (event as CustomEvent<{ positionMs: number }>).detail;
-    notifySeek(detail.positionMs - lastPositionMs, detail.positionMs);
+    const delta = detail.positionMs - lastPositionMs;
     // Seeking resets wall-clock baseline so jumping forward never inflates actual listening time
     flushListeningTime();
     if (lastStatus === "playing") {
@@ -2246,7 +2268,14 @@ if (app) {
     progress.setAttribute("position", String(Math.round(detail.positionMs / 1000)));
     saveSession();
     if (!(pendingRestorePlay && lastStatus === "idle")) {
-      void player.seek(detail.positionMs);
+      void player
+        .seek(detail.positionMs)
+        .then(() => notifySeek(delta, detail.positionMs))
+        .catch(() =>
+          emitActionFeedback(delta < 0 ? "seekBackward" : "seekForward", { error: true }),
+        );
+    } else {
+      notifySeek(delta, detail.positionMs);
     }
   });
 

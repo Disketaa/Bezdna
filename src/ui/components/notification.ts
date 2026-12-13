@@ -11,7 +11,7 @@ const tones = ["info", "success", "warning", "error"] as const;
 
 export class BezdnaNotification extends HTMLElement {
   static get observedAttributes(): string[] {
-    return ["tone", "message", "icon", "visible", "switching"];
+    return ["tone", "message", "icon", "visible", "continuous"];
   }
 
   private readonly glyph = document.createElement("bezdna-icon") as BezdnaIcon;
@@ -44,8 +44,6 @@ export class BezdnaNotification extends HTMLElement {
     } else if (name === "visible") {
       this.toggleAttribute("data-visible", value !== null);
       this.syncAccessibility();
-    } else if (name === "switching") {
-      this.toggleAttribute("data-switching", value !== null);
     }
   }
 
@@ -87,19 +85,18 @@ export class BezdnaNotification extends HTMLElement {
     this.syncAccessibility();
   }
 
-  get switching(): boolean {
-    return this.hasAttribute("switching");
+  get continuous(): boolean {
+    return this.hasAttribute("continuous");
   }
 
-  set switching(value: boolean) {
-    this.toggleAttribute("switching", value);
-    this.toggleAttribute("data-switching", value);
+  set continuous(value: boolean) {
+    this.toggleAttribute("continuous", value);
   }
 
   private applyMessage(value: string): void {
     if (this.label.textContent === value) return;
     this.label.value = value;
-    if (!this.isConnected || !value) return;
+    if (!this.isConnected || !value || this.continuous) return;
     this.appear.classList.remove("text-appear");
     void this.appear.offsetWidth;
     this.appear.classList.add("text-appear");

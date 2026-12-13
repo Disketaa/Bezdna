@@ -261,13 +261,13 @@ export function mountDockQueue({
       queueHeader.toggleAttribute("data-notifying", active);
       if (!state) {
         notificationElement.visible = false;
-        notificationElement.switching = false;
+        notificationElement.continuous = false;
         return;
       }
+      notificationElement.continuous = state.continuous;
       notificationElement.message = state.message;
       notificationElement.icon = "";
       notificationElement.tone = state.tone;
-      notificationElement.switching = state.switching;
       notificationElement.visible = state.visible;
     },
   });

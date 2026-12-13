@@ -401,11 +401,11 @@
       "source": "src/ui/components/notification.ts",
       "style": "src/ui/components/notification.css",
       "owner": "ui",
-      "properties": ["message", "icon", "tone", "visible", "switching"],
+      "properties": ["message", "icon", "tone", "visible", "continuous"],
       "events": [],
       "variants": [],
       "sizes": [],
-      "states": ["hidden", "visible", "switching", "success", "warning", "error"],
+      "states": ["hidden", "visible", "success", "warning", "error"],
       "dependencies": ["bezdna-icon", "bezdna-text"],
       "examples": [
         {
@@ -456,17 +456,6 @@
             "icon": "trash",
             "tone": "error",
             "visible": true
-          }
-        },
-        {
-          "name": "Switching",
-          "state": "switching",
-          "properties": {
-            "message": "Next track",
-            "icon": "next",
-            "tone": "info",
-            "visible": true,
-            "switching": true
           }
         }
       ],

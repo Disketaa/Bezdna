@@ -65,18 +65,32 @@ export interface ActionDefinition {
   readonly notification?: (context?: ActionContext) => NotificationPayload;
 }
 
+export function volumeIconName(
+  volume: number,
+  muted: boolean,
+): "volume_mute" | "volume" | "volume_max" {
+  const effective = muted ? 0 : volume;
+  return effective <= 0 ? "volume_mute" : effective >= 0.5 ? "volume_max" : "volume";
+}
+
 export const actionDefinitions: Record<ActionId, ActionDefinition> = {
   play: {
     id: "play",
     shortcuts: playbackShortcuts,
     tooltip: () => t("play"),
-    notification: () => ({ message: t("playback"), icon: "play", tone: "info" }),
+    notification: (context) =>
+      context?.error
+        ? { message: t("actionFailed"), icon: "play", tone: "error" }
+        : { message: t("playback"), icon: "play", tone: "info" },
   },
   pause: {
     id: "pause",
     shortcuts: playbackShortcuts,
     tooltip: () => t("pause"),
-    notification: () => ({ message: t("pause"), icon: "pause", tone: "info" }),
+    notification: (context) =>
+      context?.error
+        ? { message: t("actionFailed"), icon: "pause", tone: "error" }
+        : { message: t("pause"), icon: "pause", tone: "info" },
   },
   previous: {
     id: "previous",
@@ -94,11 +108,19 @@ export const actionDefinitions: Record<ActionId, ActionDefinition> = {
     id: "seekBackward",
     shortcuts: seekBackwardShortcuts,
     tooltip: () => t("seekPosition"),
+    notification: (context) =>
+      context?.error
+        ? { message: t("actionFailed"), icon: "previous", tone: "error" }
+        : { message: t("seekPosition"), icon: "previous", tone: "info" },
   },
   seekForward: {
     id: "seekForward",
     shortcuts: seekForwardShortcuts,
     tooltip: () => t("seekPosition"),
+    notification: (context) =>
+      context?.error
+        ? { message: t("actionFailed"), icon: "next", tone: "error" }
+        : { message: t("seekPosition"), icon: "next", tone: "info" },
   },
   volume: {
     id: "volume",
@@ -106,10 +128,11 @@ export const actionDefinitions: Record<ActionId, ActionDefinition> = {
     tooltip: () => t("volumeLabel"),
     notification: (context) => {
       const muted = Boolean(context?.muted);
-      const percent = Math.round((context?.volume ?? 0) * 100);
+      const volume = context?.volume ?? 0;
+      const percent = Math.round(volume * 100);
       return {
         message: muted ? t("muted") : t("volume", { value: percent }),
-        icon: muted ? "volume_mute" : percent >= 70 ? "volume_max" : "volume",
+        icon: volumeIconName(volume, muted),
         tone: "info",
         mergeKey: "volume",
       };
@@ -153,6 +176,9 @@ export const actionDefinitions: Record<ActionId, ActionDefinition> = {
     shortcuts: likeShortcuts,
     tooltip: (state) => t(state?.active ? "removeLike" : "like"),
     notification: (context) => {
+      if (context?.error) {
+        return { message: t("actionFailed"), icon: "heart", tone: "error" };
+      }
       const active = Boolean(context?.active);
       return {
         message: t(active ? "trackLiked" : "likeRemoved"),
@@ -166,6 +192,9 @@ export const actionDefinitions: Record<ActionId, ActionDefinition> = {
     shortcuts: dislikeShortcuts,
     tooltip: (state) => t(state?.active ? "removeDislike" : "dislike"),
     notification: (context) => {
+      if (context?.error) {
+        return { message: t("actionFailed"), icon: "broken_heart", tone: "error" };
+      }
       const active = Boolean(context?.active);
       return {
         message: t(active ? "trackDisliked" : "dislikeRemoved"),

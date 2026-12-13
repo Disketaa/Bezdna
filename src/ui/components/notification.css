@@ -20,11 +20,6 @@ bezdna-notification[data-visible] {
   transform: translateY(0);
 }
 
-bezdna-notification[data-visible][data-switching] {
-  opacity: 0;
-  transform: translateY(calc(-1 * var(--primitive-space-1)));
-}
-
 bezdna-notification[tone="success"] {
   color: var(--color-text-success);
   filter: drop-shadow(0 0 var(--primitive-space-2) var(--color-notification-success-glow));

@@ -15,7 +15,7 @@ export interface NotificationState {
   icon: string;
   tone: NotificationTone;
   visible: boolean;
-  switching: boolean;
+  continuous: boolean;
 }
 
 export interface NotificationControllerHost {
@@ -30,12 +30,9 @@ const TRANSITION_MS = 200;
 export class NotificationController {
   private hideTimer: number | null = null;
   private clearTimer: number | null = null;
-  private swapTimer: number | null = null;
   private current: NotificationState | null = null;
   private currentMergeKey: string | undefined;
-  private pending: (NotificationPayload & { tone: NotificationTone }) | null = null;
   private total: { kind: "added" | "removed" | "seek"; value: number } | null = null;
-
   private readonly host: NotificationControllerHost;
 
   constructor(host: NotificationControllerHost) {
@@ -52,7 +49,6 @@ export class NotificationController {
 
   dispose(): void {
     this.clearTimers();
-    this.pending = null;
     this.total = null;
     this.currentMergeKey = undefined;
     if (this.current !== null) {
@@ -63,11 +59,10 @@ export class NotificationController {
 
   dismiss(): void {
     this.clearTimers();
-    this.pending = null;
     this.total = null;
     this.currentMergeKey = undefined;
     if (!this.current) return;
-    this.current = { ...this.current, visible: false, switching: false };
+    this.current = { ...this.current, visible: false, continuous: false };
     this.host.onChange(this.current);
     const delay = this.prefersReducedMotion() ? 0 : TRANSITION_MS;
     this.clearTimer = globalThis.setTimeout(() => {
@@ -80,8 +75,11 @@ export class NotificationController {
   show(payload: NotificationPayload): void {
     if (!payload.message) return;
     const tone: NotificationTone = payload.tone ?? "info";
-    const normalized = { ...payload, tone };
-    this.total = null;
+
+    // Preserve active error notifications until they dismiss or another error replaces them.
+    if (this.current?.visible && this.current.tone === "error" && tone !== "error") {
+      return;
+    }
 
     if (this.clearTimer !== null) {
       globalThis.clearTimeout(this.clearTimer);
@@ -92,27 +90,39 @@ export class NotificationController {
       this.hideTimer = null;
     }
 
-    if (this.swapTimer !== null) {
-      globalThis.clearTimeout(this.swapTimer);
-      this.swapTimer = null;
+    const active = this.current !== null && this.current.visible;
+    const sameContent =
+      active &&
+      this.current!.message === payload.message &&
+      this.current!.icon === payload.icon &&
+      this.current!.tone === tone;
+    const isMerged =
+      active && payload.mergeKey !== undefined && this.currentMergeKey === payload.mergeKey;
+
+    if (!isMerged) {
+      this.total = null;
     }
 
-    this.currentMergeKey = normalized.mergeKey;
-    this.current = {
-      message: normalized.message,
-      icon: normalized.icon,
-      tone,
-      visible: true,
-      switching: false,
-    };
-    this.host.onChange(this.current);
-
     const duration =
-      normalized.durationMs ?? (tone === "error" ? ERROR_DURATION_MS : DEFAULT_DURATION_MS);
+      payload.durationMs ?? (tone === "error" ? ERROR_DURATION_MS : DEFAULT_DURATION_MS);
     this.hideTimer = globalThis.setTimeout(() => {
       this.hideTimer = null;
       this.dismiss();
     }, duration) as unknown as number;
+
+    if (sameContent) {
+      return;
+    }
+
+    this.currentMergeKey = payload.mergeKey;
+    this.current = {
+      message: payload.message,
+      icon: payload.icon,
+      tone,
+      visible: true,
+      continuous: isMerged,
+    };
+    this.host.onChange(this.current);
   }
 
   notifyAdded(count: number): void {
@@ -131,7 +141,12 @@ export class NotificationController {
   }
 
   private accumulate(kind: "added" | "removed" | "seek", value: number, positionMs = 0): void {
-    const nextTotal = (this.total?.kind === kind ? this.total.value : 0) + value;
+    const expectedKey =
+      kind === "added" ? "queue-add" : kind === "removed" ? "queue-remove" : "seek";
+    const nextTotal =
+      this.total?.kind === kind && this.currentMergeKey === expectedKey
+        ? this.total.value + value
+        : value;
     if (kind === "added") {
       this.show({
         message: `+${trackCount(nextTotal)}`,
@@ -168,10 +183,6 @@ export class NotificationController {
     if (this.clearTimer !== null) {
       globalThis.clearTimeout(this.clearTimer);
       this.clearTimer = null;
-    }
-    if (this.swapTimer !== null) {
-      globalThis.clearTimeout(this.swapTimer);
-      this.swapTimer = null;
     }
   }
 

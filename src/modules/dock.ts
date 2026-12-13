@@ -10,7 +10,7 @@ import {
   volumeUpShortcuts,
   volumeDownShortcuts,
 } from "../core/shortcuts";
-import { getActionTooltip } from "../core/actions";
+import { getActionTooltip, volumeIconName } from "../core/actions";
 import { t } from "../core/i18n";
 import type { NotificationPayload } from "../core/notifications";
 import { formatPlaybackTime } from "../core/time";
@@ -373,7 +373,7 @@ export function mountDockPlayback(
     updateVolume: (volume, muted) => {
       const effective = muted ? 0 : volume;
       volumeBar.position = Math.round(effective * 100);
-      const iconName = effective <= 0 ? "volume_mute" : effective >= 0.5 ? "volume_max" : "volume";
+      const iconName = volumeIconName(volume, muted);
       if (volumeIcon.name !== iconName) volumeIcon.name = iconName;
       volumeIcon.tone = effective <= 0 ? "danger" : "";
       volumeButton.label = getActionTooltip("mute", { muted: effective <= 0 }).label;
