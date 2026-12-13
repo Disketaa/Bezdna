@@ -46,6 +46,12 @@ export class QueueDragController {
     velocity: number;
     pointerX: number;
     pointerY: number;
+    boundsLeft: number;
+    lastLeft: number;
+    lastWidth: number;
+    lastSlotWidth: number;
+    lastTranslate: string;
+    lastRemoving: boolean | null;
   } | null = null;
   private suppressClick = false;
   private edgeFrame = 0;
@@ -92,6 +98,12 @@ export class QueueDragController {
     if (this.state) this.state.scroll = Math.min(this.state.scroll * ratio, limit);
   }
 
+  refreshBounds(): void {
+    if (this.state?.moved && this.state.itemId) {
+      this.state.boundsLeft = this.host.element.getBoundingClientRect().left;
+    }
+  }
+
   handleItemsUpdated(draggedItemExists: boolean): void {
     if (!this.state || this._dropPending) return;
     if (this.state.itemId && !draggedItemExists) {
@@ -136,6 +148,12 @@ export class QueueDragController {
       velocity: 0,
       pointerX: event.clientX,
       pointerY: event.clientY,
+      boundsLeft: 0,
+      lastLeft: -1,
+      lastWidth: -1,
+      lastSlotWidth: -1,
+      lastTranslate: "",
+      lastRemoving: null,
     };
     window.addEventListener("pointermove", this.pointerMove);
     window.addEventListener("pointerup", this.pointerUp);
@@ -203,14 +221,18 @@ export class QueueDragController {
     if (!drag.moved) {
       this.host.element.setPointerCapture(event.pointerId);
       drag.moved = true;
-      if (drag.itemId) this.host.cancelTransitions();
+      if (drag.itemId) {
+        drag.boundsLeft = this.host.element.getBoundingClientRect().left;
+        this.host.cancelTransitions();
+      }
       this.host.element.setAttribute("data-dragging", "");
     }
     if (drag.itemId) {
       drag.pointerX = event.clientX;
       drag.pointerY = event.clientY;
+      this.updateCardDrag();
       if (!this.edgeFrame) {
-        this.updateCardDrag();
+        this.edgeTime = 0;
         this.edgeFrame = requestAnimationFrame(this.scrollDragEdge);
       }
       event.preventDefault();
@@ -292,31 +314,51 @@ export class QueueDragController {
       this.dragSlot.className = "queue-strip-drag-slot";
       card.frame.before(this.dragSlot);
       element.append(card.frame);
+      card.frame.style.removeProperty("visibility");
+      card.frame.style.removeProperty("opacity");
+      card.frame.style.removeProperty("margin-inline-start");
+      card.frame.style.removeProperty("margin-inline-end");
+      element.setAttribute("data-card-dragging", "");
+      card.frame.setAttribute("data-lifted", "");
     }
     const inset = padding / 2;
-    card.frame.style.left = `${from * step + inset}px`;
-    card.frame.style.width = `${step - gap}px`;
-    card.frame.style.removeProperty("visibility");
-    card.frame.style.removeProperty("opacity");
-    card.frame.style.removeProperty("margin-inline-start");
-    card.frame.style.removeProperty("margin-inline-end");
-    const slotWidth = (step - gap) * (1 - this.collapse);
-    this.dragSlot.style.flexBasis = `${slotWidth}px`;
-    this.dragSlot.style.marginInlineEnd = `${step - gap - slotWidth}px`;
+    const frameLeft = from * step + inset;
+    const frameWidth = step - gap;
+    if (drag.lastLeft !== frameLeft) {
+      drag.lastLeft = frameLeft;
+      card.frame.style.left = `${frameLeft}px`;
+    }
+    if (drag.lastWidth !== frameWidth) {
+      drag.lastWidth = frameWidth;
+      card.frame.style.width = `${frameWidth}px`;
+    }
+    const slotWidth = frameWidth * (1 - this.collapse);
+    if (drag.lastSlotWidth !== slotWidth) {
+      drag.lastSlotWidth = slotWidth;
+      this.dragSlot.style.flexBasis = `${slotWidth}px`;
+      this.dragSlot.style.marginInlineEnd = `${frameWidth - slotWidth}px`;
+    }
     const removing = vertical <= -QUEUE_REMOVE_THRESHOLD;
     const scroll = element.scrollLeft;
     const origin = from * step - scroll;
-    const position = Math.max(0, Math.min(width - step + gap, from * step + delta - drag.scroll));
+    const position = Math.max(0, Math.min(width - frameWidth, from * step + delta - drag.scroll));
     const target = Math.min(this.host.getItemCount() - 1, Math.round((position + scroll) / step));
-    drag.targetId = this.host.getItemIdAt(target) ?? drag.itemId;
-    element.toggleAttribute("data-removing", removing);
-    element.setAttribute("data-card-dragging", "");
-    card.frame.toggleAttribute("data-removing", removing);
-    card.frame.setAttribute("data-lifted", "");
+    const nextTargetId = this.host.getItemIdAt(target) ?? drag.itemId;
+    const targetChanged = drag.targetId !== nextTargetId;
+    drag.targetId = nextTargetId;
+    if (drag.lastRemoving !== removing) {
+      drag.lastRemoving = removing;
+      element.toggleAttribute("data-removing", removing);
+      card.frame.toggleAttribute("data-removing", removing);
+    }
     const maxLift = cardHeight + gap;
     const lift = Math.min(0, Math.max(-maxLift, vertical * 0.7));
-    card.frame.style.translate = `${position - origin}px ${lift}px`;
-    this.host.onRender();
+    const translate = `${position - origin}px ${lift}px`;
+    if (drag.lastTranslate !== translate || targetChanged) {
+      drag.lastTranslate = translate;
+      card.frame.style.translate = translate;
+      this.host.onRender();
+    }
   }
 
   private scrollDragEdge = (now: number): void => {
@@ -325,9 +367,8 @@ export class QueueDragController {
     if (!drag?.moved || !drag.itemId || this._dropPending) return;
     const { element } = this.host;
     const { width, padding, step } = this.host.getGeometry();
-    const rect = element.getBoundingClientRect();
     const inset = padding / 2;
-    const left = rect.left + inset;
+    const left = drag.boundsLeft + inset;
     const right = left + width;
     const zone = step / 2;
     const edge =
@@ -337,8 +378,11 @@ export class QueueDragController {
     const elapsed = this.edgeTime ? Math.min(32, now - this.edgeTime) : 1000 / 60;
     this.edgeTime = now;
     const goal = drag.pointerY - drag.y <= -QUEUE_REMOVE_THRESHOLD ? 1 : 0;
+    const previousCollapse = this.collapse;
     this.collapse += (goal - this.collapse) * scrollInterpolation(elapsed);
     if (Math.abs(goal - this.collapse) < 0.001) this.collapse = goal;
+    let settled = this.collapse === goal;
+    let changed = this.collapse !== previousCollapse;
     const source = this.host.getItemIndex(drag.itemId);
     if (source === undefined) return;
     const target =
@@ -350,13 +394,22 @@ export class QueueDragController {
       const removed = index > source ? -1 : 0;
       const desired = reorder * (1 - this.collapse) + removed * this.collapse;
       const current = this.shifts.get(id) ?? 0;
-      const next = current + (desired - current) * scrollInterpolation(elapsed);
-      this.shifts.set(id, Math.abs(next - desired) < 0.001 ? desired : next);
+      const rawNext = current + (desired - current) * scrollInterpolation(elapsed);
+      const next = Math.abs(rawNext - desired) < 0.001 ? desired : rawNext;
+      if (next !== current) {
+        this.shifts.set(id, next);
+        changed = true;
+      }
+      if (next !== desired) settled = false;
     }
     if (!goal && edge) {
       const previous = element.scrollLeft;
       element.scrollLeft = this.host.clampScroll(previous + (edge * step * elapsed) / 120);
-      this.edgeSnapPending ||= element.scrollLeft !== previous;
+      if (element.scrollLeft !== previous) {
+        this.edgeSnapPending = true;
+        changed = true;
+        settled = false;
+      }
       this.host.onSyncScroll(element.scrollLeft);
     } else if (this.edgeSnapPending && step > 0) {
       const current = element.scrollLeft;
@@ -370,11 +423,17 @@ export class QueueDragController {
         if (element.scrollLeft === current) {
           element.scrollLeft = snap;
           this.edgeSnapPending = false;
+        } else {
+          settled = false;
         }
       }
+      if (element.scrollLeft !== current) changed = true;
       this.host.onSyncScroll(element.scrollLeft);
     }
-    this.updateCardDrag();
-    this.edgeFrame = requestAnimationFrame(this.scrollDragEdge);
+    if (changed) {
+      this.updateCardDrag();
+      this.host.onRender();
+    }
+    if (!settled) this.edgeFrame = requestAnimationFrame(this.scrollDragEdge);
   };
 }

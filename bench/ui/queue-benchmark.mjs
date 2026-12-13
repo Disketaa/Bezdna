@@ -7,6 +7,7 @@ import { createServer } from "vite";
 
 const browser = process.argv[2];
 if (!browser) throw new Error("Pass the path to a Chromium browser executable");
+const runs = Math.max(1, Number(process.argv[3] ?? 3));
 const profile = await mkdtemp(join(tmpdir(), "bezdna-queue-"));
 const vite = await createServer({
   server: { host: "127.0.0.1", port: 0 },
@@ -22,6 +23,7 @@ const vite = await createServer({
     },
   ],
 });
+
 let processHandle;
 let socket;
 try {
@@ -53,7 +55,20 @@ try {
     socket.addEventListener("open", resolve, { once: true });
     socket.addEventListener("error", reject, { once: true });
   });
+
   let id = 0;
+  const browserErrors = [];
+  socket.addEventListener("message", ({ data }) => {
+    const msg = JSON.parse(data);
+    if (msg.method === "Runtime.exceptionThrown") {
+      browserErrors.push(
+        msg.params?.exceptionDetails?.exception?.description ??
+          msg.params?.exceptionDetails?.text ??
+          "Unknown browser exception",
+      );
+    }
+  });
+
   const cdp = (method, params) =>
     new Promise((resolve, reject) => {
       const requestId = ++id;
@@ -72,35 +87,145 @@ try {
       socket.addEventListener("message", listener);
       socket.send(JSON.stringify({ id: requestId, method, params }));
     });
+
   await cdp("Performance.enable");
+  await cdp("Runtime.enable");
+
   const metrics = async () =>
     Object.fromEntries(
       (await cdp("Performance.getMetrics")).metrics.map(({ name, value }) => [name, value]),
     );
-  const rows = [];
-  for (const size of [10, 100, 999]) {
-    await cdp("HeapProfiler.collectGarbage");
-    const before = await metrics();
+
+  const deltaProfile = (before, after) => ({
+    layoutMs: (after.LayoutDuration - before.LayoutDuration) * 1000,
+    styleMs: (after.RecalcStyleDuration - before.RecalcStyleDuration) * 1000,
+    scriptMs: (after.ScriptDuration - before.ScriptDuration) * 1000,
+    taskMs: (after.TaskDuration - before.TaskDuration) * 1000,
+    jsHeapDeltaBytes: after.JSHeapUsedSize - before.JSHeapUsedSize,
+  });
+
+  const evalPage = async (fn, ...args) => {
+    const serialized = args.map((arg) => JSON.stringify(arg)).join(", ");
     const { result, exceptionDetails } = await cdp("Runtime.evaluate", {
-      expression: `(${scenario})(${size})`,
+      expression: `(${fn})(${serialized})`,
       awaitPromise: true,
       returnByValue: true,
     });
     if (exceptionDetails)
       throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
-    const after = await metrics();
-    if (result.value.peakCards > 13 || result.value.cardsAfterClear !== 0) {
-      console.error("Failed metrics:", size, result.value);
-      throw new Error(`Queue virtualization failed for ${size} tracks`);
+    return result.value;
+  };
+
+  const median = (values) => {
+    const sorted = [...values].sort((a, b) => a - b);
+    return sorted[Math.floor(sorted.length / 2)];
+  };
+
+  const summary = [];
+  for (const size of [10, 100, 999]) {
+    const runResults = [];
+    for (let run = 0; run < runs; run++) {
+      browserErrors.length = 0;
+      await cdp("HeapProfiler.collectGarbage");
+      await evalPage(setupBench, size);
+
+      const scrollBefore = await metrics();
+      const scrollStats = await evalPage(runScrollPhase, size);
+      const scrollAfter = await metrics();
+      if (scrollStats.peakCards > 13)
+        throw new Error(`Queue virtualization failed for ${size} tracks`);
+
+      let dragStats;
+      let mutationStats;
+      if (size === 999) {
+        const target = await evalPage(getDragStartPoint);
+        const dragBefore = await metrics();
+        await evalPage(startFrameProbe);
+        await cdp("Input.dispatchMouseEvent", {
+          type: "mousePressed",
+          button: "left",
+          buttons: 1,
+          clickCount: 1,
+          x: target.x,
+          y: target.y,
+        });
+        let dragStarted = false;
+        for (let step = 1; step <= 16; step++) {
+          await cdp("Input.dispatchMouseEvent", {
+            type: "mouseMoved",
+            button: "left",
+            buttons: 1,
+            x: target.x + step * 14,
+            y: target.y,
+          });
+          const state = await evalPage(sampleDragFrame);
+          dragStarted ||= state.cardDragging;
+        }
+        await cdp("Input.dispatchMouseEvent", {
+          type: "mouseReleased",
+          button: "left",
+          buttons: 0,
+          clickCount: 1,
+          x: target.x + 16 * 14,
+          y: target.y,
+        });
+        const dropState = await evalPage(finishDragProbe);
+        const dragAfter = await metrics();
+        if (!dragStarted) throw new Error("CDP drag did not enter card-dragging state");
+        if (!dropState.reordered) throw new Error("CDP drag did not reorder queue entries");
+        if (dropState.stillDragging) throw new Error("Drag state remained active after mouseup");
+        dragStats = { p95FrameMs: dropState.p95FrameMs, ...deltaProfile(dragBefore, dragAfter) };
+
+        const removeBefore = await metrics();
+        const removeMs = await evalPage(runRemovePhase);
+        const removeAfter = await metrics();
+        const shuffleBefore = await metrics();
+        const shuffleMs = await evalPage(runShufflePhase);
+        const shuffleAfter = await metrics();
+        mutationStats = {
+          removeMs,
+          removeProfile: deltaProfile(removeBefore, removeAfter),
+          shuffleMs,
+          shuffleProfile: deltaProfile(shuffleBefore, shuffleAfter),
+        };
+      }
+
+      const cardsAfterClear = await evalPage(cleanupBench);
+      if (cardsAfterClear !== 0)
+        throw new Error(`Queue cards remained after clear for ${size} tracks: ${cardsAfterClear}`);
+      if (browserErrors.length > 0)
+        throw new Error(`Browser errors during ${size}-track run: ${browserErrors.join("; ")}`);
+
+      runResults.push({
+        scroll: { ...scrollStats, ...deltaProfile(scrollBefore, scrollAfter) },
+        ...(dragStats ? { drag: dragStats } : {}),
+        ...(mutationStats ? { mutations: mutationStats } : {}),
+      });
     }
-    rows.push({
+
+    const row = {
       size,
-      ...result.value,
-      rendererTaskMs: (after.TaskDuration - before.TaskDuration) * 1000,
-      jsHeapDeltaBytes: after.JSHeapUsedSize - before.JSHeapUsedSize,
-    });
+      runs,
+      peakCards: Math.max(...runResults.map((r) => r.scroll.peakCards)),
+      peakElements: Math.max(...runResults.map((r) => r.scroll.peakElements)),
+      scrollP95FrameMs: median(runResults.map((r) => r.scroll.p95FrameMs)),
+      scrollLayoutMs: median(runResults.map((r) => r.scroll.layoutMs)),
+      scrollScriptMs: median(runResults.map((r) => r.scroll.scriptMs)),
+      scrollTaskMs: median(runResults.map((r) => r.scroll.taskMs)),
+      jsHeapDeltaBytes: median(runResults.map((r) => r.scroll.jsHeapDeltaBytes)),
+    };
+    if (size === 999) {
+      row.dragP95FrameMs = median(runResults.map((r) => r.drag.p95FrameMs));
+      row.dragLayoutMs = median(runResults.map((r) => r.drag.layoutMs));
+      row.dragScriptMs = median(runResults.map((r) => r.drag.scriptMs));
+      row.dragTaskMs = median(runResults.map((r) => r.drag.taskMs));
+      row.removeMs = median(runResults.map((r) => r.mutations.removeMs));
+      row.shuffleMs = median(runResults.map((r) => r.mutations.shuffleMs));
+    }
+    summary.push(row);
   }
-  console.log(JSON.stringify(rows, null, 2));
+
+  console.log(JSON.stringify(summary, null, 2));
 } finally {
   socket?.close();
   if (processHandle?.pid && processHandle.exitCode === null) {
@@ -112,7 +237,7 @@ try {
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
-async function scenario(size) {
+async function setupBench(size) {
   const { mountDockPlayback } = await import("/src/dev/dock.ts");
   const { ImageResources } = await import("/src/modules/image-resources.ts");
   await import("/src/styles/base.css");
@@ -128,14 +253,31 @@ async function scenario(size) {
     requestedSources.add(source);
     return bytes;
   });
+  let entries = Array.from({ length: size }, (_, i) => ({
+    id: String(i),
+    track: { title: `Track ${i}`, artist: "Artist", thumbnail_url: `cover-${i}` },
+  }));
+  let reordered = false;
   const noop = () => {};
-  const controls = mountDockPlayback(
+  let controls;
+  controls = mountDockPlayback(
     dock,
     noop,
     noop,
     noop,
     noop,
     noop,
+    noop,
+    noop,
+    async (fromId, toId) => {
+      const fromIndex = entries.findIndex((entry) => entry.id === fromId);
+      const toIndex = entries.findIndex((entry) => entry.id === toId);
+      if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return;
+      const [moved] = entries.splice(fromIndex, 1);
+      entries.splice(toIndex, 0, moved);
+      reordered = true;
+      controls.updateQueue(entries, 0);
+    },
     noop,
     noop,
     noop,
@@ -146,11 +288,26 @@ async function scenario(size) {
   );
   const strip = dock.querySelector("bezdna-queue-strip");
   strip.style.width = "648px";
-  const entries = Array.from({ length: size }, (_, i) => ({
-    id: String(i),
-    track: { title: `Track ${i}`, artist: "Artist", thumbnail_url: `cover-${i}` },
-  }));
   controls.updateQueue(entries, 0);
+  globalThis.__queueBench = {
+    dock,
+    controls,
+    strip,
+    images,
+    getEntries: () => entries,
+    setEntries: (next) => {
+      entries = next;
+    },
+    wasReordered: () => reordered,
+    getImageStats: () => ({
+      imageRequests,
+      repeatImageRequests: imageRequests - requestedSources.size,
+    }),
+  };
+}
+
+async function runScrollPhase(size) {
+  const { strip, getImageStats } = globalThis.__queueBench;
   const intervals = [];
   let previous;
   let peakCards = 0;
@@ -164,60 +321,67 @@ async function scenario(size) {
     if (index % 12 === 0) strip.scrollToTrack(index % 24 ? 0 : size - 1);
   }
   intervals.sort((a, b) => a - b);
-  let mutations;
-  if (size === 999) {
-    const firstCard = strip.querySelector(".queue-strip-card");
-    const rect = firstCard.getBoundingClientRect();
-    const startX = rect.left + rect.width / 2;
-    const startY = rect.top + rect.height / 2;
-    const dragIntervals = [];
-    firstCard.dispatchEvent(
-      new PointerEvent("pointerdown", {
-        bubbles: true,
-        pointerId: 1,
-        pointerType: "mouse",
-        button: 0,
-        clientX: startX,
-        clientY: startY,
-      }),
-    );
-    let dragPrev;
-    for (let step = 1; step <= 16; step++) {
-      window.dispatchEvent(
-        new PointerEvent("pointermove", {
-          pointerId: 1,
-          clientX: startX + step * 12,
-          clientY: startY,
-        }),
-      );
-      const now = await new Promise(requestAnimationFrame);
-      if (dragPrev !== undefined) dragIntervals.push(now - dragPrev);
-      dragPrev = now;
-    }
-    window.dispatchEvent(
-      new PointerEvent("pointerup", {
-        pointerId: 1,
-        button: 0,
-        clientX: startX + 192,
-        clientY: startY,
-      }),
-    );
-    strip.finishDrop();
-    dragIntervals.sort((a, b) => a - b);
-    const removeStart = performance.now();
-    controls.updateQueue(entries.slice(1), 0);
-    await new Promise(requestAnimationFrame);
-    const removeMs = performance.now() - removeStart;
-    const shuffleStart = performance.now();
-    controls.updateQueue(entries.slice(1).reverse(), 0, true);
-    await new Promise(requestAnimationFrame);
-    const shuffleMs = performance.now() - shuffleStart;
-    mutations = {
-      dragP95FrameMs: dragIntervals[Math.floor(dragIntervals.length * 0.95)] ?? 0,
-      removeMs,
-      shuffleMs,
-    };
-  }
+  return {
+    peakCards,
+    peakElements,
+    p95FrameMs: intervals[Math.floor(intervals.length * 0.95)],
+    ...getImageStats(),
+  };
+}
+
+function getDragStartPoint() {
+  const { strip } = globalThis.__queueBench;
+  const card = strip.querySelector(".queue-strip-card");
+  const rect = card.getBoundingClientRect();
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+}
+
+function startFrameProbe() {
+  globalThis.__dragProbe = { intervals: [], previous: undefined };
+}
+
+async function sampleDragFrame() {
+  const { strip } = globalThis.__queueBench;
+  const probe = globalThis.__dragProbe;
+  const now = await new Promise(requestAnimationFrame);
+  if (probe.previous !== undefined) probe.intervals.push(now - probe.previous);
+  probe.previous = now;
+  return { cardDragging: strip.hasAttribute("data-card-dragging") };
+}
+
+async function finishDragProbe() {
+  const { strip, wasReordered } = globalThis.__queueBench;
+  await new Promise(requestAnimationFrame);
+  const intervals = [...globalThis.__dragProbe.intervals].sort((a, b) => a - b);
+  return {
+    reordered: wasReordered(),
+    stillDragging: strip.hasAttribute("data-dragging"),
+    p95FrameMs: intervals[Math.floor(intervals.length * 0.95)] ?? 0,
+  };
+}
+
+async function runRemovePhase() {
+  const { controls, getEntries, setEntries } = globalThis.__queueBench;
+  const next = getEntries().slice(1);
+  setEntries(next);
+  const start = performance.now();
+  controls.updateQueue(next, 0);
+  await new Promise(requestAnimationFrame);
+  return performance.now() - start;
+}
+
+async function runShufflePhase() {
+  const { controls, getEntries, setEntries } = globalThis.__queueBench;
+  const next = getEntries().slice().reverse();
+  setEntries(next);
+  const start = performance.now();
+  controls.updateQueue(next, 0, true);
+  await new Promise(requestAnimationFrame);
+  return performance.now() - start;
+}
+
+async function cleanupBench() {
+  const { dock, controls, strip, images } = globalThis.__queueBench;
   controls.updateQueue([], -1);
   await Promise.all(
     strip.getAnimations({ subtree: true }).map((animation) => animation.finished.catch(() => {})),
@@ -227,13 +391,7 @@ async function scenario(size) {
   controls.dispose();
   images.dispose();
   dock.replaceChildren();
-  return {
-    peakCards,
-    peakElements,
-    p95FrameMs: intervals[Math.floor(intervals.length * 0.95)],
-    imageRequests,
-    repeatImageRequests: imageRequests - requestedSources.size,
-    cardsAfterClear,
-    ...(mutations ? { mutations } : {}),
-  };
+  delete globalThis.__queueBench;
+  delete globalThis.__dragProbe;
+  return cardsAfterClear;
 }

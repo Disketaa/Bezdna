@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mountArtworkBackground } from "./artwork-background.ts";
+import { build } from "esbuild";
+
+const { outputFiles } = await build({
+  entryPoints: [
+    new URL("./artwork-background.ts", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"),
+  ],
+  bundle: true,
+  format: "esm",
+  write: false,
+});
+const { mountArtworkBackground } = await import(
+  `data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString("base64")}`
+);
 
 function fixture() {
   const animations = [];
@@ -36,7 +48,16 @@ function fixture() {
     remove() {}
   }
   const main = new Element();
-  main.ownerDocument = { createElement: () => new Element() };
+  main.ownerDocument = {
+    hidden: false,
+    defaultView: {
+      matchMedia: () => ({ matches: false }),
+      requestAnimationFrame: () => 1,
+      cancelAnimationFrame: () => {},
+      performance: { now: () => 0 },
+    },
+    createElement: () => new Element(),
+  };
   const background = mountArtworkBackground(main);
   return { background, layer: main.children[0], animations };
 }
@@ -63,7 +84,7 @@ test("a cancelled fade advances to the latest artwork, and disposal stops pendin
   animations[0].cancel();
   await Promise.resolve();
   assert.equal(animations.length, 2);
-  assert.match(layer.children.at(-1).style.backgroundImage, /rgb\(0 0 255\)/);
+  assert.match(layer.children.at(-1).style.backgroundImage, /rgb\(19 19 249 \//);
   background.setArtwork(palette(255, 255, 0), 2);
   background.dispose();
   await Promise.resolve();

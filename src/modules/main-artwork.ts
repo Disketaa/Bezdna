@@ -47,6 +47,7 @@ export function mountMainArtwork(
   const mainCover = main.ownerDocument.createElement("img");
   mainCover.className = "main-artwork";
   mainCover.alt = "";
+  mainCover.draggable = false;
   mainCover.hidden = true;
   const bassLight = main.ownerDocument.createElement("canvas");
   bassLight.className = "artwork-peak-bass";
@@ -182,10 +183,8 @@ export function mountMainArtwork(
   const renderPeaks = (now: number): void => {
     frame = undefined;
     if (!latestPeaks) return;
-    const [bass, lowMid, highMid, treble] = latestPeaks;
+    const [bass, , highMid, treble] = latestPeaks;
     latestPeaks = undefined;
-    const energy = Math.max(bass, lowMid * 0.8, highMid * 0.6, treble * 0.4) / 255;
-    const intensity = Math.round(Math.sqrt(energy) * 32) / 32;
     const elapsed = peakTime ? Math.min((now - peakTime) / 1000, 1) : 0;
     peakTime = now;
     const bassInput = bass / 255;
@@ -220,7 +219,6 @@ export function mountMainArtwork(
       ambientLevel = ambient;
       glow.style.opacity = String(0.24 + 0.76 * ambient);
     }
-    artworkBackground.setIntensity(intensity, bassLevel);
   };
 
   const checkInactivity = (): void => {
@@ -244,6 +242,87 @@ export function mountMainArtwork(
   };
   document.addEventListener("visibilitychange", onVisibilityChange);
   reducedMotion.addEventListener("change", resetArtworkPeak);
+
+  const ARTWORK_STAGE_PADDING = 16;
+  let lastPaddingTop = -1;
+  let lastPaddingBottom = -1;
+  let layoutRaf: number | undefined;
+  const observedLayoutTargets = new Set<Element>();
+
+  const updateArtworkLayout = (): void => {
+    layoutRaf = undefined;
+    if (disposed) return;
+    const doc = main.ownerDocument;
+    const mainRect = main.getBoundingClientRect();
+    if (mainRect.height <= 0 || main.offsetHeight <= 0) return;
+    const invScaleY = main.offsetHeight / mainRect.height;
+
+    const dragEl = doc.querySelector<HTMLElement>(".bezdna-titlebar__drag");
+    const queueHeaderEl = doc.querySelector<HTMLElement>(".dock-queue-header");
+    const queueCardsEl = doc.querySelector<HTMLElement>(".dock-queue-cards");
+    for (const target of [main, mainDetails, dragEl, queueHeaderEl, queueCardsEl]) {
+      if (target && !observedLayoutTargets.has(target)) {
+        observedLayoutTargets.add(target);
+        layoutObserver?.observe(target);
+      }
+    }
+
+    const dragRect = dragEl?.getBoundingClientRect();
+    const queueHeaderRect = queueHeaderEl?.getBoundingClientRect();
+    const topBound =
+      dragRect && dragRect.height > 0 ? Math.max(mainRect.top, dragRect.bottom) : mainRect.top;
+    const bottomBound =
+      queueHeaderRect && queueHeaderRect.height > 0
+        ? Math.min(mainRect.bottom, queueHeaderRect.top)
+        : mainRect.bottom;
+
+    const detailsRect = mainDetails.getBoundingClientRect();
+    const stageRect = artworkStage.getBoundingClientRect();
+    const detailsExtra =
+      !artworkStage.hidden && detailsRect.height > 0 && stageRect.height > 0
+        ? Math.max(0, detailsRect.bottom - stageRect.bottom) * invScaleY
+        : 0;
+
+    const paddingTop = Math.max(0, topBound - mainRect.top) * invScaleY + ARTWORK_STAGE_PADDING;
+    const paddingBottom =
+      Math.max(0, mainRect.bottom - bottomBound) * invScaleY + ARTWORK_STAGE_PADDING + detailsExtra;
+
+    if (
+      Math.abs(paddingTop - lastPaddingTop) > 0.5 ||
+      Math.abs(paddingBottom - lastPaddingBottom) > 0.5
+    ) {
+      lastPaddingTop = paddingTop;
+      lastPaddingBottom = paddingBottom;
+      main.style.paddingTop = `${paddingTop}px`;
+      main.style.paddingBottom = `${paddingBottom}px`;
+    }
+  };
+
+  const scheduleArtworkLayout = (): void => {
+    if (disposed || layoutRaf !== undefined) return;
+    layoutRaf = view.requestAnimationFrame(updateArtworkLayout);
+  };
+
+  const onQueueTransitionEnd = (event: TransitionEvent): void => {
+    if (
+      event.target instanceof Element &&
+      event.target.closest(".dock-queue-header, .dock-queue-cards")
+    ) {
+      scheduleArtworkLayout();
+    }
+  };
+
+  const layoutObserver =
+    typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(() => scheduleArtworkLayout())
+      : undefined;
+  layoutObserver?.observe(main);
+  layoutObserver?.observe(mainDetails);
+  observedLayoutTargets.add(main);
+  observedLayoutTargets.add(mainDetails);
+  view.addEventListener("resize", scheduleArtworkLayout);
+  document.addEventListener("transitionend", onQueueTransitionEnd);
+  scheduleArtworkLayout();
 
   const coverLoader = createImageLoader(images, mainCover, (loading) => {
     if (mainCover.hidden) {
@@ -333,10 +412,18 @@ export function mountMainArtwork(
           mainDetails.classList.add("text-appear");
         }
       }
+      scheduleArtworkLayout();
     },
     dispose(): void {
       if (disposed) return;
       disposed = true;
+      if (layoutRaf !== undefined) view.cancelAnimationFrame(layoutRaf);
+      layoutObserver?.disconnect();
+      observedLayoutTargets.clear();
+      view.removeEventListener("resize", scheduleArtworkLayout);
+      document.removeEventListener("transitionend", onQueueTransitionEnd);
+      main.style.removeProperty("padding-top");
+      main.style.removeProperty("padding-bottom");
       main.ownerDocument.documentElement.style.removeProperty("--color-interaction");
       clearMask();
       unlistenArtworkPeaks();

@@ -254,6 +254,13 @@ export function mountDockQueue({
     clearFrame,
   );
 
+  let locationTrackLeft = 0;
+  let locationTrackWidth = 0;
+  const measureLocationTrack = (): void => {
+    locationTrackLeft = locationTrack.offsetLeft;
+    locationTrackWidth = locationTrack.clientWidth;
+  };
+
   const updateQueueLocation = (): void => {
     const { width, gap, step } = queueStrip.geometry;
     const cardWidth = step - gap;
@@ -264,13 +271,12 @@ export function mountDockQueue({
     const outsideRight = Math.max(0, currentLeft + cardWidth - width - 1);
     const distance = validCurrent ? outsideLeft - outsideRight : 0;
     const proximity = validCurrent ? Math.min(1, Math.abs(distance) / cardWidth) : 0;
-    if (validCurrent) {
+    if (validCurrent && locationTrackWidth > 0) {
       const center = currentLeft + cardWidth / 2;
-      const aligned = center - locationTrack.offsetLeft;
-      const trackWidth = locationTrack.clientWidth;
-      const bounded = Math.max(0, Math.min(1, center / width)) * trackWidth;
+      const aligned = center - locationTrackLeft;
+      const bounded = Math.max(0, Math.min(1, center / width)) * locationTrackWidth;
       const position = aligned + (bounded - aligned) * proximity;
-      locationFrame.style.left = `${Math.max(0, Math.min(trackWidth, position))}px`;
+      locationFrame.style.left = `${Math.max(0, Math.min(locationTrackWidth, position))}px`;
     }
     locationFrame.hidden = !validCurrent;
     locationFrame.inert = queueCollapsed || !validCurrent;
@@ -326,6 +332,7 @@ export function mountDockQueue({
   const onQueueResize = (): void => {
     const { width, gap, step } = queueStrip.geometry;
     if (width > 0) setArtworkWidth(step * 2 - gap);
+    measureLocationTrack();
     updateQueueNavigation();
   };
   queueStrip.addEventListener("queue-geometry", onQueueResize);
@@ -422,7 +429,10 @@ export function mountDockQueue({
         ? t("durationHours", { hours: Math.floor(minutes / 60), minutes: minutes % 60 })
         : t("durationMinutes", { minutes });
     queueSummaryText.value = `${trackCount(queueLength)} \u2022 ${durationLabel}`;
+    const wasSummaryHidden = queueSummary.hidden;
     queueSummary.hidden = queueLength === 0;
+    if (wasSummaryHidden !== queueSummary.hidden || locationTrackWidth === 0)
+      measureLocationTrack();
     const queueItems = entries.map((entry): QueueStripItem => {
       const image = queueImages.get(entry.id);
       const source = entry.track.thumbnail_url;

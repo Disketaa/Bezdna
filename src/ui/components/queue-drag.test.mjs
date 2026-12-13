@@ -224,3 +224,14 @@ test("QueueDragController completes pending drop when finishDrop is called", () 
   assert.equal(harness.drag.dropPending, false);
   assert.equal(harness.drag.active, false);
 });
+
+test("QueueDragController refreshes cached boundsLeft on resize during drag", () => {
+  const harness = setupDragHarness(["a", "b", "c"]);
+  let currentLeft = 0;
+  harness.element.getBoundingClientRect = () => ({ left: currentLeft, width: 400 });
+  harness.startCardDrag("b", 100, 100);
+  currentLeft = 120;
+  harness.drag.refreshBounds();
+  assert.equal(harness.drag.active, true);
+  assert.equal(harness.drag.moved, true);
+});

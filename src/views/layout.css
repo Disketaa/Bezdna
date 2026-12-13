@@ -42,7 +42,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .artwork-background > [data-entering] {
-    animation: artwork-background-fade 750ms cubic-bezier(0.22, 1, 0.36, 1);
+    animation: artwork-background-fade calc(var(--motion-focus) * 2) var(--motion-ease-out);
   }
 }
 
@@ -365,6 +365,15 @@
 
 .main-artwork-frame {
   background: var(--color-interaction-translucent);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+}
+
+.main-artwork-frame img {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
 }
 
 .main-artwork-stage {

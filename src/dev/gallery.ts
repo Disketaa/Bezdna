@@ -214,7 +214,8 @@ export function openGallery(): void {
           size: example.variant === "playback" || example.variant === "navigation" ? 24 : 16,
         });
         if (example.properties?.danger) {
-          button.setAttribute("data-queue-scroll", "action");
+          button.size = "compact";
+          button.rounded = true;
           const text = doc.createElement("bezdna-text");
           text.textContent = t("clearQueueShort");
           Object.assign(icon, {

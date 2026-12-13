@@ -361,7 +361,6 @@ export function mountArtworkBackground(main: HTMLElement) {
       envelope.clearTargets();
       if (!playing) draw();
     },
-    setIntensity(): void {},
     setArtwork(data?: Uint8ClampedArray, size = 0): void {
       const palette = data && size > 0 ? extractPaletteFromImageData(data, size, size) : null;
       const orbs = orbsFromPalette(palette);

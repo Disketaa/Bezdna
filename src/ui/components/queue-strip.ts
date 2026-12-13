@@ -131,6 +131,7 @@ export class BezdnaQueueStrip extends HTMLElement {
     this.step = step;
     this.cardHeight = parseFloat(style.getPropertyValue("--size-queue-card-height")) || 0;
     this.renderedScroll = -1;
+    this.drag.refreshBounds();
     if (this.width > 0 && previousStep > this.gap && step !== previousStep) {
       // Preserve the card and fractional offset at the left edge across slot size changes.
       const ratio = step / previousStep;
