@@ -75,9 +75,10 @@ export class BezdnaContextMenu extends HTMLElement {
         contents.push(shortcut);
       }
       button.content = contents;
-      button.addEventListener("click", () =>
-        this.dispatchEvent(new CustomEvent("menu-select", { bubbles: true, detail: entry.id })),
-      );
+      button.addEventListener("click", () => {
+        button.animatePress();
+        this.dispatchEvent(new CustomEvent("menu-select", { bubbles: true, detail: entry.id }));
+      });
       row.append(button);
       return row;
     });

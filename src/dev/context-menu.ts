@@ -76,6 +76,9 @@ export function installContextMenu(doc: Document, host: ContextMenuHost): () => 
         notifyOperation(() => navigator.clipboard.writeText(`${track.artist} - ${track.title}`));
     };
     const card = target.closest<HTMLElement>(".queue-strip-card[data-entry-id]");
+    const source = target.closest<HTMLElement>(
+      ".queue-strip-card, .dock-artwork-frame, .main-artwork-clip, .main-track-title, .main-track-artist, .dock-queue-arrow",
+    );
     const entryIdAtOpen = card?.dataset.entryId;
     if (card?.dataset.entryId) {
       const entryId = card.dataset.entryId;
@@ -143,7 +146,9 @@ export function installContextMenu(doc: Document, host: ContextMenuHost): () => 
           (direction < 0 ? queueStartShortcuts : queueEndShortcuts).join(" "),
         );
       } else {
-        const controls = doc.querySelectorAll<HTMLElement>(
+        const titlebar = target.closest<HTMLElement>("header.bezdna-titlebar");
+        if (!titlebar) return;
+        const controls = titlebar.querySelectorAll<HTMLElement>(
           ".bezdna-titlebar__development bezdna-button",
         );
         for (const [index, control] of [...controls].entries()) {
@@ -153,14 +158,18 @@ export function installContextMenu(doc: Document, host: ContextMenuHost): () => 
           const id = control.hasAttribute("data-layout-inspector-trigger")
             ? "layoutInspector"
             : `tool${index}`;
-          if (label && icon) add(id, label, icon, () => button?.click());
+          if (label && icon)
+            add(
+              id,
+              label,
+              icon,
+              () => button?.click(),
+              button?.getAttribute("aria-keyshortcuts") ?? undefined,
+            );
         }
       }
     }
     if (!items.length) return;
-    const source = target.closest<HTMLElement>(
-      ".queue-strip-card, .dock-artwork-frame, .main-artwork-clip, .main-track-title, .main-track-artist, .dock-queue-arrow",
-    );
     const opened = lifecycle.open(event, items, handlers, source);
     if (!opened) return;
     void feedbackState

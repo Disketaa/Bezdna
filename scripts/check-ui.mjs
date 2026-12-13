@@ -249,10 +249,24 @@ export function inspectUi(root) {
           path === "src/ui/primitives/button.css" &&
           decl.parent?.type === "rule" &&
           decl.parent.selector ===
-            'bezdna-button[variant="navigation"] > button[aria-pressed="true"]' &&
+            'bezdna-button[variant="navigation"]:not([data-danger]) > button[aria-pressed="true"]' &&
           decl.prop === "--icon-interaction-glow" &&
           decl.value === "var(--icon-glow-active)";
-        if (decl.prop.startsWith("--") && !interactionOverride && !iconGlowOverride)
+        const dangerPressOverride =
+          path === "src/ui/primitives/button.css" &&
+          decl.parent?.type === "rule" &&
+          decl.parent.selector.replaceAll("\r\n", "\n") ===
+            'bezdna-button[data-danger] > button:active:not(:disabled),\nbezdna-button[data-danger][data-preview="pressed"] > button:not(:disabled)' &&
+          ((decl.prop === "--icon-interaction-color" &&
+            decl.value === "var(--color-text-danger)") ||
+            (decl.prop === "--icon-interaction-glow" &&
+              decl.value === "var(--icon-glow-active) var(--icon-glow-active)"));
+        if (
+          decl.prop.startsWith("--") &&
+          !interactionOverride &&
+          !iconGlowOverride &&
+          !dangerPressOverride
+        )
           errors.push(`${path}: token definition outside design tokens`);
         for (const match of decl.value.matchAll(/var\(\s*(--[\w-]+)/g)) {
           if (!tokenNames.has(match[1])) errors.push(`${path}: unauthorized token ${match[1]}`);

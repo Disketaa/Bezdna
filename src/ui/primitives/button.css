@@ -51,15 +51,15 @@ bezdna-button[variant="navigation"] > button {
   color: var(--color-interaction-muted);
 }
 
-bezdna-button[variant="navigation"][rounded] > button {
+bezdna-button:is([variant="navigation"], [variant="close"])[rounded] > button {
   border-radius: var(--primitive-space-2);
 }
 
-bezdna-button[variant="navigation"][rounded][size="compact"] {
+bezdna-button:is([variant="navigation"], [variant="close"])[rounded][size="compact"] {
   width: max-content;
 }
 
-bezdna-button[variant="navigation"][rounded][size="compact"] > button {
+bezdna-button:is([variant="navigation"], [variant="close"])[rounded][size="compact"] > button {
   padding-block: 0;
   gap: var(--primitive-space-1);
 }
@@ -72,9 +72,9 @@ bezdna-button[variant="navigation"][rounded][size="compact"]:not([data-danger]):
     [data-preview="pressed"]
   )
   > button:not(:disabled),
-bezdna-button[variant="icon-text"][rounded]
+bezdna-button[variant="icon-text"][rounded]:not([size="compact"])
   > button:is(:hover, :focus-visible, :active):not(:disabled),
-bezdna-button[variant="icon-text"][rounded]:is(
+bezdna-button[variant="icon-text"][rounded]:not([size="compact"]):is(
     [data-preview="hover"],
     [data-preview="focus"],
     [data-preview="pressed"]
@@ -83,7 +83,7 @@ bezdna-button[variant="icon-text"][rounded]:is(
   color: var(--color-text-primary);
 }
 
-bezdna-button[variant="navigation"] > button[aria-pressed="true"] {
+bezdna-button[variant="navigation"]:not([data-danger]) > button[aria-pressed="true"] {
   color: var(--color-interaction);
 
   --icon-interaction-glow: var(--icon-glow-active);
@@ -122,23 +122,16 @@ bezdna-button:is([variant="icon"], [variant="icon-text"]) > button > * {
   color: var(--color-text-secondary);
 }
 
-bezdna-button[variant="icon-text"][rounded] > button > :not(kbd) {
+bezdna-button[variant="icon-text"][rounded]:not([size="compact"]) > button > :not(kbd) {
   color: inherit;
-}
-
-bezdna-button[variant="icon-text"][rounded][data-danger]
-  > button:is(:hover, :focus-visible, :active),
-bezdna-button[variant="icon-text"][rounded][data-danger]:is(
-    [data-preview="hover"],
-    [data-preview="focus"],
-    [data-preview="pressed"]
-  )
-  > button {
-  color: var(--color-text-danger);
 }
 
 bezdna-button[variant="close"] > button {
   color: var(--color-text-secondary);
+}
+
+bezdna-button[variant="close"][rounded] > button:not(:hover, :focus-visible, :active) {
+  color: var(--color-interaction-muted);
 }
 
 bezdna-button[variant="icon-text"] img {
@@ -233,9 +226,10 @@ bezdna-button[variant="close"][data-preview="pressed"] > button {
   }
 }
 
-bezdna-button[variant="icon-text"][rounded] > button,
-bezdna-button[variant="icon-text"][rounded] > button:is(:hover, :focus-visible, :active),
-bezdna-button[variant="icon-text"][rounded]:is(
+bezdna-button[variant="icon-text"][rounded]:not([size="compact"]) > button,
+bezdna-button[variant="icon-text"][rounded]:not([size="compact"])
+  > button:is(:hover, :focus-visible, :active),
+bezdna-button[variant="icon-text"][rounded]:not([size="compact"]):is(
     [data-preview="hover"],
     [data-preview="focus"],
     [data-preview="pressed"]
@@ -299,17 +293,26 @@ bezdna-button[variant="playback"][data-preview="focus"] > button[aria-pressed="t
   }
 }
 
-bezdna-button[variant="navigation"][data-danger] > button:is(:hover, :focus-visible, :active) > *,
-bezdna-button[variant="navigation"][data-danger]:is(
+bezdna-button[data-danger]
+  > button:is(:hover, :focus-visible, :active, [aria-pressed="true"]):not(:disabled)
+  > :not(kbd),
+bezdna-button[data-danger]:is(
     [data-preview="hover"],
     [data-preview="focus"],
     [data-preview="pressed"]
   )
-  > button
-  > * {
-  color: var(--color-interaction);
+  > button:not(:disabled)
+  > :not(kbd) {
+  color: var(--color-text-danger);
 }
 
-bezdna-button[variant="navigation"][data-danger] > button[aria-pressed="true"] > * {
-  color: var(--color-text-danger);
+bezdna-button[data-danger] > button:active:not(:disabled),
+bezdna-button[data-danger][data-preview="pressed"] > button:not(:disabled) {
+  --icon-interaction-color: var(--color-text-danger);
+  --icon-interaction-glow: var(--icon-glow-active) var(--icon-glow-active);
+}
+
+bezdna-button[data-danger] > button:active:not(:disabled) > :not(kbd),
+bezdna-button[data-danger][data-preview="pressed"] > button:not(:disabled) > :not(kbd) {
+  text-shadow: 0 0 var(--primitive-space-2) var(--color-text-danger);
 }

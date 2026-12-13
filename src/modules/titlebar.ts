@@ -42,6 +42,7 @@ export class BezdnaTitlebar extends HTMLElement {
     bar.className = "bezdna-titlebar";
 
     const identity = this.makeButton("identity", "icon-text");
+    identity.rounded = true;
     const logo = document.createElement("img");
     logo.src = "/favicon.png";
     logo.alt = "";
@@ -66,7 +67,8 @@ export class BezdnaTitlebar extends HTMLElement {
     const windows = document.createElement("div");
     windows.className = "bezdna-titlebar__group";
     for (const [action, , icon] of windowButtons) {
-      const button = this.makeButton(action, action === "close" ? "close" : "icon");
+      const button = this.makeButton(action, action === "close" ? "close" : "navigation");
+      button.rounded = true;
       const glyph = new BezdnaIcon();
       glyph.name = icon;
       glyph.size = 16;

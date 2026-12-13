@@ -124,10 +124,7 @@ test("playback slider ignores wheel input", () => {
   seek.duration = 200000;
   seek.position = 50000;
   let prevented = false;
-  seek.range.listeners.wheel({
-    deltaY: -1,
-    preventDefault: () => (prevented = true),
-  });
+  seek.range.listeners.wheel({ deltaY: -1, preventDefault: () => (prevented = true) });
   assert.equal(prevented, false);
   assert.equal(seek.range.valueAsNumber, 50000);
   assert.equal(seek.events?.length ?? 0, 0);

@@ -11,12 +11,12 @@ const result = await build({
   plugins: [
     {
       name: "tooltip-stub",
-      setup(build) {
-        build.onResolve({ filter: /primitives\/tooltip$/ }, () => ({
+      setup(bundler) {
+        bundler.onResolve({ filter: /primitives\/tooltip$/ }, () => ({
           path: "tooltip",
           namespace: "stub",
         }));
-        build.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
+        bundler.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
           contents: "export function dismissActiveTooltip() {}",
           loader: "js",
         }));
@@ -34,7 +34,7 @@ class Target {
     this.listeners.get(type)?.delete(fn);
   }
   dispatch(type, data) {
-    for (const fn of [...(this.listeners.get(type) ?? [])]) fn(data);
+    for (const fn of Array.from(this.listeners.get(type) ?? [])) fn(data);
   }
 }
 class Element extends Target {
@@ -98,8 +98,8 @@ function setup() {
   return { doc, view, lifecycle: createContextMenuLifecycle(doc), menu: () => menu };
 }
 const event = { clientX: 10, clientY: 10 };
-const key = (key) => ({
-  key,
+const key = (name) => ({
+  key: name,
   preventDefault() {
     this.prevented = true;
   },

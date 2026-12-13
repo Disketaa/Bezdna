@@ -185,7 +185,6 @@ export function mountDockQueue({
     clearArmed = armed;
     clearButton.pressed = armed;
     clearIcon.name = armed ? "thick_trash_filled" : "thick_trash";
-    clearIcon.tone = armed ? "danger" : "";
     clearButton.label = getActionTooltip("queueClear", { armed }).label;
     if (armed) clearTimer = window.setTimeout(() => setClearArmed(false), 5000);
   };
@@ -193,6 +192,7 @@ export function mountDockQueue({
 
   const requestClearQueue = (): void => {
     if (queueLength === 0) return;
+    clearButton.animatePress();
     if (!clearArmed) {
       setClearArmed(true);
       return;
@@ -259,7 +259,7 @@ export function mountDockQueue({
     onChange: (state) => {
       const active = Boolean(state?.visible);
       queueHeader.toggleAttribute("data-notifying", active);
-      locationFrame.inert = active || queueCollapsed || locationFrame.hidden;
+      locationFrame.inert = active || queueCollapsed || locationFrame.hasAttribute("hidden");
       if (!state) {
         notificationElement.visible = false;
         notificationElement.continuous = false;
@@ -311,7 +311,8 @@ export function mountDockQueue({
       delta = locationTrackLeft + clamped - center;
     }
     locationFrame.hidden = !validCurrent;
-    locationFrame.inert = queueCollapsed || !validCurrent || queueHeader.hasAttribute("data-notifying");
+    locationFrame.inert =
+      queueCollapsed || !validCurrent || queueHeader.hasAttribute("data-notifying");
     const angle = Math.abs(delta) > 1 ? 45 * Math.sign(delta) : 0;
     locationGlyph.style.rotate = `${angle}deg`;
     locationButton.disabled = !validCurrent;
