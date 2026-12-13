@@ -121,7 +121,8 @@
           }
         }
       ],
-      "status": "approved"
+      "status": "approved",
+      "methods": ["animateHover"]
     },
     {
       "id": "bezdna-tooltip",
@@ -142,7 +143,8 @@
           "properties": { "value": "Search", "shortcuts": "Control+K Meta+K" }
         }
       ],
-      "status": "approved"
+      "status": "approved",
+      "methods": ["setPreview"]
     },
     {
       "id": "bezdna-icon",
@@ -350,7 +352,8 @@
           "properties": { "danger": true, "pressed": true, "rounded": true }
         }
       ],
-      "status": "approved"
+      "status": "approved",
+      "methods": ["animatePress"]
     },
     {
       "id": "bezdna-text",

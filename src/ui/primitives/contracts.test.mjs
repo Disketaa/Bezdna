@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { build } from "esbuild";
+import ts from "typescript";
 
 class Element {
   attributes = new Map();
@@ -25,6 +26,79 @@ globalThis.HTMLElement = Element;
 globalThis.document = { createElement: () => new Element() };
 globalThis.customElements = { define() {}, get() {} };
 const registry = JSON.parse(readFileSync("src/ui/registry.json", "utf8")).components;
+
+test("registry describes the public API of every registered component", () => {
+  const lifecycle = new Set([
+    "connectedCallback",
+    "disconnectedCallback",
+    "attributeChangedCallback",
+  ]);
+  for (const entry of registry) {
+    const source = ts.createSourceFile(
+      entry.source,
+      readFileSync(entry.source, "utf8"),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    const component = source.statements.find(
+      (statement) =>
+        ts.isClassDeclaration(statement) &&
+        statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) &&
+        statement.heritageClauses?.some((clause) =>
+          clause.types.some((type) => type.expression.getText(source) === "HTMLElement"),
+        ),
+    );
+    assert.ok(component, `No exported component class in ${entry.source}`);
+    const properties = new Set();
+    const methods = new Set();
+    for (const member of component.members) {
+      if (
+        !member.name ||
+        member.modifiers?.some((modifier) =>
+          [
+            ts.SyntaxKind.PrivateKeyword,
+            ts.SyntaxKind.ProtectedKeyword,
+            ts.SyntaxKind.StaticKeyword,
+          ].includes(modifier.kind),
+        )
+      )
+        continue;
+      const name = member.name.getText(source);
+      if (lifecycle.has(name)) continue;
+      if (
+        ts.isMethodDeclaration(member) ||
+        (ts.isPropertyDeclaration(member) &&
+          member.initializer &&
+          (ts.isArrowFunction(member.initializer) || ts.isFunctionExpression(member.initializer)))
+      )
+        methods.add(name);
+      else if (ts.isPropertyDeclaration(member) || ts.isAccessor(member)) properties.add(name);
+    }
+    assert.deepEqual(
+      [...properties].sort(),
+      [...entry.properties].sort(),
+      `${entry.id} properties`,
+    );
+    assert.deepEqual([...methods].sort(), [...(entry.methods ?? [])].sort(), `${entry.id} methods`);
+    const customEvents = new Set();
+    const collectEvents = (node) => {
+      if (
+        ts.isNewExpression(node) &&
+        node.expression.getText(source) === "CustomEvent" &&
+        node.arguments?.[0] &&
+        ts.isStringLiteral(node.arguments[0])
+      )
+        customEvents.add(node.arguments[0].text);
+      ts.forEachChild(node, collectEvents);
+    };
+    collectEvents(component);
+    assert.deepEqual(
+      [...customEvents].sort(),
+      entry.events.filter((event) => event !== "click").sort(),
+      `${entry.id} custom events`,
+    );
+  }
+});
 
 test("icon registry covers the icon library", async () => {
   const result = await build({

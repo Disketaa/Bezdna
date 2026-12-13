@@ -32,6 +32,8 @@ export function createContextMenuLifecycle(doc: Document) {
           : 0;
       if (view && duration > 0) {
         closing = old;
+        old.inert = true;
+        old.setAttribute("aria-hidden", "true");
         old.setAttribute("data-closing", "");
         timer = view.setTimeout(clearClosing, duration);
       } else old.remove();
@@ -85,7 +87,10 @@ export function createContextMenuLifecycle(doc: Document) {
       buttons[index]?.focus();
       return;
     }
-    if (!["Enter", " ", "F1"].includes(event.key)) event.stopPropagation();
+    if (["Enter", " "].includes(event.key) && !menu.contains(doc.activeElement)) {
+      event.preventDefault();
+      event.stopPropagation();
+    } else if (!["Enter", " ", "F1"].includes(event.key)) event.stopPropagation();
   };
   const onBlur = (): void => {
     if (!doc.documentElement.hasAttribute("data-layout-inspector-active")) close();
@@ -113,6 +118,10 @@ export function createContextMenuLifecycle(doc: Document) {
     currentItems = items;
     doc.body.append(menu);
     const opened = menu;
+    const focusMenu = (): void => {
+      const buttons = opened.querySelectorAll<HTMLButtonElement>("button:not(:disabled)");
+      (buttons[0] ?? opened).focus();
+    };
     const position = (): void => {
       const width = opened.offsetWidth;
       const height = opened.offsetHeight;
@@ -133,12 +142,14 @@ export function createContextMenuLifecycle(doc: Document) {
       opened.toggleAttribute("data-origin-bottom", event.clientY > point.y + height / 2);
     };
     position();
+    focusMenu();
     return {
       update(next: ContextMenuItem[]): void {
         if (menu !== opened || (source && !source.isConnected)) return;
         currentItems = next;
         opened.items = next;
         position();
+        if (!opened.contains(doc.activeElement)) focusMenu();
       },
     };
   };

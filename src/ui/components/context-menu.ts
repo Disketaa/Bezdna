@@ -26,6 +26,7 @@ export class BezdnaContextMenu extends HTMLElement {
   }
   connectedCallback(): void {
     this.setAttribute("role", "menu");
+    this.tabIndex = -1;
     this.classList.add("translucent-blur");
     if (!this.entries.length && this.dataset.state) {
       const state = this.dataset.state;

@@ -45,11 +45,22 @@ globalThis.HTMLElement = Element;
 const { createContextMenuLifecycle } = await import(
   `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}`
 );
-function setup() {
+function setup({ reducedMotion = true } = {}) {
+  const timers = new Map();
+  let nextTimer = 0;
   const view = Object.assign(new Target(), {
-    matchMedia: () => ({ matches: true }),
-    clearTimeout() {},
-    getComputedStyle: () => ({ getPropertyValue: () => "8px" }),
+    matchMedia: () => ({ matches: reducedMotion }),
+    setTimeout(fn) {
+      const id = ++nextTimer;
+      timers.set(id, fn);
+      return id;
+    },
+    clearTimeout(id) {
+      timers.delete(id);
+    },
+    getComputedStyle: () => ({
+      getPropertyValue: (name) => (name === "--motion-interaction" ? "140ms" : "8px"),
+    }),
   });
   const doc = Object.assign(new Target(), {
     defaultView: view,
@@ -67,15 +78,21 @@ function setup() {
     menu = Object.assign(new Element(), {
       dataset: {},
       style: {},
+      attributes: {},
       offsetWidth: 100,
       offsetHeight: 80,
-      setAttribute() {},
+      setAttribute(name, value) {
+        this.attributes[name] = value;
+      },
       toggleAttribute() {},
+      focus() {
+        doc.activeElement = this;
+      },
       remove() {
         this.isConnected = false;
       },
       contains(node) {
-        return node === this;
+        return node === this || this.buttons.includes(node);
       },
       querySelectorAll() {
         return this.buttons;
@@ -95,7 +112,7 @@ function setup() {
     });
     return menu;
   };
-  return { doc, view, lifecycle: createContextMenuLifecycle(doc), menu: () => menu };
+  return { doc, view, timers, lifecycle: createContextMenuLifecycle(doc), menu: () => menu };
 }
 const event = { clientX: 10, clientY: 10 };
 const key = (name) => ({
@@ -122,7 +139,7 @@ test("keyboard navigation, disabled dispatch and dismissal", () => {
     ]),
     null,
   );
-  assert.equal(s.doc.activeElement, null);
+  assert.equal(s.doc.activeElement, s.menu().buttons[0]);
   s.doc.dispatch("menu-select", { target: s.menu(), detail: "disabled" });
   assert.equal(selected, 0);
   s.doc.dispatch("keydown", key("ArrowDown"));
@@ -133,17 +150,44 @@ test("keyboard navigation, disabled dispatch and dismissal", () => {
   s.lifecycle.dispose();
   assert.equal(s.doc.listeners.get("keydown").size, 0);
 });
-test("inspector action closes the menu before opening the editor", () => {
-  const s = setup();
-  let menuWasClosed = false;
+test("inspector action makes the animated closing menu inert before opening the editor", () => {
+  const s = setup({ reducedMotion: false });
+  let menuWasInert = false;
   s.lifecycle.open(
     event,
     [{ id: "layoutInspector", label: "Editor" }],
-    new Map([["layoutInspector", () => (menuWasClosed = !s.menu().isConnected)]]),
+    new Map([
+      [
+        "layoutInspector",
+        () =>
+          (menuWasInert =
+            s.menu().isConnected &&
+            s.menu().inert &&
+            s.menu().attributes["aria-hidden"] === "true"),
+      ],
+    ]),
     null,
   );
   s.doc.dispatch("menu-select", { target: s.menu(), detail: "layoutInspector" });
-  assert.equal(menuWasClosed, true);
+  assert.equal(menuWasInert, true);
+  assert.equal(s.menu().isConnected, true);
+  for (const callback of s.timers.values()) callback();
+  assert.equal(s.menu().isConnected, false);
+  s.lifecycle.dispose();
+});
+test("all-disabled menus take focus and outside focus cannot activate controls", () => {
+  const s = setup();
+  const prior = new Element();
+  s.doc.activeElement = prior;
+  s.lifecycle.open(event, [{ id: "disabled", label: "a", disabled: true }], new Map(), null);
+  assert.equal(s.doc.activeElement, s.menu());
+  s.doc.activeElement = prior;
+  for (const name of ["Enter", " "]) {
+    const pressed = key(name);
+    s.doc.dispatch("keydown", pressed);
+    assert.equal(pressed.prevented, true);
+    assert.equal(pressed.stopped, true);
+  }
   s.lifecycle.dispose();
 });
 test("escape restores focus and stale updates do not reopen a menu", () => {

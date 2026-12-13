@@ -1,7 +1,7 @@
 import { BezdnaTitlebar } from "../modules/titlebar";
 import { bindWindowTitlebar } from "../modules/window-titlebar";
 import { Component } from "./component";
-import "./titlebar.css";
+import "./tokens.css";
 
 export class WindowTitlebar extends Component {
   private readonly titlebar = new BezdnaTitlebar();
@@ -10,6 +10,7 @@ export class WindowTitlebar extends Component {
   private inspectorGeneration = 0;
 
   protected override render(): void {
+    this.classList.add("window-titlebar");
     if (!this.titlebar.parentNode) {
       this.append(this.titlebar);
     }

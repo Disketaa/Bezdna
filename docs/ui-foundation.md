@@ -63,6 +63,21 @@ New or changed designs are developed and reviewed in Gallery before promotion; t
 maintainer authorizes approval. `scripts/check-ui.mjs` checks registry coverage and
 production use, boundaries, token usage, raw controls and component stylesheet ownership.
 
+Public methods and events with non-obvious payloads:
+
+| Component | Contract |
+| --- | --- |
+| Button | `animatePress()` plays the transient pressed state; `click` is the native button event. |
+| Seek bar | `animateHover()` shows transient feedback; `seek` bubbles with a numeric position in `detail`. |
+| Tooltip | `setPreview(value, shortcuts, secondary?)` updates the visible preview. |
+| Context menu | `menu-select` bubbles with the selected item ID in `detail`. |
+| Queue strip | `queue-select` and `queue-remove` bubble with an entry ID; `queue-reorder` bubbles with `{ id, targetId }`. `queue-visible` carries entry IDs; geometry and scroll-target events signal that their corresponding read-only properties changed. |
+| Titlebar | `titlebar-action` bubbles with `{ action }`, one of `identity`, `minimize`, `maximize` or `close`. |
+
+The remaining queue strip methods control scrolling, drag completion and artwork updates;
+their signatures and the `QueueStripItem` type are defined in `src/ui/components/queue-strip.ts`.
+`contracts.test.mjs` verifies that the registry names match the public component members.
+
 Actions and shortcut definitions live in `src/core/actions.ts` and
 `src/core/shortcuts.ts`. Dock notifications use `src/core/notifications.ts`; buttons
 and seek bars use the shared tooltip controller. Context menu actions reuse action labels,
