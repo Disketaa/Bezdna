@@ -81,13 +81,14 @@ fn set_if_current(generation: u64, status: AuthStatus) {
 
 #[tauri::command]
 pub async fn yandex_auth_start(app: State<'_, AppState>) -> Result<AuthStatus, String> {
+    let core = app.core_async().await.map_err(|err| err.to_string())?;
     let generation = {
         let mut state = state().lock().unwrap();
         state.generation = state.generation.wrapping_add(1);
         state.status = AuthStatus::new("starting", "Requesting a sign-in code...");
         state.generation
     };
-    tauri::async_runtime::spawn(run_flow(generation, app.db.clone()));
+    tauri::async_runtime::spawn(run_flow(generation, core.db.clone()));
     Ok(state().lock().unwrap().status.clone())
 }
 
@@ -122,12 +123,13 @@ pub async fn yandex_auth_open_browser() -> Result<(), String> {
 
 #[tauri::command]
 pub async fn yandex_auth_disconnect(app: State<'_, AppState>) -> Result<AuthStatus, String> {
+    let core = app.core_async().await.map_err(|err| err.to_string())?;
     let mut state = state().lock().unwrap();
     state.generation = state.generation.wrapping_add(1);
     state.status = AuthStatus::new("idle", "Not connected");
     match entry()?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => {
-            clear_provider_cache(&app.db);
+            clear_provider_cache(&core.db);
             Ok(state.status.clone())
         }
         Err(_) => {

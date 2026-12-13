@@ -1,5 +1,73 @@
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::Instant;
+
+use crate::error::AppError;
+
+pub struct ReadySlot<T> {
+    value: OnceLock<Result<T, String>>,
+    notify: tokio::sync::Notify,
+    condvar: Condvar,
+    done: Mutex<bool>,
+}
+
+impl<T> Default for ReadySlot<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T> ReadySlot<T> {
+    pub fn new() -> Self {
+        Self {
+            value: OnceLock::new(),
+            notify: tokio::sync::Notify::new(),
+            condvar: Condvar::new(),
+            done: Mutex::new(false),
+        }
+    }
+
+    pub fn set(&self, result: Result<T, String>) {
+        let _ = self.value.set(result);
+        if let Ok(mut guard) = self.done.lock() {
+            *guard = true;
+            self.condvar.notify_all();
+        }
+        self.notify.notify_waiters();
+    }
+
+    pub fn get_ready(&self) -> Option<&T> {
+        self.value.get().and_then(|res| res.as_ref().ok())
+    }
+
+    pub fn wait(&self) -> Result<&T, AppError> {
+        if let Some(res) = self.value.get() {
+            return res.as_ref().map_err(|err| AppError::Source(err.clone()));
+        }
+        if let Ok(mut guard) = self.done.lock() {
+            while !*guard {
+                guard = match self.condvar.wait(guard) {
+                    Ok(g) => g,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+            }
+        }
+        match self.value.get() {
+            Some(Ok(val)) => Ok(val),
+            Some(Err(err)) => Err(AppError::Source(err.clone())),
+            None => Err(AppError::Source("backend initialization incomplete".into())),
+        }
+    }
+
+    pub async fn wait_async(&self) -> Result<&T, AppError> {
+        loop {
+            let notified = self.notify.notified();
+            if let Some(res) = self.value.get() {
+                return res.as_ref().map_err(|err| AppError::Source(err.clone()));
+            }
+            notified.await;
+        }
+    }
+}
 
 static START_INSTANT: OnceLock<Instant> = OnceLock::new();
 static MARKS: OnceLock<Mutex<Vec<(String, f64)>>> = OnceLock::new();
@@ -69,4 +137,39 @@ pub fn startup_mark(app: tauri::AppHandle, stage: String, frontend_ms: Option<f6
         }
     }
     ms
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ReadySlot;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    #[test]
+    fn ready_slot_separates_pending_ready_and_error_states() {
+        let slot: Arc<ReadySlot<u32>> = Arc::new(ReadySlot::new());
+        assert!(slot.get_ready().is_none());
+        let waiter = Arc::clone(&slot);
+        let handle = std::thread::spawn(move || waiter.wait().copied());
+        std::thread::sleep(Duration::from_millis(15));
+        slot.set(Ok(42));
+        assert_eq!(handle.join().unwrap().unwrap(), 42);
+        assert_eq!(slot.get_ready(), Some(&42));
+
+        let err_slot: ReadySlot<u32> = ReadySlot::new();
+        err_slot.set(Err("db failed".into()));
+        assert!(err_slot.get_ready().is_none());
+        assert!(err_slot.wait().is_err());
+    }
+
+    #[tokio::test]
+    async fn ready_slot_wait_async_wakes_on_completion() {
+        let slot: Arc<ReadySlot<&'static str>> = Arc::new(ReadySlot::new());
+        let setter = Arc::clone(&slot);
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(15)).await;
+            setter.set(Ok("hydrated"));
+        });
+        assert_eq!(*slot.wait_async().await.unwrap(), "hydrated");
+    }
 }

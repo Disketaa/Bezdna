@@ -11,7 +11,7 @@ pub async fn search(
     query: String,
     limit: usize,
 ) -> Result<Vec<Track>, AppError> {
-    state.source.search(&query, limit).await
+    state.core_async().await?.source.search(&query, limit).await
 }
 
 #[tauri::command]
@@ -19,7 +19,9 @@ pub async fn search_artist_popular(
     state: State<'_, AppState>,
     id: String,
 ) -> Result<Vec<Track>, AppError> {
-    state.search_sources[0].artist_popular_tracks(&id).await
+    state.core_async().await?.search_sources[0]
+        .artist_popular_tracks(&id)
+        .await
 }
 
 #[tauri::command]
@@ -27,7 +29,9 @@ pub async fn search_artist_recent(
     state: State<'_, AppState>,
     id: String,
 ) -> Result<Vec<Track>, AppError> {
-    state.search_sources[0].artist_recent_tracks(&id).await
+    state.core_async().await?.search_sources[0]
+        .artist_recent_tracks(&id)
+        .await
 }
 
 #[tauri::command]
@@ -35,7 +39,9 @@ pub async fn search_artist_avatar(
     state: State<'_, AppState>,
     id: String,
 ) -> Result<Option<String>, AppError> {
-    state.search_sources[0].artist_avatar(&id).await
+    state.core_async().await?.search_sources[0]
+        .artist_avatar(&id)
+        .await
 }
 
 #[derive(Clone, Serialize)]
@@ -58,7 +64,8 @@ pub fn search_stream(
     query: String,
     search_id: String,
 ) -> Result<(), AppError> {
-    let mut tasks = state
+    let core = state.core()?;
+    let mut tasks = core
         .search_tasks
         .lock()
         .map_err(|_| AppError::Source("search lock unavailable".into()))?;
@@ -69,16 +76,16 @@ pub fn search_stream(
         return Ok(());
     }
     for (index, name) in ["yandex", "soundcloud"].into_iter().enumerate() {
-        if !state.sources_config.is_provider_enabled(name) {
+        if !core.sources_config.is_provider_enabled(name) {
             continue;
         }
-        let source = state.search_sources[index].clone();
+        let source = core.search_sources[index].clone();
         let timeout = if index == 0 {
-            state.search_config.yandex_timeout_ms
+            core.search_config.yandex_timeout_ms
         } else {
-            state.search_config.soundcloud_timeout_ms
+            core.search_config.soundcloud_timeout_ms
         };
-        let show_previews = state.search_config.show_previews;
+        let show_previews = core.search_config.show_previews;
         let query = query.clone();
         let search_id = search_id.clone();
         let app = app.clone();
@@ -146,7 +153,8 @@ pub async fn fetch_image(
         return Err(AppError::Source("unsupported image host".to_string()));
     }
 
-    let response = state
+    let core = state.core_async().await?;
+    let response = core
         .pool
         .image_client_for_url(&url)
         .get(parsed)

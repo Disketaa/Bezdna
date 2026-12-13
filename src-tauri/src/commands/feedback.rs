@@ -38,7 +38,7 @@ pub async fn feedback_submit(
     playback_id: Option<String>,
 ) -> Result<FeedbackResponse, AppError> {
     let (explicit_state, queue_changed) = state
-        .recommendations
+        .recommendations()?
         .submit_feedback_with_context(
             track_id.as_deref(),
             &artist,
@@ -81,7 +81,7 @@ pub async fn feedback_record_listen(
     track: Option<crate::sources::Track>,
     playback_id: Option<String>,
 ) -> Result<(), AppError> {
-    let recommendations = state.recommendations.clone();
+    let recommendations = state.recommendations_async().await?.clone();
     tauri::async_runtime::spawn_blocking(move || {
         recommendations.record_listening_session_with_context(
             &artist,
@@ -108,8 +108,10 @@ pub async fn feedback_record_listen(
 
 #[tauri::command]
 pub fn track_explicit_state(state: State<'_, AppState>, artist: String, title: String) -> String {
-    state
-        .recommendations
+    let Some(recommendations) = state.try_recommendations() else {
+        return "none".to_string();
+    };
+    recommendations
         .get_track_explicit_state(&artist, &title)
         .as_str()
         .to_string()
@@ -134,7 +136,7 @@ pub async fn enrich_track_genre(
     revision: Option<u64>,
 ) -> Result<GenreEnrichmentResponse, AppError> {
     let (resolved, dive_apply) = state
-        .recommendations
+        .recommendations()?
         .enrich_track(
             &artist,
             &title,
@@ -161,7 +163,7 @@ lookup. Passing it back lets the backend reject results for an old context. */
 pub async fn recommendation_settings_get(
     state: State<'_, AppState>,
 ) -> Result<RecommendationSettingsSnapshot, AppError> {
-    let recommendations = state.recommendations.clone();
+    let recommendations = state.recommendations_async().await?.clone();
     tauri::async_runtime::spawn_blocking(move || recommendations.settings_snapshot())
         .await
         .map_err(|error| AppError::Recommendation(format!("recommendation settings task: {error}")))
@@ -171,7 +173,7 @@ pub async fn recommendation_settings_get(
 pub fn recommendation_data_clear(
     state: State<'_, AppState>,
 ) -> Result<RecommendationSettingsSnapshot, AppError> {
-    state.recommendations.clear_collected_data()
+    state.recommendations()?.clear_collected_data()
 }
 
 #[tauri::command]
@@ -179,7 +181,7 @@ pub fn recommendation_set_token(
     state: State<'_, AppState>,
     token: Option<String>,
 ) -> Result<RecommendationSettingsSnapshot, AppError> {
-    state.recommendations.set_listenbrainz_token(token)
+    state.recommendations()?.set_listenbrainz_token(token)
 }
 
 #[tauri::command]
@@ -201,7 +203,8 @@ pub async fn listenbrainz_validate_token(
     if token.is_empty() || token.len() > 256 || token.chars().any(char::is_control) {
         return Ok(false);
     }
-    let response = state
+    let core = state.core_async().await.map_err(|err| err.to_string())?;
+    let response = core
         .pool
         .client()
         .get("https://api.listenbrainz.org/1/validate-token")

@@ -136,6 +136,7 @@ if (app) {
   };
   let playbackQueueUncertain = false;
   let sessionQueueInitialized = false;
+  let queueHydrationState: "loading" | "ready" | "error" = "loading";
   let currentTrack: Track | null = saved?.track ?? null;
   let queue: Track[] = [];
   let queueIndex = -1;
@@ -327,9 +328,11 @@ if (app) {
     }
   };
   requestAnimationFrame(() => {
-    void player.startupMark("first_paint", performance.now());
-    benchFirstPaintDone = true;
-    maybeFinishBench();
+    requestAnimationFrame(() => {
+      void player.startupMark("first_paint", performance.now());
+      benchFirstPaintDone = true;
+      maybeFinishBench();
+    });
   });
   if (import.meta.env.DEV) {
     void import("./dev/titlebar").then(() => {
@@ -1589,7 +1592,7 @@ if (app) {
     !playbackQueueUncertain &&
     (Boolean(currentTrack) || queue.some((track) => track.playable !== false) || diveEnabled);
   refreshDock = (shuffle = false): void => {
-    const hydrating = !sessionQueueInitialized;
+    const hydrating = queueHydrationState === "loading";
     dockPlayback?.update(isPlaying, canStartDockPlayback(), repeat, currentTrack, hydrating);
     artwork?.update(isPlaying, currentTrack, hydrating);
     if (
@@ -1641,7 +1644,7 @@ if (app) {
           toggleTrackFeedback,
         );
         const initialSeekLoading =
-          progress.hasAttribute("loading") || (!sessionQueueInitialized && !currentTrack);
+          progress.hasAttribute("loading") || (queueHydrationState === "loading" && !currentTrack);
         progress.toggleAttribute("loading", initialSeekLoading);
         dockPlayback.updateSeek(lastPositionMs, currentTrack?.duration_ms ?? 0, initialSeekLoading);
         refreshDock();
@@ -2186,6 +2189,7 @@ if (app) {
       syncDiveQueue();
       dive.setPosition(lastPositionMs);
       sessionQueueInitialized = true;
+      queueHydrationState = "ready";
       if (lastStatus !== "loading") {
         progress.toggleAttribute("loading", false);
         dockPlayback?.updateSeek(lastPositionMs, currentTrack?.duration_ms ?? 0, false);
@@ -2194,7 +2198,8 @@ if (app) {
       void player.startupMark("session_restored", performance.now());
       saveSession();
     } catch (error) {
-      sessionQueueInitialized = true;
+      // Keep sessionQueueInitialized false so saved session data is preserved.
+      queueHydrationState = "error";
       progress.toggleAttribute("loading", false);
       dockPlayback?.updateSeek(lastPositionMs, currentTrack?.duration_ms ?? 0, false);
       refreshDock();

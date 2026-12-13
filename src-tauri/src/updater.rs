@@ -186,7 +186,8 @@ pub async fn updater_check(state: State<'_, AppState>) -> Result<Option<UpdateIn
         .build()
         .map_err(|err| format!("http client error: {err}"))?;
 
-    let release = state
+    let core = state.core_async().await.map_err(|err| err.to_string())?;
+    let release = core
         .pool
         .runtime()
         .spawn(async move {
@@ -310,7 +311,8 @@ async fn run_install(
     let app_handle = app.clone();
     let temp_for_task = temp_exe.clone();
 
-    let download_result = state
+    let core = state.core_async().await.map_err(|err| err.to_string())?;
+    let download_result = core
         .pool
         .runtime()
         .spawn(async move {

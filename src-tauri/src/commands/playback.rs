@@ -14,10 +14,21 @@ pub async fn next_authorized_playback(
     state: State<'_, AppState>,
     current_entry_id: Option<String>,
 ) -> Result<(u64, Option<String>), crate::queue::PlaybackQueueError> {
+    let core = state
+        .core_async()
+        .await
+        .map_err(|_| crate::queue::PlaybackQueueError::LockPoisoned)?;
+    if let Some(recs) = state.try_recommendations() {
+        return recs
+            .dive()
+            .next_authorized_playback(&core.playback_queue, current_entry_id.as_deref());
+    }
     state
-        .recommendations
+        .recommendations_async()
+        .await
+        .map_err(|_| crate::queue::PlaybackQueueError::LockPoisoned)?
         .dive()
-        .next_authorized_playback(&state.playback_queue, current_entry_id.as_deref())
+        .next_authorized_playback(&core.playback_queue, current_entry_id.as_deref())
 }
 
 #[tauri::command]
@@ -31,6 +42,7 @@ pub async fn play_track(
     automatic: Option<bool>,
 ) -> Result<(), AppError> {
     use crate::queue::PlaybackTarget;
+    let core = state.core_async().await?;
     let crossfade_ms = crossfade_ms.unwrap_or(0);
     let play_seq = play_seq.unwrap_or(0);
     let automatic = automatic.unwrap_or(false);
@@ -42,36 +54,50 @@ pub async fn play_track(
             "elapsed_ms": elapsed_ms});
         tracing::debug!(target: "dive", play_seq, stage, elapsed_ms, "[PLAYBACK_TRANSITION]");
     };
-    let dive = state.recommendations.dive();
     let rejected = || AppError::Audio("queue playback target no longer authorized".into());
     let authorize = |entry_id: &str, publish: &mut dyn FnMut()| -> Result<(), AppError> {
-        dive.with_authorized_playback(
-            &state.playback_queue,
-            PlaybackTarget::Current,
-            entry_id,
-            &track_id,
-            automatic,
-            publish,
-        )
-        .map_err(|error| {
-            AppError::Audio(format!("queue playback authorization failed: {error:?}"))
-        })?
-        .ok_or_else(rejected)
+        if let Some(recs) = state.try_recommendations() {
+            return recs
+                .dive()
+                .with_authorized_playback(
+                    &core.playback_queue,
+                    PlaybackTarget::Current,
+                    entry_id,
+                    &track_id,
+                    automatic,
+                    publish,
+                )
+                .map_err(|error| {
+                    AppError::Audio(format!("queue playback authorization failed: {error:?}"))
+                })?
+                .ok_or_else(rejected);
+        }
+        // Manual/pinned playback proceeds without waiting for RecommendationEngine readiness.
+        core.playback_queue
+            .with_playback_target(PlaybackTarget::Current, entry_id, &track_id, false, || {
+                publish()
+            })
+            .map_err(|error| {
+                AppError::Audio(format!("queue playback authorization failed: {error:?}"))
+            })?
+            .ok_or_else(rejected)
     };
     let generation = if let Some(entry_id) = playback_entry_id.as_deref() {
         let mut generation = None;
         authorize(entry_id, &mut || {
-            generation = Some(state.engine.begin_play())
+            generation = Some(core.engine.begin_play())
         })?;
         generation.expect("authorized playback generation")
     } else if automatic {
         return Err(rejected());
     } else {
-        state.engine.begin_play()
+        core.engine.begin_play()
     };
     trace_stage("authorize_entry", request_started);
-    state.recommendations.begin_playback(&track_id);
-    let is_superseded = || !state.engine.is_current_play(generation);
+    if let Some(recs) = state.try_recommendations() {
+        recs.begin_playback(&track_id);
+    }
+    let is_superseded = || !core.engine.is_current_play(generation);
     let dispatch = |command| {
         if is_superseded() {
             return Ok(());
@@ -81,11 +107,11 @@ pub async fn play_track(
             let mut command = Some(command);
             authorize(entry_id, &mut || {
                 if let Some(command) = command.take() {
-                    state.engine.send_play(command, generation);
+                    core.engine.send_play(command, generation);
                 }
             })
         } else {
-            state.engine.send_play(command, generation);
+            core.engine.send_play(command, generation);
             Ok(())
         };
         trace_stage("authorize_and_dispatch_audio", started);
@@ -93,7 +119,7 @@ pub async fn play_track(
     };
 
     let started = Instant::now();
-    let prefetched = state
+    let prefetched = core
         .prefetch
         .take_if_matches(&track_id, playback_entry_id.as_deref());
     trace_stage(
@@ -123,7 +149,7 @@ pub async fn play_track(
     }
 
     let started = Instant::now();
-    let info = state.source.resolve(&track_id).await;
+    let info = core.source.resolve(&track_id).await;
     trace_stage("resolve_stream", started);
     if is_superseded() {
         return Ok(());
@@ -132,7 +158,7 @@ pub async fn play_track(
     let is_hls = info.mime == "audio/mpegurl" || is_hls_url(&info.url);
 
     if is_hls {
-        let pool = state.pool.clone();
+        let pool = core.pool.clone();
         let url = info.url.clone();
         let started = Instant::now();
         let opened =
@@ -158,9 +184,9 @@ pub async fn play_track(
             }
             Err(err) => {
                 tracing::warn!(track_id = %track_id, error = %err, "hls open failed; refreshing stream url");
-                state.source.invalidate_stream(&track_id);
+                core.source.invalidate_stream(&track_id);
                 let started = Instant::now();
-                let fresh = state.source.resolve(&track_id).await;
+                let fresh = core.source.resolve(&track_id).await;
                 trace_stage("resolve_stream_retry", started);
                 if is_superseded() {
                     return Ok(());
@@ -202,38 +228,42 @@ pub async fn prefetch_track(
     entry_id: String,
     current_entry_id: String,
 ) -> Result<&'static str, AppError> {
-    let dive = state.recommendations.dive();
+    let core = state.core_async().await?;
     let target = crate::queue::PlaybackTarget::PrefetchFrom(&current_entry_id);
     let automatic = entry_id != current_entry_id;
     let valid_until = track_id
         .starts_with("ym:")
         .then(|| std::time::Instant::now() + std::time::Duration::from_secs(60));
-    if state.engine.startup_active.load(Ordering::Acquire) {
+    if core.engine.startup_active.load(Ordering::Acquire) {
         return Ok("deferred");
     }
-    let generation = dive
-        .with_authorized_playback(
-            &state.playback_queue,
+    let generation = if let Some(recs) = state.try_recommendations() {
+        recs.dive().with_authorized_playback(
+            &core.playback_queue,
             target,
             &entry_id,
             &track_id,
             automatic,
-            || state.prefetch.begin(),
+            || core.prefetch.begin(),
         )
-        .map_err(|error| {
-            AppError::Audio(format!("queue prefetch authorization failed: {error:?}"))
-        })?;
+    } else {
+        core.playback_queue
+            .with_playback_target(target, &entry_id, &track_id, false, || {
+                core.prefetch.begin()
+            })
+    }
+    .map_err(|error| AppError::Audio(format!("queue prefetch authorization failed: {error:?}")))?;
     let Some(generation) = generation else {
         return Ok("superseded");
     };
 
-    let info = state.source.resolve(&track_id).await?;
-    if state.engine.startup_active.load(Ordering::Acquire) {
+    let info = core.source.resolve(&track_id).await?;
+    if core.engine.startup_active.load(Ordering::Acquire) {
         return Ok("deferred");
     }
     let is_hls = info.mime == "audio/mpegurl" || is_hls_url(&info.url);
     let hls = if is_hls {
-        let pool = state.pool.clone();
+        let pool = core.pool.clone();
         let url = info.url.clone();
         let session = tauri::async_runtime::spawn_blocking(move || {
             let session = HlsSession::open(pool, url, true)?;
@@ -250,7 +280,7 @@ pub async fn prefetch_track(
         (None, None)
     } else {
         const PREFETCH_BYTES: usize = 512 * 1024;
-        let mut response = state
+        let mut response = core
             .pool
             .client_for_url(&info.url)
             .get(&info.url)
@@ -293,9 +323,9 @@ pub async fn prefetch_track(
         (Some(bytes), total)
     };
 
-    if !state.engine.startup_active.load(Ordering::Acquire) {
+    if !core.engine.startup_active.load(Ordering::Acquire) {
         if let Some(ref session) = hls {
-            let db = state.db.clone();
+            let db = core.db.clone();
             let tid = track_id.clone();
             let url = info.url.clone();
             let hls_ref = session.clone();
@@ -303,28 +333,34 @@ pub async fn prefetch_track(
                 analyze_prefetched_hls(&db, &tid, &url, &hls_ref);
             });
         }
-        let stored = dive.with_authorized_playback(
-            &state.playback_queue,
-            target,
-            &entry_id,
-            &track_id,
-            automatic,
-            || {
-                state.prefetch.set_if_current(
-                    generation,
-                    PrefetchEntry {
-                        track_id: track_id.clone(),
-                        playback_entry_id: entry_id.clone(),
-                        url: info.url,
-                        is_hls,
-                        hls: hls.clone(),
-                        progressive,
-                        progressive_total,
-                        valid_until,
-                    },
-                )
-            },
-        );
+        let publish = || {
+            core.prefetch.set_if_current(
+                generation,
+                PrefetchEntry {
+                    track_id: track_id.clone(),
+                    playback_entry_id: entry_id.clone(),
+                    url: info.url.clone(),
+                    is_hls,
+                    hls: hls.clone(),
+                    progressive,
+                    progressive_total,
+                    valid_until,
+                },
+            )
+        };
+        let stored = if let Some(recs) = state.try_recommendations() {
+            recs.dive().with_authorized_playback(
+                &core.playback_queue,
+                target,
+                &entry_id,
+                &track_id,
+                automatic,
+                publish,
+            )
+        } else {
+            core.playback_queue
+                .with_playback_target(target, &entry_id, &track_id, false, publish)
+        };
         if !matches!(stored, Ok(Some(true))) {
             if let Some(session) = hls {
                 session.cancel();
@@ -350,33 +386,46 @@ pub async fn prefetch_track(
 
 #[tauri::command]
 pub fn player_pause(state: State<AppState>) {
-    state.engine.send(EngineCommand::Pause);
+    if let Some(core) = state.try_core() {
+        core.engine.send(EngineCommand::Pause);
+    }
 }
 
 #[tauri::command]
 pub fn player_resume(state: State<AppState>) {
-    state.engine.send(EngineCommand::Resume);
+    if let Some(core) = state.try_core() {
+        core.engine.send(EngineCommand::Resume);
+    }
 }
 
 #[tauri::command]
 pub fn player_seek(state: State<AppState>, position_ms: u64) {
-    state.engine.send(EngineCommand::Seek { position_ms });
+    if let Some(core) = state.try_core() {
+        core.engine.send(EngineCommand::Seek { position_ms });
+    }
 }
 
 #[tauri::command]
 pub fn player_set_volume(state: State<AppState>, volume: f32) {
-    state.engine.send(EngineCommand::SetVolume { volume });
+    if let Some(core) = state.try_core() {
+        core.engine.send(EngineCommand::SetVolume { volume });
+    }
 }
 
 #[tauri::command]
 pub fn player_stop(state: State<AppState>) {
-    state.prefetch.clear();
-    state.engine.send(EngineCommand::Stop);
+    if let Some(core) = state.try_core() {
+        core.prefetch.clear();
+        core.engine.send(EngineCommand::Stop);
+    }
 }
 
 #[tauri::command]
 pub fn audio_settings_get(state: State<'_, AppState>) -> AudioSettings {
-    state.engine.loudness_settings.load()
+    state
+        .core()
+        .map(|core| core.engine.loudness_settings.load())
+        .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -384,12 +433,12 @@ pub fn audio_settings_set(
     state: State<'_, AppState>,
     settings: AudioSettings,
 ) -> Result<AudioSettings, AppError> {
+    let core = state.core()?;
     let clean = settings.sanitized();
     let json = serde_json::to_string(&clean)
         .map_err(|err| AppError::Config(format!("serialize audio settings: {err}")))?;
-    state.db.set_setting("audio_loudness_settings", &json)?;
-    state
-        .engine
+    core.db.set_setting("audio_loudness_settings", &json)?;
+    core.engine
         .send(EngineCommand::UpdateLoudnessSettings(clean));
     Ok(clean)
 }

@@ -7,7 +7,10 @@ use crate::AppState;
 
 #[tauri::command]
 pub fn dive_anchor_revision(state: State<'_, AppState>) -> u64 {
-    state.recommendations.dive().anchor_revision()
+    state
+        .recommendations()
+        .map(|recs| recs.dive().anchor_revision())
+        .unwrap_or(0)
 }
 
 /** Whether a Session Anchor currently exists. The frontend uses this to decide
@@ -15,7 +18,10 @@ whether clearing the queue must preserve the musical context or fall back
 to the current track / personal profile. */
 #[tauri::command]
 pub fn dive_session_anchor_exists(state: State<'_, AppState>) -> bool {
-    state.recommendations.dive().session_anchor().is_some()
+    state
+        .recommendations()
+        .map(|recs| recs.dive().session_anchor().is_some())
+        .unwrap_or(false)
 }
 
 #[tauri::command]
@@ -24,7 +30,8 @@ pub async fn dive_enable(
     track: Option<crate::sources::Track>,
 ) -> Result<crate::recommendations::dive::DiveState, AppError> {
     Ok(state
-        .recommendations
+        .recommendations_async()
+        .await?
         .dive()
         .enable_with_seed(
             crate::recommendations::dive::DiveSeedContext::from_track(track.as_ref()),
@@ -35,9 +42,11 @@ pub async fn dive_enable(
 
 #[tauri::command]
 pub fn dive_restore_anchor(state: State<'_, AppState>, track: crate::sources::Track) {
-    state.recommendations.dive().restore_missing_anchor(
-        crate::recommendations::dive::DiveSeedContext::from_track(Some(&track)),
-    );
+    if let Ok(recs) = state.recommendations() {
+        recs.dive().restore_missing_anchor(
+            crate::recommendations::dive::DiveSeedContext::from_track(Some(&track)),
+        );
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -56,7 +65,7 @@ pub async fn dive_set_seed(
     artist_seed: Option<DiveArtistSeed>,
     reason: Option<String>,
 ) -> Result<(), AppError> {
-    let dive = state.recommendations.dive().clone();
+    let dive = state.recommendations_async().await?.dive().clone();
     tauri::async_runtime::spawn_blocking(move || {
         if manual {
             if let Some(track) = track.as_ref() {
@@ -139,7 +148,7 @@ pub async fn dive_playback_start(
     let provider = crate::recommendations::models::provider_for_track_id(&track.id);
     let identity =
         crate::recommendations::models::TrackIdentity::from_source_track(&track, provider);
-    let dive = state.recommendations.dive().clone();
+    let dive = state.recommendations_async().await?.dive().clone();
     tauri::async_runtime::spawn_blocking(move || {
         dive.try_on_playback_event_with_entry(
             RichListeningEvent {
@@ -173,12 +182,21 @@ pub async fn dive_playback_start(
 
 #[tauri::command]
 pub fn dive_disable(state: State<'_, AppState>) -> crate::recommendations::dive::DiveState {
-    state.recommendations.dive().disable()
+    state
+        .recommendations()
+        .map(|recs| recs.dive().disable())
+        .unwrap_or(crate::recommendations::dive::DiveState::Disabled)
 }
 
 #[tauri::command]
-pub fn dive_get_state(state: State<'_, AppState>) -> crate::recommendations::dive::DiveState {
-    state.recommendations.dive().get_state()
+pub async fn dive_get_state(
+    state: State<'_, AppState>,
+) -> Result<crate::recommendations::dive::DiveState, AppError> {
+    Ok(state
+        .recommendations_async()
+        .await
+        .map(|recs| recs.dive().get_state())
+        .unwrap_or(crate::recommendations::dive::DiveState::Disabled))
 }
 
 #[tauri::command]
@@ -187,9 +205,17 @@ pub async fn dive_append_to_playback_queue(
     current_entry_id: Option<String>,
     select_new: bool,
 ) -> Result<Option<DiveAppendReceipt>, crate::queue::PlaybackQueueError> {
-    let dive = state.recommendations.dive();
+    let core = state
+        .core_async()
+        .await
+        .map_err(|_| crate::queue::PlaybackQueueError::LockPoisoned)?;
+    let dive = state
+        .recommendations_async()
+        .await
+        .map_err(|_| crate::queue::PlaybackQueueError::LockPoisoned)?
+        .dive();
     append_dive_with_refill(
-        &state.playback_queue,
+        &core.playback_queue,
         dive,
         current_entry_id.as_deref(),
         select_new,
@@ -397,46 +423,55 @@ where
 }
 
 #[tauri::command]
-pub fn playback_queue_get(
+pub async fn playback_queue_get(
     state: State<'_, AppState>,
 ) -> Result<crate::queue::PlaybackState, crate::queue::PlaybackQueueError> {
-    state.playback_queue.try_state()
+    let core = state
+        .core_async()
+        .await
+        .map_err(|_| crate::queue::PlaybackQueueError::LockPoisoned)?;
+    core.playback_queue.try_state()
 }
 
 #[tauri::command]
-pub fn playback_queue_replace(
+pub async fn playback_queue_replace(
     state: State<'_, AppState>,
     expected: u64,
     replacement: crate::queue::PlaybackReplacement,
 ) -> Result<crate::queue::PlaybackState, crate::queue::PlaybackQueueError> {
-    let before = state.playback_queue.try_state()?;
-    let after = state.playback_queue.replace(expected, replacement)?;
-    state
-        .recommendations
-        .dive()
-        .trace_playback_queue_change(&before, &after);
+    let core = state
+        .core_async()
+        .await
+        .map_err(|_| crate::queue::PlaybackQueueError::LockPoisoned)?;
+    let before = core.playback_queue.try_state()?;
+    let after = core.playback_queue.replace(expected, replacement)?;
+    if let Some(recs) = state.try_recommendations() {
+        recs.dive().trace_playback_queue_change(&before, &after);
+    }
     Ok(after)
 }
 
 #[tauri::command]
 pub fn dive_get_diagnostics(
     state: State<'_, AppState>,
-) -> crate::recommendations::dive::DiveDiagnostics {
-    state.recommendations.dive().get_diagnostics()
+) -> Result<crate::recommendations::dive::DiveDiagnostics, AppError> {
+    Ok(state.recommendations()?.dive().get_diagnostics())
 }
 
 #[tauri::command]
 pub fn dive_export_trace(state: State<'_, AppState>) -> Result<String, AppError> {
     state
-        .recommendations
+        .recommendations()?
         .dive()
         .export_trace_json()
         .map_err(AppError::from)
 }
 
 #[tauri::command]
-pub fn dive_get_config(state: State<'_, AppState>) -> crate::recommendations::dive::DiveConfig {
-    state.recommendations.dive().get_config()
+pub fn dive_get_config(
+    state: State<'_, AppState>,
+) -> Result<crate::recommendations::dive::DiveConfig, AppError> {
+    Ok(state.recommendations()?.dive().get_config())
 }
 
 #[tauri::command]
@@ -445,7 +480,7 @@ pub fn dive_set_popularity_preset(
     preset: crate::recommendations::dive::PopularityPreset,
 ) -> Result<crate::recommendations::dive::DiveConfig, AppError> {
     state
-        .recommendations
+        .recommendations()?
         .dive()
         .set_popularity_preset(preset)
         .map_err(AppError::from)
@@ -457,7 +492,7 @@ pub fn dive_set_genre_affinity_preset(
     preset: crate::recommendations::dive::GenreAffinityPreset,
 ) -> Result<crate::recommendations::dive::DiveConfig, AppError> {
     state
-        .recommendations
+        .recommendations()?
         .dive()
         .set_genre_affinity_preset(preset)
         .map_err(AppError::from)
@@ -469,7 +504,7 @@ pub fn dive_set_discovery_preset(
     preset: crate::recommendations::dive::DiscoveryPreset,
 ) -> Result<crate::recommendations::dive::DiveConfig, AppError> {
     state
-        .recommendations
+        .recommendations()?
         .dive()
         .set_discovery_preset(preset)
         .map_err(AppError::from)
@@ -481,7 +516,7 @@ pub fn dive_set_language_affinity_preset(
     preset: crate::recommendations::dive::LanguageAffinityPreset,
 ) -> Result<crate::recommendations::dive::DiveConfig, AppError> {
     state
-        .recommendations
+        .recommendations()?
         .dive()
         .set_language_affinity_preset(preset)
         .map_err(AppError::from)
@@ -493,7 +528,7 @@ pub fn dive_set_experimental_russian_rotor(
     enabled: bool,
 ) -> Result<crate::recommendations::dive::DiveConfig, AppError> {
     state
-        .recommendations
+        .recommendations()?
         .dive()
         .set_experimental_russian_rotor(enabled)
         .map_err(AppError::from)
@@ -503,6 +538,6 @@ pub fn dive_set_experimental_russian_rotor(
 pub fn dive_update_config(
     state: State<'_, AppState>,
     config: crate::recommendations::dive::DiveConfig,
-) -> crate::recommendations::dive::DiveConfig {
-    state.recommendations.dive().update_config(config)
+) -> Result<crate::recommendations::dive::DiveConfig, AppError> {
+    Ok(state.recommendations()?.dive().update_config(config))
 }
