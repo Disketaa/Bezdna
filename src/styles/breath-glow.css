@@ -1,0 +1,10 @@
+@keyframes breath-glow {
+  0%,
+  100% {
+    opacity: var(--alpha-24);
+  }
+
+  50% {
+    opacity: 1;
+  }
+}

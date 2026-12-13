@@ -84,6 +84,27 @@ export function installContextMenu(doc: Document, host: ContextMenuHost): () => 
       if (track && host.track() === track)
         notifyOperation(() => navigator.clipboard.writeText(`${track.artist} - ${track.title}`));
     };
+    const addImageCopy = (image: HTMLImageElement, imageSource: string): void => {
+      add("copyImage", t("contextCopyImage"), "image", () =>
+        notifyOperation(async () => {
+          if (!image.isConnected || image.src !== imageSource || host.track() !== track)
+            throw new Error("Image unavailable");
+          const canvas = doc.createElement("canvas");
+          canvas.width = image.naturalWidth;
+          canvas.height = image.naturalHeight;
+          const context = canvas.getContext("2d");
+          if (!context || !canvas.width || !canvas.height) throw new Error("Image unavailable");
+          context.drawImage(image, 0, 0);
+          const blob = new Promise<Blob>((resolve, reject) =>
+            canvas.toBlob(
+              (value) => (value ? resolve(value) : reject(new Error("Image unavailable"))),
+              "image/png",
+            ),
+          );
+          await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+        }),
+      );
+    };
     const card = target.closest<HTMLElement>(".queue-strip-card[data-entry-id]");
     const source = target.closest<HTMLElement>(
       ".queue-strip-card, .dock-artwork-frame, .main-artwork-clip, .main-track-title, .main-track-artist, .dock-queue-arrow",
@@ -106,26 +127,7 @@ export function installContextMenu(doc: Document, host: ContextMenuHost): () => 
       add("copyTrack", t("contextCopyTrack"), "copy", copyText);
       const image = doc.querySelector<HTMLImageElement>(".dock-artwork:not([hidden])");
       const imageSource = image?.src;
-      if (image && imageSource)
-        add("copyImage", t("contextCopyImage"), "image", () =>
-          notifyOperation(async () => {
-            if (!image.isConnected || image.src !== imageSource || host.track() !== track)
-              throw new Error("Image unavailable");
-            const canvas = doc.createElement("canvas");
-            canvas.width = image.naturalWidth;
-            canvas.height = image.naturalHeight;
-            const context = canvas.getContext("2d");
-            if (!context || !canvas.width || !canvas.height) throw new Error("Image unavailable");
-            context.drawImage(image, 0, 0);
-            const blob = new Promise<Blob>((resolve, reject) =>
-              canvas.toBlob(
-                (value) => (value ? resolve(value) : reject(new Error("Image unavailable"))),
-                "image/png",
-              ),
-            );
-            await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-          }),
-        );
+      if (image && imageSource) addImageCopy(image, imageSource);
       addFeedback((dislike) => {
         if (host.track() === track) host.feedback(dislike);
       }, true);
@@ -133,14 +135,7 @@ export function installContextMenu(doc: Document, host: ContextMenuHost): () => 
     } else if (target.closest(".main-artwork-clip")) {
       const image = doc.querySelector<HTMLImageElement>(".main-artwork:not([hidden])");
       const imageSource = image?.src;
-      if (image && imageSource)
-        add("saveImage", t("contextSaveImage"), "image", () => {
-          if (!image.isConnected || image.src !== imageSource) return;
-          const link = doc.createElement("a");
-          link.href = imageSource;
-          link.download = "bezdna-artwork";
-          link.click();
-        });
+      if (image && imageSource) addImageCopy(image, imageSource);
     } else if (target.closest(".main-track-title, .main-track-artist") && track) {
       add("copyTrack", t("contextCopyTrack"), "copy", copyText);
     } else {

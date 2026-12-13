@@ -1,5 +1,6 @@
 @import url("../../design/tokens.css");
 @import url("../../styles/card-wiggle.css");
+@import url("../../styles/breath-glow.css");
 
 bezdna-queue-strip {
   position: relative;
@@ -96,7 +97,7 @@ bezdna-queue-strip .queue-strip-card[data-active]::after {
   }
 
   bezdna-queue-strip .queue-strip-card[data-active]::after {
-    animation: queue-card-breath var(--motion-breath) var(--motion-ease-in-out) infinite;
+    animation: breath-glow var(--motion-breath) var(--motion-ease-in-out) infinite;
   }
 
   bezdna-queue-strip .queue-strip-card[data-lifted] {
@@ -105,17 +106,6 @@ bezdna-queue-strip .queue-strip-card[data-active]::after {
 
   bezdna-queue-strip .queue-strip-card[data-edge-pulling] {
     transition-property: transform, border-color, background-color;
-  }
-}
-
-@keyframes queue-card-breath {
-  0%,
-  100% {
-    opacity: var(--alpha-24);
-  }
-
-  50% {
-    opacity: 1;
   }
 }
 

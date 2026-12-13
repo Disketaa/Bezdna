@@ -1,3 +1,5 @@
+@import url("../../styles/breath-glow.css");
+
 bezdna-button {
   display: block;
   flex: none;
@@ -90,6 +92,7 @@ bezdna-button[variant="navigation"]:not([data-danger]) > button[aria-pressed="tr
 }
 
 bezdna-button[variant="playback"] > button {
+  position: relative;
   border-radius: 50%;
   color: var(--color-text-secondary);
   background-color: var(--color-interaction-translucent);
@@ -157,9 +160,23 @@ bezdna-button[data-preview="pressed"] > button {
 bezdna-button[variant="playback"] > button[aria-pressed="true"] {
   color: var(--color-text-inverse);
   background-color: var(--color-interaction);
-  box-shadow: 0 0 var(--primitive-space-4) var(--color-interaction);
 
   --icon-interaction-color: var(--color-text-inverse);
+}
+
+bezdna-button[variant="playback"] > button[aria-pressed="true"]::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 var(--primitive-space-4) var(--color-interaction);
+  pointer-events: none;
+  content: "";
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  bezdna-button[variant="playback"] > button[aria-pressed="true"]::after {
+    animation: breath-glow var(--motion-breath) var(--motion-ease-in-out) infinite;
+  }
 }
 
 bezdna-button[variant="playback"] > button[aria-pressed="true"]:is(:hover, :focus-visible, :active),
