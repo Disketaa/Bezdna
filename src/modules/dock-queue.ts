@@ -269,42 +269,50 @@ export function mountDockQueue({
     const outsideRight = Math.max(0, currentLeft + cardWidth - width - 1);
     const distance = validCurrent ? outsideLeft - outsideRight : 0;
     const proximity = validCurrent ? Math.min(1, Math.abs(distance) / cardWidth) : 0;
+    let delta = distance;
     if (validCurrent && locationTrackWidth > 0) {
       const center = currentLeft + cardWidth / 2;
       const aligned = center - locationTrackLeft;
       const bounded = Math.max(0, Math.min(1, center / width)) * locationTrackWidth;
       const position = aligned + (bounded - aligned) * proximity;
-      locationFrame.style.left = `${Math.max(0, Math.min(locationTrackWidth, position))}px`;
+      const clamped = Math.max(0, Math.min(locationTrackWidth, position));
+      locationFrame.style.left = `${clamped}px`;
+      delta = locationTrackLeft + clamped - center;
     }
     locationFrame.hidden = !validCurrent;
     locationFrame.inert = queueCollapsed || !validCurrent;
-    const angle = 45 * Math.sign(distance);
+    const angle = Math.abs(delta) > 1 ? 45 * Math.sign(delta) : 0;
     locationGlyph.style.rotate = `${angle}deg`;
     locationButton.disabled = !validCurrent;
   };
 
-  const updateQueueArrows = (): void => {
+  const updateQueueArrows = (): boolean => {
     const { width, gap, step } = queueStrip.geometry;
     const overflow = queueLength * step - gap > width + 1;
     const destination = queueStrip.scrollDestination;
     const left = step > 0 ? Math.max(0, Math.ceil((destination - 1) / step)) : 0;
     const right =
       step > 0 ? Math.max(0, queueLength - Math.floor((destination + width + gap + 1) / step)) : 0;
+    let layoutChanged = false;
     for (const [index, count] of [left, right].entries()) {
       const arrow = queueArrows[index]!;
       const unavailable = !overflow || count === 0;
-      arrow.frame.toggleAttribute("data-edge-hidden", unavailable);
+      if (arrow.frame.hasAttribute("data-edge-hidden") !== unavailable) {
+        arrow.frame.toggleAttribute("data-edge-hidden", unavailable);
+        layoutChanged = true;
+      }
       arrow.frame.inert = queueCollapsed || unavailable;
       arrow.control.disabled = unavailable;
       const value = count > 99 ? "99+" : String(count);
       if (arrow.count.textContent !== value)
         animateDigitChange(arrow.countSlot, arrow.count, value);
     }
+    return layoutChanged;
   };
 
   const updateQueueNavigation = (): void => {
+    if (updateQueueArrows() || locationTrackWidth === 0) measureLocationTrack();
     updateQueueLocation();
-    updateQueueArrows();
   };
 
   const syncQueueVisibility = (): void => {
@@ -332,6 +340,14 @@ export function mountDockQueue({
     updateQueueNavigation();
   };
   queueStrip.addEventListener("queue-geometry", onQueueResize);
+  const locationTrackObserver =
+    typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(() => {
+          measureLocationTrack();
+          updateQueueLocation();
+        })
+      : undefined;
+  locationTrackObserver?.observe(locationTrack);
 
   const queueImages = new Map<
     string,
@@ -504,6 +520,7 @@ export function mountDockQueue({
     cancelClear: () => setClearArmed(false),
     dispose: () => {
       disposed = true;
+      locationTrackObserver?.disconnect();
       window.clearTimeout(clearTimer);
       doc.removeEventListener("wheel", onQueueShortcutWheel, true);
       doc.removeEventListener("pointerdown", cancelClearOnPointer, true);

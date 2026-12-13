@@ -155,9 +155,23 @@
   display: flex;
   justify-content: flex-start;
   width: var(--size-button-playback);
+  overflow: hidden;
 }
 
-.dock-queue-arrow[data-edge-hidden],
+.dock-queue-arrow[data-edge-hidden] {
+  width: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dock-queue-arrow[data-direction="left"][data-edge-hidden] {
+  margin-right: calc(-1 * var(--primitive-space-3));
+}
+
+.dock-queue-arrow[data-direction="right"][data-edge-hidden] {
+  margin-left: calc(-1 * var(--primitive-space-3));
+}
+
 .dock-queue-content[data-collapsed] :is(.dock-queue-arrow, .dock-queue-location) {
   opacity: 0;
   pointer-events: none;
@@ -169,7 +183,14 @@
     opacity: 1;
   }
 
-  :is(.dock-queue-arrow, .dock-queue-location) {
+  .dock-queue-arrow {
+    transition:
+      opacity var(--motion-interaction) var(--motion-ease-out),
+      width var(--motion-interaction) var(--motion-ease-out),
+      margin var(--motion-interaction) var(--motion-ease-out);
+  }
+
+  .dock-queue-location {
     transition: opacity var(--motion-interaction) var(--motion-ease-out);
   }
 }
@@ -679,4 +700,36 @@
 
 .track-title-accent {
   color: var(--color-interaction);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-no-glint])
+    :is(.main-track-artist.marquee-viewport, .dock-track-artist .dock-artist-label.marquee-viewport)
+    > * {
+    background-image: linear-gradient(
+      45deg,
+      currentcolor 0%,
+      currentcolor 36%,
+      color-mix(in srgb, var(--color-text-primary) 90%, var(--color-interaction)) 50%,
+      currentcolor 64%,
+      currentcolor 100%
+    );
+    background-size: 300% 100%;
+    background-position: 100% 0;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    will-change: transform;
+    animation: text-glint 4.8s ease-in-out infinite;
+  }
+}
+
+@keyframes text-glint {
+  0%,
+  45% {
+    background-position: 100% 0;
+  }
+
+  100% {
+    background-position: 0% 0;
+  }
 }
