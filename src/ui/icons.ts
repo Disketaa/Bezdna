@@ -16,6 +16,10 @@ import heart from "../assets/icons/heart.svg?raw";
 import heart_filled from "../assets/icons/heart_filled.svg?raw";
 import broken_heart from "../assets/icons/broken_heart.svg?raw";
 import broken_heart_filled from "../assets/icons/broken_heart-1.svg?raw";
+import thick_heart from "../assets/icons/thick_heart.svg?raw";
+import thick_heart_filled from "../assets/icons/thick_heart_filled.svg?raw";
+import thick_broken_heart from "../assets/icons/thick_broken_heart.svg?raw";
+import thick_broken_heart_filled from "../assets/icons/thick_broken_heart_filled.svg?raw";
 import loop from "../assets/icons/loop.svg?raw";
 import shuffle from "../assets/icons/shuffle.svg?raw";
 import log from "../assets/icons/log.svg?raw";
@@ -56,6 +60,10 @@ export const icons: Record<string, string> = {
   heart_filled,
   broken_heart,
   broken_heart_filled,
+  thick_heart,
+  thick_heart_filled,
+  thick_broken_heart,
+  thick_broken_heart_filled,
   log,
   loop,
   shuffle,

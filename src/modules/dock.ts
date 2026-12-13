@@ -328,11 +328,11 @@ export function mountDockPlayback(
     ).join(" ");
     likeIcon.name = showDislike
       ? disliked
-        ? "broken_heart_filled"
-        : "broken_heart"
+        ? "thick_broken_heart_filled"
+        : "thick_broken_heart"
       : liked
-        ? "heart_filled"
-        : "heart";
+        ? "thick_heart_filled"
+        : "thick_heart";
     likeIcon.tone = showDislike ? "danger" : "";
   };
   const setAlt = (value: boolean): void => {

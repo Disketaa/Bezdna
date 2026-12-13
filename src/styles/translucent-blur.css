@@ -1,0 +1,6 @@
+@supports (backdrop-filter: blur(var(--primitive-space-3))) {
+  .translucent-blur {
+    background: var(--color-tooltip-translucent);
+    backdrop-filter: blur(var(--primitive-space-3));
+  }
+}

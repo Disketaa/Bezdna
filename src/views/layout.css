@@ -1,6 +1,7 @@
 @import url("../design/tokens.css");
 @import url("../styles/text-appear.css");
 @import url("../styles/card-wiggle.css");
+@import url("../styles/translucent-blur.css");
 
 .layout {
   display: flex;
@@ -19,7 +20,7 @@
   min-height: 0;
   padding-block: var(--primitive-space-4)
     calc(
-      var(--size-queue-card-height) + 3 * var(--primitive-space-4) + 1.3 *
+      var(--size-dock-height) + var(--size-queue-card-height) + 3 * var(--primitive-space-4) + 1.3 *
         var(--font-size-display-track) + 1.3 * var(--font-size-display-artist)
     );
   overflow: clip;
@@ -64,11 +65,18 @@
 
 .dock-placeholder {
   position: relative;
+  z-index: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   flex: 0 0 var(--size-dock-height);
-  background: var(--color-surface-raised);
+  margin-top: calc(-1 * var(--size-dock-height));
+}
+
+@supports not (backdrop-filter: blur(var(--primitive-space-3))) {
+  .dock-placeholder {
+    background: var(--color-surface-raised);
+  }
 }
 
 .dock-control {

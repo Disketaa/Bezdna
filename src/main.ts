@@ -315,7 +315,7 @@ if (app) {
   volume.toggleAttribute("muted", currentMuted);
 
   const dock = document.createElement("div");
-  dock.className = "dock-placeholder";
+  dock.className = "dock-placeholder translucent-blur";
   layout.append(main, dock);
   app.replaceChildren(layout);
   void player.startupMark("script_start", STARTUP_SCRIPT_MS);

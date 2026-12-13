@@ -8,6 +8,7 @@ export class BezdnaTooltip extends HTMLElement {
 
   connectedCallback(): void {
     this.setAttribute("role", "tooltip");
+    this.classList.add("translucent-blur");
   }
 
   set value(value: string) {
