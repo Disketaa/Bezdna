@@ -415,7 +415,15 @@ impl DiveController {
             .and_then(|track| language_track_key(&track.provider_track_id))
             .and_then(|key| hint(&key));
         let candidate = language_track_key(track_id).and_then(|key| hint(&key));
-        language_eligible(anchor, candidate)
+        /* Only reject already-queued entries on a confirmed language mismatch;
+        missing or expired cache hints must not skip existing queue items. */
+        match (anchor, candidate) {
+            (Some(a), Some(c)) if a.status == LanguageStatus::Known => {
+                c.status != LanguageStatus::Known
+                    || (a.language.is_some() && a.language == c.language)
+            }
+            _ => true,
+        }
     }
 
     pub(super) fn revalidate_playback_language_with(

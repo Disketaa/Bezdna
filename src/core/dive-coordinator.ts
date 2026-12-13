@@ -35,7 +35,7 @@ export interface DiveCoordinatorDeps {
   syncDiveQueue: () => void;
   saveSession: () => void;
   prefetchNext: () => void;
-  playNext: (fromUser: boolean, crossfade: boolean, automatic: boolean) => void;
+  playNext: () => void;
   handlePreparedEntry: (ctx: {
     request: number;
     expectedPlaySeq: number;
@@ -54,6 +54,7 @@ export interface DiveCoordinatorDeps {
 
 export interface DiveCoordinator {
   invalidatePending: (clearLoading?: boolean) => void;
+  cancelAutoplay: () => void;
   prepare: (autoplay?: boolean, preloadOnly?: boolean, retryEmpty?: boolean) => void;
   onRecovered: () => void;
   onQueueStateUpdated: () => void;
@@ -67,12 +68,19 @@ export function createDiveCoordinator(deps: DiveCoordinatorDeps): DiveCoordinato
   let diveRequest = 0;
   let diveTrackPending = false;
   let diveTrackAutoplay = false;
+  let autoplayAfterEmpty: { entryId: string | null; playSeq: number } | null = null;
   let diveContextRetries = 0;
   let diveContextRetryKey = "";
   const diveEmptyResult = new DiveEmptyResult();
   const divePendingRetry = new DivePendingRetry();
 
+  const cancelAutoplay = (): void => {
+    diveTrackAutoplay = false;
+    autoplayAfterEmpty = null;
+  };
+
   const invalidatePending = (clearLoading = false): void => {
+    cancelAutoplay();
     diveRequest += 1;
     diveTrackPending = false;
     diveContextRetries = 0;
@@ -85,6 +93,10 @@ export function createDiveCoordinator(deps: DiveCoordinatorDeps): DiveCoordinato
     if (retryEmpty && !diveTrackPending) diveEmptyResult.clear();
     const expectedPlaySeq = deps.getActivePlaySeq();
     const confirmedEntryId = expectedPlaySeq !== 0 ? deps.getEntryIdAt(deps.getQueueIndex()) : null;
+    autoplay ||=
+      !deps.getIsPlaying() &&
+      autoplayAfterEmpty?.playSeq === expectedPlaySeq &&
+      autoplayAfterEmpty.entryId === confirmedEntryId;
     const eligible = (): boolean =>
       deps.getActivePlaySeq() === expectedPlaySeq &&
       !deps.isNavigationBusy() &&
@@ -186,8 +198,7 @@ export function createDiveCoordinator(deps: DiveCoordinatorDeps): DiveCoordinato
           ) {
             deps.applyConfirmedState(latest);
             deps.syncDiveQueue();
-            if (diveTrackAutoplay && deps.getNextIndex(false) >= 0)
-              deps.playNext(false, false, true);
+            if (diveTrackAutoplay && deps.getNextIndex(false) >= 0) deps.playNext();
             else deps.prefetchNext();
           }
           return;
@@ -227,6 +238,8 @@ export function createDiveCoordinator(deps: DiveCoordinatorDeps): DiveCoordinato
         if (!result.after) {
           if (request === diveRequest) {
             diveEmptyResult.record(confirmedEntryId, expectedPlaySeq);
+            if (diveTrackAutoplay)
+              autoplayAfterEmpty = { entryId: confirmedEntryId, playSeq: expectedPlaySeq };
             retryAfterNull = true;
           }
           return;
@@ -274,6 +287,7 @@ export function createDiveCoordinator(deps: DiveCoordinatorDeps): DiveCoordinato
           }
           return;
         }
+        autoplayAfterEmpty = null;
         const { id: diveEntryId, track } = newEntry;
         const appendedIndex = confirmed.entries.findIndex((entry) => entry.id === diveEntryId);
         deps.debug?.("prepareDiveTrack:queue-appended", {
@@ -358,6 +372,7 @@ export function createDiveCoordinator(deps: DiveCoordinatorDeps): DiveCoordinato
 
   return {
     invalidatePending,
+    cancelAutoplay,
     prepare,
     onRecovered: () => {
       diveEmptyResult.clear();

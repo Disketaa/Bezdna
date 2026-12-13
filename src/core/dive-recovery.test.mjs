@@ -10,7 +10,7 @@ function coordinator(append, options = {}) {
   let currentTrack = { id: "track", title: "Track", artist: "Artist" };
   let queue = [currentTrack];
   let queueIndex = 0;
-  let isPlaying = true;
+  let isPlaying = options.isPlaying ?? true;
   let playbackState = {
     revision: 1,
     entries: [{ id: "entry", origin: "manual", track: currentTrack }],
@@ -81,6 +81,7 @@ function coordinator(append, options = {}) {
   return {
     prepare,
     recover: () => coord.onRecovered(),
+    cancelAutoplay: () => coord.cancelAutoplay(),
     queueUpdate: (state) => {
       if (state.revision <= playbackState.revision) return;
       if (managedDivePreload && !state.entries.some((entry) => entry.id === managedDivePreload)) {
@@ -143,6 +144,38 @@ test("recovery clears an empty result and retries as preload", async () => {
   dive.recover();
   await flush();
   assert.deepEqual(calls, [false, false]);
+});
+
+test("recovery starts playback after an empty end-of-queue request", async () => {
+  const previous = { id: "entry", origin: "manual", track: { id: "track", title: "Track" } };
+  const next = { id: "next", origin: "dive", track: { id: "new", title: "New" } };
+  const before = { revision: 1, entries: [previous], current_index: 0, exclusions: [] };
+  const after = { ...before, revision: 2, entries: [previous, next] };
+  for (const cancel of [false, true]) {
+    let attempts = 0;
+    const started = [];
+    const dive = coordinator(
+      async () =>
+        ++attempts === 1 ? empty : { invoked: true, before, after, playbackEntryId: next.id },
+      {
+        isPlaying: false,
+        selectDive: async (id, current, valid) => {
+          assert.equal(current, previous.id);
+          assert.equal(valid(), true);
+          started.push(id);
+          return after;
+        },
+      },
+    );
+    dive.prepare(true);
+    await flush();
+    assert.equal(dive.suppressed(), true);
+    if (cancel) dive.cancelAutoplay();
+    dive.recover();
+    await flush();
+    assert.equal(attempts, 2);
+    assert.deepEqual(started, cancel ? [] : [next.id]);
+  }
 });
 
 test("recovery during a pending empty request retries once without autoplay", async () => {

@@ -399,6 +399,32 @@ impl DiveController {
         }
     }
 
+    pub(crate) fn next_authorized_playback(
+        &self,
+        queue: &crate::queue::PlaybackQueue,
+        from: Option<&str>,
+    ) -> Result<(u64, Option<String>), crate::queue::PlaybackQueueError> {
+        use crate::queue::PlaybackQueueError as Q;
+        let _transaction = self.transaction_guard.lock().map_err(|_| Q::LockPoisoned)?;
+        let g = self.inner.lock().map_err(|_| Q::LockPoisoned)?;
+        let now = crate::db::now_epoch();
+        queue.next_authorized_entry(from, |entry| {
+            Self::dive_playback_allowed(&g, &entry.id, &entry.track.id, true, now)
+        })
+    }
+
+    fn dive_playback_allowed(
+        g: &DiveInner,
+        entry_id: &str,
+        track_id: &str,
+        automatic: bool,
+        now: i64,
+    ) -> bool {
+        !g.reservation.as_ref().is_some_and(|r| {
+            r.playback_entry_id == entry_id && r.phase == ReservationPhase::Persisted
+        }) && (!automatic || Self::playback_language_eligible(g, track_id, now))
+    }
+
     pub(crate) fn with_authorized_playback<T>(
         &self,
         queue: &crate::queue::PlaybackQueue,
@@ -427,10 +453,13 @@ impl DiveController {
         let (dive_allowed, inner_lock_wait_ms) = {
             let g = self.inner.lock().map_err(|_| Q::LockPoisoned)?;
             let inner_lock_wait_ms = inner_wait_started.elapsed().as_secs_f64() * 1000.0;
-            let allowed = !g.reservation.as_ref().is_some_and(|r| {
-                r.playback_entry_id == entry_id && r.phase == ReservationPhase::Persisted
-            }) && (!automatic
-                || Self::playback_language_eligible(&g, track_id, crate::db::now_epoch()));
+            let allowed = Self::dive_playback_allowed(
+                &g,
+                entry_id,
+                track_id,
+                automatic,
+                crate::db::now_epoch(),
+            );
             (allowed, inner_lock_wait_ms)
         };
         let result = queue.with_playback_target(

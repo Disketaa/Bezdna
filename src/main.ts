@@ -525,6 +525,8 @@ if (app) {
   const CROSSFADE_MIN_TRACK_MS = 5000;
   let crossfadeTriggeredForId: string | null = null;
   let activePlaySeq = 0;
+  let automaticNavigationRequest = 0;
+  let waitingForAuthorizedNext = false;
   let loggedPlaySeq = -1;
   let activeTransition: (PlaybackTransition & { submittedAt: number }) | null = null;
 
@@ -537,6 +539,7 @@ if (app) {
     transition: PlaybackTransition = { origin: "direct", inputAt: performance.now() },
   ): void => {
     cancelQueuedSkip();
+    waitingForAuthorizedNext = false;
     const playSeq = ++activePlaySeq;
     const dispatchedNavigation = navigationSequence;
     currentPlaybackId = crypto.randomUUID();
@@ -618,6 +621,7 @@ if (app) {
     initialPositionMs = 0,
     automatic = false,
     transition: PlaybackTransition = { origin: "queue", inputAt: performance.now() },
+    expectedRevision?: number,
   ): Promise<void> => {
     const targetId = entryIdAt(index);
     diveDebug("playAtIndex:call", {
@@ -644,7 +648,7 @@ if (app) {
     try {
       transition.transactionAt = performance.now();
       const confirmed = await queueExecutor.execute(
-        selectEntry(targetId, automatic ? prevId : undefined),
+        selectEntry(targetId, automatic ? prevId : undefined, expectedRevision),
       );
       transition.transactionDoneAt = performance.now();
       if (navigationId !== navigationSequence) return;
@@ -689,10 +693,18 @@ if (app) {
         invalidateDivePending(true);
       }
       syncDiveQueue();
+      if (expectedRevision !== undefined && (crossfadeMs ?? 0) > 0)
+        submitCurrentListen(false, currentTrackFailed);
       playTrackItem(track, crossfadeMs, initialPositionMs, targetId, automatic, transition);
     } catch (error) {
-      if (!(automatic && error instanceof QueueIntentUnavailable))
+      if (automatic && error instanceof QueueIntentUnavailable) {
+        if (expectedRevision !== undefined && navigationId === navigationSequence && !pendingSkip) {
+          pendingNavigationId = null;
+          void advanceAuthorizedNext(crossfadeMs);
+        }
+      } else {
         console.error("playAtIndex failed", error);
+      }
     } finally {
       if (navigationId === navigationSequence) {
         pendingNavigationId = null;
@@ -730,21 +742,56 @@ if (app) {
         applyConfirmedState(latest);
         syncDiveQueue();
       }
-      const next = nextIndex(false);
-      if (next >= 0) void playAtIndex(next, false, 0, 0, true);
-      else if (diveEnabled) prepareDiveTrack(true, false, true);
+      void advanceAuthorizedNext();
     } catch (error) {
       console.error("Queue lookup after rejected playback failed", error);
     }
   };
 
-  const playNext = (wrap: boolean, intentionalSkip = false, automatic = false): void => {
-    const idx = nextIndex(wrap);
-    if (idx < 0) return;
-    if (intentionalSkip && currentTrack) {
-      submitCurrentListen(true, currentTrackFailed);
+  const advanceAuthorizedNext = async (crossfadeMs = 0): Promise<void> => {
+    const request = ++automaticNavigationRequest;
+    const from = entryIdAt(queueIndex);
+    const playSeq = activePlaySeq;
+    const navigationId = navigationSequence;
+    const stillCurrent = (): boolean =>
+      request === automaticNavigationRequest &&
+      playSeq === activePlaySeq &&
+      navigationId === navigationSequence &&
+      !pendingNavigationId &&
+      !pendingSkip &&
+      entryIdAt(queueIndex) === from;
+    try {
+      const [revision, target] = await player.nextAuthorizedPlayback(from);
+      if (!stillCurrent()) return;
+      if (revision !== playbackState.revision) {
+        const latest = await queueExecutor.read();
+        if (
+          !stillCurrent() ||
+          latest.revision < playbackState.revision ||
+          (latest.entries[latest.current_index ?? -1]?.id ?? null) !== from
+        )
+          return;
+        applyConfirmedState(latest);
+        syncDiveQueue();
+        if (latest.revision !== revision) {
+          void advanceAuthorizedNext(crossfadeMs);
+          return;
+        }
+      }
+      if (target === null) {
+        if (crossfadeMs > 0) return;
+        waitingForAuthorizedNext = nextIndex(false) >= 0;
+        if (!waitingForAuthorizedNext && diveEnabled) prepareDiveTrack(true, false, true);
+        return;
+      }
+      const index = indexForEntryId(target);
+      if (index < 0) return;
+      waitingForAuthorizedNext = false;
+      void playAtIndex(index, !currentTrackFailed, crossfadeMs, 0, true, undefined, revision);
+    } catch (error) {
+      if (stillCurrent() && (error as { type?: string } | null)?.type !== "stale_current")
+        console.error("Automatic playback lookup failed", error);
     }
-    void playAtIndex(idx, true, undefined, 0, automatic);
   };
 
   const setManualDiveSeed = (
@@ -833,7 +880,7 @@ if (app) {
     syncDiveQueue: () => syncDiveQueue(),
     saveSession: () => saveSession(),
     prefetchNext: () => prefetchNext(),
-    playNext: (fromUser, crossfade, automatic) => playNext(fromUser, crossfade, automatic),
+    playNext: () => void advanceAuthorizedNext(),
     onTiming: (waitMs, result, autoplay, request) => {
       recordPlaybackTiming("recommendation_wait", {
         request,
@@ -1378,7 +1425,14 @@ if (app) {
     playTrackItem(currentTrack, 0, lastPositionMs, entryId ?? undefined, false);
   };
 
+  const cancelAutomaticAdvance = (): void => {
+    waitingForAuthorizedNext = false;
+    automaticNavigationRequest += 1;
+    diveCoordinator.cancelAutoplay();
+  };
+
   const resumePlayback = (): void => {
+    cancelAutomaticAdvance();
     if (currentTrackFailed && queueIndex >= 0) {
       void playAtIndex(queueIndex, false, 0, lastPositionMs, false);
     } else if (pendingRestorePlay || currentTrackFailed) {
@@ -1413,6 +1467,7 @@ if (app) {
     if (detail.playing) {
       resumePlayback();
     } else {
+      cancelAutomaticAdvance();
       void player.pause();
     }
   });
@@ -1444,6 +1499,7 @@ if (app) {
     }
     dive.showQueueNotification(t(isPlaying ? "pause" : "playback"), isPlaying ? "pause" : "play");
     if (isPlaying) {
+      cancelAutomaticAdvance();
       void player.pause();
     } else {
       resumePlayback();
@@ -2186,7 +2242,10 @@ if (app) {
 
   sendVolume(currentMuted ? 0 : currentVolume);
 
-  const unlistenDiveRecovered = onDiveRecovered(() => diveCoordinator.onRecovered());
+  const unlistenDiveRecovered = onDiveRecovered(() => {
+    if (waitingForAuthorizedNext && !isPlaying) void advanceAuthorizedNext();
+    else diveCoordinator.onRecovered();
+  });
   const unlistenPlaybackQueue = onPlaybackQueueUpdated((state) => {
     if (state.revision <= playbackState.revision) return;
     const stableNavigation = preservesNavigationIndices(playbackState, state);
@@ -2201,7 +2260,8 @@ if (app) {
     if (pendingSkip && stableNavigation) renderDiveQueue(pendingSkip.index);
     else syncDiveQueue();
     if (!pendingNavigationId) prefetchNext();
-    diveCoordinator.onQueueStateUpdated();
+    if (waitingForAuthorizedNext && !isPlaying) void advanceAuthorizedNext();
+    else diveCoordinator.onQueueStateUpdated();
   });
 
   const updatePlayerControlState = (state: PlayerState): void => {
@@ -2348,8 +2408,12 @@ if (app) {
         const targetIdx = repeat ? queueIndex : nextIndex(false);
         if (targetIdx >= 0) {
           crossfadeTriggeredForId = currentTrack.id;
-          submitCurrentListen(false, currentTrackFailed);
-          void playAtIndex(targetIdx, !repeat, CROSSFADE_MS, 0, !repeat);
+          if (repeat) {
+            submitCurrentListen(false, currentTrackFailed);
+            void playAtIndex(targetIdx, false, CROSSFADE_MS);
+          } else {
+            void advanceAuthorizedNext(CROSSFADE_MS);
+          }
         }
       }
     }
@@ -2365,8 +2429,7 @@ if (app) {
       if (repeat) {
         void playAtIndex(queueIndex, false, 0, 0, false);
       } else {
-        if (nextIndex(false) < 0 && diveEnabled) prepareDiveTrack(true, false, true);
-        else playNext(false, false, true);
+        void advanceAuthorizedNext();
       }
     }
     lastStatus = state.status;

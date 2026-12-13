@@ -216,6 +216,14 @@
   justify-content: flex-end;
 }
 
+.dock-queue-arrow[data-direction="left"] .dock-queue-arrow-content {
+  margin-left: calc(-1 * var(--primitive-space-1));
+}
+
+.dock-queue-arrow[data-direction="right"] .dock-queue-arrow-content {
+  margin-right: calc(-1 * var(--primitive-space-1));
+}
+
 .dock-queue-location-track {
   position: relative;
   flex: 1 1 0;

@@ -55,39 +55,24 @@ bezdna-button[variant="navigation"][rounded] > button {
   border-radius: var(--primitive-space-2);
 }
 
-bezdna-button[variant="navigation"][data-queue-scroll] {
+bezdna-button[variant="navigation"][rounded][size="compact"] {
   width: max-content;
 }
 
-bezdna-button[variant="navigation"][data-queue-scroll] > button {
+bezdna-button[variant="navigation"][rounded][size="compact"] > button {
   padding-block: 0;
-}
-
-bezdna-button[variant="navigation"][data-queue-scroll="action"] > button {
   gap: var(--primitive-space-1);
 }
 
-bezdna-button[variant="navigation"][data-queue-scroll="left"] > button {
-  padding-inline: var(--primitive-space-1) var(--primitive-space-2);
-}
-
-bezdna-button[variant="navigation"][data-queue-scroll="right"] > button {
-  padding-inline: var(--primitive-space-2) var(--primitive-space-1);
-}
-
-bezdna-button[variant="navigation"][data-queue-scroll]:not([data-danger])
+bezdna-button[variant="navigation"][rounded][size="compact"]:not([data-danger])
   > button:is(:hover, :focus-visible, :active):not(:disabled),
-bezdna-button[variant="navigation"][data-queue-scroll]:not([data-danger]):is(
+bezdna-button[variant="navigation"][rounded][size="compact"]:not([data-danger]):is(
     [data-preview="hover"],
     [data-preview="focus"],
     [data-preview="pressed"]
   )
   > button:not(:disabled) {
   color: var(--color-text-primary);
-}
-
-bezdna-button[variant="queue"][data-queue-dragging] > button {
-  cursor: ew-resize;
 }
 
 bezdna-button[variant="navigation"] > button[aria-pressed="true"] {
@@ -168,8 +153,7 @@ bezdna-button > button:disabled {
   cursor: default;
 }
 
-bezdna-button[variant="navigation"][data-queue-scroll="left"] > button:disabled,
-bezdna-button[variant="navigation"][data-queue-scroll="right"] > button:disabled {
+bezdna-button[variant="navigation"][rounded][size="compact"] > button:disabled {
   opacity: 1;
 }
 

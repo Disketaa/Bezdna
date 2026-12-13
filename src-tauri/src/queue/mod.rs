@@ -202,6 +202,39 @@ impl PlaybackQueue {
             .clone())
     }
 
+    pub(crate) fn next_authorized_entry(
+        &self,
+        from: Option<&str>,
+        allow_dive: impl Fn(&PlaybackEntry) -> bool,
+    ) -> Result<(u64, Option<String>), PlaybackQueueError> {
+        let state = self
+            .inner
+            .lock()
+            .map_err(|_| PlaybackQueueError::LockPoisoned)?;
+        let current = state
+            .current_index
+            .and_then(|index| state.entries.get(index));
+        if current.map(|entry| entry.id.as_str()) != from {
+            return Err(PlaybackQueueError::StaleCurrent);
+        }
+        let blocked = self
+            .language_blocked
+            .lock()
+            .map_err(|_| PlaybackQueueError::LockPoisoned)?;
+        let start = state.current_index.map_or(0, |index| index + 1);
+        let next = state
+            .entries
+            .iter()
+            .skip(start)
+            .find(|entry| {
+                entry.track.playable
+                    && (entry.origin != QueueOrigin::Dive
+                        || (!blocked.contains(&entry.id) && allow_dive(entry)))
+            })
+            .map(|entry| entry.id.clone());
+        Ok((state.revision, next))
+    }
+
     /** Validate and publish under the same queue lock. `publish` must not do I/O. */
     pub(crate) fn with_playback_target<T>(
         &self,
@@ -954,6 +987,37 @@ mod tests {
         let restarted_after_clear = PlaybackQueue::with_db(db);
         assert_eq!(restarted_after_clear.state().revision, 2);
         assert!(restarted_after_clear.state().entries.is_empty());
+    }
+
+    #[test]
+    fn automatic_lookup_keeps_the_cursor_when_no_entry_is_authorized() {
+        let queue = PlaybackQueue::new();
+        let state = queue
+            .replace(
+                0,
+                PlaybackReplacement {
+                    entries: vec![
+                        playback_entry("current", "track", QueueOrigin::Manual),
+                        playback_entry("blocked", "recommended", QueueOrigin::Dive),
+                    ],
+                    current_index: Some(0),
+                    exclusions: vec![],
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            queue.next_authorized_entry(Some("current"), |_| false),
+            Ok((state.revision, None))
+        );
+        assert_eq!(
+            queue.next_authorized_entry(Some("current"), |_| true),
+            Ok((state.revision, Some("blocked".into())))
+        );
+        assert_eq!(
+            queue.next_authorized_entry(Some("other"), |_| true),
+            Err(PlaybackQueueError::StaleCurrent)
+        );
+        assert_eq!(queue.state(), state);
     }
 
     #[test]

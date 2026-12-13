@@ -364,6 +364,10 @@ export const player = {
       selectNew,
     }),
   playbackQueueGet: () => invoke<PlaybackState>("playback_queue_get"),
+  nextAuthorizedPlayback: (currentEntryId: string | null) =>
+    invoke<[revision: number, entryId: string | null]>("next_authorized_playback", {
+      currentEntryId,
+    }),
   playbackQueueReplace: (expected: number, replacement: PlaybackReplacement) =>
     invoke<PlaybackState>("playback_queue_replace", { expected, replacement }),
 

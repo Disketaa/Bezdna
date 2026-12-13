@@ -222,6 +222,12 @@ fn language_revalidation_removes_authoritative_future_and_invalidates_prefetch()
             valid_until: None,
         }
     ));
+    assert_eq!(
+        dive.next_authorized_playback(&queue, Some("current"))
+            .unwrap(),
+        (initial.revision, Some("manual".into()))
+    );
+    assert_eq!(queue.state(), initial);
     let notifications = Arc::new(Mutex::new(Vec::new()));
     let captured = notifications.clone();
     dive.set_playback_sync(
@@ -511,4 +517,89 @@ async fn language_enrichment_is_background_and_coalesces_requests() {
         .unwrap();
     assert!(dive.inner.lock().unwrap().language_cache.is_empty());
     release.notify_one();
+}
+
+#[test]
+fn queued_dive_entry_with_missing_or_expired_language_cache_is_not_skipped() {
+    use crate::queue::{
+        PlaybackEntry, PlaybackQueue, PlaybackReplacement, PlaybackTarget, QueueOrigin,
+    };
+    use crate::recommendations::dive::LanguageAffinityPreset;
+
+    let dive = controller();
+    dive.set_seed_context(DiveSeedContext::from_track(Some(&track(
+        "ym:100",
+        "Anchor",
+        "Anchor",
+        &[],
+    ))));
+    let now = crate::db::now_epoch();
+    {
+        let mut g = dive.inner.lock().unwrap();
+        g.state = DiveState::Active;
+        g.config.language_affinity_preset = LanguageAffinityPreset::SourceLanguage;
+        g.language_cache
+            .insert("ym:100".into(), (LanguageHint::known("rus", 0.9), now));
+    }
+    let queue = PlaybackQueue::new();
+    let entry = |id: &str, track_id: &str, origin| PlaybackEntry {
+        id: id.into(),
+        origin,
+        track: track(track_id, "Artist", id, &[]),
+    };
+    let initial = queue
+        .replace(
+            0,
+            PlaybackReplacement {
+                entries: vec![
+                    entry("current", "ym:100", QueueOrigin::Manual),
+                    entry("uncached-dive", "ym:201", QueueOrigin::Dive),
+                    entry("manual-after", "ym:202", QueueOrigin::Manual),
+                ],
+                current_index: Some(0),
+                exclusions: vec![],
+            },
+        )
+        .unwrap();
+
+    assert_eq!(
+        dive.next_authorized_playback(&queue, Some("current"))
+            .unwrap(),
+        (initial.revision, Some("uncached-dive".into()))
+    );
+    assert_eq!(
+        dive.with_authorized_playback(
+            &queue,
+            PlaybackTarget::PrefetchFrom("current"),
+            "uncached-dive",
+            "ym:201",
+            true,
+            || "authorized",
+        )
+        .unwrap(),
+        Some("authorized")
+    );
+
+    {
+        let mut g = dive.inner.lock().unwrap();
+        g.language_cache.clear();
+        g.language_cache
+            .insert("ym:201".into(), (LanguageHint::known("eng", 0.9), now));
+    }
+    assert_eq!(
+        dive.next_authorized_playback(&queue, Some("current"))
+            .unwrap(),
+        (initial.revision, Some("uncached-dive".into()))
+    );
+
+    {
+        let mut g = dive.inner.lock().unwrap();
+        g.language_cache
+            .insert("ym:100".into(), (LanguageHint::known("rus", 0.9), now));
+    }
+    assert_eq!(
+        dive.next_authorized_playback(&queue, Some("current"))
+            .unwrap(),
+        (initial.revision, Some("manual-after".into()))
+    );
 }

@@ -44,6 +44,7 @@
   --motion-focus: 350ms;
   --motion-wiggle: 360ms;
   --motion-skeleton: 1200ms;
+  --motion-breath: 3600ms;
   --motion-ease-out: ease-out;
   --motion-ease-in: ease-in;
   --motion-ease-in-out: ease-in-out;

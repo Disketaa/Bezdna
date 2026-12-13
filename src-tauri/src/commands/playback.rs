@@ -10,6 +10,17 @@ use crate::error::AppError;
 use crate::AppState;
 
 #[tauri::command]
+pub async fn next_authorized_playback(
+    state: State<'_, AppState>,
+    current_entry_id: Option<String>,
+) -> Result<(u64, Option<String>), crate::queue::PlaybackQueueError> {
+    state
+        .recommendations
+        .dive()
+        .next_authorized_playback(&state.playback_queue, current_entry_id.as_deref())
+}
+
+#[tauri::command]
 pub async fn play_track(
     state: State<'_, AppState>,
     track_id: String,

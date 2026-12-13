@@ -296,6 +296,7 @@ pub fn run() {
             commands::dive_get_state,
             commands::dive_append_to_playback_queue,
             commands::playback_queue_get,
+            commands::next_authorized_playback,
             commands::playback_queue_replace,
             commands::dive_get_diagnostics,
             #[cfg(debug_assertions)]

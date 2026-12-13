@@ -26,8 +26,15 @@ test("automatic selection cannot advance a queue whose cursor changed", async ()
   transport.change((state) => ({ ...state, current_index: 0 }));
   await assert.rejects(executor.execute(continuation), QueueIntentUnavailable);
   assert.equal((await executor.read()).current_index, 0);
-  await executor.execute(selectEntry("b"));
-  assert.equal((await executor.execute(continuation)).current_index, 2);
+  const selected = await executor.execute(selectEntry("b"));
+  const authorized = selectEntry("c", "b", selected.revision);
+  transport.change((state) => ({
+    ...state,
+    entries: [...state.entries.slice(0, 2), entry("manual-next"), ...state.entries.slice(2)],
+  }));
+  await assert.rejects(executor.execute(authorized), QueueIntentUnavailable);
+  assert.equal((await executor.read()).current_index, 1);
+  assert.equal((await executor.execute(continuation)).current_index, 3);
 });
 
 test("background appends preserve pending skip indices, but cursor and prefix changes do not", () => {

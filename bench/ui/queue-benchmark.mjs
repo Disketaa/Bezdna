@@ -89,8 +89,10 @@ try {
     if (exceptionDetails)
       throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
     const after = await metrics();
-    if (result.value.peakCards > 13 || result.value.cardsAfterClear !== 0)
+    if (result.value.peakCards > 13 || result.value.cardsAfterClear !== 0) {
+      console.error("Failed metrics:", size, result.value);
       throw new Error(`Queue virtualization failed for ${size} tracks`);
+    }
     rows.push({
       size,
       ...result.value,
@@ -162,7 +164,64 @@ async function scenario(size) {
     if (index % 12 === 0) strip.scrollToTrack(index % 24 ? 0 : size - 1);
   }
   intervals.sort((a, b) => a - b);
+  let mutations;
+  if (size === 999) {
+    const firstCard = strip.querySelector(".queue-strip-card");
+    const rect = firstCard.getBoundingClientRect();
+    const startX = rect.left + rect.width / 2;
+    const startY = rect.top + rect.height / 2;
+    const dragIntervals = [];
+    firstCard.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        pointerId: 1,
+        pointerType: "mouse",
+        button: 0,
+        clientX: startX,
+        clientY: startY,
+      }),
+    );
+    let dragPrev;
+    for (let step = 1; step <= 16; step++) {
+      window.dispatchEvent(
+        new PointerEvent("pointermove", {
+          pointerId: 1,
+          clientX: startX + step * 12,
+          clientY: startY,
+        }),
+      );
+      const now = await new Promise(requestAnimationFrame);
+      if (dragPrev !== undefined) dragIntervals.push(now - dragPrev);
+      dragPrev = now;
+    }
+    window.dispatchEvent(
+      new PointerEvent("pointerup", {
+        pointerId: 1,
+        button: 0,
+        clientX: startX + 192,
+        clientY: startY,
+      }),
+    );
+    strip.finishDrop();
+    dragIntervals.sort((a, b) => a - b);
+    const removeStart = performance.now();
+    controls.updateQueue(entries.slice(1), 0);
+    await new Promise(requestAnimationFrame);
+    const removeMs = performance.now() - removeStart;
+    const shuffleStart = performance.now();
+    controls.updateQueue(entries.slice(1).reverse(), 0, true);
+    await new Promise(requestAnimationFrame);
+    const shuffleMs = performance.now() - shuffleStart;
+    mutations = {
+      dragP95FrameMs: dragIntervals[Math.floor(dragIntervals.length * 0.95)] ?? 0,
+      removeMs,
+      shuffleMs,
+    };
+  }
   controls.updateQueue([], -1);
+  await Promise.all(
+    strip.getAnimations({ subtree: true }).map((animation) => animation.finished.catch(() => {})),
+  );
   await Promise.resolve();
   const cardsAfterClear = strip.querySelectorAll(".queue-strip-card").length;
   controls.dispose();
@@ -175,5 +234,6 @@ async function scenario(size) {
     imageRequests,
     repeatImageRequests: imageRequests - requestedSources.size,
     cardsAfterClear,
+    ...(mutations ? { mutations } : {}),
   };
 }

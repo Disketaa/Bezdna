@@ -27,6 +27,10 @@ bezdna-queue-strip[data-dragging] {
   cursor: ew-resize;
 }
 
+bezdna-queue-strip[data-dragging] .queue-strip-card {
+  pointer-events: none;
+}
+
 bezdna-queue-strip[hidden] {
   display: none;
 }
@@ -87,7 +91,7 @@ bezdna-queue-strip .queue-strip-card[data-active]::after {
   }
 
   bezdna-queue-strip .queue-strip-card[data-active]::after {
-    animation: queue-card-breath calc(var(--motion-skeleton) * 3) var(--motion-ease-in-out) infinite;
+    animation: queue-card-breath var(--motion-breath) var(--motion-ease-in-out) infinite;
   }
 
   bezdna-queue-strip .queue-strip-card[data-lifted] {
@@ -141,6 +145,10 @@ bezdna-queue-strip .queue-strip-artist {
 
 bezdna-queue-strip .queue-strip-title {
   color: var(--color-text-primary);
+}
+
+bezdna-queue-strip .queue-strip-card[data-accented] .queue-strip-title {
+  color: var(--color-cover-accent);
 }
 
 bezdna-queue-strip .queue-strip-card:not([data-active]) .queue-strip-title {
