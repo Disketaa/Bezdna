@@ -19,7 +19,7 @@ import {
   likeShortcuts,
   dislikeShortcuts,
 } from "./core/shortcuts";
-import { t } from "./core/i18n";
+import { getActionNotification, type ActionContext, type ActionId } from "./core/actions";
 import { isHistoryNavigation, SKIP_SETTLE_MS, stepQueuedSkip } from "./core/queue-navigation";
 import {
   PlaybackQueueExecutor,
@@ -56,6 +56,7 @@ import {
 } from "./core/ipc";
 
 import { loadSavedSession, saveSessionState, type TabId } from "./core/session-storage";
+import { watchVisualVisibility } from "./core/visual-visibility";
 
 const DIVE_DEBUG_ENABLED = false;
 
@@ -96,6 +97,9 @@ const diveDebug = (event: string, details: Record<string, unknown> = {}): void =
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (app) {
+  const unwatchVisualVisibility = watchVisualVisibility(document, (visible) => {
+    document.documentElement.toggleAttribute("data-visual-hidden", !visible);
+  });
   const applicationControls = initializeApplicationControls();
   const tracePlaybackTransitions = playbackLatencyEnabled();
   const saved = loadSavedSession();
@@ -1178,9 +1182,12 @@ if (app) {
           syncDiveQueue();
           saveSession();
         }
-        dive.notifyTracksAdded(tracks.length);
+        notifyTracksAdded(tracks.length);
       })
-      .catch((error) => console.error("queue-add failed", error));
+      .catch((error) => {
+        console.error("queue-add failed", error);
+        emitActionFeedback("queueAdd", { error: true });
+      });
   });
 
   searchView.addEventListener("track-select", (event) => {
@@ -1208,7 +1215,7 @@ if (app) {
         playbackQueueUncertain = false;
         applyConfirmedState(confirmed);
         syncDiveQueue();
-        if (detail.queue) dive.showQueueNotification(t("playlistStarted"), "profile");
+        if (detail.queue) emitActionFeedback("playlistStarted");
         playTrackItem(selectedEntry.track, undefined, 0, selectedEntry.id, false, transition);
         setManualDiveSeed(detail.track, true, null, null, "manual_search");
       })
@@ -1272,8 +1279,12 @@ if (app) {
         prefetchNext();
         saveSession();
         syncDiveQueue();
+        emitActionFeedback("queueReorder");
       })
-      .catch((error) => console.error("queue-reorder failed", error));
+      .catch((error) => {
+        console.error("queue-reorder failed", error);
+        emitActionFeedback("queueReorder", { error: true });
+      });
   };
   dive.addEventListener("queue-reorder", (event) => {
     const { fromIndex, toIndex } = (event as CustomEvent<{ fromIndex: number; toIndex: number }>)
@@ -1306,10 +1317,13 @@ if (app) {
         void player.stop().catch(() => {});
         clearNowPlaying();
         syncDiveQueue();
-        dive.showQueueNotification(t("queueCleared"), "trash");
+        emitActionFeedback("queueClear");
         saveSession();
       })
-      .catch((error) => console.error("queue-clear failed", error));
+      .catch((error) => {
+        console.error("queue-clear failed", error);
+        emitActionFeedback("queueClear", { error: true });
+      });
   });
 
   const removeQueueEntry = async (index: number): Promise<void> => {
@@ -1343,7 +1357,7 @@ if (app) {
           clearNowPlaying();
           saveSession();
           syncDiveQueue();
-          dive.notifyTracksRemoved(1);
+          notifyTracksRemoved(1);
           return;
         }
 
@@ -1352,7 +1366,7 @@ if (app) {
           syncDiveQueue();
           const current = queue[queueIndex];
           if (current) playTrackItem(current, undefined, 0, entryIdAt(queueIndex) ?? undefined);
-          dive.notifyTracksRemoved(1);
+          notifyTracksRemoved(1);
           return;
         }
 
@@ -1360,10 +1374,13 @@ if (app) {
         prefetchNext();
         saveSession();
         syncDiveQueue();
-        dive.notifyTracksRemoved(1);
+        notifyTracksRemoved(1);
         prepareDiveTrack(false, true);
       })
-      .catch((error) => console.error("queue-remove failed", error));
+      .catch((error) => {
+        console.error("queue-remove failed", error);
+        emitActionFeedback("queueRemove", { error: true });
+      });
   };
   dive.addEventListener("queue-remove", (event) => {
     const { index } = (event as CustomEvent<{ index: number }>).detail;
@@ -1373,10 +1390,7 @@ if (app) {
   const setTrackLike = (liked: boolean): void => {
     if (currentTrack) {
       explicitStateOverride.set(currentTrack.id, liked ? "liked" : "none");
-      dive.showQueueNotification(
-        t(liked ? "trackLiked" : "likeRemoved"),
-        liked ? "heart_filled" : "heart",
-      );
+      emitActionFeedback("like", { active: liked });
     }
     if (liked) {
       sendTrackFeedback("like");
@@ -1391,10 +1405,7 @@ if (app) {
   const setTrackDislike = (disliked: boolean): void => {
     if (!currentTrack) return;
     explicitStateOverride.set(currentTrack.id, disliked ? "disliked" : "none");
-    dive.showQueueNotification(
-      t(disliked ? "trackDisliked" : "dislikeRemoved"),
-      disliked ? "broken_heart_filled" : "broken_heart",
-    );
+    emitActionFeedback("dislike", { active: disliked });
     sendTrackFeedback(disliked ? "dislike" : "undislike");
   };
   nowPlaying.addEventListener("dislike-toggle", (event) => {
@@ -1417,7 +1428,9 @@ if (app) {
     }
   };
 
-  settingsView.addEventListener("settings-updated", () => {});
+  settingsView.addEventListener("settings-updated", () => {
+    emitActionFeedback("settingsUpdated");
+  });
 
   const resumeRestoredTrack = (): void => {
     if (!currentTrack) return;
@@ -1459,11 +1472,7 @@ if (app) {
       }
       return;
     }
-    if (currentTrack)
-      dive.showQueueNotification(
-        t(detail.playing ? "playback" : "pause"),
-        detail.playing ? "play" : "pause",
-      );
+    if (currentTrack) emitActionFeedback(detail.playing ? "play" : "pause");
     if (detail.playing) {
       resumePlayback();
     } else {
@@ -1497,7 +1506,7 @@ if (app) {
         void playAtIndex(nextIndex(false), true, undefined, 0, true);
       return;
     }
-    dive.showQueueNotification(t(isPlaying ? "pause" : "playback"), isPlaying ? "pause" : "play");
+    emitActionFeedback(isPlaying ? "pause" : "play");
     if (isPlaying) {
       cancelAutomaticAdvance();
       void player.pause();
@@ -1516,6 +1525,24 @@ if (app) {
     dockImages?.dispose();
   };
   let dockPlayback: ReturnType<typeof import("./modules/dock").mountDockPlayback> | undefined;
+  const emitActionFeedback = (id: ActionId, context?: ActionContext): void => {
+    const payload = getActionNotification(id, context);
+    if (!payload) return;
+    dockPlayback?.showNotification(payload);
+    dive.showQueueNotification(payload.message, payload.icon);
+  };
+  const notifyTracksAdded = (count: number): void => {
+    dockPlayback?.notifyAdded(count);
+    dive.notifyTracksAdded(count);
+  };
+  const notifyTracksRemoved = (count = 1): void => {
+    dockPlayback?.notifyRemoved(count);
+    dive.notifyTracksRemoved(count);
+  };
+  const notifySeek = (deltaMs: number, positionMs: number): void => {
+    dockPlayback?.notifySeek(deltaMs, positionMs);
+    dive.notifySeek(deltaMs, positionMs);
+  };
   let dockQueueRevision = -1;
   let dockQueueIndex = -2;
   const canStartDockPlayback = (): boolean =>
@@ -1600,7 +1627,7 @@ if (app) {
       inputAt: performance.now(),
     };
     if (dir === 1 && diveEnabled && !pendingSkip && nextIndex(false) < 0) {
-      dive.showQueueNotification(t("nextTrack"), "skip_next");
+      emitActionFeedback("next");
       const expectedPlay = activePlaySeq;
       const expectedNavigation = navigationSequence;
       const currentEntryId = entryIdAt(queueIndex);
@@ -1645,10 +1672,7 @@ if (app) {
     const index = pendingSkip?.index ?? (navigatingIndex >= 0 ? navigatingIndex : queueIndex);
     if (!queue.some((track, i) => (dir === 1 ? i > index : i < index) && track.playable !== false))
       return;
-    dive.showQueueNotification(
-      t(dir === 1 ? "nextTrack" : "previousTrack"),
-      dir === 1 ? "skip_next" : "skip_previous",
-    );
+    emitActionFeedback(dir === 1 ? "next" : "previous");
     pendingSkip = stepQueuedSkip(
       queue,
       pendingSkip ?? { index, history: computeHistoryIndices(), seekToStart: false },
@@ -1695,13 +1719,10 @@ if (app) {
     volume.toggleAttribute("muted", muted);
     dockPlayback?.updateVolume(next, muted);
     sendVolume(muted ? 0 : next);
+    emitActionFeedback("volume", { volume: currentVolume, muted: currentMuted });
     window.clearTimeout(volumeSaveTimer);
     volumeSaveTimer = window.setTimeout(() => {
       volumeSaveTimer = 0;
-      dive.showQueueNotification(
-        currentMuted ? t("muted") : t("volume", { value: Math.round(currentVolume * 100) }),
-        currentMuted ? "volume_mute" : "volume",
-      );
       saveSession();
     }, 150);
   };
@@ -1746,7 +1767,7 @@ if (app) {
       }
     }
     const next = Math.min(Math.max(lastPositionMs + deltaMs, 0), durationMs || 0);
-    dive.notifySeek(next - lastPositionMs, next);
+    notifySeek(next - lastPositionMs, next);
     lastPositionMs = next;
     dive.setPosition(next);
     void player.seek(next);
@@ -2135,10 +2156,13 @@ if (app) {
         prefetchedForIndex = -1;
         prefetchNext();
         syncDiveQueue();
-        dive.showQueueNotification(t("queueShuffled"), "shuffle");
+        emitActionFeedback("shuffle");
         saveSession();
       })
-      .catch((error) => console.error("shuffle failed", error));
+      .catch((error) => {
+        console.error("shuffle failed", error);
+        emitActionFeedback("shuffle", { error: true });
+      });
   };
   transport.addEventListener("transport-shuffle", shuffleQueue);
 
@@ -2148,7 +2172,7 @@ if (app) {
     prefetchedTarget = "";
     if (isPlaying) prefetchNext();
     refreshDock();
-    dive.showQueueNotification(t(repeat ? "repeatOn" : "repeatOff"), "repeat");
+    emitActionFeedback("repeat", { active: repeat });
     saveSession();
   };
   const toggleRepeat = (): void => setRepeat(!repeat);
@@ -2187,18 +2211,15 @@ if (app) {
     void request
       .then((state) => {
         applyDiveState(state);
-        if (state.state === "error") dive.showQueueNotification(t("diveError"), "trash");
+        if (state.state === "error") emitActionFeedback("diveToggle", { error: true });
         else {
-          dive.showQueueNotification(
-            t(diveEnabled ? "diveOn" : "diveOff"),
-            diveEnabled ? "dive_on" : "dive_off",
-          );
+          emitActionFeedback("diveToggle", { active: diveEnabled });
           if (diveEnabled && (!currentTrack || lastStatus === "ended")) prepareDiveTrack();
           else if (diveEnabled) prepareDiveTrack(false, true);
         }
       })
       .catch(async () => {
-        dive.showQueueNotification(t("diveError"), "trash");
+        emitActionFeedback("diveToggle", { error: true });
         try {
           applyDiveState(await player.diveGetState());
         } catch {
@@ -2214,7 +2235,7 @@ if (app) {
   progress.addEventListener("track-seek", (event) => {
     if (progress.hasAttribute("loading")) return;
     const detail = (event as CustomEvent<{ positionMs: number }>).detail;
-    dive.notifySeek(detail.positionMs - lastPositionMs, detail.positionMs);
+    notifySeek(detail.positionMs - lastPositionMs, detail.positionMs);
     // Seeking resets wall-clock baseline so jumping forward never inflates actual listening time
     flushListeningTime();
     if (lastStatus === "playing") {
@@ -2435,6 +2456,7 @@ if (app) {
   });
 
   const onBeforeUnload = (): void => {
+    unwatchVisualVisibility();
     disposeVisuals();
     window.clearTimeout(volumeSaveTimer);
     saveSession();
@@ -2442,6 +2464,8 @@ if (app) {
   window.addEventListener("beforeunload", onBeforeUnload);
 
   import.meta.hot?.dispose(() => {
+    unwatchVisualVisibility();
+    document.documentElement.removeAttribute("data-visual-hidden");
     disposeVisuals();
     window.clearTimeout(volumeSaveTimer);
     if (genreTimer !== null) window.clearTimeout(genreTimer);

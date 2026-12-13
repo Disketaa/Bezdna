@@ -25,6 +25,9 @@ import previous from "../assets/icons/previous.svg?raw";
 import minimise from "../assets/icons/minimise.svg?raw";
 import play from "../assets/icons/play.svg?raw";
 import pause from "../assets/icons/pause.svg?raw";
+import profile from "../assets/icons/profile.svg?raw";
+import send from "../assets/icons/send.svg?raw";
+import signal from "../assets/icons/signal.svg?raw";
 import thick_trash from "../assets/icons/thick_trash.svg?raw";
 import thick_trash_filled from "../assets/icons/thick_trash_filled.svg?raw";
 import trash from "../assets/icons/trash.svg?raw";
@@ -67,6 +70,9 @@ export const icons: Record<string, string> = {
   search,
   play,
   pause,
+  profile,
+  send,
+  signal,
   volume,
   volume_max,
   volume_mute,

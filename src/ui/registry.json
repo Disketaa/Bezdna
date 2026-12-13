@@ -157,6 +157,9 @@
         { "name": "search", "properties": { "name": "search" } },
         { "name": "play", "properties": { "name": "play" } },
         { "name": "pause", "properties": { "name": "pause" } },
+        { "name": "profile", "properties": { "name": "profile", "size": 16 } },
+        { "name": "send", "properties": { "name": "send", "size": 16 } },
+        { "name": "signal", "properties": { "name": "signal", "size": 16 } },
         { "name": "next", "properties": { "name": "next", "size": 32 } },
         { "name": "previous", "properties": { "name": "previous", "size": 24 } },
         { "name": "loop", "properties": { "name": "loop", "size": 24 } },
@@ -390,6 +393,82 @@
         { "name": "Pressed", "state": "pressed" },
         { "name": "Focus", "state": "focus" },
         { "name": "Production", "state": "production" }
+      ],
+      "status": "draft"
+    },
+    {
+      "id": "bezdna-notification",
+      "source": "src/ui/components/notification.ts",
+      "style": "src/ui/components/notification.css",
+      "owner": "ui",
+      "properties": ["message", "icon", "tone", "visible", "switching"],
+      "events": [],
+      "variants": [],
+      "sizes": [],
+      "states": ["hidden", "visible", "switching", "success", "warning", "error"],
+      "dependencies": ["bezdna-icon", "bezdna-text"],
+      "examples": [
+        {
+          "name": "Hidden",
+          "state": "hidden",
+          "properties": { "message": "Playing", "icon": "play", "tone": "info", "visible": false }
+        },
+        {
+          "name": "Info",
+          "state": "visible",
+          "properties": { "message": "Playing", "icon": "play", "tone": "info", "visible": true }
+        },
+        {
+          "name": "Dynamic volume",
+          "state": "visible",
+          "properties": {
+            "message": "Volume: 75%",
+            "icon": "volume_max",
+            "tone": "info",
+            "visible": true
+          }
+        },
+        {
+          "name": "Success",
+          "state": "success",
+          "properties": {
+            "message": "Track liked",
+            "icon": "heart_filled",
+            "tone": "success",
+            "visible": true
+          }
+        },
+        {
+          "name": "Warning",
+          "state": "warning",
+          "properties": {
+            "message": "Track repeat enabled",
+            "icon": "loop",
+            "tone": "warning",
+            "visible": true
+          }
+        },
+        {
+          "name": "Error",
+          "state": "error",
+          "properties": {
+            "message": "Queue cleared",
+            "icon": "trash",
+            "tone": "error",
+            "visible": true
+          }
+        },
+        {
+          "name": "Switching",
+          "state": "switching",
+          "properties": {
+            "message": "Next track",
+            "icon": "next",
+            "tone": "info",
+            "visible": true,
+            "switching": true
+          }
+        }
       ],
       "status": "draft"
     }

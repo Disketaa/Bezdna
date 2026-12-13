@@ -221,6 +221,21 @@
   transform: translateX(-50%);
 }
 
+.dock-queue-notification {
+  position: absolute;
+  inset: 0;
+  z-index: var(--layer-overlay);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.dock-queue-header[data-notifying] .dock-queue-location {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .dock-queue-location-glyph {
   display: flex;
   transform-origin: center 75%;
@@ -710,7 +725,7 @@
       45deg,
       currentcolor 0%,
       currentcolor 36%,
-      color-mix(in srgb, var(--color-text-primary) 90%, var(--color-interaction)) 50%,
+      var(--color-glint-peak) 50%,
       currentcolor 64%,
       currentcolor 100%
     );
@@ -719,7 +734,7 @@
     background-clip: text;
     -webkit-text-fill-color: transparent;
     will-change: transform;
-    animation: text-glint 4.8s ease-in-out infinite;
+    animation: text-glint var(--motion-glint) ease-in-out infinite;
   }
 }
 

@@ -5,6 +5,7 @@ import { BezdnaIcon } from "../ui/primitives/icon";
 import { BezdnaSkeleton } from "../ui/primitives/skeleton";
 import { BezdnaText } from "../ui/primitives/text";
 import { BezdnaQueueStrip } from "../ui/components/queue-strip";
+import { BezdnaNotification } from "../ui/components/notification";
 
 import { mountMainArtwork as mountArtwork } from "../modules/main-artwork";
 import type { ImageResources } from "../modules/image-resources";
@@ -23,6 +24,7 @@ export const mountDockPlayback: (
       text: BezdnaText,
       skeleton: BezdnaSkeleton,
       queueStrip: BezdnaQueueStrip,
+      notification: BezdnaNotification,
     },
     ...args,
   );

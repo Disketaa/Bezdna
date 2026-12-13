@@ -6,6 +6,7 @@ import {
   type Rgb,
 } from "../core/averagecolor";
 import type { AudioPeaks } from "../core/ipc";
+import { isVisualVisible } from "../core/visual-visibility";
 
 interface OrbStop {
   color: Rgb;
@@ -304,7 +305,7 @@ export function mountArtworkBackground(main: HTMLElement) {
   };
 
   const tick = (now: number): void => {
-    if (disposed || doc.hidden) {
+    if (disposed || doc.hidden || !isVisualVisible()) {
       rafId = 0;
       return;
     }
@@ -333,7 +334,7 @@ export function mountArtworkBackground(main: HTMLElement) {
   };
 
   const ensureLoop = (): void => {
-    if (disposed || doc.hidden || rafId) return;
+    if (disposed || doc.hidden || !isVisualVisible() || rafId) return;
     lastTick = view.performance.now();
     rafId = view.requestAnimationFrame(tick);
   };
@@ -345,6 +346,11 @@ export function mountArtworkBackground(main: HTMLElement) {
       playing = nextPlaying;
       layer.toggleAttribute("data-playing", nextPlaying);
       if (!nextPlaying) envelope.clearTargets();
+      if (doc.hidden || !isVisualVisible()) {
+        if (rafId) view.cancelAnimationFrame(rafId);
+        rafId = 0;
+        return;
+      }
       if (!reducedMotion.matches && (nextPlaying || envelope.hasEnergy())) {
         ensureLoop();
       }
@@ -368,7 +374,7 @@ export function mountArtworkBackground(main: HTMLElement) {
         ? mixRgb(BASE_DARK_RGB, palette.accent, 0.06)
         : { ...DEFAULT_BASE_COLOR };
 
-      if (reducedMotion.matches || doc.hidden) {
+      if (reducedMotion.matches || doc.hidden || !isVisualVisible()) {
         animation?.cancel();
         animation = undefined;
         pending = undefined;

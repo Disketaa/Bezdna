@@ -25,6 +25,7 @@
   --artwork-bass: 0;
   --artwork-high: 0;
   --font-weight-regular: 400;
+  --font-weight-bold: 700;
   --line-height-ui: normal;
   --size-titlebar-height: 32px;
   --size-dock-height: 96px;
@@ -44,6 +45,9 @@
   --motion-wiggle: 360ms;
   --motion-skeleton: 1200ms;
   --motion-breath: 3600ms;
+  --motion-glint: 4800ms;
+  --motion-notification: 3000ms;
+  --motion-notification-error: 4500ms;
   --motion-ease-out: ease-out;
   --motion-ease-in: ease-in;
   --motion-ease-in-out: ease-in-out;

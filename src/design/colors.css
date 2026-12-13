@@ -65,7 +65,36 @@ other stylesheet must consume semantic or component tokens from this file. */
     transparent
   );
   --color-text-inverse: var(--palette-neutral-50);
+  --color-text-info: var(--palette-info-500);
+  --color-text-success: var(--palette-success-500);
+  --color-text-warning: var(--palette-warning-500);
   --color-text-danger: var(--palette-danger-500);
+  --color-glint-peak: color-mix(in srgb, var(--color-text-primary) 90%, var(--color-interaction));
+  --color-notification-info: color-mix(
+    in srgb,
+    var(--color-interaction) 75%,
+    var(--color-text-primary)
+  );
+  --color-notification-info-glow: color-mix(
+    in srgb,
+    var(--color-interaction) calc(3 * var(--alpha-24)),
+    transparent
+  );
+  --color-notification-success-glow: color-mix(
+    in srgb,
+    var(--color-text-success) calc(3 * var(--alpha-24)),
+    transparent
+  );
+  --color-notification-warning-glow: color-mix(
+    in srgb,
+    var(--color-text-warning) calc(3 * var(--alpha-24)),
+    transparent
+  );
+  --color-notification-danger-glow: color-mix(
+    in srgb,
+    var(--color-text-danger) calc(3 * var(--alpha-24)),
+    transparent
+  );
 
   /* Semantic borders and dividers. */
 

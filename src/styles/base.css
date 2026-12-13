@@ -20,3 +20,9 @@ body {
 ::selection {
   background-color: var(--color-selection);
 }
+
+:root[data-visual-hidden] *,
+:root[data-visual-hidden] *::before,
+:root[data-visual-hidden] *::after {
+  animation-play-state: paused !important;
+}

@@ -1,0 +1,29 @@
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-no-glint]) .text-glint {
+    background-image: linear-gradient(
+      45deg,
+      currentcolor 0%,
+      currentcolor 36%,
+      var(--color-glint-peak) 50%,
+      currentcolor 64%,
+      currentcolor 100%
+    );
+    background-size: 300% 100%;
+    background-position: 100% 0;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    will-change: transform;
+    animation: text-glint var(--motion-glint) ease-in-out infinite;
+  }
+}
+
+@keyframes text-glint {
+  0%,
+  45% {
+    background-position: 100% 0;
+  }
+
+  100% {
+    background-position: 0% 0;
+  }
+}

@@ -1,0 +1,72 @@
+@import url("../../styles/text-appear.css");
+@import url("../../styles/text-glint.css");
+
+bezdna-notification {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--primitive-space-2);
+  max-width: 100%;
+  min-width: 0;
+  color: var(--color-notification-info);
+  filter: drop-shadow(0 0 var(--primitive-space-2) var(--color-notification-info-glow));
+  opacity: 0;
+  transform: translateY(var(--primitive-space-1));
+  pointer-events: none;
+}
+
+bezdna-notification[data-visible] {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+bezdna-notification[data-visible][data-switching] {
+  opacity: 0;
+  transform: translateY(calc(-1 * var(--primitive-space-1)));
+}
+
+bezdna-notification[tone="success"] {
+  color: var(--color-text-success);
+  filter: drop-shadow(0 0 var(--primitive-space-2) var(--color-notification-success-glow));
+}
+
+bezdna-notification[tone="warning"] {
+  color: var(--color-text-warning);
+  filter: drop-shadow(0 0 var(--primitive-space-2) var(--color-notification-warning-glow));
+}
+
+bezdna-notification[tone="error"] {
+  color: var(--color-text-danger);
+  filter: drop-shadow(0 0 var(--primitive-space-2) var(--color-notification-danger-glow));
+}
+
+.notification-icon {
+  display: inline-flex;
+  flex: none;
+  filter: drop-shadow(0 0 var(--primitive-space-1) currentcolor);
+}
+
+.notification-icon[hidden] {
+  display: none;
+}
+
+.notification-appear {
+  display: inline-flex;
+  min-width: 0;
+}
+
+.notification-text {
+  min-width: 0;
+  padding: var(--primitive-space-2);
+  margin: calc(-1 * var(--primitive-space-2));
+  color: inherit;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  bezdna-notification {
+    transition:
+      opacity var(--motion-interaction) var(--motion-ease-out),
+      transform var(--motion-interaction) var(--motion-ease-out),
+      color var(--motion-interaction) var(--motion-ease-out);
+  }
+}

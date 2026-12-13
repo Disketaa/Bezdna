@@ -7,6 +7,7 @@ import { updateArtworkPeaks } from "./artwork-peaks";
 import { extractAccentFromImageData } from "../core/averagecolor";
 import { attachMarquee } from "../core/marquee";
 import { renderTrackTitle } from "../core/track-format";
+import { isVisualVisible, subscribeVisualVisibility } from "../core/visual-visibility";
 
 function largeCoverUrl(source: string): string {
   try {
@@ -233,18 +234,17 @@ export function mountMainArtwork(
   };
 
   const unlistenArtworkPeaks = onPlayerPeaks((peaks) => {
-    if (!artworkPlaying || document.hidden || reducedMotion.matches || mainCover.hidden) return;
+    if (!artworkPlaying || !isVisualVisible() || reducedMotion.matches || mainCover.hidden) return;
     artworkBackground.setPeaks(peaks);
     latestPeaks = peaks;
     lastEvent = view.performance.now();
     frame ??= view.requestAnimationFrame(renderPeaks);
     peakTimeout ??= view.setTimeout(checkInactivity, 500);
   });
-  const onVisibilityChange = (): void => {
-    artworkBackground.setPlaying(artworkPlaying && !document.hidden);
-    if (document.hidden) resetArtworkPeak();
-  };
-  document.addEventListener("visibilitychange", onVisibilityChange);
+  const unlistenVisibility = subscribeVisualVisibility((visible) => {
+    artworkBackground.setPlaying(artworkPlaying && visible);
+    if (!visible) resetArtworkPeak();
+  });
   reducedMotion.addEventListener("change", resetArtworkPeak);
 
   const ARTWORK_STAGE_PADDING = 16;
@@ -362,7 +362,7 @@ export function mountMainArtwork(
       if (playing !== artworkPlaying) {
         artworkPlaying = playing;
         if (!playing) resetArtworkPeak();
-        artworkBackground.setPlaying(playing && !document.hidden);
+        artworkBackground.setPlaying(playing && isVisualVisible());
       }
       if (source !== track?.thumbnail_url) {
         if (!mainCover.hidden && mainCover.naturalWidth && !reducedMotion.matches) {
@@ -432,7 +432,7 @@ export function mountMainArtwork(
       clearMask();
       unlistenArtworkPeaks();
       resetArtworkPeak();
-      document.removeEventListener("visibilitychange", onVisibilityChange);
+      unlistenVisibility();
       reducedMotion.removeEventListener("change", resetArtworkPeak);
       compactHeight.removeEventListener("change", updateTextSize);
       coverLoader.dispose();

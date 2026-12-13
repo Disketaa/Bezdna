@@ -10,7 +10,9 @@ import {
   volumeUpShortcuts,
   volumeDownShortcuts,
 } from "../core/shortcuts";
+import { getActionTooltip } from "../core/actions";
 import { t } from "../core/i18n";
+import type { NotificationPayload } from "../core/notifications";
 import { formatPlaybackTime } from "../core/time";
 import type { BezdnaButton } from "../ui/primitives/button";
 import type { BezdnaSeekBar, SliderBehavior } from "../ui/primitives/seek-bar";
@@ -20,6 +22,7 @@ import type { BezdnaText } from "../ui/primitives/text";
 import type { Track } from "../core/ipc";
 import type { PlaybackEntry } from "../core/playback-queue";
 import type { BezdnaQueueStrip } from "../ui/components/queue-strip";
+import type { BezdnaNotification } from "../ui/components/notification";
 import { mountDockQueue } from "./dock-queue";
 import { createImageLoader, type ImageResources } from "./image-resources";
 import { attachMarquee } from "../core/marquee";
@@ -43,6 +46,7 @@ export function mountDockPlayback(
     text: typeof BezdnaText;
     skeleton: typeof BezdnaSkeleton;
     queueStrip: typeof BezdnaQueueStrip;
+    notification: typeof BezdnaNotification;
   },
   dock: HTMLElement,
   toggle: () => void,
@@ -76,6 +80,10 @@ export function mountDockPlayback(
   updateQueue: (entries: PlaybackEntry[], currentIndex: number, shuffle?: boolean) => void;
   updateVolume: (volume: number, muted: boolean) => void;
   updateLike: (liked: boolean, disliked: boolean) => void;
+  showNotification: (payload: NotificationPayload) => void;
+  notifyAdded: (count: number) => void;
+  notifyRemoved: (count?: number) => void;
+  notifySeek: (deltaMs: number, positionMs: number) => void;
   dispose: () => void;
 } {
   let disposed = false;
@@ -113,17 +121,21 @@ export function mountDockPlayback(
     frame.append(control);
     return { frame, button: control };
   };
-  const previous = createControl("previous", t("previousTrack"), previousTrackShortcuts, () =>
+  const previousTip = getActionTooltip("previous");
+  const nextTip = getActionTooltip("next");
+  const shuffleTip = getActionTooltip("shuffle");
+  const repeatTip = getActionTooltip("repeat");
+  const previous = createControl("previous", previousTip.label, previousTrackShortcuts, () =>
     skip(-1),
   );
-  const next = createControl("next", t("nextTrack"), nextTrackShortcuts, () => skip(1));
-  const shuffleControl = createControl("shuffle", t("shuffleQueue"), shuffleShortcuts, shuffle);
-  const repeatControl = createControl("loop", t("repeat"), repeatShortcuts, repeat);
+  const next = createControl("next", nextTip.label, nextTrackShortcuts, () => skip(1));
+  const shuffleControl = createControl("shuffle", shuffleTip.label, shuffleShortcuts, shuffle);
+  const repeatControl = createControl("loop", repeatTip.label, repeatShortcuts, repeat);
   const seekFrame = dock.ownerDocument.createElement("div");
   seekFrame.className = "dock-seek";
   const seekBar = new constructors.seekBar();
   seekBar.showDisabledTrack = true;
-  seekBar.label = t("seekPosition");
+  seekBar.label = getActionTooltip("seekForward").label;
   seekBar.duration = 0;
   seekBar.addEventListener("seek", (event) => seek((event as CustomEvent<number>).detail));
   seekFrame.append(seekBar);
@@ -288,9 +300,9 @@ export function mountDockPlayback(
     coverFrame.toggleAttribute("data-disliked", showDislike);
     coverFrame.toggleAttribute("data-dislike-mode", altHeld);
     likeButton.pressed = showDislike ? disliked : liked;
-    likeButton.label = t(
-      showDislike ? (disliked ? "removeDislike" : "dislike") : liked ? "removeLike" : "like",
-    );
+    likeButton.label = getActionTooltip(showDislike ? "dislike" : "like", {
+      active: showDislike ? disliked : liked,
+    }).label;
     likeButton.shortcut = (
       altHeld
         ? dislikeShortcuts
@@ -364,7 +376,7 @@ export function mountDockPlayback(
       const iconName = effective <= 0 ? "volume_mute" : effective >= 0.5 ? "volume_max" : "volume";
       if (volumeIcon.name !== iconName) volumeIcon.name = iconName;
       volumeIcon.tone = effective <= 0 ? "danger" : "";
-      volumeButton.label = t(effective <= 0 ? "unmute" : "mute");
+      volumeButton.label = getActionTooltip("mute", { muted: effective <= 0 }).label;
     },
     update: (playing, available, repeating, track) => {
       updateCover(track?.thumbnail_url ?? null);
@@ -396,8 +408,8 @@ export function mountDockPlayback(
       shuffleControl.button.disabled = !available;
       repeatControl.button.disabled = !available;
       repeatControl.button.pressed = repeating;
-      repeatControl.button.label = t(repeating ? "disableRepeat" : "repeat");
-      button.label = t(playing ? "pause" : "play");
+      repeatControl.button.label = getActionTooltip("repeat", { active: repeating }).label;
+      button.label = getActionTooltip(playing ? "pause" : "play").label;
       button.pressed = playing;
       icon.name = playing ? "pause" : "play";
     },
@@ -427,5 +439,9 @@ export function mountDockPlayback(
     animateSkip: (direction) => (direction === -1 ? previous : next).button.animatePress(),
     animateMode: (mode) =>
       (mode === "shuffle" ? shuffleControl : repeatControl).button.animatePress(),
+    showNotification: dockQueue.showNotification,
+    notifyAdded: dockQueue.notifyAdded,
+    notifyRemoved: dockQueue.notifyRemoved,
+    notifySeek: dockQueue.notifySeek,
   };
 }

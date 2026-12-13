@@ -1,4 +1,6 @@
+import { getActionNotification, getActionTooltip } from "../core/actions";
 import { t, trackCount } from "../core/i18n";
+import { NotificationController, type NotificationPayload } from "../core/notifications";
 import type { PlaybackEntry } from "../core/playback-queue";
 import { loadDockQueueCollapsed, saveDockQueueCollapsed } from "../core/session-storage";
 import {
@@ -8,10 +10,9 @@ import {
   queueScrollLeftShortcuts,
   queueScrollRightShortcuts,
   queueStartShortcuts,
-  showCurrentTrackShortcuts,
-  toggleQueueShortcuts,
 } from "../core/shortcuts";
 import type { BezdnaQueueStrip, QueueStripItem } from "../ui/components/queue-strip";
+import type { BezdnaNotification } from "../ui/components/notification";
 import type { BezdnaButton } from "../ui/primitives/button";
 import type { BezdnaIcon } from "../ui/primitives/icon";
 import type { BezdnaText } from "../ui/primitives/text";
@@ -22,6 +23,7 @@ export interface DockQueueConstructors {
   icon: typeof BezdnaIcon;
   text: typeof BezdnaText;
   queueStrip: typeof BezdnaQueueStrip;
+  notification: typeof BezdnaNotification;
 }
 
 export interface DockQueueOptions {
@@ -46,6 +48,10 @@ export interface DockQueueController {
   requestClear: (animate?: boolean) => void;
   setBoundaryMode: (boundary: boolean) => void;
   cancelClear: () => void;
+  showNotification: (payload: NotificationPayload) => void;
+  notifyAdded: (count: number) => void;
+  notifyRemoved: (count?: number) => void;
+  notifySeek: (deltaMs: number, positionMs: number) => void;
   dispose: () => void;
 }
 
@@ -121,7 +127,7 @@ export function mountDockQueue({
   const queueToggleIcon = new constructors.icon();
   queueToggleIcon.size = 16;
   queueToggleIcon.animateChanges = true;
-  queueToggle.shortcut = toggleQueueShortcuts.join(" ");
+  queueToggle.shortcut = getActionTooltip("queueVisibility").shortcuts;
   queueToggle.content = [queueToggleIcon, queueSummaryText];
 
   const queueArrows = ([-1, 1] as const).map((direction) => {
@@ -160,7 +166,7 @@ export function mountDockQueue({
   });
 
   const { frame: clearFrame, control: clearButton } = createQueueControl();
-  clearButton.shortcut = clearQueueShortcuts.join(" ");
+  clearButton.shortcut = getActionTooltip("queueClear").shortcuts;
   clearButton.danger = true;
   const clearText = new constructors.text();
   const clearIcon = new constructors.icon();
@@ -180,7 +186,7 @@ export function mountDockQueue({
     clearButton.pressed = armed;
     clearIcon.name = armed ? "thick_trash_filled" : "thick_trash";
     clearIcon.tone = armed ? "danger" : "";
-    clearButton.label = t(armed ? "confirmClearQueue" : "clearQueue");
+    clearButton.label = getActionTooltip("queueClear", { armed }).label;
     if (armed) clearTimer = window.setTimeout(() => setClearArmed(false), 5000);
   };
   setClearArmed(false);
@@ -230,8 +236,9 @@ export function mountDockQueue({
   locationTrack.className = "dock-queue-location-track";
   const { frame: locationFrame, control: locationButton } = createQueueControl();
   locationFrame.classList.add("dock-queue-location");
-  locationButton.label = t("queueCurrentTrack");
-  locationButton.shortcut = showCurrentTrackShortcuts.join(" ");
+  const locationTooltip = getActionTooltip("queueShowCurrent");
+  locationButton.label = locationTooltip.label;
+  locationButton.shortcut = locationTooltip.shortcuts;
   locationButton.disabled = true;
   const locationGlyph = doc.createElement("span");
   locationGlyph.className = "dock-queue-location-glyph";
@@ -242,6 +249,28 @@ export function mountDockQueue({
   locationButton.content = [locationGlyph];
   const showCurrentTrack = (): void => queueStrip.scrollToTrack(queueCurrentIndex);
   locationButton.addEventListener("click", showCurrentTrack);
+  const notificationFrame = doc.createElement("div");
+  notificationFrame.className = "dock-queue-notification";
+  const notificationElement = new constructors.notification();
+  notificationFrame.append(notificationElement);
+  const notifications = new NotificationController({
+    prefersReducedMotion: () =>
+      doc.defaultView?.matchMedia("(prefers-reduced-motion: reduce)").matches ?? false,
+    onChange: (state) => {
+      const active = Boolean(state?.visible);
+      queueHeader.toggleAttribute("data-notifying", active);
+      if (!state) {
+        notificationElement.visible = false;
+        notificationElement.switching = false;
+        return;
+      }
+      notificationElement.message = state.message;
+      notificationElement.icon = "";
+      notificationElement.tone = state.tone;
+      notificationElement.switching = state.switching;
+      notificationElement.visible = state.visible;
+    },
+  });
   locationTrack.append(locationFrame);
 
   queueHeader.append(
@@ -250,6 +279,7 @@ export function mountDockQueue({
     locationTrack,
     queueArrows[1]!.frame,
     clearFrame,
+    notificationFrame,
   );
 
   let locationTrackLeft = 0;
@@ -319,7 +349,7 @@ export function mountDockQueue({
     queueContent.toggleAttribute("data-collapsed", queueCollapsed);
     queueStrip.inert = queueCollapsed;
     updateQueueNavigation();
-    queueToggle.label = t(queueCollapsed ? "revealQueue" : "hideQueue");
+    queueToggle.label = getActionTooltip("queueVisibility", { collapsed: queueCollapsed }).label;
     queueToggleIcon.name = queueCollapsed ? "thick_chevron_up" : "thick_chevron_down";
   };
   syncQueueVisibility();
@@ -329,6 +359,8 @@ export function mountDockQueue({
     if (queueCollapsed) queueStrip.cancelDrag();
     syncQueueVisibility();
     saveDockQueueCollapsed(queueCollapsed);
+    const feedback = getActionNotification("queueVisibility", { collapsed: queueCollapsed });
+    if (feedback) notifications.show(feedback);
   };
   queueToggle.addEventListener("click", toggleVisibility);
   queueStrip.addEventListener("scroll", updateQueueNavigation);
@@ -518,8 +550,13 @@ export function mountDockQueue({
       }
     },
     cancelClear: () => setClearArmed(false),
+    showNotification: (payload) => notifications.show(payload),
+    notifyAdded: (count) => notifications.notifyAdded(count),
+    notifyRemoved: (count) => notifications.notifyRemoved(count),
+    notifySeek: (deltaMs, positionMs) => notifications.notifySeek(deltaMs, positionMs),
     dispose: () => {
       disposed = true;
+      notifications.dispose();
       locationTrackObserver?.disconnect();
       window.clearTimeout(clearTimer);
       doc.removeEventListener("wheel", onQueueShortcutWheel, true);

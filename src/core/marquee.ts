@@ -97,13 +97,18 @@ export function attachMarquee(
     focused = false;
     if (!isPaused()) tweenRate(1);
   };
+  const stopMotion = (): void => {
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+    cancelTween();
+    animation?.cancel();
+    animation = null;
+    previous = "";
+    motionDirty = true;
+  };
   const measure = (): void => {
     if (!isVisualVisible()) {
-      frame = 0;
-      animation?.cancel();
-      animation = null;
-      previous = "";
-      motionDirty = true;
+      stopMotion();
       return;
     }
     frame = 0;
@@ -193,6 +198,7 @@ export function attachMarquee(
   document.fonts?.addEventListener("loadingerror", invalidate);
   const unlistenVisibility = subscribeVisualVisibility((visible) => {
     if (visible) update();
+    else stopMotion();
   });
   update();
   return {
