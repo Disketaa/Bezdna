@@ -39,7 +39,6 @@ bezdna-queue-strip .queue-strip-card {
   flex: 0 0 var(--size-queue-card-width);
   min-width: 0;
   height: var(--size-queue-card-height);
-  overflow: hidden;
   color: var(--color-cover-accent);
   border: var(--border-width-emphasis) solid var(--color-cover-outline);
   border-radius: var(--primitive-space-3);
@@ -54,6 +53,10 @@ bezdna-queue-strip .queue-strip-spacer[hidden] {
   display: none;
 }
 
+bezdna-queue-strip :is(.queue-strip-image, .queue-strip-skeleton) {
+  border-radius: calc(var(--primitive-space-3) - var(--border-width-emphasis));
+}
+
 bezdna-queue-strip .queue-strip-skeleton {
   position: absolute;
   inset: 0;
@@ -63,7 +66,15 @@ bezdna-queue-strip .queue-strip-skeleton {
 bezdna-queue-strip .queue-strip-card[data-active] {
   border-color: currentcolor;
   box-shadow: inset 0 0 var(--primitive-space-3) var(--color-cover-outline);
-  filter: drop-shadow(0 0 var(--primitive-space-2) var(--color-cover-glow));
+}
+
+bezdna-queue-strip .queue-strip-card[data-active]::after {
+  position: absolute;
+  inset: calc(-1 * var(--border-width-emphasis));
+  border-radius: inherit;
+  box-shadow: 0 0 var(--primitive-space-2) var(--color-cover-glow);
+  pointer-events: none;
+  content: "";
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -75,8 +86,8 @@ bezdna-queue-strip .queue-strip-card[data-active] {
       background-color var(--motion-interaction) var(--motion-ease-out);
   }
 
-  bezdna-queue-strip .queue-strip-card[data-active] {
-    animation: queue-card-breath var(--motion-skeleton) var(--motion-ease-in-out) infinite alternate;
+  bezdna-queue-strip .queue-strip-card[data-active]::after {
+    animation: queue-card-breath calc(var(--motion-skeleton) * 3) var(--motion-ease-in-out) infinite;
   }
 
   bezdna-queue-strip .queue-strip-card[data-lifted] {
@@ -85,8 +96,13 @@ bezdna-queue-strip .queue-strip-card[data-active] {
 }
 
 @keyframes queue-card-breath {
-  from {
-    filter: drop-shadow(0 0 var(--primitive-space-1) var(--color-cover-glow));
+  0%,
+  100% {
+    opacity: var(--alpha-24);
+  }
+
+  50% {
+    opacity: 1;
   }
 }
 
