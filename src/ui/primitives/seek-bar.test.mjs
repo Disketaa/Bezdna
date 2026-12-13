@@ -8,6 +8,16 @@ class Element {
   value = "0";
   max = "100";
   setAttribute() {}
+  toggleAttribute(name, force) {
+    this.attributes ??= new Set();
+    const enabled = force ?? !this.attributes.has(name);
+    if (enabled) this.attributes.add(name);
+    else this.attributes.delete(name);
+    return enabled;
+  }
+  hasAttribute(name) {
+    return this.attributes?.has(name) ?? false;
+  }
   getBoundingClientRect() {
     return { width: 0 };
   }
@@ -62,11 +72,13 @@ test("loading disables seeking and restores it when playback is ready", () => {
   let dismissed = 0;
   seek.tooltip = { dismiss: () => dismissed++ };
   seek.loading = true;
+  assert.equal(seek.hasAttribute("loading"), true);
   assert.equal(seek.range.disabled, true);
   assert.equal(dismissed, 1);
   assert.doesNotThrow(() => seek.range.listeners.change());
   assert.equal(seek.progress.style.width, "25%");
   seek.loading = false;
+  assert.equal(seek.hasAttribute("loading"), false);
   assert.equal(seek.range.disabled, false);
   seek.duration = 0;
   seek.loading = false;

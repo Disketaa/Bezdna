@@ -1,4 +1,5 @@
 import { onPlayerPeaks, type AudioPeaks, type Track } from "../core/ipc";
+import type { BezdnaSkeleton } from "../ui/primitives/skeleton";
 import type { BezdnaText } from "../ui/primitives/text";
 import { createImageLoader, type ImageResources } from "./image-resources";
 import { attachArtworkGlow } from "./artwork-glow";
@@ -29,6 +30,7 @@ function largeCoverUrl(source: string): string {
 export function mountMainArtwork(
   main: HTMLElement,
   Text: typeof BezdnaText,
+  Skeleton: typeof BezdnaSkeleton,
   images: ImageResources,
 ) {
   const artworkStage = main.ownerDocument.createElement("div");
@@ -43,6 +45,8 @@ export function mountMainArtwork(
   artworkClip.className = "main-artwork-clip";
   const artworkImage = main.ownerDocument.createElement("div");
   artworkImage.className = "main-artwork-image";
+  const skeleton = new Skeleton();
+  skeleton.hidden = true;
   const previousCover = main.ownerDocument.createElement("canvas");
   previousCover.className = "main-artwork-previous";
   previousCover.hidden = true;
@@ -85,7 +89,15 @@ export function mountMainArtwork(
   const titleMarquee = attachMarquee(mainTitleFrame, mainTitle);
   const artistMarquee = attachMarquee(mainArtistFrame, mainArtist);
   mainDetails.append(mainTitleFrame, mainArtistFrame);
-  artworkImage.append(previousCover, mainCover, darkBlurMask, lightScaleMask, bassLight, highLight);
+  artworkImage.append(
+    skeleton,
+    previousCover,
+    mainCover,
+    darkBlurMask,
+    lightScaleMask,
+    bassLight,
+    highLight,
+  );
   artworkClip.append(artworkImage);
   mainArtworkFrame.append(artworkClip);
   artworkStage.append(glow, mainArtworkFrame, mainDetails);
@@ -327,6 +339,7 @@ export function mountMainArtwork(
   scheduleArtworkLayout();
 
   const coverLoader = createImageLoader(images, mainCover, (loading) => {
+    skeleton.hidden = !loading;
     if (mainCover.hidden) {
       resetArtworkPeak();
       clearMask();

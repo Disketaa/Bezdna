@@ -154,6 +154,7 @@ export class BezdnaSeekBar extends HTMLElement {
   }
   set loading(value: boolean) {
     this.isLoading = value;
+    this.toggleAttribute("loading", value);
     this.syncDisabled();
   }
   private syncDisabled(): void {

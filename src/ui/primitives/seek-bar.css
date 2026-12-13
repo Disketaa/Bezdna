@@ -75,8 +75,8 @@ bezdna-seek-bar > input::-webkit-slider-thumb {
   appearance: none;
 }
 
-bezdna-seek-bar:has(> input:disabled)::before,
-bezdna-seek-bar:has(> input:disabled) > div {
+bezdna-seek-bar:not([loading]):has(> input:disabled)::before,
+bezdna-seek-bar:not([loading]):has(> input:disabled) > div {
   opacity: var(--alpha-24);
 }
 
@@ -84,6 +84,31 @@ bezdna-seek-bar[show-disabled-track]:has(> input:disabled)::before {
   opacity: 1;
 }
 
+bezdna-seek-bar[loading]::before {
+  background: var(--color-skeleton-gradient);
+  background-size: 200% 100%;
+}
+
+bezdna-seek-bar[loading] > div {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  bezdna-seek-bar[loading]::before {
+    animation: seek-bar-skeleton var(--motion-skeleton) var(--motion-ease-in-out) infinite alternate;
+  }
+}
+
 bezdna-seek-bar > input:disabled {
   cursor: default;
+}
+
+@keyframes seek-bar-skeleton {
+  from {
+    background-position: 0% 50%;
+  }
+
+  to {
+    background-position: 100% 50%;
+  }
 }

@@ -11,7 +11,7 @@ import { mountMainArtwork as mountArtwork } from "../modules/main-artwork";
 import type { ImageResources } from "../modules/image-resources";
 
 export const mountMainArtwork = (main: HTMLElement, images: ImageResources) =>
-  mountArtwork(main, BezdnaText, images);
+  mountArtwork(main, BezdnaText, BezdnaSkeleton, images);
 
 export const mountDockPlayback: (
   ...args: Parameters<typeof mount> extends [unknown, ...infer Rest] ? Rest : never
