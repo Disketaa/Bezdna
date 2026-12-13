@@ -33,7 +33,8 @@ bezdna-seek-bar[rounded] > div {
   border-radius: var(--primitive-space-2);
 }
 
-bezdna-seek-bar:has(> input:hover:not(:disabled)) > div {
+bezdna-seek-bar:has(> input:hover:not(:disabled)) > div,
+bezdna-seek-bar[data-preview="hover"]:has(> input:not(:disabled)) > div {
   height: var(--primitive-space-2);
 }
 
@@ -52,6 +53,15 @@ bezdna-seek-bar > input {
   appearance: none;
   background: transparent;
   cursor: pointer;
+}
+
+bezdna-seek-bar > input:focus {
+  outline: none;
+}
+
+bezdna-seek-bar:has(> input:focus-visible:not(:disabled))::before {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--border-width-standard);
 }
 
 bezdna-seek-bar > input::-webkit-slider-runnable-track {

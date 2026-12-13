@@ -12,9 +12,6 @@
   --space-compact: var(--primitive-space-1);
   --space-comfortable: var(--primitive-space-2);
   --space-layout: var(--primitive-space-4);
-  --queue-glow-radius: calc(
-    var(--primitive-space-2) + var(--primitive-space-2) * var(--artwork-bass, 0)
-  );
   --size-touch-target: 44px;
   --font-family-ui: "Geologica", sans-serif;
   --font-family-body: "Golos Text", sans-serif;
@@ -35,6 +32,7 @@
   --size-dock-artwork: 56px;
   --artwork-queue-width: calc(var(--primitive-space-8) * 12);
   --size-queue-card-height: 56px;
+  --size-queue-card-width: 144px;
   --size-button-compact-width: 48px;
   --size-divider-line: 2px;
   --size-divider-height: 16px;

@@ -10,6 +10,7 @@ export const queueScrollRightShortcuts = ["Shift+D", "Shift+ArrowRight"] as cons
 export const clearQueueShortcuts = ["Delete"] as const;
 export const queueStartShortcuts = ["Alt+A", "Alt+ArrowLeft"] as const;
 export const queueEndShortcuts = ["Alt+D", "Alt+ArrowRight"] as const;
+export const toggleQueueShortcuts = ["Q"] as const;
 export const showCurrentTrackShortcuts = ["Alt+ArrowUp", "Alt+W"] as const;
 export const volumeUpShortcuts = ["W", "ArrowUp"] as const;
 export const volumeDownShortcuts = ["S", "ArrowDown"] as const;

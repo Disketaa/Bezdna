@@ -13,6 +13,7 @@ import {
   queueScrollRightShortcuts,
   queueStartShortcuts,
   queueEndShortcuts,
+  toggleQueueShortcuts,
   volumeDownShortcuts,
   muteShortcuts,
   likeShortcuts,
@@ -23,6 +24,7 @@ import { isHistoryNavigation, SKIP_SETTLE_MS, stepQueuedSkip } from "./core/queu
 import {
   PlaybackQueueExecutor,
   DiveCompensationError,
+  QueueIntentUnavailable,
   type PlaybackEntry,
   type PlaybackState,
   insertEntriesAfterCurrent,
@@ -142,8 +144,8 @@ if (app) {
   const setHistoryFromIndices = (indices: number[]): void => {
     historyIds = indices.map((idx) => entryIdAt(idx)).filter((id): id is string => id !== null);
   };
-  let refreshDock = (): void => {};
-  const applyConfirmedState = (state: PlaybackState): void => {
+  let refreshDock = (_shuffle = false): void => {};
+  const applyConfirmedState = (state: PlaybackState, shuffle = false): void => {
     if (state.revision < playbackState.revision) return;
     const previous = DIVE_DEBUG_ENABLED
       ? {
@@ -164,7 +166,7 @@ if (app) {
       return entry.track;
     });
     queueIndex = state.current_index ?? -1;
-    refreshDock();
+    refreshDock(shuffle);
     historyIds = historyIds.filter((id) => queueIndicesById.has(id));
     for (const id of forwardHistory) if (!queueIndicesById.has(id)) forwardHistory.delete(id);
     if (historyIds.length > 100) historyIds = historyIds.slice(-100);
@@ -536,6 +538,7 @@ if (app) {
   ): void => {
     cancelQueuedSkip();
     const playSeq = ++activePlaySeq;
+    const dispatchedNavigation = navigationSequence;
     currentPlaybackId = crypto.randomUUID();
     currentPlaybackEntryId = playbackEntryId ?? null;
     pendingRestorePlay = false;
@@ -579,6 +582,8 @@ if (app) {
         transport.toggleAttribute("error", true);
         transport.setAttribute("error-message", reason);
         if (reason.includes("queue playback target no longer authorized") && playbackEntryId) {
+          if (automatic)
+            void advanceAfterRejectedPlayback(playbackEntryId, playSeq, dispatchedNavigation);
           return;
         }
         if (!reason.toLowerCase().includes("network failure")) {
@@ -638,7 +643,9 @@ if (app) {
     const prevId = entryIdAt(queueIndex);
     try {
       transition.transactionAt = performance.now();
-      const confirmed = await queueExecutor.execute(selectEntry(targetId));
+      const confirmed = await queueExecutor.execute(
+        selectEntry(targetId, automatic ? prevId : undefined),
+      );
       transition.transactionDoneAt = performance.now();
       if (navigationId !== navigationSequence) return;
       const confirmedIdx = indexForEntryIdInState(confirmed, targetId);
@@ -684,7 +691,8 @@ if (app) {
       syncDiveQueue();
       playTrackItem(track, crossfadeMs, initialPositionMs, targetId, automatic, transition);
     } catch (error) {
-      console.error("playAtIndex failed", error);
+      if (!(automatic && error instanceof QueueIntentUnavailable))
+        console.error("playAtIndex failed", error);
     } finally {
       if (navigationId === navigationSequence) {
         pendingNavigationId = null;
@@ -697,18 +705,37 @@ if (app) {
     state.entries.findIndex((entry) => entry.id === id);
 
   const nextIndex = (wrap: boolean): number => {
-    if (queue.length === 0) return -1;
-    const playableIndices = queue
-      .map((track, i) => (track.playable !== false ? i : -1))
-      .filter((i) => i >= 0);
-    if (playableIndices.length === 0) return -1;
     for (let i = queueIndex + 1; i < queue.length; i += 1) {
       if (queue[i]?.playable !== false) return i;
     }
-    if (wrap) {
-      return playableIndices[0] ?? -1;
+    return wrap ? queue.findIndex((track) => track.playable !== false) : -1;
+  };
+
+  const advanceAfterRejectedPlayback = async (
+    entryId: string,
+    playSeq: number,
+    navigationId: number,
+  ): Promise<void> => {
+    try {
+      const latest = await queueExecutor.read();
+      if (
+        activePlaySeq !== playSeq ||
+        navigationSequence !== navigationId ||
+        pendingSkip ||
+        latest.revision < playbackState.revision ||
+        latest.entries[latest.current_index ?? -1]?.id !== entryId
+      )
+        return;
+      if (latest.revision > playbackState.revision) {
+        applyConfirmedState(latest);
+        syncDiveQueue();
+      }
+      const next = nextIndex(false);
+      if (next >= 0) void playAtIndex(next, false, 0, 0, true);
+      else if (diveEnabled) prepareDiveTrack(true, false, true);
+    } catch (error) {
+      console.error("Queue lookup after rejected playback failed", error);
     }
-    return -1;
   };
 
   const playNext = (wrap: boolean, intentionalSkip = false, automatic = false): void => {
@@ -1170,10 +1197,7 @@ if (app) {
     void playAtIndex(detail.index);
   });
 
-  dive.addEventListener("queue-reorder", (event) => {
-    const { fromIndex, toIndex } = (
-      event as CustomEvent<{ fromIndex: number; toIndex: number; fromSlot: number; toSlot: number }>
-    ).detail;
+  const reorderQueue = async (fromIndex: number, toIndex: number): Promise<void> => {
     if (playbackState.entries[fromIndex]?.id === managedDivePreload) {
       diveDebug("queue-reorder:clear-managed-preload", { fromIndex, toIndex, managedDivePreload });
       managedDivePreload = null;
@@ -1193,7 +1217,7 @@ if (app) {
       toIndex > fromIndex
         ? (playbackState.entries[toIndex + 1] ?? null)
         : (playbackState.entries[toIndex] ?? null);
-    void queueExecutor
+    await queueExecutor
       .execute(moveEntryBefore(fromEntry.id, anchorEntry?.id ?? null))
       .then((confirmed) => {
         applyConfirmedState(confirmed);
@@ -1203,6 +1227,11 @@ if (app) {
         syncDiveQueue();
       })
       .catch((error) => console.error("queue-reorder failed", error));
+  };
+  dive.addEventListener("queue-reorder", (event) => {
+    const { fromIndex, toIndex } = (event as CustomEvent<{ fromIndex: number; toIndex: number }>)
+      .detail;
+    void reorderQueue(fromIndex, toIndex);
   });
 
   dive.addEventListener("queue-clear", () => {
@@ -1236,8 +1265,7 @@ if (app) {
       .catch((error) => console.error("queue-clear failed", error));
   });
 
-  dive.addEventListener("queue-remove", (event) => {
-    const { index } = (event as CustomEvent<{ index: number; track?: Track }>).detail;
+  const removeQueueEntry = async (index: number): Promise<void> => {
     const targetEntry = playbackState.entries[index];
     if (!targetEntry) return;
     if (targetEntry.id === managedDivePreload) {
@@ -1251,7 +1279,7 @@ if (app) {
       submitCurrentListen(true, currentTrackFailed);
     }
 
-    void queueExecutor
+    await queueExecutor
       .execute(removeEntry(targetEntry.id))
       .then((confirmed) => {
         applyConfirmedState(confirmed);
@@ -1289,6 +1317,10 @@ if (app) {
         prepareDiveTrack(false, true);
       })
       .catch((error) => console.error("queue-remove failed", error));
+  };
+  dive.addEventListener("queue-remove", (event) => {
+    const { index } = (event as CustomEvent<{ index: number }>).detail;
+    void removeQueueEntry(index);
   });
 
   const setTrackLike = (liked: boolean): void => {
@@ -1427,34 +1459,13 @@ if (app) {
     dockPlayback?.dispose();
     dockImages?.dispose();
   };
-  let dockPlayback:
-    | {
-        update: (
-          playing: boolean,
-          available: boolean,
-          repeating: boolean,
-          track: Track | null,
-        ) => void;
-        animatePress: () => void;
-        showCurrentTrack: () => void;
-        requestClearQueue: () => void;
-        scrollQueue: (direction: -1 | 1, toBoundary?: boolean) => void;
-        animateSkip: (direction: -1 | 1) => void;
-        animateMode: (mode: "shuffle" | "repeat") => void;
-        animateMute: () => void;
-        updateSeek: (positionMs: number, durationMs: number, loading: boolean) => void;
-        updateQueue: (entries: PlaybackEntry[], currentIndex: number) => void;
-        updateVolume: (volume: number, muted: boolean) => void;
-        updateLike: (liked: boolean, disliked: boolean) => void;
-        dispose: () => void;
-      }
-    | undefined;
+  let dockPlayback: ReturnType<typeof import("./modules/dock").mountDockPlayback> | undefined;
   let dockQueueRevision = -1;
   let dockQueueIndex = -2;
   const canStartDockPlayback = (): boolean =>
     !playbackQueueUncertain &&
     (Boolean(currentTrack) || queue.some((track) => track.playable !== false) || diveEnabled);
-  refreshDock = (): void => {
+  refreshDock = (shuffle = false): void => {
     dockPlayback?.update(isPlaying, canStartDockPlayback(), repeat, currentTrack);
     artwork?.update(isPlaying, currentTrack);
     if (
@@ -1463,7 +1474,7 @@ if (app) {
     ) {
       dockQueueRevision = playbackState.revision;
       dockQueueIndex = queueIndex;
-      dockPlayback.updateQueue(playbackState.entries, queueIndex);
+      dockPlayback.updateQueue(playbackState.entries, queueIndex, shuffle);
     }
     dockPlayback?.updateVolume(currentVolume, currentMuted);
     dockPlayback?.updateLike(nowPlaying.hasAttribute("liked"), nowPlaying.hasAttribute("disliked"));
@@ -1494,19 +1505,8 @@ if (app) {
             if (track)
               dive.dispatchEvent(new CustomEvent("queue-select", { detail: { index, track } }));
           },
-          (id) => {
-            const index = indexForEntryId(id);
-            if (index >= 0)
-              dive.dispatchEvent(new CustomEvent("queue-remove", { detail: { index } }));
-          },
-          (id, targetId) => {
-            const fromIndex = indexForEntryId(id);
-            const toIndex = indexForEntryId(targetId);
-            if (fromIndex >= 0 && toIndex >= 0)
-              dive.dispatchEvent(
-                new CustomEvent("queue-reorder", { detail: { fromIndex, toIndex } }),
-              );
-          },
+          (id) => removeQueueEntry(indexForEntryId(id)),
+          (id, targetId) => reorderQueue(indexForEntryId(id), indexForEntryId(targetId)),
           () => dive.dispatchEvent(new CustomEvent("queue-clear")),
           (value) => {
             updateVolume(value, value <= 0);
@@ -1651,11 +1651,13 @@ if (app) {
     }, 150);
   };
   const adjustVolume = (delta: number): void => {
+    dockPlayback?.animateVolume();
     const next = Math.min(1, Math.max(0, currentVolume + delta));
     updateVolume(next, next <= 0);
   };
 
   const seekBy = (deltaMs: number): void => {
+    dockPlayback?.animateSeek();
     const durationMs = currentTrack?.duration_ms ?? 0;
     if (deltaMs < 0 && lastPositionMs + deltaMs < 0) {
       const previous = stepQueuedSkip(
@@ -1816,6 +1818,7 @@ if (app) {
       !isEditingTarget(document.activeElement) &&
       matchesShortcut(event, showCurrentTrackShortcuts)
     ) {
+      if (dockPlayback.queueCollapsed) return;
       event.preventDefault();
       if (!event.repeat) dockPlayback.showCurrentTrack();
       return;
@@ -1827,8 +1830,10 @@ if (app) {
       !isEditingTarget(document.activeElement) &&
       (matchesShortcut(event, queueStartShortcuts) || matchesShortcut(event, queueEndShortcuts))
     ) {
+      if (dockPlayback.queueCollapsed) return;
       event.preventDefault();
-      if (!event.repeat) dockPlayback.scrollQueue(matchesShortcut(event, queueStartShortcuts) ? -1 : 1, true);
+      if (!event.repeat)
+        dockPlayback.scrollQueue(matchesShortcut(event, queueStartShortcuts) ? -1 : 1, true);
       return;
     }
 
@@ -1839,6 +1844,7 @@ if (app) {
       (matchesShortcut(event, queueScrollLeftShortcuts) ||
         matchesShortcut(event, queueScrollRightShortcuts))
     ) {
+      if (dockPlayback.queueCollapsed) return;
       event.preventDefault();
       dockPlayback.scrollQueue(matchesShortcut(event, queueScrollLeftShortcuts) ? -1 : 1);
       return;
@@ -1861,15 +1867,11 @@ if (app) {
     )
       return;
 
-    if (
-      is("KeyQ") &&
-      !event.repeat &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      !event.altKey &&
-      !event.shiftKey
-    ) {
-      if (!dive.hidden && dive.toggleQueue()) event.preventDefault();
+    if (!event.repeat && matchesShortcut(event, toggleQueueShortcuts)) {
+      if (dockPlayback) {
+        event.preventDefault();
+        dockPlayback.toggleQueueVisibility();
+      } else if (!dive.hidden && dive.toggleQueue()) event.preventDefault();
     } else if (matchesShortcut(event, previousTrackShortcuts) || (!event.code && keyCode === 37)) {
       event.preventDefault();
       dockPlayback?.animateSkip(-1);
@@ -1936,16 +1938,6 @@ if (app) {
       if (!currentTrack) return;
       event.preventDefault();
       if (!event.repeat) toggleTrackFeedback(false);
-    } else if (
-      is("KeyR") &&
-      !event.repeat &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      !event.altKey &&
-      !event.shiftKey
-    ) {
-      event.preventDefault();
-      shuffleQueue();
     } else if (!event.repeat && is("Backquote")) {
       event.preventDefault();
       toggleTab("settings");
@@ -2084,7 +2076,7 @@ if (app) {
     void queueExecutor
       .execute(shuffleUpcomingEntries())
       .then((confirmed) => {
-        applyConfirmedState(confirmed);
+        applyConfirmedState(confirmed, true);
         prefetchedForIndex = -1;
         prefetchNext();
         syncDiveQueue();

@@ -10,6 +10,7 @@ import {
   dislikeShortcuts,
   volumeUpShortcuts,
   showCurrentTrackShortcuts,
+  toggleQueueShortcuts,
   clearQueueShortcuts,
   queueScrollLeftShortcuts,
   queueScrollRightShortcuts,
@@ -18,6 +19,7 @@ import {
   volumeDownShortcuts,
 } from "../core/shortcuts";
 import { t, trackCount } from "../core/i18n";
+import { loadDockQueueCollapsed, saveDockQueueCollapsed } from "../core/session-storage";
 import { formatPlaybackTime } from "../core/time";
 import type { BezdnaButton } from "../ui/primitives/button";
 import type { BezdnaSeekBar, SliderBehavior } from "../ui/primitives/seek-bar";
@@ -55,8 +57,8 @@ export function mountDockPlayback(
   repeat: () => void,
   seek: (positionMs: number) => void,
   selectQueueEntry: (id: string) => void,
-  removeQueueEntry: (id: string) => void,
-  reorderQueueEntry: (id: string, targetId: string) => void,
+  removeQueueEntry: (id: string) => Promise<void>,
+  reorderQueueEntry: (id: string, targetId: string) => Promise<void>,
   clearQueue: () => void,
   setVolume: (volume: number) => void,
   toggleMute: () => void,
@@ -67,14 +69,18 @@ export function mountDockPlayback(
 ): {
   update: (playing: boolean, available: boolean, repeating: boolean, track: Track | null) => void;
   animatePress: () => void;
+  readonly queueCollapsed: boolean;
   showCurrentTrack: () => void;
+  toggleQueueVisibility: () => void;
   requestClearQueue: () => void;
   scrollQueue: (direction: -1 | 1, toBoundary?: boolean) => void;
   animateSkip: (direction: -1 | 1) => void;
   animateMode: (mode: "shuffle" | "repeat") => void;
   animateMute: () => void;
+  animateSeek: () => void;
+  animateVolume: () => void;
   updateSeek: (positionMs: number, durationMs: number, loading: boolean) => void;
-  updateQueue: (entries: PlaybackEntry[], currentIndex: number) => void;
+  updateQueue: (entries: PlaybackEntry[], currentIndex: number, shuffle?: boolean) => void;
   updateVolume: (volume: number, muted: boolean) => void;
   updateLike: (liked: boolean, disliked: boolean) => void;
   dispose: () => void;
@@ -159,63 +165,77 @@ export function mountDockPlayback(
   updateElapsed("0:00");
   const queueContent = dock.ownerDocument.createElement("div");
   queueContent.className = "dock-queue-content";
+  const queueCards = dock.ownerDocument.createElement("div");
+  queueCards.className = "dock-queue-cards";
   const queueStrip = new constructors.queueStrip();
   queueStrip.playLabel = t("playCard");
   queueStrip.addEventListener("queue-select", (event) =>
     selectQueueEntry((event as CustomEvent<string>).detail),
   );
-  queueStrip.addEventListener("queue-remove", (event) =>
-    removeQueueEntry((event as CustomEvent<string>).detail),
+  queueStrip.addEventListener(
+    "queue-remove",
+    (event) =>
+      void removeQueueEntry((event as CustomEvent<string>).detail).finally(() =>
+        queueStrip.finishDrop(),
+      ),
   );
   queueStrip.addEventListener("queue-reorder", (event) => {
     const { id, targetId } = (event as CustomEvent<{ id: string; targetId: string }>).detail;
-    reorderQueueEntry(id, targetId);
+    void reorderQueueEntry(id, targetId).finally(() => queueStrip.finishDrop());
   });
-  const queueSummary = dock.ownerDocument.createElement("div");
-  queueSummary.className = "dock-queue-summary";
-  queueSummary.hidden = true;
   const queueSummaryText = new constructors.text();
-  queueSummary.append(queueSummaryText);
   const queueHeader = dock.ownerDocument.createElement("div");
   queueHeader.className = "dock-queue-header";
-  queueContent.append(queueStrip, queueHeader);
+  queueCards.append(queueStrip);
+  queueContent.append(queueCards, queueHeader);
+  let queueCollapsed = loadDockQueueCollapsed();
+  const onQueueWheel = (event: WheelEvent): void => {
+    if (!event.defaultPrevented && !queueCollapsed && !queueStrip.hidden)
+      queueStrip.handleWheel(event);
+  };
   const onQueueShortcutWheel = (event: WheelEvent): void => {
-    if (!event.shiftKey || queueStrip.hidden || queueStrip.scrollWidth <= queueStrip.clientWidth)
-      return;
-    queueStrip.handleWheel(event);
+    if (!event.shiftKey || event.defaultPrevented) return;
+    onQueueWheel(event);
     if (event.defaultPrevented) event.stopPropagation();
   };
   dock.ownerDocument.addEventListener("wheel", onQueueShortcutWheel, {
     capture: true,
     passive: false,
   });
-  queueContent.addEventListener(
-    "wheel",
-    (event) => {
-      if (
-        event.defaultPrevented ||
-        queueStrip.hidden ||
-        queueStrip.scrollWidth <= queueStrip.clientWidth
-      )
-        return;
-      queueStrip.handleWheel(event);
-    },
-    { passive: false },
-  );
+  queueContent.addEventListener("wheel", onQueueWheel, { passive: false });
   let queueLength = 0;
   let queueCurrentIndex = -1;
   let locationEntryId: string | undefined;
-  const queueArrows = ([-1, 1] as const).map((direction) => {
+  const createQueueControl = (kind: "left" | "right" | "location" | "action") => {
     const frame = dock.ownerDocument.createElement("div");
-    frame.className = "dock-queue-control dock-queue-arrow";
-    frame.dataset.direction = direction < 0 ? "left" : "right";
+    frame.className = "dock-queue-control";
     const control = new constructors.button();
     control.variant = "navigation";
-    control.setAttribute("data-queue-scroll", direction < 0 ? "left" : "right");
+    control.setAttribute("data-queue-scroll", kind);
     control.rounded = true;
-    control.label = t(direction < 0 ? "queueScrollLeft" : "queueScrollRight");
-    control.shortcut = (direction < 0 ? queueScrollLeftShortcuts : queueScrollRightShortcuts).join(" ");
     control.tooltipAbove = true;
+    frame.append(control);
+    return { frame, control };
+  };
+  const { frame: queueSummary, control: queueToggle } = createQueueControl("action");
+  queueSummary.classList.add("dock-queue-summary");
+  queueSummary.hidden = true;
+  const queueToggleIcon = new constructors.icon();
+  queueToggleIcon.size = 16;
+  queueToggleIcon.animateChanges = true;
+  queueToggle.shortcut = toggleQueueShortcuts.join(" ");
+  queueToggle.content = [queueToggleIcon, queueSummaryText];
+  const queueArrows = ([-1, 1] as const).map((direction) => {
+    const side = direction < 0 ? "left" : "right";
+    const { frame, control } = createQueueControl(side);
+    frame.classList.add("dock-queue-arrow");
+    frame.dataset.direction = side;
+    frame.setAttribute("data-edge-hidden", "");
+    frame.inert = true;
+    control.label = t(direction < 0 ? "queueScrollLeft" : "queueScrollRight");
+    control.shortcut = (direction < 0 ? queueScrollLeftShortcuts : queueScrollRightShortcuts).join(
+      " ",
+    );
     const glyph = new constructors.icon();
     glyph.name = direction < 0 ? "thick_chevron_left" : "thick_chevron_right";
     glyph.size = 16;
@@ -231,37 +251,34 @@ export function mountDockPlayback(
     if (direction < 0) content.append(glyph, countSlot);
     else content.append(countSlot, glyph);
     control.content = [content];
-    control.addEventListener("click", (event) => {
-      if (event.altKey) queueStrip.scrollToBoundary(direction);
+    const activate = (toBoundary?: boolean): void => {
+      control.animatePress();
+      if (toBoundary) queueStrip.scrollToBoundary(direction);
       else queueStrip.scrollCards(direction);
-    });
-    frame.append(control);
-    return { frame, count, countSlot, control, glyph, direction };
+    };
+    control.addEventListener("click", (event) => activate(event.altKey));
+    return { frame, count, countSlot, control, glyph, direction, activate };
   });
-  const clearFrame = dock.ownerDocument.createElement("div");
-  clearFrame.className = "dock-queue-control";
-  const clearButton = new constructors.button();
-  clearButton.variant = "navigation";
-  clearButton.setAttribute("data-queue-scroll", "action");
-  clearButton.rounded = true;
-  clearButton.tooltipAbove = true;
+  const { frame: clearFrame, control: clearButton } = createQueueControl("action");
   clearButton.shortcut = clearQueueShortcuts.join(" ");
   clearButton.danger = true;
   const clearText = new constructors.text();
   const clearIcon = new constructors.icon();
   clearIcon.size = 16;
+  clearIcon.animateChanges = true;
+  clearText.value = t("clearQueueShort");
+  const clearContent = dock.ownerDocument.createElement("span");
+  clearContent.className = "dock-queue-clear-content";
+  clearContent.append(clearText, clearIcon);
+  clearButton.content = [clearContent];
   let clearArmed = false;
   let clearTimer = 0;
   const setClearArmed = (armed: boolean): void => {
     window.clearTimeout(clearTimer);
     clearArmed = armed;
     clearButton.pressed = armed;
-    clearText.value = t("clearQueueShort");
     clearIcon.name = armed ? "thick_trash_filled" : "thick_trash";
-    const content = dock.ownerDocument.createElement("span");
-    content.className = "dock-queue-clear-content text-appear";
-    content.append(clearText, clearIcon);
-    clearButton.content = [content];
+    clearIcon.tone = armed ? "danger" : "";
     clearButton.label = t(armed ? "confirmClearQueue" : "clearQueue");
     if (armed) clearTimer = window.setTimeout(() => setClearArmed(false), 5000);
   };
@@ -284,9 +301,12 @@ export function mountDockPlayback(
     if (!clearArmed || event.repeat) return;
     if (["Alt", "Control", "Shift", "Meta"].includes(event.key)) return;
     const target = event.target instanceof Element ? event.target : null;
-    const editing = target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
+    const editing = target?.closest(
+      'input, textarea, select, [contenteditable]:not([contenteditable="false"])',
+    );
     if (!editing && matchesShortcut(event, clearQueueShortcuts)) return;
-    if (target && clearButton.contains(target) && (event.key === "Enter" || event.key === " ")) return;
+    if (target && clearButton.contains(target) && (event.key === "Enter" || event.key === " "))
+      return;
     setClearArmed(false);
   };
   const cancelClearOnWheel = (): void => {
@@ -303,15 +323,10 @@ export function mountDockPlayback(
       setClearArmed(false);
     }
   });
-  clearFrame.append(clearButton);
   const locationTrack = dock.ownerDocument.createElement("div");
   locationTrack.className = "dock-queue-location-track";
-  const locationFrame = dock.ownerDocument.createElement("div");
-  locationFrame.className = "dock-queue-control dock-queue-location";
-  const locationButton = new constructors.button();
-  locationButton.variant = "navigation";
-  locationButton.rounded = true;
-  locationButton.tooltipAbove = true;
+  const { frame: locationFrame, control: locationButton } = createQueueControl("location");
+  locationFrame.classList.add("dock-queue-location");
   locationButton.label = t("queueCurrentTrack");
   locationButton.shortcut = showCurrentTrackShortcuts.join(" ");
   locationButton.disabled = true;
@@ -324,7 +339,6 @@ export function mountDockPlayback(
   locationButton.content = [locationGlyph];
   const showCurrentTrack = (): void => queueStrip.scrollToTrack(queueCurrentIndex);
   locationButton.addEventListener("click", showCurrentTrack);
-  locationFrame.append(locationButton);
   locationTrack.append(locationFrame);
   queueHeader.append(
     queueSummary,
@@ -333,9 +347,8 @@ export function mountDockPlayback(
     queueArrows[1]!.frame,
     clearFrame,
   );
-  const updateQueueArrows = (): void => {
+  const updateQueueLocation = (): void => {
     const { width, gap, step } = queueStrip.geometry;
-    const overflow = queueLength * step - gap > width + 1;
     const cardWidth = step - gap;
     const validCurrent =
       queueCurrentIndex >= 0 && queueCurrentIndex < queueLength && width > 0 && cardWidth > 0;
@@ -352,30 +365,56 @@ export function mountDockPlayback(
       const position = aligned + (bounded - aligned) * proximity;
       locationFrame.style.left = `${Math.max(0, Math.min(trackWidth, position))}px`;
     }
-    locationFrame.style.opacity = String(validCurrent ? 0.6 + 0.4 * proximity : 0);
-    locationFrame.toggleAttribute("inert", !validCurrent);
+    locationFrame.hidden = !validCurrent;
+    locationFrame.inert = queueCollapsed || !validCurrent;
     const angle = 45 * Math.sign(distance);
     locationGlyph.style.rotate = `${angle}deg`;
     locationButton.disabled = !validCurrent;
-    const left = step > 0 ? Math.max(0, Math.ceil((queueStrip.scrollLeft - 1) / step)) : 0;
+  };
+  const updateQueueArrows = (): void => {
+    const { width, gap, step } = queueStrip.geometry;
+    const overflow = queueLength * step - gap > width + 1;
+    const destination = queueStrip.scrollDestination;
+    const left = step > 0 ? Math.max(0, Math.ceil((destination - 1) / step)) : 0;
     const right =
-      step > 0
-        ? Math.max(0, queueLength - Math.floor((queueStrip.scrollLeft + width + gap + 1) / step))
-        : 0;
+      step > 0 ? Math.max(0, queueLength - Math.floor((destination + width + gap + 1) / step)) : 0;
     for (const [index, count] of [left, right].entries()) {
       const arrow = queueArrows[index]!;
-      arrow.control.disabled = !overflow || count === 0;
+      const unavailable = !overflow || count === 0;
+      arrow.frame.toggleAttribute("data-edge-hidden", unavailable);
+      arrow.frame.inert = queueCollapsed || unavailable;
+      arrow.control.disabled = unavailable;
       const value = count > 99 ? "99+" : String(count);
       if (arrow.count.textContent !== value)
         animateDigitChange(arrow.countSlot, arrow.count, value);
     }
   };
-  queueStrip.addEventListener("scroll", updateQueueArrows);
-  queueStrip.addEventListener("queue-visible", updateQueueArrows);
+  const updateQueueNavigation = (): void => {
+    updateQueueLocation();
+    updateQueueArrows();
+  };
+  const syncQueueVisibility = (): void => {
+    queueContent.toggleAttribute("data-collapsed", queueCollapsed);
+    queueStrip.inert = queueCollapsed;
+    updateQueueNavigation();
+    queueToggle.label = t(queueCollapsed ? "revealQueue" : "hideQueue");
+    queueToggleIcon.name = queueCollapsed ? "thick_chevron_up" : "thick_chevron_down";
+  };
+  syncQueueVisibility();
+  const toggleQueueVisibility = (): void => {
+    queueCollapsed = !queueCollapsed;
+    if (queueCollapsed) queueStrip.cancelDrag();
+    syncQueueVisibility();
+    saveDockQueueCollapsed(queueCollapsed);
+  };
+  queueToggle.addEventListener("click", toggleQueueVisibility);
+  queueStrip.addEventListener("scroll", updateQueueNavigation);
+  queueStrip.addEventListener("queue-visible", updateQueueNavigation);
+  queueStrip.addEventListener("queue-scroll-target", updateQueueArrows);
   const onQueueResize = (): void => {
     const { width, gap, step } = queueStrip.geometry;
     if (width > 0) setArtworkWidth(step * 2 - gap);
-    updateQueueArrows();
+    updateQueueNavigation();
   };
   queueStrip.addEventListener("queue-geometry", onQueueResize);
   const durationFrame = dock.ownerDocument.createElement("div");
@@ -450,7 +489,7 @@ export function mountDockPlayback(
       }
     });
   });
-  const updateQueue = (entries: PlaybackEntry[], currentIndex: number): void => {
+  const updateQueue = (entries: PlaybackEntry[], currentIndex: number, shuffled = false): void => {
     queueLength = entries.length;
     queueCurrentIndex = currentIndex >= 0 && currentIndex < entries.length ? currentIndex : -1;
     const currentEntryId = entries[queueCurrentIndex]?.id;
@@ -466,13 +505,14 @@ export function mountDockPlayback(
     clearButton.disabled = queueLength === 0;
     if (!queueLength) setClearArmed(false);
     const totalMs = entries.reduce((sum, entry) => {
-      const duration = entry.track.duration_ms;
-      return sum + (Number.isFinite(duration) ? Math.max(0, duration) : 0);
+      const trackDuration = entry.track.duration_ms;
+      return sum + (Number.isFinite(trackDuration) ? Math.max(0, trackDuration) : 0);
     }, 0);
     const minutes = Math.floor(totalMs / 60000);
-    const durationLabel = minutes >= 60
-      ? t("durationHours", { hours: Math.floor(minutes / 60), minutes: minutes % 60 })
-      : t("durationMinutes", { minutes });
+    const durationLabel =
+      minutes >= 60
+        ? t("durationHours", { hours: Math.floor(minutes / 60), minutes: minutes % 60 })
+        : t("durationMinutes", { minutes });
     queueSummaryText.value = `${trackCount(queueLength)} \u2022 ${durationLabel}`;
     queueSummary.hidden = queueLength === 0;
     const queueItems = entries.map((entry): QueueStripItem => {
@@ -483,7 +523,7 @@ export function mountDockPlayback(
         id: entry.id,
         title: entry.track.title,
         artist: entry.track.artist,
-        active: entry.id === entries[currentIndex]?.id,
+        active: entry.id === currentEntryId,
         disabled: entry.track.playable === false,
         image: matching ? image?.url : undefined,
         imageKey: source,
@@ -491,8 +531,8 @@ export function mountDockPlayback(
       };
     });
     queueItemsById = new Map(queueItems.map((item) => [item.id, item]));
-    queueStrip.items = queueItems;
-    updateQueueArrows();
+    queueStrip.setItems(queueItems, shuffled);
+    updateQueueNavigation();
   };
   const coverFrame = dock.ownerDocument.createElement("div");
   coverFrame.className = "dock-cover";
@@ -634,14 +674,30 @@ export function mountDockPlayback(
     for (const arrow of queueArrows) {
       const left = arrow.direction < 0;
       arrow.glyph.name = value
-        ? left ? "thick_chevron_stop_left" : "thick_chevron_stop_right"
-        : left ? "thick_chevron_left" : "thick_chevron_right";
-      arrow.control.label = t(value
-        ? left ? "queueScrollStart" : "queueScrollEnd"
-        : left ? "queueScrollLeft" : "queueScrollRight");
-      arrow.control.shortcut = (value
-        ? left ? queueStartShortcuts : queueEndShortcuts
-        : left ? queueScrollLeftShortcuts : queueScrollRightShortcuts).join(" ");
+        ? left
+          ? "thick_chevron_stop_left"
+          : "thick_chevron_stop_right"
+        : left
+          ? "thick_chevron_left"
+          : "thick_chevron_right";
+      arrow.control.label = t(
+        value
+          ? left
+            ? "queueScrollStart"
+            : "queueScrollEnd"
+          : left
+            ? "queueScrollLeft"
+            : "queueScrollRight",
+      );
+      arrow.control.shortcut = (
+        value
+          ? left
+            ? queueStartShortcuts
+            : queueEndShortcuts
+          : left
+            ? queueScrollLeftShortcuts
+            : queueScrollRightShortcuts
+      ).join(" ");
     }
   };
   const view = dock.ownerDocument.defaultView!;
@@ -678,7 +734,11 @@ export function mountDockPlayback(
     view.removeEventListener("keyup", onKeyUp, true);
     view.removeEventListener("blur", onBlur);
     coverImage.dispose();
+    queueContent.removeEventListener("wheel", onQueueWheel);
     queueStrip.removeEventListener("queue-geometry", onQueueResize);
+    queueStrip.removeEventListener("scroll", updateQueueNavigation);
+    queueStrip.removeEventListener("queue-visible", updateQueueNavigation);
+    queueStrip.removeEventListener("queue-scroll-target", updateQueueArrows);
     avatarImage.dispose();
     for (const image of queueImages.values()) image.lease.release();
     queueImages.clear();
@@ -735,11 +795,29 @@ export function mountDockPlayback(
       seekBar.position = positionMs;
     },
     animatePress: () => button.animatePress(),
-    showCurrentTrack,
-    requestClearQueue,
+    get queueCollapsed() {
+      return queueCollapsed;
+    },
+    showCurrentTrack: () => {
+      locationButton.animatePress();
+      showCurrentTrack();
+    },
+    toggleQueueVisibility: () => {
+      queueToggle.animatePress();
+      toggleQueueVisibility();
+    },
+    requestClearQueue: () => {
+      clearButton.animatePress();
+      requestClearQueue();
+    },
     scrollQueue: (direction, toBoundary) =>
-      toBoundary ? queueStrip.scrollToBoundary(direction) : queueStrip.scrollCards(direction),
-    animateMute: () => volumeButton.animatePress(),
+      queueArrows[direction === -1 ? 0 : 1]!.activate(toBoundary),
+    animateMute: () => {
+      volumeButton.animatePress();
+      volumeBar.animateHover();
+    },
+    animateSeek: () => seekBar.animateHover(),
+    animateVolume: () => volumeBar.animateHover(),
     animateSkip: (direction) => (direction === -1 ? previous : next).button.animatePress(),
     animateMode: (mode) =>
       (mode === "shuffle" ? shuffleControl : repeatControl).button.animatePress(),

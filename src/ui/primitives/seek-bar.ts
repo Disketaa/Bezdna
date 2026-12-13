@@ -2,6 +2,7 @@ import { playbackBehavior } from "./seek-bar-playback";
 import "../../design/tokens.css";
 import { TooltipController, type BezdnaTooltip } from "./tooltip";
 import "./seek-bar.css";
+import { cssTimeToMilliseconds } from "./css-time";
 import { wheelDirection } from "./wheel";
 
 export interface SliderBehavior {
@@ -21,6 +22,7 @@ export class BezdnaSeekBar extends HTMLElement {
   private dragging = false;
   private isLoading = false;
   private positionMs = 0;
+  private hoverTimer = 0;
   private tooltip: TooltipController | null = null;
   private pointerX: number | null = null;
   behavior: SliderBehavior = playbackBehavior;
@@ -93,8 +95,22 @@ export class BezdnaSeekBar extends HTMLElement {
   }
 
   disconnectedCallback(): void {
+    this.ownerDocument.defaultView?.clearTimeout(this.hoverTimer);
+    this.removeAttribute("data-preview");
     this.tooltip?.disconnect();
     this.tooltip = null;
+  }
+
+  animateHover(): void {
+    const view = this.ownerDocument.defaultView;
+    if (!view || this.range.disabled) return;
+    view.clearTimeout(this.hoverTimer);
+    this.setAttribute("data-preview", "hover");
+    const timing = view.getComputedStyle(this).getPropertyValue("--motion-interaction");
+    this.hoverTimer = view.setTimeout(
+      () => this.removeAttribute("data-preview"),
+      cssTimeToMilliseconds(timing),
+    );
   }
 
   private updatePreview(event: PointerEvent | WheelEvent, followPosition = false): void {

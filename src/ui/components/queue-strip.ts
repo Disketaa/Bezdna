@@ -1,11 +1,11 @@
 import "./queue-strip.css";
 import { BezdnaButton } from "../primitives/button";
+import { cssTimeToMilliseconds } from "../primitives/css-time";
 import { BezdnaText } from "../primitives/text";
 import { dominantWheelDelta } from "../primitives/wheel";
 import { getCoverAccentHex } from "../../core/averagecolor";
 import {
-  queueEdgeReveal,
-  queueEdges,
+  queueCardEdges,
   queueFlingPosition,
   queueGeometry,
   queueSnapPosition,
@@ -29,7 +29,7 @@ export interface QueueStripItem {
 export class BezdnaQueueStrip extends HTMLElement {
   playLabel = "Play track";
   private allItems: QueueStripItem[] = [];
-  private itemsById = new Map<string, QueueStripItem>();
+  private itemsById = new Map<string, { item: QueueStripItem; index: number }>();
   private readonly artworkAccents = new Map<string, string>();
   private activeId: string | undefined;
   private resizeObserver: ResizeObserver | null = null;
@@ -57,12 +57,15 @@ export class BezdnaQueueStrip extends HTMLElement {
   private wheelMotion: { position: number; velocity: number } | null = null;
   private edgeFrame = 0;
   private edgeTime = 0;
+  private edgeSnapPending = false;
   private collapse = 0;
-  private removalAnimation: Animation | null = null;
+  private dropPending = false;
+  private readonly cardAnimations = new Map<HTMLElement, Animation>();
   private readonly dragShifts = new Map<string, number>();
   private renderedStart = -1;
   private renderedEnd = -1;
   private width = 0;
+  private padding = 0;
   private gap = 0;
   private step = 0;
   private cardHeight = 0;
@@ -72,18 +75,48 @@ export class BezdnaQueueStrip extends HTMLElement {
 
   private measure = (): void => {
     const style = getComputedStyle(this);
-    const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
-    this.width = Math.max(0, this.clientWidth - padding);
+    this.padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+    const previousStep = this.step;
+    const previousScroll = this.renderedScroll < 0 ? this.scrollLeft : this.renderedScroll;
+    this.width = Math.max(0, this.clientWidth - this.padding);
     this.gap = parseFloat(style.columnGap) || 0;
-    this.step = queueGeometry(this.width, this.gap).step;
+    const preferredWidth = parseFloat(style.getPropertyValue("--size-queue-card-width"));
+    const { visibleCards, step } = queueGeometry(this.width, this.gap, preferredWidth);
+    this.step = step;
     this.cardHeight = parseFloat(style.getPropertyValue("--size-queue-card-height")) || 0;
     this.renderedScroll = -1;
+    if (this.width > 0 && previousStep > this.gap && step !== previousStep) {
+      // Preserve the card and fractional offset at the left edge across slot size changes.
+      const ratio = step / previousStep;
+      const limit = Math.max(0, (this.allItems.length - visibleCards) * step);
+      const alignedScroll = Math.round(previousScroll / previousStep) * previousStep;
+      const anchor = Math.abs(alignedScroll - previousScroll) <= 1 ? alignedScroll : previousScroll;
+      const scroll = Math.min(anchor * ratio, limit);
+      this.targetScroll = Math.min(this.targetScroll * ratio, limit);
+      if (this.settling) this.settling.from = Math.min(this.settling.from * ratio, limit);
+      if (this.wheelMotion) {
+        this.wheelMotion.position = Math.min(this.wheelMotion.position * ratio, limit);
+        this.wheelMotion.velocity *= ratio;
+      }
+      if (this.drag) this.drag.scroll = Math.min(this.drag.scroll * ratio, limit);
+      this.renderVisibleWindow(false, scroll);
+      this.scrollLeft = scroll;
+    }
     this.renderWindow();
     this.dispatchEvent(new CustomEvent("queue-geometry"));
   };
 
   get geometry(): { width: number; gap: number; step: number } {
     return { width: this.width, gap: this.gap, step: this.step };
+  }
+
+  get scrollDestination(): number {
+    if (this.wheelIdle && this.step > 0) return this.nearestScrollSlot(this.targetScroll);
+    return this.frame ? this.targetScroll : this.scrollLeft;
+  }
+
+  private notifyScrollDestination(): void {
+    this.dispatchEvent(new CustomEvent("queue-scroll-target"));
   }
 
   connectedCallback(): void {
@@ -108,8 +141,8 @@ export class BezdnaQueueStrip extends HTMLElement {
     this.removeEventListener("pointerdown", this.pointerDown);
     this.removeEventListener("click", this.cancelDragClick, true);
     this.removeEventListener("dragstart", this.preventNativeDrag);
-    this.removalAnimation?.cancel();
-    this.removalAnimation = null;
+    for (const animation of this.cardAnimations.values()) animation.cancel();
+    this.cardAnimations.clear();
     this.stopDrag();
     window.clearTimeout(this.wheelIdle);
     this.wheelIdle = 0;
@@ -151,13 +184,19 @@ export class BezdnaQueueStrip extends HTMLElement {
         this.removeAttribute("data-wheel-scrolling");
         return;
       }
-      this.targetScroll = this.clampScroll(Math.round(this.targetScroll / this.step) * this.step);
+      this.targetScroll = this.nearestScrollSlot(this.targetScroll);
       if (!this.frame) this.frame = requestAnimationFrame(this.animateScroll);
+      this.notifyScrollDestination();
     }, 80);
+    this.notifyScrollDestination();
   };
 
   private clampScroll(position: number): number {
     return Math.max(0, Math.min(this.scrollWidth - this.clientWidth, position));
+  }
+
+  private nearestScrollSlot(position: number): number {
+    return this.clampScroll(Math.round(position / this.step) * this.step);
   }
 
   scrollCards(direction: number): void {
@@ -199,7 +238,7 @@ export class BezdnaQueueStrip extends HTMLElement {
     event.stopImmediatePropagation();
   };
   private pointerDown = (event: PointerEvent): void => {
-    if (this.removalAnimation || this.drag || event.pointerType !== "mouse" || (event.button !== 0 && event.button !== 1))
+    if (this.drag || event.pointerType !== "mouse" || (event.button !== 0 && event.button !== 1))
       return;
     if (
       event.button === 0 &&
@@ -238,13 +277,17 @@ export class BezdnaQueueStrip extends HTMLElement {
   };
   private pointerMove = (event: PointerEvent): void => {
     const drag = this.drag;
-    if (!drag || drag.id !== event.pointerId) return;
+    if (!drag || drag.id !== event.pointerId || this.dropPending) return;
     const delta = event.clientX - drag.x;
     const vertical = event.clientY - drag.y;
     if (!drag.moved && Math.hypot(delta, vertical) < 5) return;
     if (!drag.moved) {
       this.setPointerCapture(event.pointerId);
       drag.moved = true;
+      if (drag.itemId) {
+        for (const animation of this.cardAnimations.values()) animation.cancel();
+        this.cardAnimations.clear();
+      }
       this.setAttribute("data-dragging", "");
       if (!drag.itemId) {
         for (const card of this.cards.values()) card.button.setAttribute("data-queue-dragging", "");
@@ -282,14 +325,14 @@ export class BezdnaQueueStrip extends HTMLElement {
     const vertical = drag.pointerY - drag.y;
     const card = this.cards.get(drag.itemId);
     if (!card || this.step <= 0) return;
-    const from = this.allItems.findIndex((item) => item.id === drag.itemId);
-    if (from < 0) return;
+    const from = this.itemsById.get(drag.itemId)?.index;
+    if (from === undefined) return;
     if (!card.frame.hasAttribute("data-lifted")) {
       this.dragSlot.className = "queue-strip-drag-slot";
       card.frame.before(this.dragSlot);
       this.append(card.frame);
     }
-    const inset = (this.clientWidth - this.width) / 2;
+    const inset = this.padding / 2;
     card.frame.style.left = `${from * this.step + inset}px`;
     card.frame.style.width = `${this.step - this.gap}px`;
     card.frame.style.removeProperty("visibility");
@@ -300,23 +343,18 @@ export class BezdnaQueueStrip extends HTMLElement {
     this.dragSlot.style.flexBasis = `${slotWidth}px`;
     this.dragSlot.style.marginInlineEnd = `${this.step - this.gap - slotWidth}px`;
     const removing = vertical <= -removeThreshold;
-    const target = Math.max(
+    const scroll = this.scrollLeft;
+    const origin = from * this.step - scroll;
+    const position = Math.max(
       0,
-      Math.min(
-        this.allItems.length - 1,
-        from + Math.round((delta + this.scrollLeft - drag.scroll) / this.step),
-      ),
+      Math.min(this.width - this.step + this.gap, from * this.step + delta - drag.scroll),
     );
+    const target = Math.min(this.allItems.length - 1, Math.round((position + scroll) / this.step));
     drag.targetId = this.allItems[target]?.id ?? drag.itemId;
     this.toggleAttribute("data-removing", removing);
     this.setAttribute("data-card-dragging", "");
     card.frame.toggleAttribute("data-removing", removing);
     card.frame.setAttribute("data-lifted", "");
-    const origin = from * this.step - this.scrollLeft;
-    const position = Math.max(
-      0,
-      Math.min(this.width - this.step + this.gap, origin + delta + this.scrollLeft - drag.scroll),
-    );
     const maxLift = this.cardHeight + this.gap;
     const lift = Math.min(0, Math.max(-maxLift, vertical * 0.7));
     card.frame.style.translate = `${position - origin}px ${lift}px`;
@@ -327,9 +365,9 @@ export class BezdnaQueueStrip extends HTMLElement {
   private scrollDragEdge = (now: number): void => {
     this.edgeFrame = 0;
     const drag = this.drag;
-    if (!drag?.moved || !drag.itemId) return;
+    if (!drag?.moved || !drag.itemId || this.dropPending) return;
     const rect = this.getBoundingClientRect();
-    const inset = (this.clientWidth - this.width) / 2;
+    const inset = this.padding / 2;
     const left = rect.left + inset;
     const right = left + this.width;
     const zone = this.step / 2;
@@ -342,8 +380,10 @@ export class BezdnaQueueStrip extends HTMLElement {
     const goal = drag.pointerY - drag.y <= -removeThreshold ? 1 : 0;
     this.collapse += (goal - this.collapse) * scrollInterpolation(elapsed);
     if (Math.abs(goal - this.collapse) < 0.001) this.collapse = goal;
-    const source = this.allItems.findIndex((item) => item.id === drag.itemId);
-    const target = this.allItems.findIndex((item) => item.id === drag.targetId);
+    const source = this.itemsById.get(drag.itemId)?.index;
+    if (source === undefined) return;
+    const target =
+      drag.targetId === null ? source : (this.itemsById.get(drag.targetId)?.index ?? source);
     for (const [id, card] of this.cards) {
       const index = card.index;
       const reorder =
@@ -354,8 +394,25 @@ export class BezdnaQueueStrip extends HTMLElement {
       const next = current + (desired - current) * scrollInterpolation(elapsed);
       this.dragShifts.set(id, Math.abs(next - desired) < 0.001 ? desired : next);
     }
-    if (drag.pointerY - drag.y > -removeThreshold && edge) {
-      this.scrollLeft = this.clampScroll(this.scrollLeft + (edge * this.step * elapsed) / 120);
+    if (!goal && edge) {
+      const previous = this.scrollLeft;
+      this.scrollLeft = this.clampScroll(previous + (edge * this.step * elapsed) / 120);
+      this.edgeSnapPending ||= this.scrollLeft !== previous;
+      this.targetScroll = this.scrollLeft;
+    } else if (this.edgeSnapPending && this.step > 0) {
+      const current = this.scrollLeft;
+      const snap = this.nearestScrollSlot(current);
+      const distance = snap - current;
+      if (Math.abs(distance) <= 2 || this.prefersReducedMotion()) {
+        this.scrollLeft = snap;
+        this.edgeSnapPending = false;
+      } else {
+        this.scrollLeft = current + distance * scrollInterpolation(elapsed);
+        if (this.scrollLeft === current) {
+          this.scrollLeft = snap;
+          this.edgeSnapPending = false;
+        }
+      }
       this.targetScroll = this.scrollLeft;
     }
     this.updateCardDrag();
@@ -416,39 +473,23 @@ export class BezdnaQueueStrip extends HTMLElement {
     if (!this.frame) this.lastFrame = 0;
   };
   private pointerUp = (event: PointerEvent): void => {
-    if (!this.drag || event.pointerId !== this.drag.id) return;
+    if (!this.drag || event.pointerId !== this.drag.id || this.dropPending) return;
     this.suppressClick = this.drag.moved && event.button === 0;
     if (this.drag.moved && this.drag.itemId) {
       const id = this.drag.itemId;
       const remove = event.type === "pointerup" && event.clientY - this.drag.y <= -removeThreshold;
       const targetId = this.drag.targetId;
       if (this.hasPointerCapture(event.pointerId)) this.releasePointerCapture(event.pointerId);
-      if (remove && this.itemsById.has(id) && !this.prefersReducedMotion()) {
-        const card = this.cards.get(id);
-        if (card) {
-          cancelAnimationFrame(this.edgeFrame);
-          this.edgeFrame = 0;
-          const animation = card.frame.animate(
-            [{ opacity: 1, scale: "1" }, { opacity: 0, scale: "0.9" }],
-            { duration: 180, easing: "ease-out", fill: "forwards" },
-          );
-          this.removalAnimation = animation;
-          void animation.finished.then(() => {
-            if (this.removalAnimation !== animation) return;
-            this.removalAnimation = null;
-            this.stopDrag();
-            this.dispatchEvent(new CustomEvent("queue-remove", { detail: id, bubbles: true }));
-          }).catch(() => {});
-          return;
-        }
-      }
-      this.stopDrag();
       if (remove && this.itemsById.has(id)) {
+        this.dropPending = true;
         this.dispatchEvent(new CustomEvent("queue-remove", { detail: id, bubbles: true }));
       } else if (event.type === "pointerup" && targetId && id !== targetId) {
+        this.dropPending = true;
         this.dispatchEvent(
           new CustomEvent("queue-reorder", { detail: { id, targetId }, bubbles: true }),
         );
+      } else {
+        this.animateQueueChange(() => this.stopDrag());
       }
       return;
     }
@@ -482,17 +523,34 @@ export class BezdnaQueueStrip extends HTMLElement {
   }
 
   private settleScroll(extraDuration = 0): void {
-    const cssDuration = getComputedStyle(this).getPropertyValue("--motion-interaction").trim();
-    const duration = parseFloat(cssDuration) * (cssDuration.endsWith("ms") ? 1 : 1000);
+    const timing = getComputedStyle(this).getPropertyValue("--motion-interaction");
+    const duration = cssTimeToMilliseconds(timing);
     this.settling =
       !this.prefersReducedMotion() && duration > 0
         ? { from: this.scrollLeft, start: null, duration: duration + extraDuration }
         : null;
     this.lastFrame = 0;
     if (!this.frame) this.frame = requestAnimationFrame(this.animateScroll);
+    this.notifyScrollDestination();
   }
 
-  private stopDrag(): void {
+  cancelDrag(): void {
+    const drag = this.drag;
+    if (!drag || this.dropPending) return;
+    this.suppressClick = drag.itemId !== null;
+    if (this.hasPointerCapture(drag.id)) this.releasePointerCapture(drag.id);
+    this.stopDrag(true, this.edgeSnapPending || (drag.moved && !drag.itemId));
+  }
+
+  finishDrop(): void {
+    if (!this.dropPending || !this.isConnected) return;
+    this.animateQueueChange(() => this.stopDrag());
+  }
+
+  private stopDrag(render = true, snapScroll = this.edgeSnapPending): void {
+    const snap = snapScroll && this.isConnected && this.step > 0;
+    this.edgeSnapPending = false;
+    this.dropPending = false;
     cancelAnimationFrame(this.edgeFrame);
     this.edgeFrame = 0;
     this.edgeTime = 0;
@@ -509,33 +567,35 @@ export class BezdnaQueueStrip extends HTMLElement {
     for (const card of this.cards.values()) {
       card.button.removeAttribute("data-queue-dragging");
       card.frame.removeAttribute("data-removing");
-      card.frame.removeAttribute("data-shifted");
-      card.frame.removeAttribute("data-shifted-right");
       card.frame.removeAttribute("data-collapsing");
       card.frame.style.removeProperty("transform");
       card.frame.removeAttribute("data-lifted");
       card.frame.style.removeProperty("translate");
-      card.frame.style.removeProperty("position");
       card.frame.style.removeProperty("left");
       card.frame.style.removeProperty("width");
     }
     window.removeEventListener("pointermove", this.pointerMove);
     window.removeEventListener("pointerup", this.pointerUp);
     window.removeEventListener("pointercancel", this.pointerUp);
-    if (this.isConnected) this.renderWindow();
+    if (render && this.isConnected) this.renderWindow();
+    if (snap) {
+      this.targetScroll = this.nearestScrollSlot(this.scrollLeft);
+      this.settleScroll();
+    }
   }
 
-  private renderWindow = (): void => {
+  private renderWindow = (): void => this.renderVisibleWindow();
+
+  private renderVisibleWindow(rebuild = false, scroll = this.scrollLeft): void {
     const { width, gap, step } = this.geometry;
     if (!width || step <= 0) return;
-    const scroll = this.scrollLeft;
     const { start, end } = queueWindow(this.allItems.length, scroll, width, step);
     const changed = start !== this.renderedStart || end !== this.renderedEnd;
     if (!changed && scroll === this.renderedScroll) return;
     this.renderedScroll = scroll;
     const items = changed ? this.allItems.slice(start, end) : null;
     if (items) {
-      this.renderCards(items, start);
+      this.renderCards(items, start, rebuild);
       this.renderedStart = start;
       this.renderedEnd = end;
     }
@@ -543,67 +603,65 @@ export class BezdnaQueueStrip extends HTMLElement {
     this.leading.style.width = `${Math.max(0, start * step - gap)}px`;
     this.trailing.hidden = end === this.allItems.length;
     this.trailing.style.width = `${Math.max(0, (this.allItems.length - end) * step - gap)}px`;
-    const dragging = this.drag?.moved && this.drag.itemId ? this.drag : null;
-    const source = dragging ? this.allItems.findIndex((item) => item.id === dragging.itemId) : -1;
-    const target = dragging ? this.allItems.findIndex((item) => item.id === dragging.targetId) : -1;
-    const removing = Boolean(dragging && dragging.pointerY - dragging.y <= -removeThreshold);
-    const length = this.allItems.length;
-    const edges = queueEdges(length, scroll, width, step, gap);
-    const leftReveal = edges && queueEdgeReveal(edges.left, edges.cardWidth, gap);
-    const rightReveal = edges && queueEdgeReveal(edges.right, edges.cardWidth, gap);
+    const sourceId = this.drag?.moved ? this.drag.itemId : null;
     const cardWidth = step - gap;
+    const visibleSlots: { id: string | null; shift: number; left: number }[] = [];
     for (let index = start; index < end; index++) {
       const item = this.allItems[index]!;
-      const card = this.cards.get(item.id);
+      if (!this.cards.has(item.id) || item.id === sourceId) continue;
+      const shift = sourceId ? (this.dragShifts.get(item.id) ?? 0) * step : 0;
+      visibleSlots.push({ id: item.id, shift, left: index * step + shift - scroll });
+    }
+    const drag = this.drag;
+    if (sourceId && drag) {
+      // The drop slot participates in edge sizing without drawing a second card.
+      if (drag.pointerY - drag.y > -removeThreshold) {
+        const target =
+          drag.targetId === null ? undefined : this.itemsById.get(drag.targetId)?.index;
+        if (target !== undefined && target >= start && target < end) {
+          visibleSlots.push({ id: null, shift: 0, left: target * step - scroll });
+        }
+      }
+      visibleSlots.sort((a, b) => a.left - b.left);
+    }
+    const edges = queueCardEdges(visibleSlots, width, cardWidth, gap);
+    for (const [index, { id, shift, left }] of visibleSlots.entries()) {
+      if (id === null) continue;
+      const card = this.cards.get(id);
       if (!card) continue;
-      const shiftLeft =
-        source >= 0 && (removing ? index > source : index > source && index <= target);
-      const shiftRight = source >= 0 && !removing && index < source && index >= target;
-      card.frame.toggleAttribute("data-shifted", shiftLeft);
-      card.frame.toggleAttribute("data-shifted-right", shiftRight);
-      const collapsing = source >= 0;
-      const shift = collapsing ? (this.dragShifts.get(item.id) ?? 0) : 0;
-      card.frame.toggleAttribute("data-collapsing", collapsing);
-      if (collapsing) card.frame.style.transform = `translateX(${shift * step}px)`;
+      card.frame.toggleAttribute("data-collapsing", Boolean(sourceId));
+      if (sourceId) card.frame.style.transform = `translateX(${shift}px)`;
       else card.frame.style.removeProperty("transform");
-      const slot = index + shift;
-      const left = slot * step - scroll;
-      const fullyVisible = !edges || (slot >= edges.first && slot <= edges.last);
+      const fullyVisible = !edges || (index >= edges.first && index <= edges.last);
       let offset = 0;
       let paintedWidth = cardWidth;
       let visible = fullyVisible;
-      if (edges && leftReveal && rightReveal) {
-        if (Math.abs(slot - edges.first) < 0.001 && edges.first > 0) {
+      if (edges) {
+        const { first, last, leftReveal, rightReveal } = edges;
+        if (index === first && first > 0) {
           const extension = edges.left - leftReveal.width - leftReveal.gap;
           offset = -extension;
           paintedWidth += extension;
         }
-        if (Math.abs(slot - edges.last) < 0.001 && edges.last < length - 1) {
+        if (index === last && last < visibleSlots.length - 1) {
           paintedWidth += edges.right - rightReveal.width - rightReveal.gap;
         }
-        if (slot === edges.first - 1 && leftReveal.width > 0) {
+        if (index === first - 1 && leftReveal.width > 0) {
           offset = -left;
           paintedWidth = leftReveal.width;
           visible = true;
         }
-        if (slot === edges.last + 1 && rightReveal.width > 0) {
+        if (index === last + 1 && rightReveal.width > 0) {
           offset = width - rightReveal.width - left;
           paintedWidth = rightReveal.width;
           visible = true;
         }
       }
-      if (collapsing && shift !== 0 && index !== source) {
-        const right = left + cardWidth;
-        visible = right > 0 && left < width;
-        offset = left < 0 ? -left : 0;
-        paintedWidth = Math.max(0, Math.min(width, right) - Math.max(0, left));
-      }
-      if (this.drag?.moved && item.id === this.drag.itemId) continue;
       card.frame.style.visibility = visible ? "" : "hidden";
       card.button.tabStop = fullyVisible && left >= -1 && left + cardWidth <= width + 1;
       const resize = paintedWidth - cardWidth;
       // Compensating margins preserve the virtual slot pitch as the visible card resizes.
-      card.frame.style.flexBasis = resize ? `${paintedWidth}px` : "";
+      card.frame.style.flexBasis = `${paintedWidth}px`;
       const reveal = visible && !fullyVisible ? Math.min(1, paintedWidth / gap) : 1;
       card.frame.style.opacity = reveal < 1 ? String(reveal) : "";
       card.frame.style.marginInlineStart = offset ? `${offset}px` : "";
@@ -613,7 +671,7 @@ export class BezdnaQueueStrip extends HTMLElement {
       this.dispatchEvent(
         new CustomEvent("queue-visible", { detail: items.map((item) => item.id) }),
       );
-  };
+  }
   private readonly cards = new Map<
     string,
     {
@@ -627,11 +685,144 @@ export class BezdnaQueueStrip extends HTMLElement {
     }
   >();
 
+  private animateQueueChange(update: (rebuild?: boolean) => void, rebuild = false): void {
+    if (!this.isConnected || this.hidden || this.prefersReducedMotion()) {
+      update();
+      return;
+    }
+    const before = new Map(
+      [...this.cards].flatMap(([id, { frame }]) =>
+        frame.style.visibility === "hidden"
+          ? []
+          : [[id, { frame, rect: frame.getBoundingClientRect() }] as const],
+      ),
+    );
+    for (const animation of this.cardAnimations.values()) animation.cancel();
+    this.cardAnimations.clear();
+    update(rebuild);
+
+    const style = getComputedStyle(this);
+    const milliseconds = cssTimeToMilliseconds(style.getPropertyValue("--motion-focus"));
+    const easing = style
+      .getPropertyValue(rebuild ? "--motion-ease-in-out" : "--motion-ease-out")
+      .trim();
+    if (!(milliseconds > 0)) return;
+
+    const viewport = rebuild ? this.getBoundingClientRect() : null;
+    const waveHeight = parseFloat(style.getPropertyValue("--primitive-space-1")) || 0;
+    const sweep = (rect: DOMRect, outgoing: boolean): Keyframe[] => {
+      const start = viewport ? viewport.left + (viewport.width - this.width) / 2 : 0;
+      const left = rect.left - start;
+      const width = Math.max(1, rect.width);
+      const clamp = (value: number): number => Math.max(0, Math.min(1, value));
+      const offsets = new Set([0, clamp(left / this.width), clamp((left + width) / this.width), 1]);
+      return [...offsets].map((offset) => {
+        const progress = clamp((offset * this.width - left) / width);
+        const covered = progress * 100;
+        const y = waveHeight * (outgoing ? -progress : 1 - progress);
+        return {
+          offset,
+          clipPath: outgoing ? `inset(0 0 0 ${covered}%)` : `inset(0 ${100 - covered}% 0 0)`,
+          translate: `0 ${y}px`,
+        };
+      });
+    };
+
+    const play = (frame: HTMLElement, frames: Keyframe[], departing = false): void => {
+      const animation = frame.animate(frames, { duration: milliseconds, easing });
+      frame.toggleAttribute("data-fading-out", departing || frames[1]?.opacity === 0);
+      this.cardAnimations.set(frame, animation);
+      const cleanup = (): void => {
+        const current = this.cardAnimations.get(frame);
+        if (current === animation) this.cardAnimations.delete(frame);
+        if (!current || current === animation) frame.removeAttribute("data-fading-out");
+        if (departing) frame.remove();
+      };
+      void animation.finished.then(cleanup, cleanup);
+    };
+
+    for (const [id, { frame }] of this.cards) {
+      const snapshot = before.get(id);
+      const previous = snapshot?.rect;
+      if (rebuild && snapshot?.frame !== frame) {
+        if (frame.style.visibility !== "hidden") {
+          play(frame, sweep(frame.getBoundingClientRect(), false));
+        }
+        continue;
+      }
+      if (frame.style.visibility === "hidden") {
+        if (previous) {
+          const next = frame.getBoundingClientRect();
+          const translate = `${previous.left - next.left}px ${previous.top - next.top}px`;
+          play(frame, [
+            { translate, visibility: "visible", opacity: 1 },
+            { translate, visibility: "visible", opacity: 0 },
+          ]);
+        }
+        continue;
+      }
+      if (!previous) {
+        play(frame, [{ opacity: 0 }, { opacity: Number(frame.style.opacity || 1) }]);
+        continue;
+      }
+      const next = frame.getBoundingClientRect();
+      const x = previous.left - next.left;
+      const y = previous.top - next.top;
+      if (Math.abs(x) >= 0.5 || Math.abs(y) >= 0.5) {
+        play(frame, [{ translate: `${x}px ${y}px` }, { translate: "none" }]);
+      }
+    }
+
+    // Shuffle can move a visible card outside the whole mounted range.
+    const departing = [...before].filter(([id, { frame }]) => this.cards.get(id)?.frame !== frame);
+    for (const [, { frame }] of departing) {
+      frame.removeAttribute("style");
+      frame.setAttribute("data-departing", "");
+      frame.inert = true;
+      this.append(frame);
+    }
+    const bounds = departing.length ? this.getBoundingClientRect() : null;
+    if (bounds) {
+      const scroll = this.scrollLeft;
+      for (const [, { frame, rect }] of departing) {
+        frame.style.left = `${rect.left - bounds.left + scroll}px`;
+        frame.style.top = `${rect.top - bounds.top}px`;
+        frame.style.width = `${rect.width}px`;
+        play(
+          frame,
+          rebuild
+            ? sweep(rect, true)
+            : [
+                { opacity: 1, scale: "1" },
+                { opacity: 0, scale: "0.9" },
+              ],
+          true,
+        );
+      }
+    }
+  }
+
   set items(items: QueueStripItem[]) {
+    this.setItems(items);
+  }
+
+  setItems(items: QueueStripItem[], shuffle = false): void {
+    const changed =
+      items.length !== this.allItems.length ||
+      items.some((item, index) => item.id !== this.allItems[index]?.id);
+    const update = (rebuild = false): void => {
+      if (changed && this.dropPending) this.stopDrag(false);
+      this.updateItems(items, rebuild);
+    };
+    if (changed && (!this.drag || this.dropPending)) this.animateQueueChange(update, shuffle);
+    else update();
+  }
+
+  private updateItems(items: QueueStripItem[], rebuild: boolean): void {
     const active = items.findIndex((item) => item.active);
     const activeId = items[active]?.id;
     this.allItems = items;
-    this.itemsById = new Map(items.map((item) => [item.id, item]));
+    this.itemsById = new Map(items.map((item, index) => [item.id, { item, index }]));
     this.renderedStart = -1;
     this.hidden = items.length === 0;
     if (items.length === 0) {
@@ -640,21 +831,21 @@ export class BezdnaQueueStrip extends HTMLElement {
       this.dispatchEvent(new CustomEvent("queue-visible", { detail: [] }));
       return;
     }
-    if (activeId && activeId !== this.activeId && this.clientWidth) {
-      const { gap, step } = this.geometry;
-      const desiredRight = Math.min(items.length - 1, active + 1);
-      const visibleRight = this.scrollLeft + this.clientWidth;
-      if (
-        step > 0 &&
-        ((desiredRight + 1) * step - gap > visibleRight || active * step < this.scrollLeft)
-      ) {
-        this.settling = null;
-        this.targetScroll = Math.max(0, (desiredRight - 5) * step);
-        if (!this.frame) this.frame = requestAnimationFrame(this.animateScroll);
+    if (activeId && activeId !== this.activeId && this.width > 0 && this.clientWidth) {
+      const { width, gap, step } = this.geometry;
+      const scroll = this.scrollLeft;
+      const previous = Math.max(0, active - 1);
+      const next = Math.min(items.length - 1, active + 1);
+      const left = previous * step;
+      const right = (next + 1) * step - gap;
+      const target = left < scroll - 1 ? left : right > scroll + width + 1 ? right - width : scroll;
+      if (target !== scroll) {
+        this.targetScroll = target;
+        this.settleScroll();
       }
     }
     this.activeId = activeId;
-    this.renderWindow();
+    this.renderVisibleWindow(rebuild);
   }
 
   updateArtwork(id: string, url?: string): void {
@@ -667,16 +858,23 @@ export class BezdnaQueueStrip extends HTMLElement {
     } else {
       card.image.hidden = true;
       card.image.removeAttribute("src");
-      card.title.style.removeProperty("color");
+      this.applyCardAccent(card);
     }
   }
 
-  private renderCards(items: QueueStripItem[], start = 0): void {
+  private applyCardAccent(card: { frame: HTMLElement; title: HTMLElement }, accent = ""): void {
+    card.frame.style.setProperty("--color-cover-accent", accent);
+    card.title.style.color = accent;
+  }
+
+  private renderCards(items: QueueStripItem[], start = 0, rebuild = false): void {
     const ids = new Set(items.map((item) => item.id));
     for (const [id, card] of this.cards) {
-      if (!ids.has(id) && !(this.drag?.moved && id === this.drag.itemId)) {
+      const replacedByShuffle = rebuild && items[card.index - start]?.id !== id;
+      if ((replacedByShuffle || !ids.has(id)) && !(this.drag?.moved && id === this.drag.itemId)) {
         card.frame.remove();
         this.cards.delete(id);
+        this.dragShifts.delete(id);
       }
     }
     if (this.drag?.itemId && !ids.has(this.drag.itemId)) this.dragSlot.remove();
@@ -692,24 +890,26 @@ export class BezdnaQueueStrip extends HTMLElement {
         image.className = "queue-strip-image";
         image.alt = "";
         image.addEventListener("load", () => {
-          const current = this.itemsById.get(item.id);
+          const current = this.itemsById.get(item.id)?.item;
           const key = current?.imageKey;
           const url = current?.image;
           if (!key || !url || image.getAttribute("src") !== url) return;
           const cached = this.artworkAccents.get(key);
           if (cached) {
-            title.style.color = cached;
+            this.applyCardAccent({ frame: card, title }, cached);
             return;
           }
           void getCoverAccentHex(image)
             .then((accent) => {
-              if (this.itemsById.get(item.id)?.image !== url) return;
+              const latest = this.itemsById.get(item.id)?.item;
+              if (latest?.image !== url || latest.imageKey !== key) return;
               this.artworkAccents.set(key, accent);
               if (this.artworkAccents.size > 128) {
                 const oldest = this.artworkAccents.keys().next().value;
                 if (oldest) this.artworkAccents.delete(oldest);
               }
-              title.style.color = accent;
+              const currentCard = this.cards.get(item.id);
+              if (currentCard) this.applyCardAccent(currentCard, accent);
             })
             .catch(() => {});
         });
@@ -743,7 +943,8 @@ export class BezdnaQueueStrip extends HTMLElement {
         Boolean(this.drag?.moved && !this.drag.itemId),
       );
       existing.skeleton.hidden = !item.loading;
-      existing.title.style.color = (item.imageKey && this.artworkAccents.get(item.imageKey)) || "";
+      const accent = item.imageKey ? this.artworkAccents.get(item.imageKey) : undefined;
+      this.applyCardAccent(existing, accent);
       existing.button.label = this.playLabel;
       existing.button.disabled = Boolean(item.disabled);
       const titleText = existing.title.firstElementChild as BezdnaText;

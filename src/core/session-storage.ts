@@ -3,6 +3,7 @@ import type { Track } from "./ipc";
 export type TabId = "dive" | "settings";
 
 const SESSION_KEY = "bezdna:session";
+const DOCK_QUEUE_COLLAPSED_KEY = "bezdna:dockQueueCollapsed";
 
 interface SessionState {
   track: Track | null;
@@ -19,6 +20,22 @@ interface SavedSession extends SessionState {
   queue: Track[];
   queueIndex: number;
   history: number[];
+}
+
+export function loadDockQueueCollapsed(): boolean {
+  try {
+    return localStorage.getItem(DOCK_QUEUE_COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function saveDockQueueCollapsed(collapsed: boolean): void {
+  try {
+    localStorage.setItem(DOCK_QUEUE_COLLAPSED_KEY, collapsed ? "1" : "0");
+  } catch {
+    // Keep the dock usable when local storage is unavailable.
+  }
 }
 
 export function loadSavedSession(): SavedSession | null {

@@ -36,11 +36,12 @@ bezdna-queue-strip .queue-strip-card {
   z-index: 1;
   display: flex;
   align-items: center;
-  flex: 0 0 calc((100% - 5 * var(--primitive-space-3)) / 6);
+  flex: 0 0 var(--size-queue-card-width);
   min-width: 0;
   height: var(--size-queue-card-height);
   overflow: hidden;
-  border: var(--border-width-emphasis) solid var(--color-interaction-translucent);
+  color: var(--color-cover-accent);
+  border: var(--border-width-emphasis) solid var(--color-cover-outline);
   border-radius: var(--primitive-space-3);
   background: var(--color-surface-raised);
 }
@@ -60,24 +61,32 @@ bezdna-queue-strip .queue-strip-skeleton {
 }
 
 bezdna-queue-strip .queue-strip-card[data-active] {
-  border-color: var(--color-interaction);
-  box-shadow:
-    inset 0 0 var(--primitive-space-3) var(--color-interaction-translucent),
-    0 0 var(--queue-glow-radius) var(--color-text-glow);
+  border-color: currentcolor;
+  box-shadow: inset 0 0 var(--primitive-space-3) var(--color-cover-outline);
+  filter: drop-shadow(0 0 var(--primitive-space-2) var(--color-cover-glow));
 }
 
 @media (prefers-reduced-motion: no-preference) {
   bezdna-queue-strip .queue-strip-card {
     transition:
-      box-shadow var(--motion-focus) var(--motion-ease-out),
       transform var(--motion-interaction) var(--motion-ease-out),
       translate var(--motion-focus) var(--motion-ease-out),
       border-color var(--motion-interaction) var(--motion-ease-out),
       background-color var(--motion-interaction) var(--motion-ease-out);
   }
 
+  bezdna-queue-strip .queue-strip-card[data-active] {
+    animation: queue-card-breath var(--motion-skeleton) var(--motion-ease-in-out) infinite alternate;
+  }
+
   bezdna-queue-strip .queue-strip-card[data-lifted] {
-    transition-property: box-shadow, transform, border-color, background-color;
+    transition-property: transform, border-color, background-color;
+  }
+}
+
+@keyframes queue-card-breath {
+  from {
+    filter: drop-shadow(0 0 var(--primitive-space-1) var(--color-cover-glow));
   }
 }
 
@@ -135,9 +144,8 @@ bezdna-queue-strip[data-state="removing"] .queue-strip-card:nth-child(2) {
   }
 }
 
-bezdna-queue-strip .queue-strip-card[data-shifted],
 bezdna-queue-strip[data-state="removing"] .queue-strip-card:nth-child(n + 3) {
-  transform: translateX(calc((100cqi + var(--primitive-space-3)) / -6));
+  transform: translateX(calc(-1 * (var(--size-queue-card-width) + var(--primitive-space-3))));
 }
 
 bezdna-queue-strip[data-card-dragging] {
@@ -155,15 +163,27 @@ bezdna-queue-strip .queue-strip-card[data-lifted] {
   pointer-events: none;
 }
 
-bezdna-queue-strip .queue-strip-card[data-shifted-right] {
-  transform: translateX(calc((100cqi + var(--primitive-space-3)) / 6));
-}
-
 bezdna-queue-strip .queue-strip-drag-slot {
   height: var(--size-queue-card-height);
-  flex: 0 0 calc((100% - 5 * var(--primitive-space-3)) / 6);
+  flex: 0 0 var(--size-queue-card-width);
 }
 
 bezdna-queue-strip .queue-strip-card[data-collapsing] {
-  transition-property: box-shadow, translate, border-color, background-color;
+  transition-property: translate, border-color, background-color;
+}
+
+bezdna-queue-strip[hidden]:has(.queue-strip-card[data-departing]) {
+  display: flex;
+  min-height: calc(var(--size-queue-card-height) + var(--primitive-space-8) * 6);
+}
+
+bezdna-queue-strip .queue-strip-card[data-departing] {
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  transition: none;
+}
+
+bezdna-queue-strip .queue-strip-card[data-fading-out] {
+  pointer-events: none;
 }

@@ -5,6 +5,8 @@ import chevron_left from "../assets/icons/chevron_left.svg?raw";
 import chevron_right from "../assets/icons/chevron_right.svg?raw";
 import thick_chevron_stop_left from "../assets/icons/thick_chevron_stop_left.svg?raw";
 import thick_chevron_stop_right from "../assets/icons/thick_chevron_stop_right.svg?raw";
+import thick_chevron_up from "../assets/icons/thick_chevron_up.svg?raw";
+import thick_chevron_down from "../assets/icons/thick_chevron_down.svg?raw";
 import thick_location from "../assets/icons/thick_location.svg?raw";
 import thick_chevron_left from "../assets/icons/thick_chevron_left.svg?raw";
 import thick_chevron_right from "../assets/icons/thick_chevron_right.svg?raw";
@@ -40,6 +42,8 @@ export const icons: Record<string, string> = {
   chevron_right,
   thick_chevron_stop_left,
   thick_chevron_stop_right,
+  thick_chevron_up,
+  thick_chevron_down,
   thick_location,
   thick_chevron_left,
   thick_chevron_right,

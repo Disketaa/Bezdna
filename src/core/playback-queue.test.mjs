@@ -19,6 +19,17 @@ import {
   shuffleUpcomingEntries,
 } from "./playback-queue.ts";
 
+test("automatic selection cannot advance a queue whose cursor changed", async () => {
+  const transport = backend();
+  const executor = new PlaybackQueueExecutor(transport);
+  const continuation = selectEntry("c", "b");
+  transport.change((state) => ({ ...state, current_index: 0 }));
+  await assert.rejects(executor.execute(continuation), QueueIntentUnavailable);
+  assert.equal((await executor.read()).current_index, 0);
+  await executor.execute(selectEntry("b"));
+  assert.equal((await executor.execute(continuation)).current_index, 2);
+});
+
 test("background appends preserve pending skip indices, but cursor and prefix changes do not", () => {
   const before = { current_index: 0, entries: [entry("a"), entry("b")] };
   assert.equal(

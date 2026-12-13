@@ -15,7 +15,8 @@
         "queue-remove",
         "queue-reorder",
         "queue-visible",
-        "queue-geometry"
+        "queue-geometry",
+        "queue-scroll-target"
       ],
       "variants": [],
       "sizes": [],
@@ -430,6 +431,20 @@
           "name": "thick_chevron_stop_right",
           "properties": {
             "name": "thick_chevron_stop_right",
+            "size": 16
+          }
+        },
+        {
+          "name": "thick_chevron_up",
+          "properties": {
+            "name": "thick_chevron_up",
+            "size": 16
+          }
+        },
+        {
+          "name": "thick_chevron_down",
+          "properties": {
+            "name": "thick_chevron_down",
             "size": 16
           }
         }

@@ -69,6 +69,9 @@ other stylesheet must consume semantic or component tokens from this file. */
 
   /* Semantic borders and dividers. */
 
+  --color-cover-accent: var(--color-interaction);
+  --color-cover-outline: color-mix(in srgb, currentcolor var(--alpha-24), transparent);
+  --color-cover-glow: color-mix(in srgb, currentcolor var(--alpha-72), transparent);
   --color-border-default: color-mix(
     in srgb,
     var(--color-interaction) var(--alpha-16),

@@ -1,5 +1,6 @@
 import "../../design/tokens.css";
 import "./button.css";
+import { cssTimeToMilliseconds } from "./css-time";
 import { TooltipController, type BezdnaTooltip } from "./tooltip";
 import { setValidatedAttribute, validateAttribute } from "./validation";
 
@@ -48,10 +49,9 @@ export class BezdnaButton extends HTMLElement {
     this.removeAttribute("data-preview");
     void this.offsetWidth;
     this.setAttribute("data-preview", "pressed");
-    const duration = parseFloat(
-      view.getComputedStyle(this).getPropertyValue("--motion-interaction"),
-    );
-    this.pressTimer = view.setTimeout(() => this.removeAttribute("data-preview"), duration);
+    const timing = view.getComputedStyle(this).getPropertyValue("--motion-interaction");
+    const durationMs = cssTimeToMilliseconds(timing);
+    this.pressTimer = view.setTimeout(() => this.removeAttribute("data-preview"), durationMs);
   }
 
   set label(value: string) {
@@ -77,6 +77,7 @@ export class BezdnaButton extends HTMLElement {
   }
 
   set disabled(value: boolean) {
+    if (this.control.disabled === value) return;
     this.control.disabled = value;
     if (value) this.tooltip?.dismiss();
   }

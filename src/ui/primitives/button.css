@@ -75,9 +75,14 @@ bezdna-button[variant="navigation"][data-queue-scroll="right"] > button {
   padding-inline: var(--primitive-space-2) var(--primitive-space-1);
 }
 
-bezdna-button[variant="navigation"][data-queue-scroll]:not([data-danger]) > button:active,
-bezdna-button[variant="navigation"][data-queue-scroll]:not([data-danger])[data-preview="pressed"]
-  > button {
+bezdna-button[variant="navigation"][data-queue-scroll]:not([data-danger])
+  > button:is(:hover, :focus-visible, :active):not(:disabled),
+bezdna-button[variant="navigation"][data-queue-scroll]:not([data-danger]):is(
+    [data-preview="hover"],
+    [data-preview="focus"],
+    [data-preview="pressed"]
+  )
+  > button:not(:disabled) {
   color: var(--color-text-primary);
 }
 
@@ -134,7 +139,7 @@ bezdna-button:is([data-preview="hover"], [data-preview="focus"]) > button {
 
 bezdna-button > button:active,
 bezdna-button[data-preview="pressed"] > button {
-  background-color: var(--color-button-pressed);
+  background-color: var(--color-button-hover);
 
   --icon-interaction-color: var(--color-text-primary);
   --icon-interaction-scale: var(--motion-press-scale);
@@ -163,6 +168,11 @@ bezdna-button > button:disabled {
   cursor: default;
 }
 
+bezdna-button[variant="navigation"][data-queue-scroll="left"] > button:disabled,
+bezdna-button[variant="navigation"][data-queue-scroll="right"] > button:disabled {
+  opacity: 1;
+}
+
 bezdna-button[variant="close"] > button:is(:hover, :focus-visible),
 bezdna-button[variant="close"]:is([data-preview="hover"], [data-preview="focus"]) > button {
   background-color: var(--color-button-close-hover);
@@ -179,12 +189,13 @@ bezdna-button[variant="close"][data-preview="pressed"] > button {
 }
 
 @supports (backdrop-filter: brightness(1)) {
-  bezdna-button:not([variant="close"], [variant="playback"]) > button {
+  bezdna-button:not([variant="close"], [variant="playback"], [variant="navigation"]) > button {
     backdrop-filter: brightness(var(--interaction-brightness-rest));
   }
 
-  bezdna-button:not([variant="close"], [variant="playback"]) > button:is(:hover, :focus-visible),
-  bezdna-button:not([variant="close"], [variant="playback"]):is(
+  bezdna-button:not([variant="close"], [variant="playback"], [variant="navigation"])
+    > button:is(:hover, :focus-visible),
+  bezdna-button:not([variant="close"], [variant="playback"], [variant="navigation"]):is(
       [data-preview="hover"],
       [data-preview="focus"]
     )
@@ -193,8 +204,14 @@ bezdna-button[variant="close"][data-preview="pressed"] > button {
     backdrop-filter: brightness(var(--interaction-brightness-hover));
   }
 
-  bezdna-button:not([variant="close"], [variant="playback"]) > button:active,
-  bezdna-button:not([variant="close"], [variant="playback"])[data-preview="pressed"] > button {
+  bezdna-button:not([variant="close"], [variant="playback"], [variant="navigation"])
+    > button:active,
+  bezdna-button:not(
+      [variant="close"],
+      [variant="playback"],
+      [variant="navigation"]
+    )[data-preview="pressed"]
+    > button {
     background-color: transparent;
     backdrop-filter: brightness(var(--interaction-brightness-pressed));
   }
@@ -228,9 +245,20 @@ bezdna-button[data-preview="focus"] > button {
       box-shadow var(--motion-focus) var(--motion-ease-in-out);
   }
 
-  bezdna-button > button:active,
-  bezdna-button[data-preview="pressed"] > button {
+  bezdna-button[variant="navigation"] > button:active:not(:disabled),
+  bezdna-button[variant="navigation"][data-preview="pressed"] > button {
+    animation: button-press-background var(--motion-interaction) var(--motion-ease-out);
+  }
+
+  bezdna-button:not([variant="navigation"]) > button:active,
+  bezdna-button:not([variant="navigation"])[data-preview="pressed"] > button {
     transition: box-shadow var(--motion-fast) var(--motion-ease-in);
+  }
+}
+
+@keyframes button-press-background {
+  from {
+    background-color: transparent;
   }
 }
 
@@ -247,12 +275,12 @@ bezdna-button[variant="navigation"][data-danger]:is(
     [data-preview="hover"],
     [data-preview="focus"],
     [data-preview="pressed"]
-  ) > button > * {
+  )
+  > button
+  > * {
   color: var(--color-interaction);
-  --icon-interaction-color: var(--color-interaction);
 }
 
 bezdna-button[variant="navigation"][data-danger] > button[aria-pressed="true"] > * {
   color: var(--color-text-danger);
-  --icon-interaction-color: var(--color-text-danger);
 }

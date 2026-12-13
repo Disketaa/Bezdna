@@ -127,8 +127,10 @@ function findEntry(state: PlaybackState, id: string): number {
   return index;
 }
 
-export function selectEntry(id: string): QueueIntent {
+export function selectEntry(id: string, expectedCurrentId?: string | null): QueueIntent {
   return (state) => {
+    if (expectedCurrentId !== undefined && currentId(state) !== expectedCurrentId)
+      throw new QueueIntentUnavailable();
     const index = findEntry(state, id);
     return index === state.current_index ? null : replacement(state, state.entries, id);
   };

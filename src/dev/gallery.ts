@@ -1,3 +1,4 @@
+import { t } from "../core/i18n";
 import { volumeSliderBehavior } from "../modules/dock";
 import type { BezdnaSeekBar } from "../ui/primitives/seek-bar";
 import type { BezdnaButton } from "../ui/primitives/button";
@@ -215,8 +216,11 @@ export function openGallery(): void {
         if (example.properties?.danger) {
           button.setAttribute("data-queue-scroll", "action");
           const text = doc.createElement("bezdna-text");
-          text.textContent = "Clear";
-          Object.assign(icon, { name: example.properties?.pressed ? "thick_trash_filled" : "thick_trash", size: 16 });
+          text.textContent = t("clearQueueShort");
+          Object.assign(icon, {
+            name: example.properties?.pressed ? "thick_trash_filled" : "thick_trash",
+            size: 16,
+          });
           button.content = [text, icon];
         } else {
           button.content =

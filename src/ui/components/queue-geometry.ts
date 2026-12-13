@@ -1,6 +1,8 @@
-export function queueGeometry(width: number, gap: number): { step: number; cardWidth: number } {
-  const cardWidth = (width - 5 * gap) / 6;
-  return { cardWidth, step: cardWidth + gap };
+const edgeTolerance = 1;
+
+export function queueGeometry(width: number, gap: number, preferredCardWidth: number) {
+  const visibleCards = Math.max(1, Math.floor((width + gap) / (preferredCardWidth + gap)));
+  return { visibleCards, step: (width + gap) / visibleCards };
 }
 
 export function queueWindow(length: number, scroll: number, width: number, step: number) {
@@ -23,8 +25,11 @@ export function queueEdges(
 ) {
   const cardWidth = step - gap;
   if (length <= 0 || cardWidth <= 0 || width <= 0) return null;
-  const first = Math.max(0, Math.ceil((scroll - 0.01) / step));
-  const last = Math.min(length - 1, Math.floor((scroll + width - cardWidth + 0.01) / step));
+  const first = Math.max(0, Math.ceil((scroll - edgeTolerance) / step));
+  const last = Math.min(
+    length - 1,
+    Math.floor((scroll + width - cardWidth + edgeTolerance) / step),
+  );
   if (first > last) return null;
   const left = Math.max(0, first * step - scroll);
   const right = Math.max(0, scroll + width - (last * step + cardWidth));
@@ -38,6 +43,31 @@ export function queueEdgeReveal(space: number, cardWidth: number, gap: number) {
   const gapProgress = Math.min(1, (available / cardWidth) * 2);
   const reservedGap = gap * gapProgress * gapProgress * (3 - 2 * gapProgress);
   return { width: available * eased, gap: reservedGap };
+}
+
+export function queueCardEdges(
+  cards: readonly { left: number }[],
+  width: number,
+  cardWidth: number,
+  gap: number,
+) {
+  const first = cards.findIndex(
+    ({ left }) => left >= -edgeTolerance && left + cardWidth <= width + edgeTolerance,
+  );
+  if (first < 0) return null;
+  let last = first;
+  while (last + 1 < cards.length && cards[last + 1]!.left + cardWidth <= width + edgeTolerance)
+    last++;
+  const left = Math.max(0, cards[first]!.left);
+  const right = Math.max(0, width - cards[last]!.left - cardWidth);
+  return {
+    first,
+    last,
+    left,
+    right,
+    leftReveal: queueEdgeReveal(left, cardWidth, gap),
+    rightReveal: queueEdgeReveal(right, cardWidth, gap),
+  };
 }
 
 export function queueSnapPosition(

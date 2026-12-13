@@ -133,6 +133,22 @@
   margin-left: var(--primitive-space-2);
 }
 
+.dock-queue-cards {
+  display: flow-root;
+  block-size: var(--size-queue-card-height);
+  margin-inline: calc(-1 * var(--primitive-space-4));
+  padding-inline: var(--primitive-space-4);
+}
+
+.dock-queue-cards:has(> [hidden]),
+.dock-queue-content[data-collapsed] .dock-queue-cards {
+  block-size: 0;
+}
+
+.dock-queue-content[data-collapsed] .dock-queue-cards {
+  overflow: clip;
+}
+
 .dock-queue-header {
   position: absolute;
   right: 0;
@@ -145,8 +161,24 @@
   gap: var(--primitive-space-3);
 }
 
-.dock-queue-summary {
-  color: var(--color-text-caption);
+.dock-queue-content[data-collapsed] .dock-queue-header {
+  bottom: calc(100% - var(--primitive-space-1));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dock-queue-cards {
+    transition:
+      block-size var(--motion-interaction) var(--motion-ease-in-out),
+      overflow var(--motion-interaction) steps(1, jump-end) allow-discrete;
+  }
+
+  .dock-queue-content[data-collapsed] .dock-queue-cards {
+    transition-property: block-size;
+  }
+
+  .dock-queue-header {
+    transition: bottom var(--motion-interaction) var(--motion-ease-in-out);
+  }
 }
 
 .dock-queue-summary[hidden] {
@@ -161,8 +193,23 @@
   display: flex;
   justify-content: flex-start;
   width: var(--size-button-playback);
-  color: var(--color-text-secondary);
-  border-radius: var(--primitive-space-2);
+}
+
+.dock-queue-arrow[data-edge-hidden],
+.dock-queue-content[data-collapsed] :is(.dock-queue-arrow, .dock-queue-location) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dock-queue-content:not([data-collapsed])
+    .dock-queue-arrow[data-edge-hidden]:has([data-preview="pressed"]) {
+    opacity: 1;
+  }
+
+  :is(.dock-queue-arrow, .dock-queue-location) {
+    transition: opacity var(--motion-interaction) var(--motion-ease-out);
+  }
 }
 
 .dock-queue-arrow[data-direction="right"] {
@@ -181,12 +228,6 @@
   position: absolute;
   top: 0;
   transform: translateX(-50%);
-  border-radius: var(--primitive-space-2);
-  opacity: 0;
-}
-
-.dock-queue-location:not([inert]):is(:hover, :has(:focus-visible)) {
-  background-color: var(--color-button-hover);
 }
 
 .dock-queue-location-glyph {
@@ -195,12 +236,6 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .dock-queue-location {
-    transition:
-      opacity var(--motion-focus) var(--motion-ease-out),
-      background-color var(--motion-interaction) var(--motion-ease-out);
-  }
-
   .dock-queue-location-glyph {
     transition: rotate var(--motion-focus) var(--motion-ease-out);
   }
