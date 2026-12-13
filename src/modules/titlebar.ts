@@ -61,7 +61,8 @@ export class BezdnaTitlebar extends HTMLElement {
     dragRegion.setAttribute("data-tauri-drag-region", "");
     dragRegion.addEventListener("dblclick", () => this.emitAction("maximize"));
 
-    this.development.className = "bezdna-titlebar__group";
+    this.development.className = "bezdna-titlebar__group bezdna-titlebar__development";
+    this.development.hidden = true;
     const windows = document.createElement("div");
     windows.className = "bezdna-titlebar__group";
     for (const [action, , icon] of windowButtons) {

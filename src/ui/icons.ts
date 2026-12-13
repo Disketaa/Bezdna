@@ -1,4 +1,6 @@
 import components from "../assets/icons/components.svg?raw";
+import copy from "../assets/icons/copy.svg?raw";
+import image from "../assets/icons/image.svg?raw";
 import cross from "../assets/icons/cross.svg?raw";
 import dash from "../assets/icons/dash.svg?raw";
 import chevron_left from "../assets/icons/chevron_left.svg?raw";
@@ -43,6 +45,8 @@ import volume_mute from "../assets/icons/volume_mute.svg?raw";
 
 export const icons: Record<string, string> = {
   components,
+  copy,
+  image,
   cross,
   dash,
   chevron_left,

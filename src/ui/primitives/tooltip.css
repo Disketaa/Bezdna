@@ -21,6 +21,22 @@ bezdna-tooltip[data-floating] {
   z-index: var(--layer-tooltip);
 }
 
+bezdna-tooltip[data-hiding] {
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  bezdna-tooltip[data-hiding] {
+    animation: tooltip-disappear var(--motion-interaction) var(--motion-ease-in) forwards;
+  }
+}
+
+@keyframes tooltip-disappear {
+  to {
+    opacity: 0;
+  }
+}
+
 bezdna-tooltip > span {
   display: flex;
   align-items: center;

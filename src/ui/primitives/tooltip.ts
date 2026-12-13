@@ -1,5 +1,7 @@
 import "../../design/typography.css";
 import "./tooltip.css";
+import { formatShortcut } from "./shortcut-format";
+import { cssTimeToMilliseconds } from "./css-time";
 
 export class BezdnaTooltip extends HTMLElement {
   private label = "";
@@ -56,19 +58,7 @@ export class BezdnaTooltip extends HTMLElement {
     content.append(label);
     for (const shortcut of this.keys.trim().split(/\s+/).filter(Boolean)) {
       const key = this.ownerDocument.createElement("kbd");
-      key.textContent = shortcut
-        .split("+")
-        .map(
-          (part) =>
-            ({
-              Control: "Ctrl",
-              ArrowLeft: "\u2190",
-              ArrowRight: "\u2192",
-              ArrowUp: "\u2191",
-              ArrowDown: "\u2193",
-            })[part] ?? part,
-        )
-        .join(" + ");
+      key.textContent = formatShortcut(shortcut);
       content.append(key);
     }
     this.replaceChildren(content);
@@ -78,11 +68,17 @@ export class BezdnaTooltip extends HTMLElement {
 customElements.define("bezdna-tooltip", BezdnaTooltip);
 
 const active = new WeakMap<Document, TooltipController>();
+const fadingActive = new WeakMap<Document, { remove: () => void }>();
+
+export function dismissActiveTooltip(doc: Document): void {
+  active.get(doc)?.dismiss();
+}
 
 /** Connects an anchor with tooltip text from its accessible label and shortcut attributes. */
 export class TooltipController {
   private tooltip: BezdnaTooltip | null = null;
   private timer = 0;
+  private readonly fading = new Map<BezdnaTooltip, number>();
   private readonly doc: Document;
   private readonly view: Window;
   private preview: { value: string; shortcuts: string; x: number; secondary: string } | null = null;
@@ -120,6 +116,12 @@ export class TooltipController {
 
   disconnect(): void {
     this.hide();
+    if (this.fading.size) fadingActive.get(this.doc)?.remove();
+    for (const [tooltip, timer] of this.fading) {
+      this.view.clearTimeout(timer);
+      tooltip.remove();
+    }
+    this.fading.clear();
     this.anchor.removeEventListener("pointerenter", this.enter);
     this.anchor.removeEventListener("pointerleave", this.leave);
     this.anchor.removeEventListener("focus", this.focus);
@@ -132,9 +134,11 @@ export class TooltipController {
   }
 
   private claim(): void {
+    fadingActive.get(this.doc)?.remove();
     const previous = active.get(this.doc);
     if (previous === this) return;
     previous?.hide();
+    fadingActive.get(this.doc)?.remove();
     active.set(this.doc, this);
     this.doc.addEventListener("keydown", this.keydown);
     this.doc.addEventListener("scroll", this.onScroll, true);
@@ -199,8 +203,29 @@ export class TooltipController {
 
   private readonly hide = (): void => {
     this.clearTimer();
-    this.tooltip?.remove();
+    const tooltip = this.tooltip;
     this.tooltip = null;
+    if (tooltip) {
+      const reducedMotion = this.view.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      const duration = reducedMotion
+        ? 0
+        : cssTimeToMilliseconds(
+            this.view.getComputedStyle(tooltip).getPropertyValue("--motion-interaction"),
+          );
+      if (duration > 0) {
+        fadingActive.get(this.doc)?.remove();
+        tooltip.setAttribute("data-hiding", "");
+        const remove = (): void => {
+          this.view.clearTimeout(timer);
+          tooltip.remove();
+          this.fading.delete(tooltip);
+          if (fadingActive.get(this.doc)?.remove === remove) fadingActive.delete(this.doc);
+        };
+        const timer = this.view.setTimeout(remove, duration);
+        this.fading.set(tooltip, timer);
+        fadingActive.set(this.doc, { remove });
+      } else tooltip.remove();
+    }
     this.preview = null;
     if (active.get(this.doc) !== this) return;
     active.delete(this.doc);

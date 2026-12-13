@@ -1,0 +1,94 @@
+@import url("../../styles/translucent-blur.css");
+
+bezdna-context-menu {
+  display: inline-block;
+  padding: 0;
+  border-radius: var(--primitive-space-2);
+  color: var(--color-text-secondary);
+  background: var(--color-tooltip-surface);
+  font-family: var(--font-family-body);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-ui);
+}
+
+bezdna-context-menu[data-floating] {
+  position: fixed;
+  z-index: var(--layer-tooltip);
+  max-width: calc(100vw - 2 * var(--primitive-space-2));
+  max-height: calc(100vh - 2 * var(--primitive-space-2));
+  overflow: auto;
+  transform-origin: top left;
+}
+
+bezdna-context-menu[data-floating][data-origin-right] {
+  transform-origin: top right;
+}
+
+bezdna-context-menu[data-floating][data-origin-bottom] {
+  transform-origin: bottom left;
+}
+
+bezdna-context-menu[data-floating][data-origin-right][data-origin-bottom] {
+  transform-origin: bottom right;
+}
+
+bezdna-context-menu[data-closing] {
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  bezdna-context-menu[data-floating] {
+    animation: context-menu-open var(--motion-interaction) var(--motion-ease-out);
+  }
+
+  bezdna-context-menu[data-floating][data-closing] {
+    animation: context-menu-close var(--motion-interaction) var(--motion-ease-in) forwards;
+  }
+}
+
+@keyframes context-menu-open {
+  from {
+    opacity: 0;
+    transform: scale(calc(1 / var(--motion-press-scale)));
+  }
+}
+
+@keyframes context-menu-close {
+  to {
+    opacity: 0;
+    transform: scale(calc(1 / var(--motion-press-scale)));
+  }
+}
+
+bezdna-context-menu .context-menu-row {
+  height: var(--size-titlebar-height);
+}
+
+bezdna-context-menu .context-menu-icon {
+  display: inline-flex;
+  opacity: var(--alpha-72);
+}
+
+bezdna-context-menu .context-menu-row:is(:hover, :focus-within) .context-menu-icon {
+  opacity: 1;
+}
+
+bezdna-context-menu hr {
+  margin: var(--primitive-space-1) 0;
+  border: 0;
+  border-top: var(--border-width-standard) solid var(--color-border-default);
+}
+
+bezdna-context-menu kbd {
+  padding: 0 var(--primitive-space-1);
+  border: var(--border-width-standard) solid var(--color-border-default);
+  border-radius: var(--primitive-space-1);
+  color: var(--color-tooltip-shortcut);
+  font: inherit;
+  font-family: var(--font-family-ui);
+  white-space: nowrap;
+}
+
+bezdna-context-menu kbd:first-of-type {
+  margin-left: auto;
+}

@@ -17,6 +17,10 @@ bezdna-titlebar {
   display: flex;
 }
 
+.bezdna-titlebar__group[hidden] {
+  display: none;
+}
+
 .bezdna-titlebar__label {
   display: flex;
   align-items: baseline;

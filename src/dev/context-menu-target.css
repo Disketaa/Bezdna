@@ -1,0 +1,4 @@
+.context-menu-target {
+  filter: brightness(var(--interaction-brightness-hover))
+    drop-shadow(0 0 var(--primitive-space-1) var(--color-interaction-muted));
+}

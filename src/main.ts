@@ -1121,9 +1121,12 @@ if (app) {
     },
   });
 
-  const sendTrackFeedback = (eventType: FeedbackType, syncLiked = true): void => {
-    if (!currentTrack) return;
-    const targetTrack = currentTrack;
+  const sendTrackFeedback = (
+    eventType: FeedbackType,
+    syncLiked = true,
+    targetTrack = currentTrack,
+  ): void => {
+    if (!targetTrack) return;
     const revision = syncLiked ? feedbackRevisions.advance(targetTrack.id) : null;
     const contextId = trackContextRequestId;
     const submit = () =>
@@ -1154,6 +1157,22 @@ if (app) {
           } else if (eventType === "dislike" || eventType === "undislike") {
             emitActionFeedback("dislike", { active: state === "disliked" });
           }
+        }
+        if (
+          syncLiked &&
+          !current &&
+          revision !== null &&
+          feedbackRevisions.isCurrent(targetTrack.id, revision)
+        ) {
+          const state = res.explicit_state;
+          explicitStateOverride.set(
+            targetTrack.id,
+            state === "liked" || state === "disliked" ? state : "none",
+          );
+          emitActionFeedback(
+            eventType === "dislike" || eventType === "undislike" ? "dislike" : "like",
+            { active: state === "liked" || state === "disliked" },
+          );
         }
         if (!settingsView.hidden) void settingsView.refresh();
         if (eventType === "dislike" && current) {
@@ -1573,6 +1592,85 @@ if (app) {
     dockImages?.dispose();
   };
   let dockPlayback: ReturnType<typeof import("./modules/dock").mountDockPlayback> | undefined;
+  let disposeContextMenu = (): void => {};
+  if (import.meta.env.DEV) {
+    void import("./dev/context-menu").then(({ installContextMenu }) => {
+      if (visualsDisposed) return;
+      disposeContextMenu = installContextMenu(document, {
+        track: () => currentTrack,
+        feedback: toggleTrackFeedback,
+        currentFeedbackState: () =>
+          nowPlaying.hasAttribute("liked")
+            ? "liked"
+            : nowPlaying.hasAttribute("disliked")
+              ? "disliked"
+              : "none",
+        queueFeedbackState: async (id) => {
+          const entry = playbackState.entries[indexForEntryId(id)];
+          if (!entry) return "none";
+          if (entry.track.id === currentTrack?.id)
+            return nowPlaying.hasAttribute("liked")
+              ? "liked"
+              : nowPlaying.hasAttribute("disliked")
+                ? "disliked"
+                : "none";
+          return player.getTrackExplicitState(entry.track.artist, entry.track.title);
+        },
+        queueRemove: (id) => void removeQueueEntry(indexForEntryId(id)),
+        queueCanPlayNext: (id) => {
+          const index = indexForEntryId(id);
+          return index >= 0 && index !== queueIndex && index !== queueIndex + 1;
+        },
+        queuePlayNext: (id) => {
+          const index = indexForEntryId(id);
+          if (index < 0 || index === queueIndex || index === queueIndex + 1) return;
+          void reorderQueue(index, index < queueIndex ? queueIndex : queueIndex + 1);
+        },
+        queueFeedback: (id, dislike) => {
+          const entry = playbackState.entries[indexForEntryId(id)];
+          if (!entry) return;
+          if (entry.track.id === currentTrack?.id) {
+            toggleTrackFeedback(dislike);
+            return;
+          }
+          void player
+            .getTrackExplicitState(entry.track.artist, entry.track.title)
+            .then((state) => {
+              if (indexForEntryId(id) < 0) return;
+              const eventType = dislike
+                ? state === "disliked"
+                  ? "undislike"
+                  : "dislike"
+                : state === "liked"
+                  ? "unlike"
+                  : "like";
+              sendTrackFeedback(eventType, true, entry.track);
+            })
+            .catch(() => emitActionFeedback(dislike ? "dislike" : "like", { error: true }));
+        },
+        scroll: (direction) => dockPlayback?.scrollQueue(direction, true),
+        notify: (message, error) =>
+          dockPlayback?.showNotification({
+            message,
+            icon: "copy",
+            tone: error ? "error" : "success",
+          }),
+      });
+    });
+  } else {
+    const suppressContextMenu = (event: MouseEvent): void => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (
+        target?.closest(
+          'input:not([type="range"]), textarea, select, [contenteditable]:not([contenteditable="false"])',
+        )
+      )
+        return;
+      event.preventDefault();
+    };
+    document.addEventListener("contextmenu", suppressContextMenu);
+    disposeContextMenu = () => document.removeEventListener("contextmenu", suppressContextMenu);
+  }
   const emitActionFeedback = (id: ActionId, context?: ActionContext): void => {
     const payload = getActionNotification(id, context);
     if (payload) dockPlayback?.showNotification(payload);
@@ -1822,6 +1920,14 @@ if (app) {
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
+    if (
+      import.meta.env.DEV &&
+      document.querySelector("bezdna-context-menu[data-floating]:not([data-closing])") &&
+      ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "Tab", "Escape"].includes(
+        event.key,
+      )
+    )
+      return;
     if (
       import.meta.env.DEV &&
       document.documentElement.hasAttribute("data-layout-inspector-active")
@@ -2529,6 +2635,7 @@ if (app) {
   });
 
   const onBeforeUnload = (): void => {
+    disposeContextMenu();
     unwatchVisualVisibility();
     disposeVisuals();
     window.clearTimeout(volumeSaveTimer);
@@ -2537,6 +2644,7 @@ if (app) {
   window.addEventListener("beforeunload", onBeforeUnload);
 
   import.meta.hot?.dispose(() => {
+    disposeContextMenu();
     unwatchVisualVisibility();
     document.documentElement.removeAttribute("data-visual-hidden");
     disposeVisuals();

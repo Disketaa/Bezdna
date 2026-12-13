@@ -22,6 +22,7 @@ export function createDevelopmentControls(doc: Document) {
     return button;
   }) as [BezdnaButton, BezdnaButton, BezdnaButton, BezdnaButton];
   editor.pressed = false;
+  editor.dataset.layoutInspectorTrigger = "";
   editor.shortcut = layoutInspectorShortcuts.join(" ");
   return { gallery, editor, compact, full, buttons: [gallery, editor, compact, full] };
 }

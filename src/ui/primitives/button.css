@@ -71,6 +71,14 @@ bezdna-button[variant="navigation"][rounded][size="compact"]:not([data-danger]):
     [data-preview="focus"],
     [data-preview="pressed"]
   )
+  > button:not(:disabled),
+bezdna-button[variant="icon-text"][rounded]
+  > button:is(:hover, :focus-visible, :active):not(:disabled),
+bezdna-button[variant="icon-text"][rounded]:is(
+    [data-preview="hover"],
+    [data-preview="focus"],
+    [data-preview="pressed"]
+  )
   > button:not(:disabled) {
   color: var(--color-text-primary);
 }
@@ -101,9 +109,28 @@ bezdna-button[variant="icon-text"] > button {
   font: inherit;
 }
 
+bezdna-button[variant="icon-text"][rounded] > button {
+  border-radius: var(--primitive-space-2);
+}
+
 /* Keep the hover tint on the button foreground while the content stays secondary. */
 bezdna-button:is([variant="icon"], [variant="icon-text"]) > button > * {
   color: var(--color-text-secondary);
+}
+
+bezdna-button[variant="icon-text"][rounded] > button > :not(kbd) {
+  color: inherit;
+}
+
+bezdna-button[variant="icon-text"][rounded][data-danger]
+  > button:is(:hover, :focus-visible, :active),
+bezdna-button[variant="icon-text"][rounded][data-danger]:is(
+    [data-preview="hover"],
+    [data-preview="focus"],
+    [data-preview="pressed"]
+  )
+  > button {
+  color: var(--color-text-danger);
 }
 
 bezdna-button[variant="close"] > button {
@@ -200,6 +227,18 @@ bezdna-button[variant="close"][data-preview="pressed"] > button {
     background-color: transparent;
     backdrop-filter: brightness(var(--interaction-brightness-pressed));
   }
+}
+
+bezdna-button[variant="icon-text"][rounded] > button,
+bezdna-button[variant="icon-text"][rounded] > button:is(:hover, :focus-visible, :active),
+bezdna-button[variant="icon-text"][rounded]:is(
+    [data-preview="hover"],
+    [data-preview="focus"],
+    [data-preview="pressed"]
+  )
+  > button {
+  background-color: transparent;
+  backdrop-filter: none;
 }
 
 bezdna-button > button:focus-visible,

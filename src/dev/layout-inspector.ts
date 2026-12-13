@@ -332,13 +332,15 @@ export function initLayoutInspector({
       const dialogs = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]'));
       const dialog = dialogs.reverse().find(visible);
       const root = dialog ?? app;
-      {
+      for (const currentRoot of [root, ...externalDialogs.keys()].filter(
+        (item, index, all) => all.indexOf(item) === index,
+      )) {
         const walker = document.createTreeWalker(
-          root,
+          currentRoot,
           NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
           filter,
         );
-        let current: Node | null = root === app ? walker.nextNode() : root;
+        let current: Node | null = currentRoot === app ? walker.nextNode() : currentRoot;
         while (current) {
           const node = current;
           if (node instanceof Element) {
@@ -977,7 +979,9 @@ export function initLayoutInspector({
     document.body.append(overlay);
 
     app.style.transformOrigin = "0 0";
-    for (const dialog of document.querySelectorAll<HTMLElement>('[role="dialog"]')) {
+    for (const dialog of document.querySelectorAll<HTMLElement>(
+      '[role="dialog"], bezdna-context-menu[data-floating]',
+    )) {
       if (app.contains(dialog)) continue;
       const rect = dialog.getBoundingClientRect();
       externalDialogs.set(dialog, {

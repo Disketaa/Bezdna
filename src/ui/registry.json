@@ -2,6 +2,27 @@
   "schemaVersion": 1,
   "components": [
     {
+      "id": "bezdna-context-menu",
+      "source": "src/ui/components/context-menu.ts",
+      "style": "src/ui/components/context-menu.css",
+      "owner": "ui",
+      "properties": ["items"],
+      "events": ["menu-select"],
+      "variants": [],
+      "sizes": [],
+      "states": ["normal", "hover", "pressed", "focus", "disabled", "destructive"],
+      "dependencies": ["bezdna-button", "bezdna-icon"],
+      "examples": [
+        { "name": "Normal", "state": "normal" },
+        { "name": "Hover", "state": "hover" },
+        { "name": "Pressed", "state": "pressed" },
+        { "name": "Focus", "state": "focus" },
+        { "name": "Disabled", "state": "disabled" },
+        { "name": "Destructive", "state": "destructive" }
+      ],
+      "status": "draft"
+    },
+    {
       "id": "bezdna-queue-strip",
       "source": "src/ui/components/queue-strip.ts",
       "style": "src/ui/components/queue-strip.css",
@@ -136,6 +157,21 @@
       "dependencies": [],
       "examples": [
         { "name": "components", "properties": { "name": "components", "size": 16 } },
+        { "name": "copy", "properties": { "name": "copy", "size": 16 } },
+        { "name": "image", "properties": { "name": "image", "size": 16 } },
+        { "name": "thick_heart", "properties": { "name": "thick_heart", "size": 16 } },
+        {
+          "name": "thick_heart_filled",
+          "properties": { "name": "thick_heart_filled", "size": 16 }
+        },
+        {
+          "name": "thick_broken_heart",
+          "properties": { "name": "thick_broken_heart", "size": 16 }
+        },
+        {
+          "name": "thick_broken_heart_filled",
+          "properties": { "name": "thick_broken_heart_filled", "size": 16 }
+        },
         { "name": "cross", "properties": { "name": "cross", "size": 24 } },
         { "name": "chevron_left", "properties": { "name": "chevron_left" } },
         { "name": "chevron_right", "properties": { "name": "chevron_right" } },
