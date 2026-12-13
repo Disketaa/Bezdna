@@ -177,7 +177,7 @@ export function mountMainArtwork(
     bassLight.style.removeProperty("opacity");
     highLight.style.removeProperty("opacity");
     glow.style.removeProperty("opacity");
-    artworkBackground.setIntensity(0, 0);
+    artworkBackground.clearPeaks();
   };
   const renderPeaks = (now: number): void => {
     frame = undefined;
@@ -232,6 +232,7 @@ export function mountMainArtwork(
 
   const unlistenArtworkPeaks = onPlayerPeaks((peaks) => {
     if (!artworkPlaying || document.hidden || reducedMotion.matches || mainCover.hidden) return;
+    artworkBackground.setPeaks(peaks);
     latestPeaks = peaks;
     lastEvent = view.performance.now();
     frame ??= view.requestAnimationFrame(renderPeaks);
