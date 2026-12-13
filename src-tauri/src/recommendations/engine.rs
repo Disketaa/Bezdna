@@ -64,7 +64,10 @@ impl RecommendationEngine {
 
         let token = config.listenbrainz_token();
         let cache = ResponseCache::new(db.clone(), config.listenbrainz.cache_ttl_secs);
-        let _ = cache.prune_expired();
+        let prune_cache = cache.clone();
+        pool.runtime().spawn_blocking(move || {
+            let _ = prune_cache.prune_expired();
+        });
         let lb: Arc<dyn RecommendationProvider> = Arc::new(ListenBrainzClient::new(
             &pool,
             config.listenbrainz.clone(),

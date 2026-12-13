@@ -371,7 +371,7 @@ export function mountMainArtwork(
   let renderedTitle = "";
   let renderedArtist = "";
   return {
-    update(playing: boolean, track: Track | null): void {
+    update(playing: boolean, track: Track | null, hydrating = false): void {
       if (playing !== artworkPlaying) {
         artworkPlaying = playing;
         if (!playing) resetArtworkPeak();
@@ -405,8 +405,16 @@ export function mountMainArtwork(
         }
         source = track?.thumbnail_url;
         if (!source) previousCover.hidden = true;
-        artworkStage.hidden = !source;
         coverLoader.update(source ? largeCoverUrl(source) : null, source);
+      }
+      if (source) {
+        artworkStage.hidden = false;
+      } else if (hydrating) {
+        artworkStage.hidden = false;
+        skeleton.hidden = false;
+      } else {
+        artworkStage.hidden = true;
+        skeleton.hidden = true;
       }
       if (!track?.thumbnail_url)
         main.ownerDocument.documentElement.style.removeProperty("--color-interaction");

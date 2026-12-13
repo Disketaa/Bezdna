@@ -64,7 +64,13 @@ export function mountDockPlayback(
   resolveArtistAvatar: (artistId: string) => Promise<string | null>,
   toggleLike: (dislike: boolean) => void,
 ): {
-  update: (playing: boolean, available: boolean, repeating: boolean, track: Track | null) => void;
+  update: (
+    playing: boolean,
+    available: boolean,
+    repeating: boolean,
+    track: Track | null,
+    hydrating?: boolean,
+  ) => void;
   animatePress: () => void;
   readonly queueCollapsed: boolean;
   showCurrentTrack: () => void;
@@ -240,9 +246,19 @@ export function mountDockPlayback(
   const coverImage = createImageLoader(images, cover, (loading) => {
     skeleton.hidden = !loading;
   });
-  const updateCover = (url: string | null): void => {
-    artworkFrame.hidden = !url;
-    coverImage.update(url);
+  const updateCover = (url: string | null, hydrating = false): void => {
+    if (url) {
+      artworkFrame.hidden = false;
+      coverImage.update(url);
+    } else if (hydrating) {
+      artworkFrame.hidden = false;
+      coverImage.update(null);
+      skeleton.hidden = false;
+    } else {
+      artworkFrame.hidden = true;
+      coverImage.update(null);
+      skeleton.hidden = true;
+    }
   };
   const avatarImage = createImageLoader(images, avatar);
   let avatarKey = "";
@@ -378,8 +394,8 @@ export function mountDockPlayback(
       volumeIcon.tone = effective <= 0 ? "danger" : "";
       volumeButton.label = getActionTooltip("mute", { muted: effective <= 0 }).label;
     },
-    update: (playing, available, repeating, track) => {
-      updateCover(track?.thumbnail_url ?? null);
+    update: (playing, available, repeating, track, hydrating = false) => {
+      updateCover(track?.thumbnail_url ?? null, hydrating);
       updateTrackAvatar(track);
       const nextTitle = track?.title ?? "";
       const nextArtist = track?.artist ?? "";

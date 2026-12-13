@@ -326,6 +326,8 @@ export const player = {
   setVolume: (volume: number) => invoke<void>("player_set_volume", { volume }),
   stop: () => invoke<void>("player_stop"),
   toggleFullscreen: () => invoke<boolean>("toggle_fullscreen"),
+  startupMark: (stage: string, frontendMs?: number) =>
+    invoke<number>("startup_mark", { stage, frontendMs }).catch(() => 0),
 
   diveEnable: (track: Track | null) => invoke<DiveState>("dive_enable", { track }),
   diveRestoreAnchor: (track: Track) => invoke<void>("dive_restore_anchor", { track }),

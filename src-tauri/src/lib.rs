@@ -10,6 +10,7 @@ pub mod logging;
 pub mod queue;
 pub mod recommendations;
 pub mod sources;
+pub mod startup;
 pub mod updater;
 pub mod window_occlusion;
 
@@ -45,41 +46,40 @@ pub struct AppState {
 }
 
 pub fn run() {
-    updater::cleanup_old_executable();
+    startup::init_clock();
     let _logging = LoggingGuard::init();
+    startup::mark("logging_ready");
 
-    let config = config::Config::load();
-    if let Err(err) = config.validate() {
-        tracing::warn!(error = %err, "invalid configuration");
-    }
-    tracing::info!(path = ?config::Config::config_path(), "configuration loaded");
+    // Overlap config, SQLite, HTTP pool, queue and recommendation hydration with WebView2 creation.
+    let bootstrap_handle = std::thread::Builder::new()
+        .name("backend-bootstrap".to_string())
+        .spawn(|| -> Result<_, String> {
+            updater::cleanup_old_executable();
 
-    let db = config::Config::db_path()
-        .and_then(|path| match Database::open(&path) {
-            Ok(db) => {
-                tracing::info!(path = ?path, "sqlite database initialized");
-                Some(db)
+            let config = config::Config::load();
+            if let Err(err) = config.validate() {
+                tracing::warn!(error = %err, "invalid configuration");
             }
-            Err(err) => {
-                tracing::error!(error = %err, "failed to open sqlite db; falling back to in-memory");
-                None
-            }
-        })
-        .unwrap_or_else(|| Database::open_in_memory().expect("in-memory sqlite"));
+            tracing::info!(path = ?config::Config::config_path(), "configuration loaded");
+            startup::mark("config_loaded");
 
-    tauri::Builder::default()
-        .setup(move |app| {
-            let handle = app.handle().clone();
-            let peaks_handle = app.handle().clone();
-            let state_fn: audio::StateFn = Arc::new(move |state| {
-                let _ = handle.emit("player:state", state);
-            });
-            let peaks_fn: audio::PeaksFn = Arc::new(move |peaks| {
-                if !WINDOW_MINIMIZED.load(Ordering::Relaxed) && !window_occlusion::is_occluded() {
-                    let _ = peaks_handle.emit("player:peaks", peaks);
-                }
-            });
+            let db = config::Config::db_path()
+                .and_then(|path| match Database::open(&path) {
+                    Ok(db) => {
+                        tracing::info!(path = ?path, "sqlite database initialized");
+                        Some(db)
+                    }
+                    Err(err) => {
+                        tracing::error!(error = %err, "failed to open sqlite db; falling back to in-memory");
+                        None
+                    }
+                })
+                .unwrap_or_else(|| Database::open_in_memory().expect("in-memory sqlite"));
+            startup::mark("db_opened");
+
             let pool = HttpPool::new().expect("http pool");
+            startup::mark("http_pool_ready");
+
             let initial_audio_settings = db
                 .get_setting("audio_loudness_settings")
                 .ok()
@@ -93,8 +93,7 @@ pub fn run() {
                 "configured music sources"
             );
             let yandex_concrete = Arc::new(
-                YandexSource::new()
-                    .map_err(|_| std::io::Error::other("failed to initialize Yandex Music"))?,
+                YandexSource::new().map_err(|_| "failed to initialize Yandex Music".to_string())?,
             );
             let yandex: Arc<dyn MusicSource> = yandex_concrete.clone();
             let soundcloud: Arc<dyn MusicSource> = Arc::new(SoundCloudSource::from_pool(&pool));
@@ -103,6 +102,73 @@ pub fn run() {
                 Arc::clone(&soundcloud),
                 config.sources.soundcloud_enabled,
             ));
+            startup::mark("sources_ready");
+
+            let playback_queue = queue::PlaybackQueue::with_db(db.clone());
+            startup::mark("queue_ready");
+
+            let recommendations = RecommendationEngine::new(
+                db.clone(),
+                pool.clone(),
+                config.clone(),
+                Arc::clone(&source),
+            );
+            startup::mark("recommendations_ready");
+
+            Ok((
+                config,
+                db,
+                pool,
+                initial_audio_settings,
+                yandex_concrete,
+                yandex,
+                soundcloud,
+                source,
+                playback_queue,
+                recommendations,
+            ))
+        })
+        .expect("spawn backend bootstrap thread");
+    let mut bootstrap_handle = Some(bootstrap_handle);
+
+    tauri::Builder::default()
+        .on_page_load(|_window, payload| {
+            let stage = match payload.event() {
+                tauri::webview::PageLoadEvent::Started => "page_load_started",
+                tauri::webview::PageLoadEvent::Finished => "page_load_finished",
+            };
+            startup::mark(stage);
+        })
+        .setup(move |app| {
+            startup::mark("setup_start");
+            let (
+                config,
+                db,
+                pool,
+                initial_audio_settings,
+                yandex_concrete,
+                yandex,
+                soundcloud,
+                source,
+                playback_queue,
+                recommendations,
+            ) = bootstrap_handle
+                .take()
+                .expect("bootstrap handle")
+                .join()
+                .map_err(|_| std::io::Error::other("backend bootstrap thread panicked"))?
+                .map_err(std::io::Error::other)?;
+
+            let handle = app.handle().clone();
+            let peaks_handle = app.handle().clone();
+            let state_fn: audio::StateFn = Arc::new(move |state| {
+                let _ = handle.emit("player:state", state);
+            });
+            let peaks_fn: audio::PeaksFn = Arc::new(move |peaks| {
+                if !WINDOW_MINIMIZED.load(Ordering::Relaxed) && !window_occlusion::is_occluded() {
+                    let _ = peaks_handle.emit("player:peaks", peaks);
+                }
+            });
             // Resolver used when a stream link expires (401/403) mid-track.
             let current_track_id = Arc::new(std::sync::Mutex::new(String::new()));
             let refresher_track = current_track_id.clone();
@@ -146,13 +212,7 @@ pub fn run() {
                 current_track_id,
             );
             let prefetch = PrefetchSlot::new();
-            let recommendations = RecommendationEngine::new(
-                db.clone(),
-                pool.clone(),
-                config.clone(),
-                Arc::clone(&source),
-            );
-            let playback_queue = queue::PlaybackQueue::with_db(db.clone());
+            startup::mark("audio_ready");
             let queue_handle = app.handle().clone();
             recommendations.dive().set_playback_sync(
                 playback_queue.clone(),
@@ -234,6 +294,7 @@ pub fn run() {
                     None => tracing::warn!("main window unavailable for occlusion detection"),
                 }
             }
+            startup::mark("setup_end");
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -311,6 +372,7 @@ pub fn run() {
             commands::dive_update_config,
             commands::audio_settings_get,
             commands::audio_settings_set,
+            startup::startup_mark,
             updater::updater_check,
             updater::updater_install,
             updater::updater_cancel

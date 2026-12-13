@@ -1,3 +1,4 @@
+const STARTUP_SCRIPT_MS = performance.now();
 import "./styles/base.css";
 import {
   matchesShortcut,
@@ -57,6 +58,14 @@ import {
 
 import { loadSavedSession, saveSessionState, type TabId } from "./core/session-storage";
 import { watchVisualVisibility } from "./core/visual-visibility";
+
+void player.startupMark("script_top", STARTUP_SCRIPT_MS);
+window.addEventListener("error", (e) => {
+  void player.startupMark(`js_error:${e.message}`, performance.now());
+});
+window.addEventListener("unhandledrejection", (e) => {
+  void player.startupMark(`js_rejection:${String(e.reason)}`, performance.now());
+});
 
 const DIVE_DEBUG_ENABLED = false;
 
@@ -308,6 +317,20 @@ if (app) {
   dock.className = "dock-placeholder";
   layout.append(main, dock);
   app.replaceChildren(layout);
+  void player.startupMark("script_start", STARTUP_SCRIPT_MS);
+  void player.startupMark("shell_mounted", performance.now());
+  let benchFirstPaintDone = false;
+  let benchDiveDone = false;
+  const maybeFinishBench = (): void => {
+    if (benchFirstPaintDone && benchDiveDone) {
+      void player.startupMark("bench_done", performance.now());
+    }
+  };
+  requestAnimationFrame(() => {
+    void player.startupMark("first_paint", performance.now());
+    benchFirstPaintDone = true;
+    maybeFinishBench();
+  });
   if (import.meta.env.DEV) {
     void import("./dev/titlebar").then(() => {
       app.prepend(document.createElement("window-titlebar"));
@@ -1566,8 +1589,9 @@ if (app) {
     !playbackQueueUncertain &&
     (Boolean(currentTrack) || queue.some((track) => track.playable !== false) || diveEnabled);
   refreshDock = (shuffle = false): void => {
-    dockPlayback?.update(isPlaying, canStartDockPlayback(), repeat, currentTrack);
-    artwork?.update(isPlaying, currentTrack);
+    const hydrating = !sessionQueueInitialized;
+    dockPlayback?.update(isPlaying, canStartDockPlayback(), repeat, currentTrack, hydrating);
+    artwork?.update(isPlaying, currentTrack, hydrating);
     if (
       dockPlayback &&
       (dockQueueRevision !== playbackState.revision || dockQueueIndex !== queueIndex)
@@ -1616,11 +1640,10 @@ if (app) {
           (artistId) => player.searchArtistAvatar(artistId),
           toggleTrackFeedback,
         );
-        dockPlayback.updateSeek(
-          lastPositionMs,
-          currentTrack?.duration_ms ?? 0,
-          progress.hasAttribute("loading"),
-        );
+        const initialSeekLoading =
+          progress.hasAttribute("loading") || (!sessionQueueInitialized && !currentTrack);
+        progress.toggleAttribute("loading", initialSeekLoading);
+        dockPlayback.updateSeek(lastPositionMs, currentTrack?.duration_ms ?? 0, initialSeekLoading);
         refreshDock();
       },
     );
@@ -2163,8 +2186,18 @@ if (app) {
       syncDiveQueue();
       dive.setPosition(lastPositionMs);
       sessionQueueInitialized = true;
+      if (lastStatus !== "loading") {
+        progress.toggleAttribute("loading", false);
+        dockPlayback?.updateSeek(lastPositionMs, currentTrack?.duration_ms ?? 0, false);
+      }
+      refreshDock();
+      void player.startupMark("session_restored", performance.now());
       saveSession();
     } catch (error) {
+      sessionQueueInitialized = true;
+      progress.toggleAttribute("loading", false);
+      dockPlayback?.updateSeek(lastPositionMs, currentTrack?.duration_ms ?? 0, false);
+      refreshDock();
       console.error("failed to initialize playback queue", error);
     }
   };
@@ -2213,6 +2246,7 @@ if (app) {
   void queueReady
     .then(() => player.diveGetState())
     .then(async (state) => {
+      void player.startupMark("dive_state_ready", performance.now());
       applyDiveState(state);
       if (diveEnabled && currentTrack) {
         await player
@@ -2220,8 +2254,13 @@ if (app) {
           .catch((error) => console.error("failed to restore Dive anchor", error));
         prepareDiveTrack(false, true);
       } else if (diveEnabled) prepareDiveTrack();
+      benchDiveDone = true;
+      maybeFinishBench();
     })
-    .catch(() => {});
+    .catch(() => {
+      benchDiveDone = true;
+      maybeFinishBench();
+    });
   settingsView.addEventListener("dive-changed", (event) => {
     if (diveTogglePending) return;
     diveTogglePending = true;
