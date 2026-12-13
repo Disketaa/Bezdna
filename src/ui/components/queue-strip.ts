@@ -127,10 +127,13 @@ export class BezdnaQueueStrip extends HTMLElement {
 
   private measure = (): void => {
     const style = getComputedStyle(this);
-    this.padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+    const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+    const width = Math.max(0, this.clientWidth - padding);
+    if (!width) return;
+    this.padding = padding;
     const previousStep = this.step;
     const previousScroll = this.renderedScroll < 0 ? this.scrollLeft : this.renderedScroll;
-    this.width = Math.max(0, this.clientWidth - this.padding);
+    this.width = width;
     this.gap = parseFloat(style.columnGap) || 0;
     const preferredWidth = parseFloat(style.getPropertyValue("--size-queue-card-width"));
     const { visibleCards, step } = queueGeometry(this.width, this.gap, preferredWidth);
@@ -144,7 +147,12 @@ export class BezdnaQueueStrip extends HTMLElement {
       const ratio = step / previousStep;
       const limit = Math.max(0, (this.allItems.length - visibleCards) * step);
       const alignedScroll = Math.round(previousScroll / previousStep) * previousStep;
-      const anchor = Math.abs(alignedScroll - previousScroll) <= 1 ? alignedScroll : previousScroll;
+      const anchor =
+        !this.scroller.isAnimating && !this.drag.active
+          ? alignedScroll
+          : Math.abs(alignedScroll - previousScroll) <= 1
+            ? alignedScroll
+            : previousScroll;
       const scroll = Math.min(anchor * ratio, limit);
       this.scroller.scaleForStepChange(ratio, limit);
       this.drag.scaleForStepChange(ratio, limit);
